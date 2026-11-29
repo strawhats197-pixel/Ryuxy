@@ -86,11 +86,12 @@ void testConnection();
 export async function signInWithGooglePopup() {
   if (Capacitor.isNativePlatform()) {
     const result = await FirebaseAuthentication.signInWithGoogle();
-    const idToken = result.credential?.idToken;
-    if (!idToken) {
-      throw new Error('Google Sign-In did not return an ID token.');
+    const idToken = result.credential?.idToken ?? null;
+    const accessToken = result.credential?.accessToken ?? null;
+    if (!idToken && !accessToken) {
+      throw new Error('Native Google Sign-In did not return a valid credential token.');
     }
-    const credential = GoogleAuthProvider.credential(idToken);
+    const credential = GoogleAuthProvider.credential(idToken, accessToken);
     return signInWithCredential(auth, credential);
   }
   return signInWithPopup(auth, googleProvider);

@@ -2,7 +2,7 @@
   "entities": {
     "UserPrivateProfile": {
       "title": "UserPrivateProfile",
-      "description": "Private user account metadata including email for owner-only access.",
+      "description": "Private user account metadata including email and username for owner-only access.",
       "type": "object",
       "properties": {
         "uid": {
@@ -16,6 +16,12 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
         "email": {
           "type": "string",
           "format": "email",
@@ -23,7 +29,7 @@
         },
         "photoURL": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 150000
         },
         "createdAt": {
           "type": "string",
@@ -36,9 +42,33 @@
       },
       "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
     },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Unique lowercase handle reservation keyed by username.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "updatedAt"]
+    },
     "FriendProfile": {
       "title": "FriendProfile",
-      "description": "Public friend profile and watch leaderboard statistics visible to signed-in group members.",
+      "description": "Public friend profile, bio mood, top 3x3 favorites, and watch leaderboard stats visible to signed-in group members.",
       "type": "object",
       "properties": {
         "uid": {
@@ -52,9 +82,26 @@
           "minLength": 1,
           "maxLength": 80
         },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
         "photoURL": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 150000
+        },
+        "mood": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "favoriteCharacter": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "topFavorites": {
+          "type": "array"
         },
         "episodesWatched": {
           "type": "number"
@@ -78,7 +125,7 @@
     },
     "WatchlistEntry": {
       "title": "WatchlistEntry",
-      "description": "Individual user tracking state and episode/movie progress for an AniList entry.",
+      "description": "Individual user tracking state, custom tags, last used site, and episode/chapter progress for an AniList entry.",
       "type": "object",
       "properties": {
         "uid": {
@@ -136,6 +183,17 @@
         "genres": {
           "type": "array"
         },
+        "customTags": {
+          "type": "array"
+        },
+        "lastUsedSiteName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "lastUsedSiteUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
         "notes": {
           "type": "string",
           "maxLength": 500
@@ -149,7 +207,7 @@
     },
     "GroupWatchlistEntry": {
       "title": "GroupWatchlistEntry",
-      "description": "Non-PII friend-group shared watchlist summary used for popularity and genre trend heatmaps.",
+      "description": "Non-PII friend-group shared watchlist summary used for popularity and taste match analysis.",
       "type": "object",
       "properties": {
         "uid": {
@@ -232,7 +290,7 @@
         },
         "userPhoto": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 150000
         },
         "anilistId": {
           "type": "number"
@@ -289,7 +347,7 @@
         },
         "userPhoto": {
           "type": "string",
-          "maxLength": 500
+          "maxLength": 150000
         },
         "anilistId": {
           "type": "number"
@@ -327,9 +385,145 @@
       },
       "required": ["uid", "userName", "anilistId", "animeTitle", "requestNote", "status", "visibility", "createdAt", "updatedAt"]
     },
+    "WatchPoll": {
+      "title": "WatchPoll",
+      "description": "Group watch-together or read-together poll with up to 4 AniList options.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "question": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180
+        },
+        "options": {
+          "type": "array"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "question", "options", "visibility", "createdAt", "updatedAt"]
+    },
+    "PollVote": {
+      "title": "PollVote",
+      "description": "Individual user vote on a friend group watch poll.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pollId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "optionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "pollId", "optionId", "userName", "updatedAt"]
+    },
+    "BrokenLinkReport": {
+      "title": "BrokenLinkReport",
+      "description": "Friend report flagging a dead Telegram or streaming link for owner review.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "linkId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "anilistId": {
+          "type": "number"
+        },
+        "animeTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "buttonLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "url": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "Resolved"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "linkId", "anilistId", "animeTitle", "buttonLabel", "url", "status", "visibility", "createdAt", "updatedAt"]
+    },
     "PublicAppSettings": {
       "title": "PublicAppSettings",
-      "description": "Global auto-search website templates and live Google Sheet CSV URL configured by admin.",
+      "description": "Global auto-search website templates and manga extensions configured by admin.",
       "type": "object",
       "properties": {
         "sheetCsvUrl": {
@@ -351,7 +545,77 @@
           "format": "date-time"
         }
       },
-      "required": ["sheetCsvUrl", "searchTemplates", "updatedBy", "updatedAt"]
+      "required": ["searchTemplates", "updatedBy", "updatedAt"]
+    },
+    "DirectLink": {
+      "title": "DirectLink",
+      "description": "Curated Telegram or direct stream link for a specific anime synced across the friend group.",
+      "type": "object",
+      "properties": {
+        "anilistId": {
+          "type": "number"
+        },
+        "animeTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "buttonLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "platformType": {
+          "type": "string",
+          "enum": ["telegram", "website"]
+        },
+        "languageCategory": {
+          "type": "string",
+          "enum": ["hindi_dub", "eng_dub", "sub", "multi"]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "qualityTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["anilistId", "animeTitle", "buttonLabel", "platformType", "languageCategory", "url", "visibility", "createdBy", "updatedBy", "createdAt", "updatedAt"]
     },
     "AdminRecord": {
       "title": "AdminRecord",
@@ -381,17 +645,21 @@
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
       "description": "Owner-only user account record containing email and profile metadata."
     },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Unique lowercase username claims for friend profiles."
+    },
     "/users/{userId}/watchlist/{anilistId}": {
       "schema": { "$ref": "#/entities/WatchlistEntry" },
-      "description": "User's personal anime/movie watchlist and episode progress."
+      "description": "User's personal anime/movie watchlist, tags, and episode progress."
     },
     "/friendProfiles/{userId}": {
       "schema": { "$ref": "#/entities/FriendProfile" },
-      "description": "Public friend group stats and display info for leaderboard."
+      "description": "Public friend group stats, bio mood, and 3x3 favorites."
     },
     "/groupWatchlist/{entryId}": {
       "schema": { "$ref": "#/entities/GroupWatchlistEntry" },
-      "description": "Friend-group shared watchlist trend records for D3 popularity heatmaps."
+      "description": "Friend-group shared watchlist trend records for D3 heatmaps and taste match."
     },
     "/activity/{activityId}": {
       "schema": { "$ref": "#/entities/ActivityItem" },
@@ -401,9 +669,25 @@
       "schema": { "$ref": "#/entities/AnimeRequest" },
       "description": "Shared anime upload request box for Telegram and direct links."
     },
+    "/polls/{pollId}": {
+      "schema": { "$ref": "#/entities/WatchPoll" },
+      "description": "Shared friend group watch-together polls."
+    },
+    "/polls/{pollId}/votes/{userId}": {
+      "schema": { "$ref": "#/entities/PollVote" },
+      "description": "Per-user votes on group watch-together polls."
+    },
+    "/broken_link_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/BrokenLinkReport" },
+      "description": "Dead link reports flagged by friends for owner review."
+    },
     "/settings/public": {
       "schema": { "$ref": "#/entities/PublicAppSettings" },
-      "description": "Global auto-search templates and Google Sheet CSV URL."
+      "description": "Global auto-search templates and manga extensions."
+    },
+    "/direct_links/{linkId}": {
+      "schema": { "$ref": "#/entities/DirectLink" },
+      "description": "Shared owner-managed Telegram and direct stream links per anime."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

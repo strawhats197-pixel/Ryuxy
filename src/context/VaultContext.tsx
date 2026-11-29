@@ -1,5 +1,14 @@
-import React, {createContext, useCallback, useContext, useEffect, useMemo, useState} from 'react';
-import {User, onAuthStateChanged} from 'firebase/auth';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import {Capacitor} from '@capacitor/core';
+import {StatusBar, Style} from '@capacitor/status-bar';
+import {User, onAuthStateChanged, updateProfile} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -22,33 +31,32 @@ import {
   signOutAccount,
 } from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia} from '../services/anilist';
-import {
-  APP_VERSION,
-  apiUrl,
-  fetchLatestGithubRelease,
-  getThemeMeta,
-} from '../services/appMeta';
+import {APP_VERSION, apiUrl, getThemeMeta} from '../services/appMeta';
 import {
   DEFAULT_MANGA_EXTENSIONS,
   DEFAULT_SEARCH_TEMPLATES,
-  DEFAULT_SHEET_LINKS,
-  fetchSheetLinks,
   normalizeLanguageCategory,
 } from '../services/sheets';
+import {syncWatchingWidgetData} from '../services/widgetSync';
 import {
   ActivityItem,
   AnimeMedia,
   AnimeRequest,
+  BrokenLinkReport,
   CountryCode,
+  DirectLink,
+  DirectLinkInput,
+  FavoriteSlot,
   FriendProfile,
-  GitHubReleaseInfo,
   GroupWatchlistEntry,
   MangaExtension,
   MediaFormat,
   MediaType,
+  PollVote,
   SearchSiteTemplate,
-  SheetDirectLink,
   UserPreferences,
+  WatchPoll,
+  WatchPollOption,
   WatchStatus,
   WatchlistEntry,
 } from '../types/anime';
@@ -62,27 +70,36 @@ interface BackupPayload {
   watchlist: WatchlistEntry[];
 }
 
+export interface EditableProfileData {
+  displayName: string;
+  username: string;
+  photoURL: string;
+  mood: string;
+  favoriteCharacter: string;
+  topFavorites: FavoriteSlot[];
+}
+
 interface VaultContextValue {
   user: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  currentUserProfile: EditableProfileData;
   watchlist: Record<number, WatchlistEntry>;
   watchlistArray: WatchlistEntry[];
   groupWatchlist: GroupWatchlistEntry[];
   friendProfiles: FriendProfile[];
   activities: ActivityItem[];
   requests: AnimeRequest[];
+  polls: WatchPoll[];
+  pollVotes: Record<string, PollVote[]>;
+  brokenLinkReports: BrokenLinkReport[];
   searchTemplates: SearchSiteTemplate[];
-  sheetCsvUrl: string;
-  sheetLinks: SheetDirectLink[];
-  sheetSource: 'live' | 'sample' | 'cache';
+  directLinks: DirectLink[];
+  directLinksLoading: boolean;
   mangaExtensions: MangaExtension[];
   preferences: UserPreferences;
   activeAvatarUrl: string;
   hasServerAiKey: boolean;
-  releaseInfo: GitHubReleaseInfo | null;
-  checkingRelease: boolean;
-  releaseError: string;
   signInPromptOpen: boolean;
   setSignInPromptOpen: (open: boolean) => void;
   signInReason: string;
@@ -91,37 +108,63 @@ interface VaultContextValue {
   signOut: () => Promise<void>;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
   setCustomAvatar: (url: string) => Promise<void>;
+  checkUsernameAvailable: (username: string) => Promise<{available: boolean; reason?: string}>;
+  updateUserProfile: (patch: Partial<EditableProfileData>) => Promise<void>;
   addMangaExtension: (name: string, urlTemplate: string) => void;
   toggleMangaExtension: (id: string) => void;
   removeMangaExtension: (id: string) => void;
   resetMangaExtensions: () => void;
-  checkGithubUpdates: (repoOverride?: string) => Promise<GitHubReleaseInfo | null>;
   exportBackupJson: () => string;
   importBackupJson: (rawJson: string) => Promise<{importedCount: number}>;
   upsertWatchlist: (
     anime: AnimeMedia,
     patch: Partial<
-      Pick<WatchlistEntry, 'status' | 'episodesWatched' | 'watchedEpisodeNumbers' | 'rating' | 'mustWatch' | 'notes'>
+      Pick<
+        WatchlistEntry,
+        | 'status'
+        | 'episodesWatched'
+        | 'watchedEpisodeNumbers'
+        | 'rating'
+        | 'mustWatch'
+        | 'customTags'
+        | 'lastUsedSiteName'
+        | 'lastUsedSiteUrl'
+        | 'notes'
+      >
     >,
     logActivity?: boolean
   ) => Promise<boolean>;
   incrementEpisode: (entry: WatchlistEntry) => Promise<void>;
   toggleEpisodeNumber: (anime: AnimeMedia, episodeNumber: number) => Promise<void>;
+  recordLastUsedSite: (media: AnimeMedia, siteName: string, siteUrl: string) => Promise<void>;
+  updateWatchlistTags: (media: AnimeMedia, tags: string[]) => Promise<boolean>;
   removeFromWatchlist: (anilistId: number) => Promise<void>;
   postReviewActivity: (
     anime: AnimeMedia,
-    payload: {rating?: number | null; mustWatch: boolean; note: string; actionType?: ActivityItem['actionType']}
+    payload: {
+      rating?: number | null;
+      mustWatch: boolean;
+      note: string;
+      actionType?: ActivityItem['actionType'];
+    }
   ) => Promise<boolean>;
   submitAnimeRequest: (anime: AnimeMedia, requestNote: string) => Promise<boolean>;
   toggleRequestStatus: (req: AnimeRequest) => Promise<void>;
   deleteAnimeRequest: (requestId: string) => Promise<void>;
+  createPoll: (question: string, options: WatchPollOption[]) => Promise<boolean>;
+  votePoll: (pollId: string, optionId: string) => Promise<void>;
+  deletePoll: (pollId: string) => Promise<void>;
+  reportBrokenLink: (link: DirectLink, reason?: string) => Promise<boolean>;
+  resolveBrokenLinkReport: (reportId: string) => Promise<void>;
+  removeBrokenLinkAndResolve: (report: BrokenLinkReport) => Promise<void>;
+  addDirectLink: (input: DirectLinkInput) => Promise<void>;
+  updateDirectLink: (linkId: string, input: DirectLinkInput) => Promise<void>;
+  deleteDirectLink: (linkId: string) => Promise<void>;
   saveAdminSettings: (
-    sheetCsvUrl: string,
     templates: SearchSiteTemplate[],
     extensions?: MangaExtension[]
   ) => Promise<void>;
   grantAdminUid: (uid: string, label: string) => Promise<void>;
-  refreshSheetLinks: () => Promise<void>;
 }
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -130,7 +173,7 @@ const OFFLINE_WATCHLIST_CACHE_KEY = 'ryuxy_offline_watchlist_v1';
 const LEGACY_WATCHLIST_CACHE_KEY = 'anivault_offline_watchlist_v1';
 const PREFERENCES_STORAGE_KEY = 'ryuxy_preferences_v1';
 const MANGA_EXTENSIONS_KEY = 'ryuxy_manga_extensions_v1';
-const GITHUB_CACHE_KEY = 'ryuxy_github_release_cache_v1';
+const LOCAL_PROFILE_META_KEY = 'ryuxy_profile_meta_v1';
 
 const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'crimson',
@@ -185,6 +228,19 @@ function getTimestampMillis(ts: unknown): number {
   return 0;
 }
 
+function sanitizeAvatarString(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^(https?:\/\/|data:image\/)/i.test(trimmed)) {
+    return trimmed.slice(0, 145000);
+  }
+  return '';
+}
+
+function normalizeUsername(raw: string): string {
+  return raw.trim().toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_]/g, '');
+}
+
 export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -200,6 +256,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       // ignore
     }
     return DEFAULT_PREFERENCES;
+  });
+
+  const [localProfileMeta, setLocalProfileMeta] = useState<Partial<EditableProfileData>>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_PROFILE_META_KEY);
+      if (raw) return JSON.parse(raw) as Partial<EditableProfileData>;
+    } catch {
+      // ignore
+    }
+    return {};
   });
 
   const [mangaExtensions, setMangaExtensions] = useState<MangaExtension[]>(() => {
@@ -231,36 +297,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [friendProfiles, setFriendProfiles] = useState<FriendProfile[]>([]);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [requests, setRequests] = useState<AnimeRequest[]>([]);
+  const [polls, setPolls] = useState<WatchPoll[]>([]);
+  const [pollVotes, setPollVotes] = useState<Record<string, PollVote[]>>({});
+  const [brokenLinkReports, setBrokenLinkReports] = useState<BrokenLinkReport[]>([]);
 
   const [searchTemplates, setSearchTemplates] = useState<SearchSiteTemplate[]>(
     DEFAULT_SEARCH_TEMPLATES
   );
-  const [sheetCsvUrl, setSheetCsvUrl] = useState<string>('');
-  const [sheetLinks, setSheetLinks] = useState<SheetDirectLink[]>(DEFAULT_SHEET_LINKS);
-  const [sheetSource, setSheetSource] = useState<'live' | 'sample' | 'cache'>('sample');
+  const [directLinks, setDirectLinks] = useState<DirectLink[]>([]);
+  const [directLinksLoading, setDirectLinksLoading] = useState(false);
 
   const [hasServerAiKey, setHasServerAiKey] = useState(false);
-  const [releaseInfo, setReleaseInfo] = useState<GitHubReleaseInfo | null>(() => {
-    try {
-      const cached = localStorage.getItem(GITHUB_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached) as {ts: number; data: GitHubReleaseInfo};
-        if (Date.now() - parsed.ts < 1000 * 60 * 30) return parsed.data;
-      }
-    } catch {
-      // ignore
-    }
-    return null;
-  });
-  const [checkingRelease, setCheckingRelease] = useState(false);
-  const [releaseError, setReleaseError] = useState('');
 
   const [signInPromptOpen, setSignInPromptOpen] = useState(false);
   const [signInReason, setSignInReason] = useState(
     'Sign in with Google to sync your watchlist and join your friends.'
   );
 
-  // Apply theme CSS attribute & theme-color meta tag immediately
+  // Apply theme CSS attribute, theme-color meta, and native Android StatusBar styling
   useEffect(() => {
     document.documentElement.dataset.theme = preferences.theme;
     const meta = getThemeMeta(preferences.theme);
@@ -273,6 +327,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     } catch {
       // ignore
     }
+    if (Capacitor.isNativePlatform()) {
+      void StatusBar.setOverlaysWebView({overlay: false}).catch(() => undefined);
+      void StatusBar.setStyle({style: Style.Dark}).catch(() => undefined);
+      void StatusBar.setBackgroundColor({color: meta.bgHex}).catch(() => undefined);
+    }
   }, [preferences]);
 
   useEffect(() => {
@@ -283,7 +342,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
   }, [mangaExtensions]);
 
-  // Check if server has a default GEMINI_API_KEY
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_PROFILE_META_KEY, JSON.stringify(localProfileMeta));
+    } catch {
+      // ignore
+    }
+  }, [localProfileMeta]);
+
+  // Silent Render wake-up ping & server AI key check on mount
   useEffect(() => {
     fetch(apiUrl('/api/health'))
       .then((r) => (r.ok ? r.json() : null))
@@ -293,7 +360,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       })
       .catch(() => {
-        // ignore if static only
+        // ignore if offline / cold starting
       });
   }, []);
 
@@ -301,28 +368,155 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setPreferences((prev) => ({...prev, ...patch}));
   }, []);
 
-  const activeAvatarUrl = useMemo(
-    () => (preferences.customAvatarUrl?.trim() || user?.photoURL || '').slice(0, 500),
-    [preferences.customAvatarUrl, user?.photoURL]
+  const myFriendDoc = useMemo(
+    () => (user ? friendProfiles.find((f) => f.uid === user.uid) : undefined),
+    [user, friendProfiles]
   );
 
-  const setCustomAvatar = useCallback(
-    async (rawUrl: string) => {
-      const cleaned = rawUrl.trim().slice(0, 500);
-      if (cleaned && !cleaned.startsWith('http://') && !cleaned.startsWith('https://')) {
-        return;
+  const activeAvatarUrl = useMemo(
+    () =>
+      sanitizeAvatarString(
+        preferences.customAvatarUrl || myFriendDoc?.photoURL || localProfileMeta.photoURL || user?.photoURL
+      ),
+    [preferences.customAvatarUrl, myFriendDoc?.photoURL, localProfileMeta.photoURL, user?.photoURL]
+  );
+
+  const currentUserProfile: EditableProfileData = useMemo(
+    () => ({
+      displayName: (
+        myFriendDoc?.displayName ||
+        localProfileMeta.displayName ||
+        user?.displayName ||
+        user?.email?.split('@')[0] ||
+        'Ryuxy Member'
+      ).slice(0, 80),
+      username: myFriendDoc?.username || localProfileMeta.username || '',
+      photoURL: activeAvatarUrl,
+      mood: myFriendDoc?.mood || localProfileMeta.mood || '',
+      favoriteCharacter:
+        myFriendDoc?.favoriteCharacter || localProfileMeta.favoriteCharacter || '',
+      topFavorites: myFriendDoc?.topFavorites || localProfileMeta.topFavorites || [],
+    }),
+    [myFriendDoc, localProfileMeta, user, activeAvatarUrl]
+  );
+
+  const checkUsernameAvailable = useCallback(
+    async (rawHandle: string): Promise<{available: boolean; reason?: string}> => {
+      const clean = normalizeUsername(rawHandle);
+      if (!/^[a-z0-9_]{3,24}$/.test(clean)) {
+        return {
+          available: false,
+          reason: 'Use 3–24 lowercase letters, numbers, or underscores.',
+        };
       }
-      setPreferences((prev) => ({...prev, customAvatarUrl: cleaned}));
+      if (!user) return {available: true};
+      try {
+        const snap = await getDoc(doc(db, 'usernames', clean));
+        if (!snap.exists()) return {available: true};
+        const existingUid = (snap.data() as {uid?: string})?.uid;
+        if (existingUid === user.uid) return {available: true};
+        return {available: false, reason: `@${clean} is already claimed by another user.`};
+      } catch {
+        return {available: false, reason: 'Unable to verify username right now.'};
+      }
+    },
+    [user]
+  );
+
+  const updateUserProfile = useCallback(
+    async (patch: Partial<EditableProfileData>) => {
+      const nextDisplayName =
+        patch.displayName !== undefined
+          ? patch.displayName.trim().slice(0, 80)
+          : currentUserProfile.displayName;
+      if (!nextDisplayName) {
+        throw new Error('Display name cannot be empty.');
+      }
+
+      const nextUsername =
+        patch.username !== undefined
+          ? normalizeUsername(patch.username)
+          : currentUserProfile.username;
+
+      if (nextUsername && !/^[a-z0-9_]{3,24}$/.test(nextUsername)) {
+        throw new Error('Username must be 3–24 lowercase letters, numbers, or underscores.');
+      }
+
+      const nextPhoto =
+        patch.photoURL !== undefined
+          ? sanitizeAvatarString(patch.photoURL)
+          : currentUserProfile.photoURL;
+      const nextMood =
+        patch.mood !== undefined ? patch.mood.trim().slice(0, 120) : currentUserProfile.mood;
+      const nextFavChar =
+        patch.favoriteCharacter !== undefined
+          ? patch.favoriteCharacter.trim().slice(0, 80)
+          : currentUserProfile.favoriteCharacter;
+      const nextTopFavorites =
+        patch.topFavorites !== undefined
+          ? patch.topFavorites.slice(0, 9).map((item) => ({
+              anilistId: Number(item.anilistId),
+              title: String(item.title).slice(0, 160),
+              ...(item.coverImage ? {coverImage: String(item.coverImage).slice(0, 500)} : {}),
+              ...(item.mediaType ? {mediaType: item.mediaType} : {}),
+            }))
+          : currentUserProfile.topFavorites;
+
+      setLocalProfileMeta({
+        displayName: nextDisplayName,
+        username: nextUsername,
+        photoURL: nextPhoto,
+        mood: nextMood,
+        favoriteCharacter: nextFavChar,
+        topFavorites: nextTopFavorites,
+      });
+
+      if (patch.photoURL !== undefined) {
+        setPreferences((prev) => ({...prev, customAvatarUrl: nextPhoto}));
+      }
 
       if (!user) return;
-      const targetPhoto = (cleaned || user.photoURL || '').slice(0, 500);
+
+      // Claim unique username if changed
+      if (nextUsername && nextUsername !== currentUserProfile.username) {
+        const check = await checkUsernameAvailable(nextUsername);
+        if (!check.available) {
+          throw new Error(check.reason || 'That username is already taken.');
+        }
+        await setDoc(doc(db, 'usernames', nextUsername), {
+          uid: user.uid,
+          username: nextUsername,
+          updatedAt: serverTimestamp(),
+        });
+        if (currentUserProfile.username && currentUserProfile.username !== nextUsername) {
+          await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(
+            () => undefined
+          );
+        }
+      } else if (!nextUsername && currentUserProfile.username) {
+        await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
+      }
+
+      try {
+        await updateProfile(user, {
+          displayName: nextDisplayName,
+          ...(nextPhoto && /^https?:\/\//i.test(nextPhoto) && nextPhoto.length <= 500
+            ? {photoURL: nextPhoto}
+            : {}),
+        });
+      } catch {
+        // ignore Firebase Auth updateProfile rejections (e.g. data: URLs)
+      }
+
       const userPath = `users/${user.uid}`;
       try {
         const userRef = doc(db, 'users', user.uid);
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
           await updateDoc(userRef, {
-            photoURL: targetPhoto,
+            displayName: nextDisplayName,
+            username: nextUsername,
+            ...(nextPhoto ? {photoURL: nextPhoto} : {photoURL: ''}),
             updatedAt: serverTimestamp(),
           });
         }
@@ -336,15 +530,43 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const friendSnap = await getDoc(friendRef);
         if (friendSnap.exists()) {
           await updateDoc(friendRef, {
-            photoURL: targetPhoto,
+            displayName: nextDisplayName,
+            username: nextUsername,
+            photoURL: nextPhoto,
+            mood: nextMood,
+            favoriteCharacter: nextFavChar,
+            topFavorites: nextTopFavorites,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(friendRef, {
+            uid: user.uid,
+            displayName: nextDisplayName,
+            username: nextUsername,
+            ...(nextPhoto ? {photoURL: nextPhoto} : {}),
+            mood: nextMood,
+            favoriteCharacter: nextFavChar,
+            topFavorites: nextTopFavorites,
+            episodesWatched: 0,
+            moviesWatched: 0,
+            completedCount: 0,
+            visibility: 'friends',
             updatedAt: serverTimestamp(),
           });
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, friendPath);
+        handleFirestoreError(err, OperationType.WRITE, friendPath);
       }
     },
-    [user]
+    [user, currentUserProfile, checkUsernameAvailable]
+  );
+
+  const setCustomAvatar = useCallback(
+    async (rawUrl: string) => {
+      const cleaned = sanitizeAvatarString(rawUrl);
+      await updateUserProfile({photoURL: cleaned});
+    },
+    [updateUserProfile]
   );
 
   const addMangaExtension = useCallback((name: string, urlTemplate: string) => {
@@ -381,50 +603,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setMangaExtensions(DEFAULT_MANGA_EXTENSIONS);
   }, []);
 
-  const checkGithubUpdates = useCallback(
-    async (repoOverride?: string): Promise<GitHubReleaseInfo | null> => {
-      const targetRepo = (repoOverride ?? preferences.githubRepo).trim();
-      if (!targetRepo) {
-        setReleaseInfo(null);
-        setReleaseError('');
-        return null;
-      }
-      setCheckingRelease(true);
-      setReleaseError('');
-      try {
-        const info = await fetchLatestGithubRelease(targetRepo);
-        setReleaseInfo(info);
-        try {
-          localStorage.setItem(GITHUB_CACHE_KEY, JSON.stringify({ts: Date.now(), data: info}));
-        } catch {
-          // ignore
-        }
-        return info;
-      } catch (err) {
-        setReleaseError(err instanceof Error ? err.message : 'Unable to check GitHub updates.');
-        return null;
-      } finally {
-        setCheckingRelease(false);
-      }
-    },
-    [preferences.githubRepo]
-  );
-
-  // Auto-check configured GitHub repo on startup if cache expired
-  useEffect(() => {
-    if (!preferences.githubRepo.trim()) return;
-    try {
-      const cached = localStorage.getItem(GITHUB_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached) as {ts: number};
-        if (Date.now() - parsed.ts < 1000 * 60 * 30) return;
-      }
-    } catch {
-      // ignore
-    }
-    void checkGithubUpdates(preferences.githubRepo);
-  }, [preferences.githubRepo, checkGithubUpdates]);
-
   const requestSignIn = useCallback((reason?: string) => {
     if (reason) setSignInReason(reason);
     setSignInPromptOpen(true);
@@ -438,10 +616,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const signOut = useCallback(async () => {
     await signOutAccount();
     setWatchlist({});
+    setDirectLinks([]);
+    setPolls([]);
+    setPollVotes({});
+    setBrokenLinkReports([]);
     setIsAdmin(false);
   }, []);
 
-  // Auth listener & user profile bootstrap
+  // Auth listener & user profile bootstrap (preserving custom displayName/username/photo)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
@@ -470,25 +652,33 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       try {
         const userRef = doc(db, 'users', firebaseUser.uid);
         const snap = await getDoc(userRef);
+        const existingData = snap.exists()
+          ? (snap.data() as {displayName?: string; username?: string; photoURL?: string})
+          : null;
+
         const safeName = (
+          existingData?.displayName ||
           firebaseUser.displayName ||
           firebaseUser.email?.split('@')[0] ||
           'Ryuxy Member'
         ).slice(0, 80);
         const safeEmail = (firebaseUser.email || '').slice(0, 160);
+
         let storedAvatar = '';
         try {
           const rawPrefs = localStorage.getItem(PREFERENCES_STORAGE_KEY);
           if (rawPrefs) {
             const parsedPrefs = JSON.parse(rawPrefs) as Partial<UserPreferences>;
             if (typeof parsedPrefs.customAvatarUrl === 'string') {
-              storedAvatar = parsedPrefs.customAvatarUrl.trim();
+              storedAvatar = sanitizeAvatarString(parsedPrefs.customAvatarUrl);
             }
           }
         } catch {
           // ignore
         }
-        const safePhoto = (storedAvatar || firebaseUser.photoURL || '').slice(0, 500);
+        const safePhoto = sanitizeAvatarString(
+          existingData?.photoURL || storedAvatar || firebaseUser.photoURL || ''
+        );
 
         if (!snap.exists() && safeEmail) {
           await setDoc(userRef, {
@@ -499,10 +689,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-        } else if (snap.exists()) {
+        } else if (snap.exists() && !existingData?.photoURL && safePhoto) {
           await updateDoc(userRef, {
-            displayName: safeName,
-            ...(safePhoto ? {photoURL: safePhoto} : {}),
+            photoURL: safePhoto,
             updatedAt: serverTimestamp(),
           });
         }
@@ -522,13 +711,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as {
-            sheetCsvUrl?: string;
             searchTemplates?: SearchSiteTemplate[];
             mangaExtensions?: MangaExtension[];
           };
-          if (typeof data.sheetCsvUrl === 'string') {
-            setSheetCsvUrl(data.sheetCsvUrl);
-          }
           if (Array.isArray(data.searchTemplates) && data.searchTemplates.length > 0) {
             setSearchTemplates(
               data.searchTemplates.map((t) => ({
@@ -540,7 +725,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             );
           }
           if (Array.isArray(data.mangaExtensions) && data.mangaExtensions.length > 0) {
-            // Merge only if user hasn't customized local storage yet
             if (!localStorage.getItem(MANGA_EXTENSIONS_KEY)) {
               setMangaExtensions(data.mangaExtensions);
             }
@@ -553,16 +737,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
     return () => unsub();
   }, []);
-
-  const refreshSheetLinks = useCallback(async () => {
-    const res = await fetchSheetLinks(sheetCsvUrl);
-    setSheetLinks(res.links);
-    setSheetSource(res.source);
-  }, [sheetCsvUrl]);
-
-  useEffect(() => {
-    void refreshSheetLinks();
-  }, [refreshSheetLinks]);
 
   const syncFriendProfileStats = useCallback(
     async (firebaseUser: User, entries: WatchlistEntry[]) => {
@@ -583,30 +757,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       }
 
-      const safeName = (
-        firebaseUser.displayName ||
-        firebaseUser.email?.split('@')[0] ||
-        'Friend'
-      ).slice(0, 80);
-      let storedAvatar = '';
-      try {
-        const rawPrefs = localStorage.getItem(PREFERENCES_STORAGE_KEY);
-        if (rawPrefs) {
-          const parsedPrefs = JSON.parse(rawPrefs) as Partial<UserPreferences>;
-          if (typeof parsedPrefs.customAvatarUrl === 'string') {
-            storedAvatar = parsedPrefs.customAvatarUrl.trim();
-          }
-        }
-      } catch {
-        // ignore
-      }
-      const safePhoto = (storedAvatar || firebaseUser.photoURL || '').slice(0, 500);
       const profilePath = `friendProfiles/${firebaseUser.uid}`;
-
       try {
         const ref = doc(db, 'friendProfiles', firebaseUser.uid);
         const snap = await getDoc(ref);
         if (!snap.exists()) {
+          const safeName = (
+            firebaseUser.displayName ||
+            firebaseUser.email?.split('@')[0] ||
+            'Friend'
+          ).slice(0, 80);
+          const safePhoto = sanitizeAvatarString(
+            preferences.customAvatarUrl || firebaseUser.photoURL || ''
+          );
           await setDoc(ref, {
             uid: firebaseUser.uid,
             displayName: safeName,
@@ -619,8 +782,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           });
         } else {
           await updateDoc(ref, {
-            displayName: safeName,
-            ...(safePhoto ? {photoURL: safePhoto} : {}),
             episodesWatched,
             moviesWatched,
             completedCount,
@@ -631,8 +792,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         handleFirestoreError(err, OperationType.WRITE, profilePath);
       }
     },
-    []
+    [preferences.customAvatarUrl]
   );
+
+  // Sync top watching anime to Android Home Screen Widget via @capacitor/preferences
+  useEffect(() => {
+    const list = Object.values(watchlist);
+    void syncWatchingWidgetData(list);
+  }, [watchlist]);
 
   // Authenticated Firestore subscriptions
   useEffect(() => {
@@ -657,7 +824,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
         void syncFriendProfileStats(user, entries);
 
-        const safeName = (user.displayName || user.email?.split('@')[0] || 'Friend').slice(0, 80);
+        const safeName = (
+          user.displayName ||
+          user.email?.split('@')[0] ||
+          'Friend'
+        ).slice(0, 80);
         for (const item of entries) {
           const groupDocId = `${user.uid}_${item.anilistId}`;
           const groupRef = doc(db, 'groupWatchlist', groupDocId);
@@ -686,9 +857,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               }
               return undefined;
             })
-            .catch(() => {
-              // ignore silent backfill errors
-            });
+            .catch(() => undefined);
         }
       },
       (err) => {
@@ -696,7 +865,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
     );
 
-    const groupWatchlistPath = 'groupWatchlist';
     const unsubGroupWatchlist = onSnapshot(
       query(collection(db, 'groupWatchlist'), where('visibility', '==', 'friends')),
       (snapshot) => {
@@ -708,11 +876,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         setGroupWatchlist(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, groupWatchlistPath);
+        handleFirestoreError(err, OperationType.LIST, 'groupWatchlist');
       }
     );
 
-    const friendsPath = 'friendProfiles';
     const unsubFriends = onSnapshot(
       query(collection(db, 'friendProfiles'), where('visibility', '==', 'friends')),
       (snapshot) => {
@@ -727,11 +894,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         setFriendProfiles(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, friendsPath);
+        handleFirestoreError(err, OperationType.LIST, 'friendProfiles');
       }
     );
 
-    const activityPath = 'activity';
     const unsubActivity = onSnapshot(
       query(collection(db, 'activity'), where('visibility', '==', 'friends')),
       (snapshot) => {
@@ -743,11 +909,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         setActivities(list.slice(0, 60));
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, activityPath);
+        handleFirestoreError(err, OperationType.LIST, 'activity');
       }
     );
 
-    const requestsPath = 'requests';
     const unsubRequests = onSnapshot(
       query(collection(db, 'requests'), where('visibility', '==', 'friends')),
       (snapshot) => {
@@ -759,7 +924,104 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         setRequests(list);
       },
       (err) => {
-        handleFirestoreError(err, OperationType.LIST, requestsPath);
+        handleFirestoreError(err, OperationType.LIST, 'requests');
+      }
+    );
+
+    const voteUnsubs = new Map<string, () => void>();
+    const unsubPolls = onSnapshot(
+      query(collection(db, 'polls'), where('visibility', '==', 'friends')),
+      (snapshot) => {
+        const list: WatchPoll[] = [];
+        const activeIds = new Set<string>();
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Omit<WatchPoll, 'id'>;
+          list.push({id: docSnap.id, ...data});
+          activeIds.add(docSnap.id);
+
+          if (!voteUnsubs.has(docSnap.id)) {
+            const unsubVotes = onSnapshot(
+              collection(db, 'polls', docSnap.id, 'votes'),
+              (voteSnap) => {
+                const votesList: PollVote[] = [];
+                voteSnap.forEach((vDoc) => {
+                  votesList.push(vDoc.data() as PollVote);
+                });
+                setPollVotes((prev) => ({...prev, [docSnap.id]: votesList}));
+              },
+              () => undefined
+            );
+            voteUnsubs.set(docSnap.id, unsubVotes);
+          }
+        });
+
+        for (const [id, fn] of voteUnsubs.entries()) {
+          if (!activeIds.has(id)) {
+            fn();
+            voteUnsubs.delete(id);
+          }
+        }
+
+        list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+        setPolls(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'polls');
+      }
+    );
+
+    const unsubReports = onSnapshot(
+      query(collection(db, 'broken_link_reports'), where('visibility', '==', 'friends')),
+      (snapshot) => {
+        const list: BrokenLinkReport[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Omit<BrokenLinkReport, 'id'>;
+          list.push({id: docSnap.id, ...data});
+        });
+        list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+        setBrokenLinkReports(list);
+      },
+      (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'broken_link_reports');
+      }
+    );
+
+    setDirectLinksLoading(true);
+    const unsubDirectLinks = onSnapshot(
+      query(collection(db, 'direct_links'), where('visibility', '==', 'friends')),
+      (snapshot) => {
+        const list: DirectLink[] = [];
+        snapshot.forEach((docSnap) => {
+          const raw = docSnap.data() as Partial<DirectLink>;
+          list.push({
+            id: docSnap.id,
+            anilistId: Number(raw.anilistId) || 0,
+            animeTitle: raw.animeTitle || 'Untitled Anime',
+            ...(raw.coverImage ? {coverImage: raw.coverImage} : {}),
+            buttonLabel: raw.buttonLabel || 'Watch Link',
+            platformType: raw.platformType === 'website' ? 'website' : 'telegram',
+            languageCategory: normalizeLanguageCategory(raw.languageCategory),
+            url: raw.url || '',
+            qualityTag: raw.qualityTag || '',
+            notes: raw.notes || '',
+            visibility: 'friends',
+            createdBy: raw.createdBy,
+            updatedBy: raw.updatedBy,
+            createdAt: raw.createdAt,
+            updatedAt: raw.updatedAt,
+          });
+        });
+        list.sort(
+          (a, b) =>
+            (getTimestampMillis(b.updatedAt) || getTimestampMillis(b.createdAt)) -
+            (getTimestampMillis(a.updatedAt) || getTimestampMillis(a.createdAt))
+        );
+        setDirectLinks(list);
+        setDirectLinksLoading(false);
+      },
+      (err) => {
+        setDirectLinksLoading(false);
+        handleFirestoreError(err, OperationType.LIST, 'direct_links');
       }
     );
 
@@ -769,13 +1031,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubFriends();
       unsubActivity();
       unsubRequests();
+      unsubPolls();
+      for (const fn of voteUnsubs.values()) fn();
+      unsubReports();
+      unsubDirectLinks();
     };
   }, [authReady, user, syncFriendProfileStats]);
 
   const postReviewActivity = useCallback(
     async (
       anime: AnimeMedia,
-      payload: {rating?: number | null; mustWatch: boolean; note: string; actionType?: ActivityItem['actionType']}
+      payload: {
+        rating?: number | null;
+        mustWatch: boolean;
+        note: string;
+        actionType?: ActivityItem['actionType'];
+      }
     ): Promise<boolean> => {
       if (!user) {
         requestSignIn('Sign in with Google to share ratings and updates with your friends.');
@@ -785,8 +1056,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const id = `${user.uid}_${anime.id}_${Date.now()}`;
       const activityPath = `activity/${id}`;
       const title = getPreferredTitle(anime.title).slice(0, 240);
-      const userName = (user.displayName || user.email?.split('@')[0] || 'Friend').slice(0, 80);
-      const userPhoto = (user.photoURL || '').slice(0, 500);
+      const userName = currentUserProfile.displayName.slice(0, 80);
+      const userPhoto = sanitizeAvatarString(currentUserProfile.photoURL);
       const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
 
       try {
@@ -810,14 +1081,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         handleFirestoreError(err, OperationType.CREATE, activityPath);
       }
     },
-    [user, requestSignIn]
+    [user, requestSignIn, currentUserProfile]
   );
 
   const upsertWatchlist = useCallback(
     async (
       anime: AnimeMedia,
       patch: Partial<
-        Pick<WatchlistEntry, 'status' | 'episodesWatched' | 'watchedEpisodeNumbers' | 'rating' | 'mustWatch' | 'notes'>
+        Pick<
+          WatchlistEntry,
+          | 'status'
+          | 'episodesWatched'
+          | 'watchedEpisodeNumbers'
+          | 'rating'
+          | 'mustWatch'
+          | 'customTags'
+          | 'lastUsedSiteName'
+          | 'lastUsedSiteUrl'
+          | 'notes'
+        >
       >,
       logActivity = false
     ): Promise<boolean> => {
@@ -850,12 +1132,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       nextEps = Math.max(0, Math.min(5000, Math.round(nextEps)));
 
-      const watchedNums = (patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers ?? []).slice(0, 2000);
+      const watchedNums = (patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers ?? []).slice(
+        0,
+        2000
+      );
       const nextRating = patch.rating !== undefined ? patch.rating : existing?.rating ?? null;
       const nextMustWatch = patch.mustWatch ?? existing?.mustWatch ?? false;
       const nextGenres = (anime.genres?.length ? anime.genres : existing?.genres ?? [])
         .slice(0, 10)
         .map((g) => g.slice(0, 40));
+      const nextCustomTags = (patch.customTags ?? existing?.customTags ?? [])
+        .slice(0, 15)
+        .map((t) => t.trim().slice(0, 32))
+        .filter(Boolean);
+      const nextLastSiteName = (
+        patch.lastUsedSiteName ??
+        existing?.lastUsedSiteName ??
+        ''
+      ).slice(0, 100);
+      const nextLastSiteUrl = (patch.lastUsedSiteUrl ?? existing?.lastUsedSiteUrl ?? '').slice(
+        0,
+        1000
+      );
       const nextNotes = (patch.notes ?? existing?.notes ?? '').slice(0, 500);
       const title = getPreferredTitle(anime.title).slice(0, 240);
       const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
@@ -863,13 +1161,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const docPath = `users/${user.uid}/watchlist/${anime.id}`;
       const groupDocId = `${user.uid}_${anime.id}`;
       const groupDocPath = `groupWatchlist/${groupDocId}`;
-      const userName = (user.displayName || user.email?.split('@')[0] || 'Friend').slice(0, 80);
+      const userName = currentUserProfile.displayName.slice(0, 80);
 
       try {
         const ref = doc(db, 'users', user.uid, 'watchlist', String(anime.id));
-        const payload = {
-          uid: user.uid,
-          anilistId: anime.id,
+        const baseFields = {
           ...(anime.idMal ? {malId: anime.idMal} : {}),
           title,
           ...(coverImage ? {coverImage} : {}),
@@ -885,41 +1181,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             : {}),
           mustWatch: Boolean(nextMustWatch),
           genres: nextGenres,
+          customTags: nextCustomTags,
+          ...(nextLastSiteName ? {lastUsedSiteName: nextLastSiteName} : {}),
+          ...(nextLastSiteUrl ? {lastUsedSiteUrl: nextLastSiteUrl} : {}),
           ...(nextNotes ? {notes: nextNotes} : {}),
           updatedAt: serverTimestamp(),
         };
 
         if (!existing) {
-          await setDoc(ref, payload);
-        } else {
-          await updateDoc(ref, {
-            ...(anime.idMal ? {malId: anime.idMal} : {}),
-            title,
-            ...(coverImage ? {coverImage} : {}),
-            format,
-            mediaType,
-            ...(origin ? {countryOfOrigin: origin} : {}),
-            ...(totalUnits !== null && totalUnits !== undefined ? {totalEpisodes: totalUnits} : {}),
-            status: nextStatus,
-            episodesWatched: nextEps,
-            watchedEpisodeNumbers: watchedNums,
-            ...(nextRating !== null && nextRating !== undefined
-              ? {rating: Math.min(10, Math.max(1, Math.round(nextRating)))}
-              : {}),
-            mustWatch: Boolean(nextMustWatch),
-            genres: nextGenres,
-            ...(nextNotes ? {notes: nextNotes} : {}),
-            updatedAt: serverTimestamp(),
+          await setDoc(ref, {
+            uid: user.uid,
+            anilistId: anime.id,
+            ...baseFields,
           });
+        } else {
+          await updateDoc(ref, baseFields);
         }
 
         try {
           const groupRef = doc(db, 'groupWatchlist', groupDocId);
           const groupSnap = await getDoc(groupRef);
-          const groupPayload = {
-            uid: user.uid,
+          const groupFields = {
             userName,
-            anilistId: anime.id,
             title,
             ...(coverImage ? {coverImage} : {}),
             format,
@@ -932,28 +1215,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               : {}),
             mustWatch: Boolean(nextMustWatch),
             genres: nextGenres,
-            visibility: 'friends' as const,
             updatedAt: serverTimestamp(),
           };
           if (!groupSnap.exists()) {
-            await setDoc(groupRef, groupPayload);
-          } else {
-            await updateDoc(groupRef, {
-              userName,
-              title,
-              ...(coverImage ? {coverImage} : {}),
-              format,
-              mediaType,
-              ...(origin ? {countryOfOrigin: origin} : {}),
-              status: nextStatus,
-              episodesWatched: nextEps,
-              ...(nextRating !== null && nextRating !== undefined
-                ? {rating: Math.min(10, Math.max(1, Math.round(nextRating)))}
-                : {}),
-              mustWatch: Boolean(nextMustWatch),
-              genres: nextGenres,
-              updatedAt: serverTimestamp(),
+            await setDoc(groupRef, {
+              uid: user.uid,
+              anilistId: anime.id,
+              visibility: 'friends' as const,
+              ...groupFields,
             });
+          } else {
+            await updateDoc(groupRef, groupFields);
           }
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, groupDocPath);
@@ -984,7 +1256,37 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         handleFirestoreError(err, OperationType.WRITE, docPath);
       }
     },
-    [user, watchlist, requestSignIn, postReviewActivity]
+    [user, watchlist, requestSignIn, postReviewActivity, currentUserProfile.displayName]
+  );
+
+  const recordLastUsedSite = useCallback(
+    async (media: AnimeMedia, siteName: string, siteUrl: string) => {
+      const cleanName = siteName.trim().slice(0, 100);
+      const cleanUrl = siteUrl.trim().slice(0, 1000);
+      if (!cleanName || !cleanUrl || !user) return;
+      const existing = watchlist[media.id];
+      if (!existing) return;
+      try {
+        await updateDoc(doc(db, 'users', user.uid, 'watchlist', String(media.id)), {
+          lastUsedSiteName: cleanName,
+          lastUsedSiteUrl: cleanUrl,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // non-blocking convenience tracking
+      }
+    },
+    [user, watchlist]
+  );
+
+  const updateWatchlistTags = useCallback(
+    async (media: AnimeMedia, tags: string[]): Promise<boolean> => {
+      const cleaned = Array.from(
+        new Set(tags.map((t) => t.trim().slice(0, 32)).filter(Boolean))
+      ).slice(0, 15);
+      return upsertWatchlist(media, {customTags: cleaned}, false);
+    },
+    [upsertWatchlist]
   );
 
   const incrementEpisode = useCallback(
@@ -1090,8 +1392,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const id = `${user.uid}_${anime.id}_${Date.now()}`;
       const path = `requests/${id}`;
       const title = getPreferredTitle(anime.title).slice(0, 240);
-      const userName = (user.displayName || user.email?.split('@')[0] || 'Friend').slice(0, 80);
-      const userPhoto = (user.photoURL || '').slice(0, 500);
+      const userName = currentUserProfile.displayName.slice(0, 80);
+      const userPhoto = sanitizeAvatarString(currentUserProfile.photoURL);
       const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
 
       try {
@@ -1113,7 +1415,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         handleFirestoreError(err, OperationType.CREATE, path);
       }
     },
-    [user, requestSignIn]
+    [user, requestSignIn, currentUserProfile]
   );
 
   const toggleRequestStatus = useCallback(
@@ -1146,12 +1448,241 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [user]
   );
 
+  const createPoll = useCallback(
+    async (question: string, options: WatchPollOption[]): Promise<boolean> => {
+      if (!user) {
+        requestSignIn('Sign in with Google to start a group watch poll.');
+        return false;
+      }
+      const cleanQuestion = question.trim().slice(0, 180);
+      const cleanOptions = options.slice(0, 4).map((opt, idx) => ({
+        id: opt.id || `opt_${idx + 1}`,
+        anilistId: Number(opt.anilistId),
+        title: String(opt.title).slice(0, 160),
+        ...(opt.coverImage ? {coverImage: String(opt.coverImage).slice(0, 500)} : {}),
+        ...(opt.mediaType ? {mediaType: opt.mediaType} : {}),
+      }));
+      if (cleanQuestion.length < 3 || cleanOptions.length < 2) {
+        throw new Error('Add a question and at least 2 anime/manga options.');
+      }
+
+      const id = `poll_${user.uid.slice(0, 8)}_${Date.now().toString(36)}`;
+      const path = `polls/${id}`;
+      try {
+        await setDoc(doc(db, 'polls', id), {
+          uid: user.uid,
+          userName: currentUserProfile.displayName.slice(0, 80),
+          question: cleanQuestion,
+          options: cleanOptions,
+          visibility: 'friends',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [user, requestSignIn, currentUserProfile.displayName]
+  );
+
+  const votePoll = useCallback(
+    async (pollId: string, optionId: string) => {
+      if (!user) {
+        requestSignIn('Sign in with Google to vote in group polls.');
+        return;
+      }
+      const path = `polls/${pollId}/votes/${user.uid}`;
+      try {
+        await setDoc(doc(db, 'polls', pollId, 'votes', user.uid), {
+          uid: user.uid,
+          pollId,
+          optionId: optionId.slice(0, 64),
+          userName: currentUserProfile.displayName.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, path);
+      }
+    },
+    [user, requestSignIn, currentUserProfile.displayName]
+  );
+
+  const deletePoll = useCallback(
+    async (pollId: string) => {
+      if (!user) return;
+      const path = `polls/${pollId}`;
+      try {
+        await deleteDoc(doc(db, 'polls', pollId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [user]
+  );
+
+  const reportBrokenLink = useCallback(
+    async (link: DirectLink, reason = 'Link dead or expired'): Promise<boolean> => {
+      if (!user) {
+        requestSignIn('Sign in with Google to report broken links.');
+        return false;
+      }
+      const id = `rep_${link.id.slice(0, 20)}_${user.uid.slice(0, 8)}_${Date.now().toString(36)}`;
+      const path = `broken_link_reports/${id}`;
+      try {
+        await setDoc(doc(db, 'broken_link_reports', id), {
+          uid: user.uid,
+          userName: currentUserProfile.displayName.slice(0, 80),
+          linkId: link.id,
+          anilistId: link.anilistId,
+          animeTitle: link.animeTitle.slice(0, 240),
+          buttonLabel: link.buttonLabel.slice(0, 120),
+          url: link.url.slice(0, 1000),
+          reason: reason.trim().slice(0, 300) || 'Dead or expired link',
+          status: 'Open',
+          visibility: 'friends',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [user, requestSignIn, currentUserProfile.displayName]
+  );
+
+  const resolveBrokenLinkReport = useCallback(
+    async (reportId: string) => {
+      if (!user || !isAdmin) return;
+      const path = `broken_link_reports/${reportId}`;
+      try {
+        await updateDoc(doc(db, 'broken_link_reports', reportId), {
+          status: 'Resolved',
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [user, isAdmin]
+  );
+
+  const removeBrokenLinkAndResolve = useCallback(
+    async (report: BrokenLinkReport) => {
+      if (!user || !isAdmin) return;
+      await deleteDoc(doc(db, 'direct_links', report.linkId)).catch(() => undefined);
+      await resolveBrokenLinkReport(report.id);
+    },
+    [user, isAdmin, resolveBrokenLinkReport]
+  );
+
+  const addDirectLink = useCallback(
+    async (input: DirectLinkInput) => {
+      if (!user || !isAdmin) {
+        throw new Error('Only the app owner or designated admins can add direct links.');
+      }
+      const cleanAnilistId = Math.max(1, Math.round(Number(input.anilistId) || 0));
+      const cleanTitle = input.animeTitle.trim().slice(0, 240);
+      const cleanCover = (input.coverImage || '').trim().slice(0, 500);
+      const cleanLabel = input.buttonLabel.trim().slice(0, 120);
+      const cleanUrl = input.url.trim().slice(0, 1000);
+      const cleanQuality = (input.qualityTag || '').trim().slice(0, 80);
+      const cleanNotes = (input.notes || '').trim().slice(0, 300);
+
+      if (!cleanTitle || !cleanLabel) {
+        throw new Error('Anime title and button label are required.');
+      }
+      if (!/^(https?:\/\/|tg:\/\/)/i.test(cleanUrl)) {
+        throw new Error('URL must start with https://, http://, or tg://.');
+      }
+
+      const id = `dl_${cleanAnilistId}_${Date.now().toString(36)}_${Math.random()
+        .toString(36)
+        .slice(2, 7)}`;
+      const path = `direct_links/${id}`;
+
+      try {
+        await setDoc(doc(db, 'direct_links', id), {
+          anilistId: cleanAnilistId,
+          animeTitle: cleanTitle,
+          ...(cleanCover ? {coverImage: cleanCover} : {}),
+          buttonLabel: cleanLabel,
+          platformType: input.platformType === 'website' ? 'website' : 'telegram',
+          languageCategory: normalizeLanguageCategory(input.languageCategory),
+          url: cleanUrl,
+          ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
+          ...(cleanNotes ? {notes: cleanNotes} : {}),
+          visibility: 'friends',
+          createdBy: user.uid,
+          updatedBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [user, isAdmin]
+  );
+
+  const updateDirectLink = useCallback(
+    async (linkId: string, input: DirectLinkInput) => {
+      if (!user || !isAdmin) {
+        throw new Error('Only the app owner or designated admins can update direct links.');
+      }
+      const cleanAnilistId = Math.max(1, Math.round(Number(input.anilistId) || 0));
+      const cleanTitle = input.animeTitle.trim().slice(0, 240);
+      const cleanCover = (input.coverImage || '').trim().slice(0, 500);
+      const cleanLabel = input.buttonLabel.trim().slice(0, 120);
+      const cleanUrl = input.url.trim().slice(0, 1000);
+      const cleanQuality = (input.qualityTag || '').trim().slice(0, 80);
+      const cleanNotes = (input.notes || '').trim().slice(0, 300);
+
+      if (!cleanTitle || !cleanLabel) {
+        throw new Error('Anime title and button label are required.');
+      }
+      if (!/^(https?:\/\/|tg:\/\/)/i.test(cleanUrl)) {
+        throw new Error('URL must start with https://, http://, or tg://.');
+      }
+
+      const path = `direct_links/${linkId}`;
+      try {
+        await updateDoc(doc(db, 'direct_links', linkId), {
+          anilistId: cleanAnilistId,
+          animeTitle: cleanTitle,
+          coverImage: cleanCover,
+          buttonLabel: cleanLabel,
+          platformType: input.platformType === 'website' ? 'website' : 'telegram',
+          languageCategory: normalizeLanguageCategory(input.languageCategory),
+          url: cleanUrl,
+          qualityTag: cleanQuality,
+          notes: cleanNotes,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, path);
+      }
+    },
+    [user, isAdmin]
+  );
+
+  const deleteDirectLink = useCallback(
+    async (linkId: string) => {
+      if (!user || !isAdmin) return;
+      const path = `direct_links/${linkId}`;
+      try {
+        await deleteDoc(doc(db, 'direct_links', linkId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, path);
+      }
+    },
+    [user, isAdmin]
+  );
+
   const saveAdminSettings = useCallback(
-    async (
-      nextCsvUrl: string,
-      templates: SearchSiteTemplate[],
-      extensions?: MangaExtension[]
-    ) => {
+    async (templates: SearchSiteTemplate[], extensions?: MangaExtension[]) => {
       if (!user || !isAdmin) return;
       const path = 'settings/public';
       const sanitizedTemplates = templates.slice(0, 25).map((t) => ({
@@ -1170,7 +1701,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       try {
         await setDoc(doc(db, 'settings', 'public'), {
-          sheetCsvUrl: nextCsvUrl.trim().slice(0, 1000),
           searchTemplates: sanitizedTemplates,
           mangaExtensions: sanitizedExtensions,
           updatedBy: user.uid,
@@ -1238,13 +1768,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           defaultAudio: parsed.preferences.defaultAudio ?? preferences.defaultAudio,
           spoilerProtection: Boolean(parsed.preferences.spoilerProtection),
           dataSaver: Boolean(parsed.preferences.dataSaver),
-          githubRepo:
-            typeof parsed.preferences.githubRepo === 'string'
-              ? parsed.preferences.githubRepo
-              : preferences.githubRepo,
           customAvatarUrl:
             typeof parsed.preferences.customAvatarUrl === 'string'
-              ? parsed.preferences.customAvatarUrl.slice(0, 500)
+              ? sanitizeAvatarString(parsed.preferences.customAvatarUrl)
               : preferences.customAvatarUrl ?? '',
         });
       }
@@ -1292,6 +1818,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             genres: Array.isArray(item.genres)
               ? item.genres.slice(0, 10).map((g) => String(g).slice(0, 40))
               : [],
+            customTags: Array.isArray(item.customTags)
+              ? item.customTags.slice(0, 15).map((t) => String(t).slice(0, 32))
+              : [],
             notes: item.notes ? String(item.notes).slice(0, 500) : '',
           };
           nextLocal[cleanEntry.anilistId] = cleanEntry;
@@ -1318,6 +1847,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ...(cleanEntry.rating ? {rating: cleanEntry.rating} : {}),
               mustWatch: cleanEntry.mustWatch,
               genres: cleanEntry.genres ?? [],
+              customTags: cleanEntry.customTags ?? [],
               ...(cleanEntry.notes ? {notes: cleanEntry.notes} : {}),
               updatedAt: serverTimestamp(),
             };
@@ -1339,30 +1869,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       return {importedCount};
     },
-    [preferences.theme, preferences.defaultAudio, preferences.githubRepo, updatePreferences, watchlist, user]
+    [preferences.theme, preferences.defaultAudio, preferences.customAvatarUrl, updatePreferences, watchlist, user]
   );
 
   const value: VaultContextValue = {
     user,
     authReady,
     isAdmin,
+    currentUserProfile,
     watchlist,
     watchlistArray,
     groupWatchlist,
     friendProfiles,
     activities,
     requests,
+    polls,
+    pollVotes,
+    brokenLinkReports,
     searchTemplates,
-    sheetCsvUrl,
-    sheetLinks,
-    sheetSource,
+    directLinks,
+    directLinksLoading,
     mangaExtensions,
     preferences,
     activeAvatarUrl,
     hasServerAiKey,
-    releaseInfo,
-    checkingRelease,
-    releaseError,
     signInPromptOpen,
     setSignInPromptOpen,
     signInReason,
@@ -1371,24 +1901,35 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     signOut,
     updatePreferences,
     setCustomAvatar,
+    checkUsernameAvailable,
+    updateUserProfile,
     addMangaExtension,
     toggleMangaExtension,
     removeMangaExtension,
     resetMangaExtensions,
-    checkGithubUpdates,
     exportBackupJson,
     importBackupJson,
     upsertWatchlist,
     incrementEpisode,
     toggleEpisodeNumber,
+    recordLastUsedSite,
+    updateWatchlistTags,
     removeFromWatchlist,
     postReviewActivity,
     submitAnimeRequest,
     toggleRequestStatus,
     deleteAnimeRequest,
+    createPoll,
+    votePoll,
+    deletePoll,
+    reportBrokenLink,
+    resolveBrokenLinkReport,
+    removeBrokenLinkAndResolve,
+    addDirectLink,
+    updateDirectLink,
+    deleteDirectLink,
     saveAdminSettings,
     grantAdminUid,
-    refreshSheetLinks,
   };
 
   return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;

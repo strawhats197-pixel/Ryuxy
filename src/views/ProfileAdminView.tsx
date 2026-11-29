@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Camera,
   Check,
   CheckCircle2,
   Copy,
@@ -7,8 +8,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  FileSpreadsheet,
-  Github,
+  Flag,
   Globe,
   HardDriveDownload,
   Headphones,
@@ -16,11 +16,14 @@ import {
   KeyRound,
   LogOut,
   Palette,
+  Pencil,
   Plus,
   Puzzle,
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
+  Send,
   Shield,
   ShieldAlert,
   Smartphone,
@@ -30,14 +33,16 @@ import {
   UserCheck,
   UserCircle2,
   Wifi,
+  X,
 } from 'lucide-react';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
+import {DirectLinkModal} from '../components/DirectLinkModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
 import {usePWAInstall} from '../hooks/usePWAInstall';
-import {isMangaMedia} from '../services/anilist';
+import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
   APP_VERSION,
   BUILD_DATE,
@@ -49,44 +54,105 @@ import {
   LANGUAGE_CATEGORY_LABEL,
   LANGUAGE_CATEGORY_ORDER,
 } from '../services/sheets';
-import {AnimeMedia, LanguageCategory, SearchSiteTemplate} from '../types/anime';
+import {
+  AnimeMedia,
+  DirectLink,
+  DirectLinkInput,
+  FavoriteSlot,
+  LanguageCategory,
+  SearchSiteTemplate,
+} from '../types/anime';
 
 type ProfileSection = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates' | 'admin';
 
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
+  onUpdateAvailabilityChange?: (hasUpdate: boolean) => void;
 }
 
-export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia}) => {
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Unsupported image format.'));
+      img.onload = () => {
+        const size = 192;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable.'));
+          return;
+        }
+        const minSide = Math.min(img.width, img.height);
+        const sx = Math.max(0, (img.width - minSide) / 2);
+        const sy = Math.max(0, (img.height - minSide) / 2);
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
+  onSelectMedia,
+  onUpdateAvailabilityChange,
+}) => {
   const {
     user,
     isAdmin,
+    currentUserProfile,
     watchlistArray,
+    brokenLinkReports,
     searchTemplates,
-    sheetCsvUrl,
-    sheetLinks,
-    sheetSource,
+    directLinks,
     preferences,
     activeAvatarUrl,
     hasServerAiKey,
-    releaseInfo,
-    checkingRelease,
-    releaseError,
     signIn,
     signOut,
     updatePreferences,
     setCustomAvatar,
-    checkGithubUpdates,
+    checkUsernameAvailable,
+    updateUserProfile,
+    resolveBrokenLinkReport,
+    removeBrokenLinkAndResolve,
     exportBackupJson,
     importBackupJson,
+    addDirectLink,
+    updateDirectLink,
+    deleteDirectLink,
     saveAdminSettings,
     grantAdminUid,
-    refreshSheetLinks,
   } = useVault();
 
   const {isInstalled} = usePWAInstall();
   const [section, setSection] = useState<ProfileSection>('account');
   const [aiTab, setAiTab] = useState<'wallpapers' | 'recommend'>('wallpapers');
+
+  // Profile editor state
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [nameDraft, setNameDraft] = useState(currentUserProfile.displayName);
+  const [usernameDraft, setUsernameDraft] = useState(currentUserProfile.username);
+  const [avatarDraft, setAvatarDraft] = useState(currentUserProfile.photoURL);
+  const [moodDraft, setMoodDraft] = useState(currentUserProfile.mood);
+  const [favCharDraft, setFavCharDraft] = useState(currentUserProfile.favoriteCharacter);
+  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(currentUserProfile.topFavorites);
+  const [favSearch, setFavSearch] = useState('');
+  const [favMatches, setFavMatches] = useState<AnimeMedia[]>([]);
+  const [usernameStatus, setUsernameStatus] = useState<{
+    checking?: boolean;
+    available?: boolean;
+    message?: string;
+  }>({});
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
   // AI key management
   const [apiKeyDraft, setApiKeyDraft] = useState(preferences.aiApiKey);
@@ -94,15 +160,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
   const [testingAi, setTestingAi] = useState(false);
   const [aiStatusMsg, setAiStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
 
-  // GitHub repo updater
-  const [repoInput, setRepoInput] = useState(preferences.githubRepo);
+  // PWA Service Worker update check
+  const [checkingSw, setCheckingSw] = useState(false);
+  const [swUpdateState, setSwUpdateState] = useState<'idle' | 'available' | 'latest' | 'error'>(
+    'idle'
+  );
+  const [swStatusMessage, setSwStatusMessage] = useState('');
 
   // Backup / Restore
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMsg, setBackupMsg] = useState<{ok: boolean; text: string} | null>(null);
 
-  // Admin state
-  const [csvInput, setCsvInput] = useState(sheetCsvUrl);
+  // Direct links manager & admin templates state
+  const [linkFilter, setLinkFilter] = useState('');
+  const [linkLangFilter, setLinkLangFilter] = useState<'all' | LanguageCategory>('all');
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [editingLink, setEditingLink] = useState<DirectLink | null>(null);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   const [templatesDraft, setTemplatesDraft] = useState<SearchSiteTemplate[]>(searchTemplates);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteTemplate, setNewSiteTemplate] = useState('https://example.com/search?q={query}');
@@ -122,12 +198,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
   }, [preferences.aiApiKey]);
 
   useEffect(() => {
-    setRepoInput(preferences.githubRepo);
-  }, [preferences.githubRepo]);
-
-  useEffect(() => {
-    setCsvInput(sheetCsvUrl);
-  }, [sheetCsvUrl]);
+    setNameDraft(currentUserProfile.displayName);
+    setUsernameDraft(currentUserProfile.username);
+    setAvatarDraft(currentUserProfile.photoURL);
+    setMoodDraft(currentUserProfile.mood);
+    setFavCharDraft(currentUserProfile.favoriteCharacter);
+    setTopFavsDraft(currentUserProfile.topFavorites);
+  }, [currentUserProfile]);
 
   useEffect(() => {
     setTemplatesDraft(searchTemplates);
@@ -137,10 +214,50 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistrations()
-        .then((regs) => setSwActive(regs.length > 0))
+        .then((regs) => {
+          setSwActive(regs.length > 0);
+          if (regs.some((r) => Boolean(r.waiting))) {
+            setSwUpdateState('available');
+            setSwStatusMessage('Update available! Tap to reload');
+            onUpdateAvailabilityChange?.(true);
+          }
+        })
         .catch(() => setSwActive(false));
     }
-  }, []);
+  }, [onUpdateAvailabilityChange]);
+
+  useEffect(() => {
+    const clean = usernameDraft.trim().toLowerCase().replace(/^@+/, '');
+    if (!editingProfile || !clean || clean === currentUserProfile.username) {
+      setUsernameStatus({});
+      return;
+    }
+    setUsernameStatus({checking: true});
+    const timer = setTimeout(() => {
+      void checkUsernameAvailable(clean).then((res) => {
+        setUsernameStatus({
+          checking: false,
+          available: res.available,
+          message: res.available ? `@${clean} is available` : res.reason,
+        });
+      });
+    }, 380);
+    return () => clearTimeout(timer);
+  }, [usernameDraft, editingProfile, currentUserProfile.username, checkUsernameAvailable]);
+
+  useEffect(() => {
+    const q = favSearch.trim();
+    if (q.length < 2) {
+      setFavMatches([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
+        .then(setFavMatches)
+        .catch(() => setFavMatches([]));
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [favSearch]);
 
   const stats = useMemo(() => {
     let episodes = 0;
@@ -201,11 +318,93 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
     }
   };
 
-  const handleCheckUpdates = async (e: React.FormEvent) => {
+  const handlePickAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file);
+      setAvatarDraft(dataUrl);
+      setProfileMsg(null);
+    } catch (err) {
+      setProfileMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to process image.',
+      });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = repoInput.trim();
-    updatePreferences({githubRepo: cleaned});
-    await checkGithubUpdates(cleaned);
+    setSavingProfile(true);
+    setProfileMsg(null);
+    try {
+      await updateUserProfile({
+        displayName: nameDraft,
+        username: usernameDraft,
+        photoURL: avatarDraft,
+        mood: moodDraft,
+        favoriteCharacter: favCharDraft,
+        topFavorites: topFavsDraft,
+      });
+      setProfileMsg({ok: true, text: 'Profile saved and synced!'});
+      setEditingProfile(false);
+    } catch (err) {
+      setProfileMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not update profile.',
+      });
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleCheckSwUpdates = async () => {
+    setCheckingSw(true);
+    setSwStatusMessage('');
+    try {
+      if (!('serviceWorker' in navigator)) {
+        setSwUpdateState('latest');
+        setSwStatusMessage(`You are on the latest version (${APP_VERSION})`);
+        onUpdateAvailabilityChange?.(false);
+        return;
+      }
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) {
+        setSwUpdateState('latest');
+        setSwStatusMessage(`You are on the latest version (${APP_VERSION})`);
+        onUpdateAvailabilityChange?.(false);
+        return;
+      }
+      await reg.update();
+      if (reg.waiting || reg.installing) {
+        setSwUpdateState('available');
+        setSwStatusMessage('Update available! Tap to reload');
+        onUpdateAvailabilityChange?.(true);
+      } else {
+        setSwUpdateState('latest');
+        setSwStatusMessage(`You are on the latest version (${APP_VERSION})`);
+        onUpdateAvailabilityChange?.(false);
+      }
+    } catch {
+      setSwUpdateState('error');
+      setSwStatusMessage('Unable to check for updates right now');
+    } finally {
+      setCheckingSw(false);
+    }
+  };
+
+  const handleApplySwUpdate = async () => {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg?.waiting) {
+        reg.waiting.postMessage({type: 'SKIP_WAITING'});
+      }
+    } catch {
+      // ignore
+    }
+    window.location.reload();
   };
 
   const handleExportJson = () => {
@@ -279,14 +478,39 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
     );
   };
 
+  const filteredDirectLinks = useMemo(() => {
+    const q = linkFilter.trim().toLowerCase();
+    return directLinks.filter((link) => {
+      if (linkLangFilter !== 'all' && link.languageCategory !== linkLangFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        link.animeTitle.toLowerCase().includes(q) ||
+        link.buttonLabel.toLowerCase().includes(q) ||
+        String(link.anilistId).includes(q) ||
+        (link.qualityTag || '').toLowerCase().includes(q)
+      );
+    });
+  }, [directLinks, linkFilter, linkLangFilter]);
+
+  const handleCopyDirectLink = async (link: DirectLink) => {
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setCopiedLinkId(link.id);
+      setTimeout(() => setCopiedLinkId((curr) => (curr === link.id ? null : curr)), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     setSettingsMsg('');
     setSettingsErr('');
     try {
-      await saveAdminSettings(csvInput, templatesDraft);
-      await refreshSheetLinks();
-      setSettingsMsg('Global settings saved and synced.');
+      await saveAdminSettings(templatesDraft);
+      setSettingsMsg('Global templates saved and synced.');
       setTimeout(() => setSettingsMsg(''), 3000);
     } catch (err) {
       setSettingsErr(err instanceof Error ? err.message : 'Failed to save admin settings.');
@@ -308,6 +532,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
     }
   };
 
+  const openReportsCount = brokenLinkReports.filter((r) => r.status === 'Open').length;
+
   const sectionTabs: {
     key: ProfileSection;
     label: string;
@@ -318,35 +544,19 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
     {key: 'appearance', label: 'Themes & Playback', icon: Palette},
     {key: 'extensions', label: 'Extensions', icon: Puzzle},
     {key: 'ai', label: 'AI & Key', icon: KeyRound},
-    {key: 'updates', label: 'Updates & Backup', icon: Github, badge: Boolean(releaseInfo?.hasUpdate)},
-    {key: 'admin', label: 'Admin Sources', icon: Shield},
+    {
+      key: 'updates',
+      label: 'Updates & Backup',
+      icon: RefreshCw,
+      badge: swUpdateState === 'available',
+    },
+    {key: 'admin', label: 'Admin Sources', icon: Shield, badge: isAdmin && openReportsCount > 0},
   ];
+
+  const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
   return (
     <div className="space-y-6 pb-10 max-w-4xl">
-      {/* Update Banner when new GitHub release is detected */}
-      {releaseInfo?.hasUpdate && (
-        <div className="rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <div className="text-sm font-semibold text-white">
-              Update available: {releaseInfo.tagName}
-            </div>
-            <p className="text-xs text-[var(--rx-accent-text)]">
-              You are running {APP_VERSION}. A newer Ryuxy release is published on GitHub.
-            </p>
-          </div>
-          <a
-            href={releaseInfo.htmlUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <span>Open Release</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
-        </div>
-      )}
-
       {/* Profile Header & Internal Settings Tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         {sectionTabs.map((tab) => {
@@ -373,7 +583,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
         })}
       </div>
 
-      {/* SECTION 1: ACCOUNT & STATS */}
+      {/* SECTION 1: ACCOUNT & STATS + PROFILE EDITOR */}
       {section === 'account' && (
         <div className="space-y-6">
           <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-5 space-y-5">
@@ -382,20 +592,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
                 {activeAvatarUrl ? (
                   <img
                     src={activeAvatarUrl}
-                    alt={user?.displayName || 'Profile'}
+                    alt={displayName}
                     referrerPolicy="no-referrer"
                     className="w-14 h-14 rounded-2xl object-cover border border-white/15 shrink-0"
                   />
                 ) : (
                   <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] font-display text-xl font-bold shrink-0">
-                    {user ? (user.displayName || 'R').charAt(0).toUpperCase() : 'G'}
+                    {user ? displayName.charAt(0).toUpperCase() : 'G'}
                   </div>
                 )}
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-lg font-bold text-white truncate">
-                      {user ? user.displayName || 'Ryuxy Member' : 'Guest Mode'}
+                      {user ? displayName : 'Guest Mode'}
                     </h2>
+                    {currentUserProfile.username && (
+                      <span className="text-xs font-mono text-[var(--rx-accent-text)]">
+                        @{currentUserProfile.username}
+                      </span>
+                    )}
                     {isAdmin && (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--rx-secondary)]">
                         <Shield className="w-3.5 h-3.5" />
@@ -405,7 +620,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
                   </div>
                   <p className="text-xs text-slate-400 truncate">
                     {user
-                      ? user.email
+                      ? currentUserProfile.mood || user.email
                       : 'Sign in with Google to sync watchlists, manga progress & friend activity'}
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
@@ -422,6 +637,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
                         )}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-white hover:text-[var(--rx-accent-text)]"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>{editingProfile ? 'Close Editor' : 'Edit Profile'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -463,6 +686,256 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
                 </button>
               )}
             </div>
+
+            {profileMsg && !editingProfile && (
+              <p
+                className={`text-xs flex items-center gap-1.5 ${
+                  profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{profileMsg.text}</span>
+              </p>
+            )}
+
+            {/* Inline Profile Editor */}
+            {editingProfile && (
+              <form
+                onSubmit={(e) => void handleSaveProfile(e)}
+                className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-4 space-y-4"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">Display Name</label>
+                    <input
+                      type="text"
+                      value={nameDraft}
+                      onChange={(e) => setNameDraft(e.target.value)}
+                      maxLength={80}
+                      required
+                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">
+                      Unique Username (@handle)
+                    </label>
+                    <input
+                      type="text"
+                      value={usernameDraft}
+                      onChange={(e) => setUsernameDraft(e.target.value.toLowerCase())}
+                      placeholder="ryuxy_fan"
+                      maxLength={24}
+                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    {usernameStatus.checking ? (
+                      <p className="text-[11px] text-slate-400">Checking availability...</p>
+                    ) : usernameStatus.message ? (
+                      <p
+                        className={`text-[11px] ${
+                          usernameStatus.available ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {usernameStatus.message}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Avatar URL + Gallery Photo Picker */}
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-slate-300">
+                    Profile Picture (Image URL or Phone Gallery)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={avatarDraft}
+                      onChange={(e) => setAvatarDraft(e.target.value)}
+                      placeholder="https://... or upload from gallery"
+                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => avatarFileRef.current?.click()}
+                      className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                      <span>Upload Photo</span>
+                    </button>
+                    <input
+                      ref={avatarFileRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handlePickAvatarFile(e)}
+                      className="hidden"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">Mood / Bio</label>
+                    <input
+                      type="text"
+                      value={moodDraft}
+                      onChange={(e) => setMoodDraft(e.target.value)}
+                      placeholder="e.g., Binging Solo Leveling S2"
+                      maxLength={120}
+                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-300">
+                      Favorite Character
+                    </label>
+                    <input
+                      type="text"
+                      value={favCharDraft}
+                      onChange={(e) => setFavCharDraft(e.target.value)}
+                      placeholder="e.g., Gojo Satoru"
+                      maxLength={80}
+                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                  </div>
+                </div>
+
+                {/* Top 3x3 Favorites Picker */}
+                <div className="space-y-2 pt-2 border-t border-white/8">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">
+                      Top 3x3 Favorites Grid ({topFavsDraft.length}/9)
+                    </label>
+                    {topFavsDraft.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setTopFavsDraft([])}
+                        className="text-[11px] text-slate-400 hover:text-white"
+                      >
+                        Clear grid
+                      </button>
+                    )}
+                  </div>
+
+                  {topFavsDraft.length < 9 && (
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={favSearch}
+                        onChange={(e) => setFavSearch(e.target.value)}
+                        placeholder="Search anime to pin to your 3x3..."
+                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                      />
+                    </div>
+                  )}
+
+                  {favMatches.length > 0 && (
+                    <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-44 overflow-y-auto">
+                      {favMatches.map((m) => (
+                        <button
+                          type="button"
+                          key={m.id}
+                          onClick={() => {
+                            if (
+                              topFavsDraft.length < 9 &&
+                              !topFavsDraft.some((f) => f.anilistId === m.id)
+                            ) {
+                              setTopFavsDraft((prev) => [
+                                ...prev,
+                                {
+                                  anilistId: m.id,
+                                  title: getPreferredTitle(m.title),
+                                  coverImage:
+                                    m.coverImage?.large || m.coverImage?.extraLarge || undefined,
+                                  mediaType: m.type || 'ANIME',
+                                },
+                              ]);
+                            }
+                            setFavSearch('');
+                            setFavMatches([]);
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-white/5"
+                        >
+                          {m.coverImage?.large && (
+                            <img
+                              src={m.coverImage.large}
+                              alt={getPreferredTitle(m.title)}
+                              referrerPolicy="no-referrer"
+                              className="w-7 h-10 rounded object-cover shrink-0"
+                            />
+                          )}
+                          <span className="text-xs text-white truncate flex-1">
+                            {getPreferredTitle(m.title)}
+                          </span>
+                          <Plus className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {topFavsDraft.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-9 gap-2 pt-1">
+                      {topFavsDraft.map((slot) => (
+                        <div
+                          key={slot.anilistId}
+                          className="relative aspect-[3/4] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/10"
+                        >
+                          {slot.coverImage && (
+                            <img
+                              src={slot.coverImage}
+                              alt={slot.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTopFavsDraft((prev) =>
+                                prev.filter((f) => f.anilistId !== slot.anilistId)
+                              )
+                            }
+                            aria-label={`Remove ${slot.title}`}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-rose-600"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {profileMsg && (
+                  <p
+                    className={`text-xs ${
+                      profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                    }`}
+                  >
+                    {profileMsg.text}
+                  </p>
+                )}
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfile(false)}
+                    className="min-h-[40px] px-4 rounded-xl bg-white/5 text-xs font-medium text-slate-300"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingProfile || usernameStatus.available === false}
+                    className="min-h-[40px] px-5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/8">
               <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
@@ -804,23 +1277,32 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
         </div>
       )}
 
-      {/* SECTION 5: VERSION DETAILS, GITHUB UPDATES & BACKUP */}
+      {/* SECTION 5: VERSION DETAILS, PWA UPDATES & BACKUP */}
       {section === 'updates' && (
         <div className="space-y-6">
-          {/* Version Details & GitHub Checker */}
+          {/* Version Details & PWA Service Worker Update Check */}
           <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <Github className="w-5 h-5 text-white" />
+                <RefreshCw className="w-5 h-5 text-[var(--rx-accent-bright)]" />
                 <div>
                   <h2 className="font-display text-base font-semibold text-white">
-                    Version &amp; GitHub Updates
+                    Version &amp; App Updates
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Check a GitHub repository for newer Ryuxy releases
+                    Check the installed PWA Service Worker cache for a newer version
                   </p>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => void handleCheckSwUpdates()}
+                disabled={checkingSw}
+                className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingSw ? 'animate-spin' : ''}`} />
+                <span>{checkingSw ? 'Checking...' : 'Check Updates'}</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -848,57 +1330,26 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
               </div>
             </div>
 
-            <form onSubmit={(e) => void handleCheckUpdates(e)} className="space-y-2.5 pt-2 border-t border-white/8">
-              <label className="block text-xs font-medium text-slate-300">
-                GitHub Repository (<code className="font-mono">owner/repo</code>)
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={repoInput}
-                  onChange={(e) => setRepoInput(e.target.value)}
-                  placeholder="owner/ryuxy"
-                  className="flex-1 min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3.5 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-                <button
-                  type="submit"
-                  disabled={checkingRelease}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checkingRelease ? 'animate-spin' : ''}`} />
-                  <span>{checkingRelease ? 'Checking...' : 'Check Updates'}</span>
-                </button>
-              </div>
-            </form>
-
-            {releaseError && (
-              <p className="text-xs text-[var(--rx-secondary-text)]">{releaseError}</p>
-            )}
-
-            {releaseInfo && !releaseError && (
-              <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="text-sm font-semibold text-white">
-                    {releaseInfo.hasUpdate
-                      ? `New Release Available: ${releaseInfo.tagName}`
-                      : `Up to Date (${releaseInfo.tagName})`}
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    {releaseInfo.name}
-                    {releaseInfo.publishedAt
-                      ? ` · Published ${new Date(releaseInfo.publishedAt).toLocaleDateString()}`
-                      : ''}
-                  </p>
-                </div>
-                <a
-                  href={releaseInfo.htmlUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0"
-                >
-                  <span>View Release</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+            {swStatusMessage && (
+              <div
+                className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
+                  swUpdateState === 'available'
+                    ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-white'
+                    : swUpdateState === 'error'
+                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                }`}
+              >
+                <span className="text-xs font-medium">{swStatusMessage}</span>
+                {swUpdateState === 'available' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleApplySwUpdate()}
+                    className="min-h-[36px] px-3.5 rounded-lg bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold"
+                  >
+                    Tap to Reload
+                  </button>
+                )}
               </div>
             )}
           </section>
@@ -958,7 +1409,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
         </div>
       )}
 
-      {/* SECTION 6: ADMIN CONTROLS */}
+      {/* SECTION 6: OWNER / ADMIN CONTROLS */}
       {section === 'admin' && (
         <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-5 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -966,48 +1417,231 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
               <Shield className="w-5 h-5 text-[var(--rx-secondary)]" />
               <div>
                 <h2 className="font-display text-base font-semibold text-white">
-                  Admin Settings &amp; Link Sources
+                  Direct Anime / Telegram Links &amp; Sources
                 </h2>
                 <p className="text-xs text-slate-400">
                   {isAdmin
-                    ? 'Manage global Google Sheet links & streaming site audio categories.'
-                    : 'Read-only preview. Only designated group admins can modify global templates.'}
+                    ? 'Add, edit, or delete Telegram & direct stream links in Firebase Firestore for your friend group.'
+                    : 'Read-only preview. Only the app owner or designated admins can modify global links.'}
                 </p>
               </div>
             </div>
 
-            <div className="text-xs text-slate-400 tabular-nums">
-              {sheetLinks.length} links loaded ({sheetSource})
+            <div className="text-xs text-slate-400 font-mono tabular-nums">
+              {directLinks.length} direct {directLinks.length === 1 ? 'link' : 'links'} synced
             </div>
           </div>
 
-          {/* Google Sheet CSV URL */}
-          <div className="space-y-2.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-              <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-              <span>Published Google Sheet CSV URL</span>
+          {/* Direct Anime / Telegram Links Manager */}
+          <div className="space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                <Send className="w-4 h-4 text-sky-400" />
+                <span>Direct Anime / Telegram Links (Firestore)</span>
+              </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingLink(null);
+                    setLinkModalOpen(true);
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Direct Link</span>
+                </button>
+              )}
             </div>
+
+            {/* Search & Audio Filter */}
             <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="url"
-                value={csvInput}
-                disabled={!isAdmin}
-                onChange={(e) => setCsvInput(e.target.value)}
-                placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv"
-                className="flex-1 min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)] disabled:opacity-60"
-              />
-              <button
-                type="button"
-                onClick={() => void refreshSheetLinks()}
-                className="min-h-[44px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/12 text-xs font-medium text-white flex items-center justify-center gap-1.5 shrink-0"
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={linkFilter}
+                  onChange={(e) => setLinkFilter(e.target.value)}
+                  placeholder="Filter by anime title, AniList ID, or label..."
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+              </div>
+              <select
+                value={linkLangFilter}
+                onChange={(e) => setLinkLangFilter(e.target.value as 'all' | LanguageCategory)}
+                aria-label="Filter direct links by audio category"
+                className="min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Sync Now</span>
-              </button>
+                <option value="all">All Audio Categories</option>
+                {LANGUAGE_CATEGORY_ORDER.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {LANGUAGE_CATEGORY_LABEL[cat]}
+                  </option>
+                ))}
+              </select>
             </div>
-            <p className="text-[11px] text-slate-400 font-mono break-all">
-              Columns: anilist_id, anime_title, button_label, platform_type, url, quality_tag, language_category (hindi_dub | eng_dub | sub | multi), notes
-            </p>
+
+            {!user ? (
+              <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                Sign in with Google to view and manage shared Firestore direct links.
+              </div>
+            ) : filteredDirectLinks.length === 0 ? (
+              <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-5 text-center space-y-2">
+                <p className="text-xs text-slate-400">
+                  {directLinks.length === 0
+                    ? 'No direct anime or Telegram links saved yet.'
+                    : 'No saved links match your current search filter.'}
+                </p>
+                {isAdmin && directLinks.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLink(null);
+                      setLinkModalOpen(true);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Your First Link</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
+                {filteredDirectLinks.map((link) => {
+                  const isTg = link.platformType === 'telegram';
+                  const isCopied = copiedLinkId === link.id;
+                  const confirmingDelete = confirmDeleteId === link.id;
+                  return (
+                    <div
+                      key={link.id}
+                      className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        {link.coverImage ? (
+                          <img
+                            src={link.coverImage}
+                            alt={link.animeTitle}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-14 rounded-lg object-cover border border-white/10 shrink-0"
+                          />
+                        ) : (
+                          <div
+                            className={`w-10 h-14 rounded-lg flex items-center justify-center shrink-0 ${
+                              isTg
+                                ? 'bg-sky-500/15 text-sky-300 border border-sky-400/30'
+                                : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/30'
+                            }`}
+                          >
+                            {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+                          </div>
+                        )}
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[220px]">
+                              {link.animeTitle}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400">
+                              #{link.anilistId}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span
+                              className={`px-2 py-0.5 rounded-md font-medium ${
+                                isTg
+                                  ? 'bg-sky-500/20 text-sky-300'
+                                  : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
+                              }`}
+                            >
+                              {isTg ? 'Telegram' : 'Website'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-white/8 text-slate-200 font-medium">
+                              {LANGUAGE_CATEGORY_LABEL[link.languageCategory]}
+                            </span>
+                            <span className="text-slate-200 font-medium truncate">
+                              {link.buttonLabel}
+                            </span>
+                            {link.qualityTag && (
+                              <span className="text-[var(--rx-secondary-text)] font-mono">
+                                · {link.qualityTag}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-400 truncate max-w-md">
+                            {link.url}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyDirectLink(link)}
+                          className="min-h-[36px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1"
+                        >
+                          {isCopied ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        <a
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open ${link.buttonLabel}`}
+                          className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                        {isAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingLink(link);
+                                setLinkModalOpen(true);
+                              }}
+                              aria-label={`Edit ${link.buttonLabel}`}
+                              className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirmingDelete) {
+                                  setConfirmDeleteId(null);
+                                  void deleteDirectLink(link.id);
+                                } else {
+                                  setConfirmDeleteId(link.id);
+                                  setTimeout(
+                                    () =>
+                                      setConfirmDeleteId((curr) =>
+                                        curr === link.id ? null : curr
+                                      ),
+                                    3000
+                                  );
+                                }
+                              }}
+                              aria-label={`Delete ${link.buttonLabel}`}
+                              className={`min-h-[36px] px-2.5 rounded-lg flex items-center justify-center text-xs font-semibold transition-colors ${
+                                confirmingDelete
+                                  ? 'bg-[var(--rx-secondary)] text-white'
+                                  : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] border border-white/10'
+                              }`}
+                            >
+                              {confirmingDelete ? 'Confirm' : <Trash2 className="w-3.5 h-3.5" />}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Auto-Search Templates with languageCategory */}
@@ -1179,6 +1813,76 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
               {adminGrantMsg && <p className="text-xs text-emerald-400">{adminGrantMsg}</p>}
             </form>
           )}
+
+          {/* Broken Link Reports Moderation Queue */}
+          <div className="pt-4 border-t border-white/8 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                <Flag className="w-4 h-4 text-amber-400" />
+                <span>Broken Link Reports ({openReportsCount} open)</span>
+              </div>
+            </div>
+
+            {brokenLinkReports.length === 0 ? (
+              <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                No dead or broken link reports have been submitted.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-y-auto">
+                {brokenLinkReports.map((report) => {
+                  const isOpen = report.status === 'Open';
+                  return (
+                    <div
+                      key={report.id}
+                      className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-semibold text-white truncate">
+                            {report.animeTitle}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              isOpen
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-emerald-500/20 text-emerald-300'
+                            }`}
+                          >
+                            {report.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-300 truncate">
+                          {report.buttonLabel} · reported by {report.userName}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-500 truncate">
+                          {report.url}
+                        </div>
+                      </div>
+
+                      {isAdmin && isOpen && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void resolveBrokenLinkReport(report.id)}
+                            className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold"
+                          >
+                            Mark Resolved
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void removeBrokenLinkAndResolve(report)}
+                            className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold"
+                          >
+                            Remove Link
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </section>
       )}
 
@@ -1186,6 +1890,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({onSelectMedia
       <footer className="pt-4 border-t border-white/8 text-center">
         <p className="text-xs font-medium text-slate-400">Created by: Nilesh Parmar</p>
       </footer>
+
+      {isAdmin && (
+        <DirectLinkModal
+          open={linkModalOpen}
+          editingLink={editingLink}
+          onClose={() => {
+            setLinkModalOpen(false);
+            setEditingLink(null);
+          }}
+          onSave={async (input: DirectLinkInput, editingId?: string) => {
+            if (editingId) {
+              await updateDirectLink(editingId, input);
+            } else {
+              await addDirectLink(input);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

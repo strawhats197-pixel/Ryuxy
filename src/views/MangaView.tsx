@@ -3,6 +3,7 @@ import {
   BookmarkCheck,
   BookOpen,
   Check,
+  ExternalLink,
   Minus,
   Plus,
   Puzzle,
@@ -21,6 +22,7 @@ import {
   isMangaMedia,
   searchManga,
 } from '../services/anilist';
+import {openExternalReaderUrl} from '../services/mangaReader';
 import {
   AnimeMedia,
   CountryCode,
@@ -533,10 +535,88 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       }));
   }, [shelfTab, mangaEntries, origin, query]);
 
+  const continueReading = useMemo(
+    () => mangaEntries.find((entry) => entry.status === 'watching') ?? null,
+    [mangaEntries]
+  );
+
   const enabledCount = mangaExtensions.filter((e) => e.enabled).length;
 
   return (
     <div className="space-y-6 pb-8">
+      {/* Continue Reading Quick-Resume Bar */}
+      {continueReading && (
+        <section className="rounded-2xl bg-[var(--rx-surface)]/95 border border-[var(--rx-accent)]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectMedia(entryToAnimeMedia(continueReading))}
+              className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-white/10"
+            >
+              {continueReading.coverImage ? (
+                <img
+                  src={continueReading.coverImage}
+                  alt={continueReading.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center">
+                  <BookOpen className="w-5 h-5 text-[var(--rx-accent)]" />
+                </div>
+              )}
+            </button>
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                Continue Reading
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectMedia(entryToAnimeMedia(continueReading))}
+                className="text-left block w-full"
+              >
+                <h2 className="font-display text-sm sm:text-base font-bold text-white truncate hover:text-[var(--rx-accent-text)]">
+                  {continueReading.title}
+                </h2>
+              </button>
+              <div className="text-xs font-mono text-slate-300 tabular-nums">
+                Ch {continueReading.episodesWatched} / {continueReading.totalEpisodes ?? '?'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void incrementEpisode(continueReading)}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+1 Ch</span>
+            </button>
+            {continueReading.lastUsedSiteUrl ? (
+              <button
+                type="button"
+                onClick={() => void openExternalReaderUrl(continueReading.lastUsedSiteUrl!)}
+                className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                <span>Open {continueReading.lastUsedSiteName || 'Last Site'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelectMedia(entryToAnimeMedia(continueReading))}
+                className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Read</span>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* Header + Extensions Drawer Toggle */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
@@ -548,7 +628,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
               Manga, Manhwa &amp; Manhua
             </h1>
             <p className="text-xs text-slate-400">
-              Track +1 Ch progress, toggle reading lists, and open reader extensions
+              Track +1 Ch progress, toggle reading lists, and read inside app or extensions
             </p>
           </div>
         </div>

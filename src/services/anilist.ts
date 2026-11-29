@@ -5,6 +5,7 @@ import {
   CountryCode,
   FuzzyDate,
   MediaFormat,
+  MediaSeason,
   MediaStatus,
   MediaType,
 } from '../types/anime';
@@ -201,6 +202,57 @@ export async function fetchUpcomingAnime(page = 1, perPage = 16): Promise<AnimeM
     query,
     {page, perPage},
     `upcoming_${page}_${perPage}`
+  );
+  return data.Page.media;
+}
+
+export function getCurrentAndNextSeason(): {
+  current: {season: MediaSeason; year: number; label: string};
+  next: {season: MediaSeason; year: number; label: string};
+} {
+  const now = new Date();
+  const month = now.getMonth() + 1;
+  const year = now.getFullYear();
+
+  const order: MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+  const currentIdx = month <= 3 ? 0 : month <= 6 ? 1 : month <= 9 ? 2 : 3;
+  const currentSeason = order[currentIdx];
+  const nextIdx = (currentIdx + 1) % 4;
+  const nextSeason = order[nextIdx];
+  const nextYear = currentIdx === 3 ? year + 1 : year;
+
+  const fmt = (s: MediaSeason, y: number) => `${s.charAt(0)}${s.slice(1).toLowerCase()} ${y}`;
+  return {
+    current: {season: currentSeason, year, label: fmt(currentSeason, year)},
+    next: {season: nextSeason, year: nextYear, label: fmt(nextSeason, nextYear)},
+  };
+}
+
+export async function fetchSeasonalAnime(
+  season: MediaSeason,
+  seasonYear: number,
+  page = 1,
+  perPage = 24
+): Promise<AnimeMedia[]> {
+  const query = `
+    query ($season: MediaSeason, $seasonYear: Int, $page: Int, $perPage: Int) {
+      Page(page: $page, perPage: $perPage) {
+        media(
+          type: ANIME,
+          season: $season,
+          seasonYear: $seasonYear,
+          sort: POPULARITY_DESC,
+          isAdult: false
+        ) {
+          ${MEDIA_CARD_FRAGMENT}
+        }
+      }
+    }
+  `;
+  const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(
+    query,
+    {season, seasonYear, page, perPage},
+    `seasonal_${season}_${seasonYear}_${page}_${perPage}`
   );
   return data.Page.media;
 }

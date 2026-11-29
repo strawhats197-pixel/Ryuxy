@@ -80,6 +80,7 @@ export const WallpaperFinderPanel: React.FC = () => {
   const [selectedAnimeTitle, setSelectedAnimeTitle] = useState<string>('');
   const [suggestions, setSuggestions] = useState<WallpaperSuggestion[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingStatus, setLoadingStatus] = useState('Generating...');
   const [error, setError] = useState('');
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
@@ -132,6 +133,7 @@ export const WallpaperFinderPanel: React.FC = () => {
   const loadSuggestions = useCallback(
     async (opts?: {focusTitle?: string; format?: FormatFilter}) => {
       setLoading(true);
+      setLoadingStatus('Generating...');
       setError('');
       try {
         const list = await fetchAiWallpapers({
@@ -140,6 +142,7 @@ export const WallpaperFinderPanel: React.FC = () => {
           focusTitle: opts?.focusTitle ?? selectedAnimeTitle,
           formatFilter: opts?.format ?? formatFilter,
           apiKey: preferences.aiApiKey,
+          onStatusChange: (msg) => setLoadingStatus(msg),
         });
         setSuggestions(list);
         setHasLoadedOnce(true);
@@ -336,7 +339,7 @@ export const WallpaperFinderPanel: React.FC = () => {
           ) : (
             <RefreshCw className="w-4 h-4" />
           )}
-          <span>{loading ? 'Generating...' : 'Refresh Ideas'}</span>
+          <span>{loading ? loadingStatus : 'Refresh Ideas'}</span>
         </button>
       </div>
 

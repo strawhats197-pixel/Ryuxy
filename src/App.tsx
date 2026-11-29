@@ -1,4 +1,6 @@
-import React, {useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {App as CapApp} from '@capacitor/app';
+import {Capacitor} from '@capacitor/core';
 import {
   Bookmark,
   BookOpen,
@@ -37,13 +39,87 @@ const PRIMARY_NAV_ITEMS: {
 ];
 
 const AppShell: React.FC = () => {
-  const {user, activeAvatarUrl, requestSignIn, watchlistArray, releaseInfo} = useVault();
+  const {
+    user,
+    currentUserProfile,
+    activeAvatarUrl,
+    requestSignIn,
+    signInPromptOpen,
+    setSignInPromptOpen,
+    watchlistArray,
+  } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
   const [exploreAiPanel, setExploreAiPanel] = useState<'picks' | 'wallpapers' | null>(null);
 
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
+  const [hasUpdate, setHasUpdate] = useState(false);
+  const [exitToastVisible, setExitToastVisible] = useState(false);
+
+  const readerCloseRef = useRef<(() => void) | null>(null);
+  const lastBackPressRef = useRef<number>(0);
+
+  const registerReaderClose = useCallback((fn: (() => void) | null) => {
+    readerCloseRef.current = fn;
+  }, []);
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker
+      .getRegistration()
+      .then((reg) => {
+        if (reg?.waiting) setHasUpdate(true);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  // Native Android hardware/gesture back button navigation
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+    let handle: {remove: () => Promise<void>} | null = null;
+
+    CapApp.addListener('backButton', () => {
+      if (readerCloseRef.current) {
+        readerCloseRef.current();
+        return;
+      }
+      if (detailId !== null) {
+        setDetailId(null);
+        return;
+      }
+      if (signInPromptOpen) {
+        setSignInPromptOpen(false);
+        return;
+      }
+      if (activeTab !== 'anime') {
+        setActiveTab('anime');
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        void CapApp.exitApp();
+      } else {
+        lastBackPressRef.current = now;
+        setExitToastVisible(true);
+        setTimeout(() => setExitToastVisible(false), 2000);
+      }
+    })
+      .then((listener) => {
+        if (active) {
+          handle = listener;
+        } else {
+          void listener.remove();
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      if (handle) void handle.remove();
+    };
+  }, [detailId, signInPromptOpen, activeTab, setSignInPromptOpen]);
 
   const openMedia = (media: AnimeMedia) => {
     setDetailInitial(media);
@@ -76,7 +152,7 @@ const AppShell: React.FC = () => {
   };
 
   const activeNav = PRIMARY_NAV_ITEMS.find((n) => n.key === activeTab);
-  const hasUpdate = Boolean(releaseInfo?.hasUpdate);
+  const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
   return (
     <div className="min-h-screen bg-[var(--rx-bg)] text-slate-100 flex flex-col lg:flex-row">
@@ -141,21 +217,25 @@ const AppShell: React.FC = () => {
               {activeAvatarUrl ? (
                 <img
                   src={activeAvatarUrl}
-                  alt={user?.displayName || 'User'}
+                  alt={displayName}
                   referrerPolicy="no-referrer"
                   className="w-8 h-8 rounded-lg object-cover shrink-0"
                 />
               ) : (
                 <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
-                  {user ? (user.displayName || 'R').charAt(0).toUpperCase() : 'G'}
+                  {user ? displayName.charAt(0).toUpperCase() : 'G'}
                 </div>
               )}
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white truncate">
-                  {user ? user.displayName || 'Profile' : 'Profile & Settings'}
+                  {user ? displayName : 'Profile & Settings'}
                 </div>
                 <div className="text-[11px] text-slate-400 truncate">
-                  {user ? 'Cloud synced' : 'Themes, AI & Backup'}
+                  {user
+                    ? currentUserProfile.username
+                      ? `@${currentUserProfile.username}`
+                      : 'Cloud synced'
+                    : 'Themes, AI & Backup'}
                 </div>
               </div>
             </div>
@@ -180,58 +260,60 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      {/* Mobile Compact App Header */}
-      <header className="lg:hidden sticky top-0 z-30 h-12 pt-safe bg-[var(--rx-bg)]/90 backdrop-blur-md border-b border-white/8 px-4 flex items-center justify-between">
-        <button
-          onClick={() => handleSelectTab('anime')}
-          className="flex items-center gap-2.5 min-h-[44px]"
-        >
-          <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg" />
-          <span className="font-display text-base font-bold text-white tracking-tight">
-            {activeTab === 'anime'
-              ? 'Ryuxy'
-              : activeTab === 'profile'
-              ? 'Profile'
-              : activeNav?.mobileLabel}
-          </span>
-        </button>
+      {/* Mobile Compact App Header with Safe Area Inset */}
+      <header className="lg:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-[var(--rx-bg)]/95 backdrop-blur-md border-b border-white/8">
+        <div className="h-12 px-4 flex items-center justify-between">
+          <button
+            onClick={() => handleSelectTab('anime')}
+            className="flex items-center gap-2.5 min-h-[44px]"
+          >
+            <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg" />
+            <span className="font-display text-base font-bold text-white tracking-tight">
+              {activeTab === 'anime'
+                ? 'Ryuxy'
+                : activeTab === 'profile'
+                ? 'Profile'
+                : activeNav?.mobileLabel}
+            </span>
+          </button>
 
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => handleSelectTab('explore')}
-            aria-label="Search directory"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-300 hover:text-white"
-          >
-            <Search className="w-5 h-5" />
-          </button>
-          <button
-            onClick={() => handleSelectTab('profile')}
-            aria-label="Profile and settings"
-            className={`relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full ${
-              activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-slate-300'
-            }`}
-          >
-            {activeAvatarUrl ? (
-              <img
-                src={activeAvatarUrl}
-                alt={user?.displayName || 'Profile'}
-                referrerPolicy="no-referrer"
-                className={`w-7 h-7 rounded-full object-cover border ${
-                  activeTab === 'profile' ? 'border-[var(--rx-accent)]' : 'border-white/20'
-                }`}
-              />
-            ) : (
-              <UserCircle2 className="w-6 h-6" />
-            )}
-            {hasUpdate && (
-              <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--rx-bg)]" />
-            )}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => handleSelectTab('explore')}
+              aria-label="Search directory"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-300 hover:text-white"
+            >
+              <Search className="w-5 h-5" />
+            </button>
+            <button
+              onClick={() => handleSelectTab('profile')}
+              aria-label="Profile and settings"
+              className={`relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full ${
+                activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-slate-300'
+              }`}
+            >
+              {activeAvatarUrl ? (
+                <img
+                  src={activeAvatarUrl}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className={`w-7 h-7 rounded-full object-cover border ${
+                    activeTab === 'profile' ? 'border-[var(--rx-accent)]' : 'border-white/20'
+                  }`}
+                />
+              ) : (
+                <UserCircle2 className="w-6 h-6" />
+              )}
+              {hasUpdate && (
+                <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--rx-bg)]" />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Workspace */}
-      <main className="flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 lg:pt-7 pb-20 lg:pb-8">
+      <main className="flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 lg:pt-7 pb-24 lg:pb-8">
         {activeTab === 'anime' && (
           <HomeView
             onSelectAnime={openMedia}
@@ -255,13 +337,18 @@ const AppShell: React.FC = () => {
           />
         )}
         {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
-        {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
+        {activeTab === 'profile' && (
+          <ProfileAdminView
+            onSelectMedia={openMedia}
+            onUpdateAvailabilityChange={setHasUpdate}
+          />
+        )}
       </main>
 
-      {/* Mobile Fixed 5-Tab Bottom Navigation Bar (Anime, Manga, Explore, My Lists, Friends) */}
+      {/* Mobile Fixed 5-Tab Bottom Navigation Bar with Safe Area Inset */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--rx-sidebar)]/95 backdrop-blur-md border-t border-white/10 pb-safe"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-[var(--rx-sidebar)]/95 backdrop-blur-md border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5 items-center h-15">
           {PRIMARY_NAV_ITEMS.map((item) => {
@@ -287,12 +374,20 @@ const AppShell: React.FC = () => {
         </div>
       </nav>
 
+      {/* Exit Confirmation Toast for Android Back Button */}
+      {exitToastVisible && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900/95 border border-white/15 text-xs font-medium text-white shadow-xl pointer-events-none whitespace-nowrap">
+          Press back again to exit
+        </div>
+      )}
+
       {/* Modals & Indicators */}
       <AnimeDetailSheet
         animeId={detailId}
         initialMedia={detailInitial}
         onClose={() => setDetailId(null)}
         onNavigateAnime={openMediaById}
+        onRegisterReaderClose={registerReaderClose}
       />
       <SignInModal />
       <OfflineIndicator />

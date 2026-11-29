@@ -1,5 +1,6 @@
 export type MediaType = 'ANIME' | 'MANGA';
 export type CountryCode = 'JP' | 'KR' | 'CN' | 'TW';
+export type MediaSeason = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
 
 export type MediaFormat =
   | 'TV'
@@ -99,7 +100,7 @@ export interface AnimeMedia {
   status: MediaStatus | null;
   startDate: FuzzyDate | null;
   endDate: FuzzyDate | null;
-  season: 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL' | null;
+  season: MediaSeason | null;
   seasonYear: number | null;
   nextAiringEpisode: NextAiringEpisode | null;
   trailer?: {
@@ -130,6 +131,18 @@ export interface JikanEpisode {
   score: number | null;
 }
 
+export interface JikanThemes {
+  openings: string[];
+  endings: string[];
+}
+
+export interface FavoriteSlot {
+  anilistId: number;
+  title: string;
+  coverImage?: string;
+  mediaType?: MediaType;
+}
+
 export interface WatchlistEntry {
   uid: string;
   anilistId: number;
@@ -146,6 +159,9 @@ export interface WatchlistEntry {
   rating?: number | null;
   mustWatch: boolean;
   genres?: string[];
+  customTags?: string[];
+  lastUsedSiteName?: string;
+  lastUsedSiteUrl?: string;
   notes?: string;
   updatedAt?: unknown;
 }
@@ -172,7 +188,11 @@ export interface GroupWatchlistEntry {
 export interface FriendProfile {
   uid: string;
   displayName: string;
+  username?: string;
   photoURL?: string;
+  mood?: string;
+  favoriteCharacter?: string;
+  topFavorites?: FavoriteSlot[];
   episodesWatched: number;
   moviesWatched: number;
   completedCount: number;
@@ -211,6 +231,49 @@ export interface AnimeRequest {
   updatedAt?: unknown;
 }
 
+export interface WatchPollOption {
+  id: string;
+  anilistId: number;
+  title: string;
+  coverImage?: string;
+  mediaType?: MediaType;
+}
+
+export interface WatchPoll {
+  id: string;
+  uid: string;
+  userName: string;
+  question: string;
+  options: WatchPollOption[];
+  visibility: 'friends';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PollVote {
+  uid: string;
+  pollId: string;
+  optionId: string;
+  userName: string;
+  updatedAt?: unknown;
+}
+
+export interface BrokenLinkReport {
+  id: string;
+  uid: string;
+  userName: string;
+  linkId: string;
+  anilistId: number;
+  animeTitle: string;
+  buttonLabel: string;
+  url: string;
+  reason?: string;
+  status: 'Open' | 'Resolved';
+  visibility: 'friends';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SearchSiteTemplate {
   id: string;
   name: string;
@@ -227,23 +290,41 @@ export interface MangaExtension {
 }
 
 export interface PublicAppSettings {
-  sheetCsvUrl: string;
+  sheetCsvUrl?: string;
   searchTemplates: SearchSiteTemplate[];
   mangaExtensions?: MangaExtension[];
   updatedBy: string;
   updatedAt?: unknown;
 }
 
-export interface SheetDirectLink {
+export interface DirectLink {
   id: string;
-  anilistId: number | null;
+  anilistId: number;
   animeTitle: string;
+  coverImage?: string;
   buttonLabel: string;
   platformType: 'telegram' | 'website';
+  languageCategory: LanguageCategory;
   url: string;
   qualityTag: string;
-  languageCategory: LanguageCategory;
   notes: string;
+  visibility?: 'friends';
+  createdBy?: string;
+  updatedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DirectLinkInput {
+  anilistId: number;
+  animeTitle: string;
+  coverImage?: string;
+  buttonLabel: string;
+  platformType: 'telegram' | 'website';
+  languageCategory: LanguageCategory;
+  url: string;
+  qualityTag?: string;
+  notes?: string;
 }
 
 export interface UserPreferences {
@@ -291,4 +372,48 @@ export interface GitHubReleaseInfo {
   publishedAt: string;
   body: string;
   hasUpdate: boolean;
+}
+
+export interface MangaChapter {
+  id: string;
+  chapterNumber: string;
+  numericChapter: number | null;
+  label: string;
+  url: string;
+  pagesCount?: number;
+  scanlationGroup?: string;
+  publishedAt?: string;
+  source: 'mangadex' | 'extension';
+}
+
+export interface MangaPage {
+  index: number;
+  imageUrl: string;
+  rawUrl?: string;
+}
+
+export type MangaReadingMode = 'longstrip' | 'vertical_paged' | 'rtl' | 'ltr';
+export type MangaFitMode = 'fit_width' | 'fit_height' | 'original';
+export type MangaReaderBg = '#000000' | '#121216' | '#F4ECD8' | '#FFFFFF';
+
+export interface MangaReaderSettings {
+  readingMode: MangaReadingMode;
+  fitMode: MangaFitMode;
+  backgroundColor: MangaReaderBg;
+  pageGap: number;
+  showPageIndicator: boolean;
+  keepScreenAwake: boolean;
+  autoTrackProgress: boolean;
+}
+
+export interface WidgetAnimeData {
+  anilistId: number;
+  title: string;
+  coverImage: string;
+  episodesWatched: number;
+  totalEpisodes: number | null;
+  progressLabel: string;
+  nextEpisodeAlert: string;
+  seasonStatus: string;
+  updatedAt: number;
 }

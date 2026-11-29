@@ -1,9 +1,22 @@
-import React, {useEffect, useState} from 'react';
-import {Image as ImageIcon, RotateCcw, Search, SlidersHorizontal, Sparkles, X} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {
+  Calendar,
+  Image as ImageIcon,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard} from '../components/AnimeCard';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
-import {ANILIST_GENRES, searchAnime} from '../services/anilist';
+import {
+  ANILIST_GENRES,
+  fetchSeasonalAnime,
+  getCurrentAndNextSeason,
+  searchAnime,
+} from '../services/anilist';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
 
 interface ExploreViewProps {
@@ -53,6 +66,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [page, setPage] = useState(1);
   const [showAi, setShowAi] = useState(initialPanel === 'picks');
   const [showWallpapers, setShowWallpapers] = useState(initialPanel === 'wallpapers');
+  const [showSeasonal, setShowSeasonal] = useState(false);
+  const [seasonMode, setSeasonMode] = useState<'current' | 'next'>('current');
+
+  const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
 
   const [results, setResults] = useState<AnimeMedia[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,9 +84,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     if (initialPanel === 'picks') {
       setShowAi(true);
       setShowWallpapers(false);
+      setShowSeasonal(false);
     } else if (initialPanel === 'wallpapers') {
       setShowWallpapers(true);
       setShowAi(false);
+      setShowSeasonal(false);
     }
   }, [initialPanel]);
 
@@ -83,7 +102,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     setPage(1);
-  }, [genre, format, status, sort]);
+  }, [genre, format, status, sort, showSeasonal, seasonMode]);
 
   useEffect(() => {
     let active = true;
@@ -94,15 +113,24 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     }
     setError('');
 
-    searchAnime({
-      search: debouncedQuery,
-      genre,
-      format,
-      status,
-      sort,
-      page,
-      perPage: 24,
-    })
+    const loader = showSeasonal
+      ? fetchSeasonalAnime(
+          seasonMode === 'current' ? seasonInfo.current.season : seasonInfo.next.season,
+          seasonMode === 'current' ? seasonInfo.current.year : seasonInfo.next.year,
+          page,
+          24
+        )
+      : searchAnime({
+          search: debouncedQuery,
+          genre,
+          format,
+          status,
+          sort,
+          page,
+          perPage: 24,
+        });
+
+    loader
       .then((items) => {
         if (!active) return;
         if (page === 1) {
@@ -128,7 +156,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return () => {
       active = false;
     };
-  }, [debouncedQuery, genre, format, status, sort, page]);
+  }, [debouncedQuery, genre, format, status, sort, page, showSeasonal, seasonMode, seasonInfo]);
 
   const clearFilters = () => {
     setQuery('');
@@ -137,41 +165,65 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setFormat('');
     setStatus('');
     setSort('TRENDING_DESC');
+    setShowSeasonal(false);
     setPage(1);
   };
 
   return (
-    <div className="space-y-6 pb-8">
-      {/* Search + Sort + AI Recommender Toggle */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search anime, movies, studios..."
-            className="w-full min-h-[48px] rounded-2xl bg-[var(--rx-surface)] border border-white/10 pl-10 pr-10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white"
+    <div className="space-y-5 pt-1 pb-8">
+      {/* Search + Quick Mode Buttons */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (showSeasonal) setShowSeasonal(false);
+              }}
+              placeholder="Search anime, movies, studios..."
+              className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-white/10 pl-10 pr-10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+            />
+            {query && (
+              <button
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-white/10 px-3.5 min-h-[46px] shrink-0">
+            <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+              disabled={showSeasonal}
+              aria-label="Sort anime"
+              className="bg-transparent text-sm text-white focus:outline-none disabled:opacity-50"
             >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        {/* Clean Wrapping Sub-Tab Bar with Adequate Vertical Spacing */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setShowWallpapers((v) => !v);
               setShowAi(false);
             }}
-            className={`min-h-[48px] px-3.5 rounded-2xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               showWallpapers
                 ? 'bg-[var(--rx-secondary)] border-[var(--rx-secondary)] text-white'
                 : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-secondary)]/60 text-white'
@@ -187,7 +239,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               setShowAi((v) => !v);
               setShowWallpapers(false);
             }}
-            className={`min-h-[48px] px-3.5 rounded-2xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               showAi
                 ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
                 : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
@@ -197,25 +249,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <span>AI Picks</span>
           </button>
 
-          <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-white/10 px-3.5 min-h-[48px]">
-            <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as typeof sort)}
-              aria-label="Sort anime"
-              className="bg-transparent text-sm text-white focus:outline-none"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)]">
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {(query || genre || format || status) && (
+          <button
+            type="button"
+            onClick={() => {
+              setShowSeasonal((v) => !v);
+              setShowAi(false);
+              setShowWallpapers(false);
+            }}
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              showSeasonal
+                ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
+            }`}
+          >
+            <Calendar className="w-4 h-4 text-[var(--rx-secondary)]" />
+            <span>Seasonal Chart</span>
+          </button>
+
+          {(query || genre || format || status || showSeasonal) && (
             <button
               onClick={clearFilters}
-              className="min-h-[48px] px-3.5 rounded-2xl bg-[var(--rx-surface)] border border-white/10 hover:border-white/25 text-xs font-medium text-slate-300 flex items-center gap-1.5"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] border border-white/10 hover:border-white/25 text-xs font-medium text-slate-300 flex items-center gap-1.5 whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
@@ -226,6 +280,41 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
       {showWallpapers && <WallpaperFinderPanel />}
       {showAi && <AIRecommenderPanel onSelectMedia={onSelectAnime} />}
+
+      {showSeasonal && (
+        <div className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+            <span className="font-display text-sm font-semibold text-white">
+              Seasonal Anime Chart
+            </span>
+          </div>
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10">
+            <button
+              type="button"
+              onClick={() => setSeasonMode('current')}
+              className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                seasonMode === 'current'
+                  ? 'bg-[var(--rx-accent)] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              This Season · {seasonInfo.current.label}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSeasonMode('next')}
+              className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                seasonMode === 'next'
+                  ? 'bg-[var(--rx-secondary)] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Next Season · {seasonInfo.next.label}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Format & Status Filter Controls */}
       <div className="space-y-3">

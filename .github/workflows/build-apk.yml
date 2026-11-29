@@ -36,7 +36,7 @@ jobs:
 
       - name: Build web assets for Capacitor
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ryuxy.onrender.com' }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project
@@ -49,20 +49,32 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Configure Google Services & explicit debug signing
+      - name: Configure Google Services Gradle plugin
         run: |
-          if ! grep -q "com.google.gms.google-services" android/build.gradle; then
-            sed -i 's/dependencies {/dependencies {\n        classpath "com.google.gms:google-services:4.4.2"/' android/build.gradle
+          if [ -f "google-services.json" ]; then
+            cp google-services.json android/app/google-services.json
+            if ! grep -q "com.google.gms:google-services" android/build.gradle; then
+              sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
+            fi
+            if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
+              echo "" >> android/app/build.gradle
+              echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+            fi
           fi
-          if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
-            echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
-          fi
-          if [ -f "debug.keystore" ]; then
-            cp debug.keystore android/app/debug.keystore
-            cat << 'EOF' >> android/app/build.gradle
 
-          android {
-              signingConfigs {
+      - name: Configure debug.keystore & signingConfigs
+        run: |
+          mkdir -p ~/.android release-apk android/app
+          if [ -f "debug.keystore" ]; then
+            cp debug.keystore ~/.android/debug.keystore
+            cp debug.keystore android/app/debug.keystore
+            cp debug.keystore release-apk/debug.keystore
+            python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          txt = p.read_text()
+          if "signingConfigs" not in txt:
+              block = """    signingConfigs {
                   debug {
                       storeFile file('debug.keystore')
                       storePassword 'android'
@@ -70,13 +82,44 @@ jobs:
                       keyPassword 'android'
                   }
               }
-              buildTypes {
-                  debug {
-                      signingConfig signingConfigs.debug
-                  }
-              }
-          }
-          EOF
+          """
+              txt = txt.replace("    buildTypes {", block + "\n    buildTypes {", 1)
+              txt = txt.replace("buildTypes {\n        release {", "buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }\n        release {", 1)
+              p.write_text(txt)
+          PY
+          else
+            keytool -genkey -v -keystore release-apk/debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            cp release-apk/debug.keystore ~/.android/debug.keystore
+            cp release-apk/debug.keystore android/app/debug.keystore
+          fi
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+
+      - name: Install Ryuxy Android Home Screen Widget
+        run: |
+          if [ -d "android-widget-src" ]; then
+            mkdir -p android/app/src/main
+            cp -r android-widget-src/* android/app/src/main/
+            python3 - <<'PY'
+          from pathlib import Path
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              xml = manifest_path.read_text()
+              if "RyuxyWidgetProvider" not in xml:
+                  receiver = """        <receiver
+                      android:name="com.ryuxy.app.RyuxyWidgetProvider"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                          <action android:name="com.ryuxy.app.ACTION_REFRESH_WIDGET" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/ryuxy_widget_info" />
+                  </receiver>
+          """
+                  xml = xml.replace("</application>", receiver + "    </application>", 1)
+                  manifest_path.write_text(xml)
+          PY
           fi
 
       - name: Apply Ryuxy Android launcher icons
@@ -97,18 +140,23 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Verify APK SHA-1 matches Firebase
+      - name: Verify APK SHA-1 & Prepare artifact
         run: |
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" || true
-
-      - name: Prepare APK artifact
-        run: |
           mkdir -p release-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/Ryuxy-debug.apk
 
-      - name: Upload Ryuxy APK artifact
+      - name: Upload Ryuxy APK & keystore artifact
         uses: actions/upload-artifact@v4
         with:
           name: Ryuxy-APK
-          path: release-apk/Ryuxy-debug.apk
+          path: |
+            release-apk/Ryuxy-debug.apk
+            release-apk/debug.keystore
           retention-days: 30
+
+      - name: Attach APK to GitHub Release (on version tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-apk/Ryuxy-debug.apk

@@ -1,14 +1,15 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bell,
   BellRing,
-  ChevronLeft,
-  ChevronRight,
+  Check,
   Clock,
+  Copy,
   ExternalLink,
   Flame,
   Image as ImageIcon,
   Play,
+  Plus,
   Send,
   Sparkles,
 } from 'lucide-react';
@@ -22,8 +23,10 @@ import {
   formatAniListDate,
   formatCountdown,
   getPreferredTitle,
+  isMangaMedia,
   stripHtml,
 } from '../services/anilist';
+import {openExternalReaderUrl} from '../services/mangaReader';
 import {AiringScheduleItem, AnimeMedia} from '../types/anime';
 
 interface HomeViewProps {
@@ -41,7 +44,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenExploreUpcoming,
   onOpenWallpapers,
 }) => {
-  const {watchlist, upsertWatchlist, sheetLinks, sheetSource, preferences} = useVault();
+  const {user, watchlist, watchlistArray, upsertWatchlist, incrementEpisode, directLinks, preferences} =
+    useVault();
 
   const [trending, setTrending] = useState<AnimeMedia[]>([]);
   const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>([]);
@@ -49,6 +53,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+  const touchStartX = useRef<number | null>(null);
+  const touchDeltaX = useRef<number>(0);
+
+  const continueWatching = useMemo(
+    () =>
+      watchlistArray.find(
+        (entry) =>
+          entry.status === 'watching' &&
+          !isMangaMedia({type: entry.mediaType, format: entry.format})
+      ) ?? null,
+    [watchlistArray]
+  );
 
   useEffect(() => {
     let active = true;
@@ -96,12 +113,118 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return () => clearInterval(timer);
   }, [heroSlides.length]);
 
-  const telegramLinks = sheetLinks.filter((l) => l.platformType === 'telegram').slice(0, 8);
+  const telegramLinks = directLinks.filter((l) => l.platformType === 'telegram').slice(0, 8);
+
+  const handleCopyTelegramLink = async (id: string, url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLinkId(id);
+      setTimeout(() => setCopiedLinkId((curr) => (curr === id ? null : curr)), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleHeroTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+    touchDeltaX.current = 0;
+  };
+
+  const handleHeroTouchMove = (e: React.TouchEvent) => {
+    if (touchStartX.current === null || !e.touches[0]) return;
+    touchDeltaX.current = e.touches[0].clientX - touchStartX.current;
+  };
+
+  const handleHeroTouchEnd = () => {
+    if (heroSlides.length > 1 && Math.abs(touchDeltaX.current) > 45) {
+      if (touchDeltaX.current < 0) {
+        setHeroIdx((i) => (i + 1) % heroSlides.length);
+      } else {
+        setHeroIdx((i) => (i - 1 + heroSlides.length) % heroSlides.length);
+      }
+    }
+    touchStartX.current = null;
+    touchDeltaX.current = 0;
+  };
 
   return (
-    <div className="space-y-10 pb-8">
-      {/* Hero Banner Carousel */}
-      <section className="relative rounded-3xl overflow-hidden bg-[var(--rx-surface)] border border-white/10 min-h-[290px] sm:min-h-[360px] flex items-end">
+    <div className="space-y-8 pb-8">
+      {/* Continue Watching Quick-Resume Bar */}
+      {continueWatching && (
+        <section className="rounded-2xl bg-[var(--rx-surface)]/95 border border-[var(--rx-accent)]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => onSelectAnimeId(continueWatching.anilistId)}
+              className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-white/10"
+            >
+              {continueWatching.coverImage ? (
+                <img
+                  src={continueWatching.coverImage}
+                  alt={continueWatching.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : null}
+            </button>
+            <div className="min-w-0 space-y-0.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                Continue Watching
+              </div>
+              <button
+                type="button"
+                onClick={() => onSelectAnimeId(continueWatching.anilistId)}
+                className="text-left block w-full"
+              >
+                <h2 className="font-display text-sm sm:text-base font-bold text-white truncate hover:text-[var(--rx-accent-text)]">
+                  {continueWatching.title}
+                </h2>
+              </button>
+              <div className="text-xs font-mono text-slate-300 tabular-nums">
+                Ep {continueWatching.episodesWatched} / {continueWatching.totalEpisodes ?? '?'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void incrementEpisode(continueWatching)}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>+1 Ep</span>
+            </button>
+            {continueWatching.lastUsedSiteUrl ? (
+              <button
+                type="button"
+                onClick={() => void openExternalReaderUrl(continueWatching.lastUsedSiteUrl!)}
+                className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                <span>Open {continueWatching.lastUsedSiteName || 'Last Site'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onSelectAnimeId(continueWatching.anilistId)}
+                className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Resume</span>
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* Hero Banner Carousel (Touch Swipe + Bottom Dots, No Overlapping Arrows) */}
+      <section
+        onTouchStart={handleHeroTouchStart}
+        onTouchMove={handleHeroTouchMove}
+        onTouchEnd={handleHeroTouchEnd}
+        className="relative rounded-3xl overflow-hidden bg-[var(--rx-surface)] border border-white/10 min-h-[290px] sm:min-h-[360px] flex items-end select-none"
+      >
         {loading && !currentHero ? (
           <div className="w-full h-[300px] sm:h-[360px] bg-white/5 animate-pulse" />
         ) : currentHero ? (
@@ -128,7 +251,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-[var(--rx-bg)] via-[var(--rx-bg)]/70 to-[var(--rx-bg)]/20" />
             <div className="absolute inset-0 bg-gradient-to-r from-[var(--rx-bg)]/90 via-[var(--rx-bg)]/45 to-transparent" />
 
-            <div className="relative z-10 w-full p-5 sm:p-8 flex flex-col gap-3 max-w-2xl">
+            <div className="relative z-10 w-full px-4 sm:px-8 pt-5 pb-11 sm:pb-12 flex flex-col gap-3 max-w-2xl">
               <div className="flex items-center gap-2 text-xs font-medium text-[var(--rx-secondary-text)]">
                 <Flame className="w-4 h-4" />
                 <span>Trending Spotlight #{heroIdx + 1}</span>
@@ -164,24 +287,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {stripHtml(currentHero.description)}
               </p>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   onClick={() => onSelectAnime(currentHero)}
-                  className="min-h-[44px] px-5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white font-semibold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-4 sm:px-5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <Play className="w-4 h-4 fill-current" />
+                  <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>Watch &amp; Track</span>
                 </button>
                 <button
                   onClick={() =>
                     void upsertWatchlist(currentHero, {status: 'watch_later'})
                   }
-                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 backdrop-blur-md text-white font-medium text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-white/10 hover:bg-white/15 backdrop-blur-md text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   {watchlist[currentHero.id]?.status === 'watch_later' ? (
-                    <BellRing className="w-4 h-4 text-[var(--rx-secondary)]" />
+                    <BellRing className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
                   ) : (
-                    <Bell className="w-4 h-4" />
+                    <Bell className="w-4 h-4 shrink-0" />
                   )}
                   <span>
                     {watchlist[currentHero.id]?.status === 'watch_later'
@@ -193,23 +316,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             {heroSlides.length > 1 && (
-              <div className="absolute bottom-5 right-5 z-10 flex items-center gap-1.5">
-                <button
-                  onClick={() =>
-                    setHeroIdx((i) => (i - 1 + heroSlides.length) % heroSlides.length)
-                  }
-                  aria-label="Previous spotlight"
-                  className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--rx-bg)]/70 hover:bg-[var(--rx-bg)] border border-white/15 flex items-center justify-center text-white"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  onClick={() => setHeroIdx((i) => (i + 1) % heroSlides.length)}
-                  aria-label="Next spotlight"
-                  className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--rx-bg)]/70 hover:bg-[var(--rx-bg)] border border-white/15 flex items-center justify-center text-white"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+              <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5">
+                {heroSlides.map((slide, idx) => (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    onClick={() => setHeroIdx(idx)}
+                    aria-label={`Spotlight slide ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === heroIdx
+                        ? 'w-6 bg-[var(--rx-accent-bright)]'
+                        : 'w-2 bg-white/30 hover:bg-white/50'
+                    }`}
+                  />
+                ))}
               </div>
             )}
           </>
@@ -326,48 +446,71 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </h2>
           </div>
           <span className="text-xs text-slate-400">
-            {sheetSource === 'live' ? 'Live Google Sheet' : 'Ryuxy Curated'}
+            {user ? 'Live Firestore Sync' : 'Sign in to sync'}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {telegramLinks.map((link) => (
-            <div
-              key={link.id}
-              className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
-            >
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-sky-400 truncate">
-                  {link.qualityTag || 'Telegram Drop'}
-                </div>
-                <h3 className="font-display text-sm font-semibold text-white truncate">
-                  {link.animeTitle}
-                </h3>
-                <p className="text-xs text-slate-400 line-clamp-1">{link.buttonLabel}</p>
-              </div>
-              <div className="flex items-center gap-2 pt-1">
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+        {telegramLinks.length === 0 ? (
+          <div className="rounded-2xl bg-[var(--rx-surface)]/75 border border-white/8 p-5 text-xs text-slate-400">
+            {user
+              ? 'No Telegram drops have been added yet. Open any anime and tap "+ Add Link" (Owner) or add links in Profile → Admin Sources.'
+              : 'Sign in with Google to view your friend group’s shared Telegram anime drops.'}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {telegramLinks.map((link) => {
+              const isCopied = copiedLinkId === link.id;
+              return (
+                <div
+                  key={link.id}
+                  className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Open Telegram</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-                {link.anilistId && (
-                  <button
-                    onClick={() => onSelectAnimeId(link.anilistId!)}
-                    className="min-h-[40px] px-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-200 transition-colors"
-                  >
-                    Details
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-sky-400 truncate">
+                      {link.qualityTag || 'Telegram Drop'}
+                    </div>
+                    <h3 className="font-display text-sm font-semibold text-white truncate">
+                      {link.animeTitle}
+                    </h3>
+                    <p className="text-xs text-slate-400 line-clamp-1">{link.buttonLabel}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <a
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Open</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyTelegramLink(link.id, link.url)}
+                      aria-label={`Copy link for ${link.animeTitle}`}
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center transition-colors"
+                    >
+                      {isCopied ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                    {link.anilistId > 0 && (
+                      <button
+                        onClick={() => onSelectAnimeId(link.anilistId)}
+                        className="min-h-[40px] px-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-200 transition-colors"
+                      >
+                        Details
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Trending Now */}

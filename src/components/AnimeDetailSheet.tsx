@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -13,19 +13,26 @@ import {
   Eye,
   EyeOff,
   Film,
+  Flag,
   Flame,
   Globe,
   Headphones,
   Layers,
+  Loader2,
   MessageSquarePlus,
+  Music2,
+  Pencil,
   Play,
   Plus,
   Send,
   Star,
+  Tag,
   Trash2,
   Tv,
   X,
 } from 'lucide-react';
+import {DirectLinkModal} from './DirectLinkModal';
+import {MangaReaderOverlay} from './MangaReaderOverlay';
 import {useVault} from '../context/VaultContext';
 import {
   fetchMediaDetail,
@@ -36,7 +43,8 @@ import {
   isMangaMedia,
   stripHtml,
 } from '../services/anilist';
-import {fetchAnimeEpisodes} from '../services/jikan';
+import {fetchAnimeEpisodes, fetchAnimeThemes} from '../services/jikan';
+import {fetchMangaChapters, openExternalReaderUrl} from '../services/mangaReader';
 import {
   LANGUAGE_CATEGORY_LABEL,
   LANGUAGE_CATEGORY_ORDER,
@@ -46,10 +54,13 @@ import {
 } from '../services/sheets';
 import {
   AnimeMedia,
+  DirectLink,
+  DirectLinkInput,
   JikanEpisode,
+  JikanThemes,
   LanguageCategory,
+  MangaChapter,
   SearchSiteTemplate,
-  SheetDirectLink,
   WatchStatus,
 } from '../types/anime';
 
@@ -58,6 +69,7 @@ interface AnimeDetailSheetProps {
   initialMedia?: AnimeMedia | null;
   onClose: () => void;
   onNavigateAnime: (id: number) => void;
+  onRegisterReaderClose?: (fn: (() => void) | null) => void;
 }
 
 const FALLBACK_BANNER = '/src/assets/images/anivault_hero_backdrop_1795958439511.jpg';
@@ -97,22 +109,32 @@ const MANGA_STATUS_OPTIONS: {value: WatchStatus; label: string}[] = [
   {value: 'dropped', label: 'Dropped'},
 ];
 
+const QUICK_PERSONAL_TAGS = ['Peak Fiction', 'Rewatch', 'Hindi Dub Gems', 'Waiting for S2'];
+
 export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   animeId,
   initialMedia,
   onClose,
   onNavigateAnime,
+  onRegisterReaderClose,
 }) => {
   const {
+    isAdmin,
     watchlist,
     searchTemplates,
-    sheetLinks,
+    directLinks: allDirectLinks,
     mangaExtensions,
     preferences,
     upsertWatchlist,
     toggleEpisodeNumber,
+    recordLastUsedSite,
+    updateWatchlistTags,
     removeFromWatchlist,
     submitAnimeRequest,
+    reportBrokenLink,
+    addDirectLink,
+    updateDirectLink,
+    deleteDirectLink,
   } = useVault();
 
   const [detail, setDetail] = useState<AnimeMedia | null>(initialMedia ?? null);
@@ -127,17 +149,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [loadingEps, setLoadingEps] = useState(false);
   const [epError, setEpError] = useState('');
 
+  const [themes, setThemes] = useState<JikanThemes>({openings: [], endings: []});
+  const [loadingThemes, setLoadingThemes] = useState(false);
+
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [reportedLinks, setReportedLinks] = useState<Record<string, boolean>>({});
 
   const [ratingInput, setRatingInput] = useState<number | null>(null);
   const [mustWatchInput, setMustWatchInput] = useState(false);
   const [noteInput, setNoteInput] = useState('');
   const [savingReview, setSavingReview] = useState(false);
   const [savedBanner, setSavedBanner] = useState('');
+  const [newTagInput, setNewTagInput] = useState('');
 
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestNote, setRequestNote] = useState('Need 1080p Dual / Hindi Dub Telegram link');
   const [requestSent, setRequestSent] = useState(false);
+
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [editingLink, setEditingLink] = useState<DirectLink | null>(null);
+  const [confirmDeleteLinkId, setConfirmDeleteLinkId] = useState<string | null>(null);
+
+  // Built-in Manga Reader state
+  const [selectedSourceId, setSelectedSourceId] = useState<string>('mangadex_builtin');
+  const [chapters, setChapters] = useState<MangaChapter[]>([]);
+  const [chaptersFallbackUrl, setChaptersFallbackUrl] = useState('');
+  const [loadingChapters, setLoadingChapters] = useState(false);
+  const [activeReaderIdx, setActiveReaderIdx] = useState<number | null>(null);
 
   useEffect(() => {
     if (!animeId) return;
@@ -145,12 +183,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setEpisodes([]);
     setEpPage(1);
     setEpError('');
+    setThemes({openings: [], endings: []});
     setShowTrailer(false);
     setExpandSynopsis(false);
     setRevealSpoiler(false);
     setRequestOpen(false);
     setRequestSent(false);
     setSavedBanner('');
+    setNewTagInput('');
+    setChapters([]);
+    setChaptersFallbackUrl('');
+    setActiveReaderIdx(null);
 
     let active = true;
     setLoadingDetail(true);
@@ -170,6 +213,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [animeId, initialMedia]);
 
+  // Register reader overlay close handler for Android hardware back button
+  useEffect(() => {
+    if (!onRegisterReaderClose) return;
+    if (activeReaderIdx !== null) {
+      onRegisterReaderClose(() => setActiveReaderIdx(null));
+    } else {
+      onRegisterReaderClose(null);
+    }
+    return () => {
+      onRegisterReaderClose(null);
+    };
+  }, [activeReaderIdx, onRegisterReaderClose]);
+
   const entry = animeId ? watchlist[animeId] : undefined;
   useEffect(() => {
     setRatingInput(entry?.rating ?? null);
@@ -181,26 +237,38 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   useEffect(() => {
     const malId = detail?.idMal;
-    if (!malId || isManga || detail?.format === 'MOVIE') return;
+    if (!malId || isManga) return;
 
     let active = true;
-    setLoadingEps(true);
-    setEpError('');
-    fetchAnimeEpisodes(malId, epPage)
+    setLoadingThemes(true);
+    fetchAnimeThemes(malId)
       .then((res) => {
-        if (active) {
-          setEpisodes(res.episodes);
-          setEpTotalPages(res.lastVisiblePage);
-        }
+        if (active) setThemes(res);
       })
-      .catch((err) => {
-        if (active) {
-          setEpError(err instanceof Error ? err.message : 'Could not load episodes from Jikan.');
-        }
-      })
+      .catch(() => undefined)
       .finally(() => {
-        if (active) setLoadingEps(false);
+        if (active) setLoadingThemes(false);
       });
+
+    if (detail?.format !== 'MOVIE') {
+      setLoadingEps(true);
+      setEpError('');
+      fetchAnimeEpisodes(malId, epPage)
+        .then((res) => {
+          if (active) {
+            setEpisodes(res.episodes);
+            setEpTotalPages(res.lastVisiblePage);
+          }
+        })
+        .catch((err) => {
+          if (active) {
+            setEpError(err instanceof Error ? err.message : 'Could not load episodes from Jikan.');
+          }
+        })
+        .finally(() => {
+          if (active) setLoadingEps(false);
+        });
+    }
 
     return () => {
       active = false;
@@ -209,14 +277,48 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const title = useMemo(() => getPreferredTitle(detail?.title), [detail?.title]);
 
+  const enabledMangaExtensions = useMemo(
+    () => mangaExtensions.filter((e) => e.enabled),
+    [mangaExtensions]
+  );
+
+  // Fetch built-in manga chapters when detail is manga
+  useEffect(() => {
+    if (!detail || !isManga || !title || title === 'Loading...') return;
+    let active = true;
+    setLoadingChapters(true);
+    const chosenExt =
+      selectedSourceId === 'mangadex_builtin'
+        ? null
+        : enabledMangaExtensions.find((e) => e.id === selectedSourceId) ?? null;
+
+    fetchMangaChapters(title, chosenExt)
+      .then((res) => {
+        if (!active) return;
+        setChapters(res.chapters);
+        setChaptersFallbackUrl(res.fallbackExternalUrl);
+      })
+      .catch(() => {
+        if (!active) return;
+        setChapters([]);
+      })
+      .finally(() => {
+        if (active) setLoadingChapters(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [detail, isManga, title, selectedSourceId, enabledMangaExtensions]);
+
   const directLinks = useMemo(() => {
     if (!detail || isManga) return [];
-    return matchLinksForAnime(sheetLinks, detail.id, [
+    return matchLinksForAnime(allDirectLinks, detail.id, [
       detail.title.english,
       detail.title.romaji,
       detail.title.native,
     ]);
-  }, [sheetLinks, detail, isManga]);
+  }, [allDirectLinks, detail, isManga]);
 
   const orderedLanguageGroups = useMemo(() => {
     const orderedCats = [
@@ -228,7 +330,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       category: LanguageCategory;
       label: string;
       isPreferred: boolean;
-      direct: SheetDirectLink[];
+      direct: DirectLink[];
       sites: SearchSiteTemplate[];
     }[] = [];
 
@@ -253,9 +355,23 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return grouped;
   }, [directLinks, searchTemplates, preferences.defaultAudio]);
 
-  const enabledMangaExtensions = useMemo(
-    () => mangaExtensions.filter((e) => e.enabled),
-    [mangaExtensions]
+  const handleAutoTrackChapter = useCallback(
+    async (chNum: number) => {
+      if (!detail || !Number.isFinite(chNum) || chNum <= 0) return;
+      const rounded = Math.max(1, Math.round(chNum));
+      const currWatched = entry?.episodesWatched ?? 0;
+      const nextSet = new Set(entry?.watchedEpisodeNumbers ?? []);
+      nextSet.add(rounded);
+      const nextCount = Math.max(currWatched, rounded);
+      const nextStatus: WatchStatus =
+        detail.chapters && nextCount >= detail.chapters ? 'completed' : entry?.status ?? 'watching';
+      await upsertWatchlist(detail, {
+        episodesWatched: nextCount,
+        watchedEpisodeNumbers: Array.from(nextSet).sort((a, b) => a - b),
+        status: nextStatus,
+      });
+    },
+    [detail, entry, upsertWatchlist]
   );
 
   const connectedRelations = useMemo(() => {
@@ -334,6 +450,28 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       setRequestSent(true);
       setTimeout(() => setRequestOpen(false), 1400);
     }
+  };
+
+  const handleAddTag = async (rawTag: string) => {
+    if (!detail) return;
+    const cleaned = rawTag.trim().slice(0, 32);
+    if (!cleaned) return;
+    const existing = entry?.customTags ?? [];
+    if (!existing.includes(cleaned)) {
+      await updateWatchlistTags(detail, [...existing, cleaned]);
+    }
+    setNewTagInput('');
+  };
+
+  const handleRemoveTag = async (tagToRemove: string) => {
+    if (!detail) return;
+    const next = (entry?.customTags ?? []).filter((t) => t !== tagToRemove);
+    await updateWatchlistTags(detail, next);
+  };
+
+  const handleReportDeadLink = async (link: DirectLink) => {
+    setReportedLinks((prev) => ({...prev, [link.id]: true}));
+    await reportBrokenLink(link, 'Broken or dead link reported by user');
   };
 
   const bannerSrc = preferences.dataSaver ? '' : detail?.bannerImage || FALLBACK_BANNER;
@@ -688,23 +826,186 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <span>{savedBanner}</span>
                   </p>
                 )}
+
+                {/* Custom Personal Tags */}
+                <div className="pt-2 border-t border-white/8 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                    <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                    <span>Personal Mini-List Tags</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(entry?.customTags ?? []).map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/12 text-xs text-white"
+                      >
+                        <span>{tag}</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveTag(tag)}
+                          aria-label={`Remove tag ${tag}`}
+                          className="text-slate-400 hover:text-rose-400"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleAddTag(newTagInput);
+                      }}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={newTagInput}
+                        onChange={(e) => setNewTagInput(e.target.value)}
+                        placeholder="+ Add tag..."
+                        maxLength={32}
+                        className="w-32 min-h-[32px] rounded-lg bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                      />
+                      {newTagInput.trim() && (
+                        <button
+                          type="submit"
+                          className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
+                        >
+                          Add
+                        </button>
+                      )}
+                    </form>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
+                      (sug) => (
+                        <button
+                          key={sug}
+                          type="button"
+                          onClick={() => void handleAddTag(sug)}
+                          className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 text-[11px] text-slate-300"
+                        >
+                          + {sug}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
               </div>
             </section>
           )}
 
-          {/* Watch (Anime grouped by Audio Language) OR Read (Manga Extensions) */}
+          {/* Watch (Anime grouped by Audio Language) OR Read Inside App + Extensions (Manga) */}
           {detail && isManga ? (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Reader Extensions
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Open {title} directly across your enabled reader sources
-                  </p>
+            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-5">
+              {/* Built-in Chapter Reader Section */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-white">
+                      Read Inside App
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Instant MangaDex reader + extension chapter extractor with automatic progress tracking
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedSourceId}
+                      onChange={(e) => setSelectedSourceId(e.target.value)}
+                      aria-label="Manga chapter source"
+                      className="min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/15 px-3 text-xs font-medium text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    >
+                      <option value="mangadex_builtin">MangaDex (Built-in)</option>
+                      {enabledMangaExtensions.map((ext) => (
+                        <option key={ext.id} value={ext.id}>
+                          {ext.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
+
+                {loadingChapters ? (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-5 flex items-center gap-2.5 text-xs text-slate-300">
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
+                    <span>Fetching chapters for {title}...</span>
+                  </div>
+                ) : chapters.length === 0 ? (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-xs text-slate-400">
+                      This source uses Cloudflare or JS rendering that blocks direct scraping. Open it smoothly inside the in-app browser instead.
+                    </p>
+                    {chaptersFallbackUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void recordLastUsedSite(detail, 'Reader Browser', chaptersFallbackUrl);
+                          void openExternalReaderUrl(chaptersFallbackUrl);
+                        }}
+                        className="min-h-[38px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open in Reader Browser</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 divide-y divide-white/8 max-h-72 overflow-y-auto">
+                    {chapters.map((ch, idx) => {
+                      const chNum = ch.numericChapter ?? idx + 1;
+                      const isRead =
+                        watchedSet.has(Math.round(chNum)) ||
+                        (currentProgress > 0 && chNum <= currentProgress);
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => {
+                            void recordLastUsedSite(detail, ch.scanlationGroup || 'Ryuxy Reader', ch.url);
+                            setActiveReaderIdx(idx);
+                          }}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.04] transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <div
+                              className={`text-xs sm:text-sm font-medium truncate ${
+                                isRead ? 'text-slate-400' : 'text-white'
+                              }`}
+                            >
+                              {ch.label}
+                            </div>
+                            <div className="text-[11px] text-slate-400 truncate">
+                              {ch.scanlationGroup || 'MangaDex'}
+                              {ch.pagesCount ? ` · ${ch.pagesCount} pages` : ''}
+                            </div>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 ${
+                              isRead
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
+                            }`}
+                          >
+                            {isRead ? 'Read' : 'Open'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* External Reader Extensions */}
+              <div className="pt-4 border-t border-white/8 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-white">
+                      External Reader Extensions
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Open {title} across your enabled reader sites
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={() => void copyText(title, 'title')}
@@ -718,34 +1019,36 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <span>{copiedKey === 'title' ? 'Title Copied' : 'Copy Title'}</span>
                   </button>
                 </div>
-              </div>
 
-              {enabledMangaExtensions.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
-                  No reader extensions are enabled. Enable or add sources in Manga → Extensions or Profile → Extensions.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {enabledMangaExtensions.map((ext) => {
-                    const url = buildSearchUrl(ext.urlTemplate, title);
-                    return (
-                      <a
-                        key={ext.id}
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[52px] flex items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/85 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-4 py-3 text-sm font-medium text-white transition-colors"
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <BookOpen className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                          <span className="truncate">Read on {ext.name}</span>
-                        </span>
-                        <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      </a>
-                    );
-                  })}
-                </div>
-              )}
+                {enabledMangaExtensions.length === 0 ? (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                    No reader extensions are enabled. Enable or add sources in Manga → Extensions or Profile → Extensions.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {enabledMangaExtensions.map((ext) => {
+                      const url = buildSearchUrl(ext.urlTemplate, title);
+                      return (
+                        <button
+                          type="button"
+                          key={ext.id}
+                          onClick={() => {
+                            void recordLastUsedSite(detail, ext.name, url);
+                            void openExternalReaderUrl(url);
+                          }}
+                          className="min-h-[50px] flex items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/85 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-4 py-3 text-sm font-medium text-white transition-colors text-left"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <BookOpen className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                            <span className="truncate">Read on {ext.name}</span>
+                          </span>
+                          <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </section>
           ) : detail ? (
             <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-5">
@@ -762,7 +1065,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     sources prioritized first
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingLink(null);
+                        setLinkModalOpen(true);
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Link</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void copyText(title, 'title')}
@@ -773,7 +1089,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     ) : (
                       <Copy className="w-3.5 h-3.5" />
                     )}
-                    <span>{copiedKey === 'title' ? 'Copied' : 'Copy Title'}</span>
+                    <span>{copiedKey === 'title' ? 'Title Copied' : 'Copy Title'}</span>
                   </button>
                   <button
                     onClick={() => setRequestOpen((v) => !v)}
@@ -850,19 +1166,28 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {group.direct.map((link) => {
                           const isTg = link.platformType === 'telegram';
+                          const linkCopyKey = `link-${link.id}`;
+                          const isCopied = copiedKey === linkCopyKey;
+                          const isReported = Boolean(reportedLinks[link.id]);
+                          const confirmingDelete = confirmDeleteLinkId === link.id;
                           return (
-                            <a
+                            <div
                               key={link.id}
-                              href={link.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={`min-h-[54px] flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 border transition-colors ${
+                              className={`min-h-[58px] flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border transition-colors ${
                                 isTg
-                                  ? 'bg-sky-500/12 border-sky-400/35 hover:bg-sky-500/20 text-white'
-                                  : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:opacity-90 text-white'
+                                  ? 'bg-sky-500/12 border-sky-400/35 hover:border-sky-400/60 text-white'
+                                  : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:border-[var(--rx-accent)]/70 text-white'
                               }`}
                             >
-                              <div className="flex items-center gap-3 min-w-0">
+                              <a
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() =>
+                                  void recordLastUsedSite(detail, link.buttonLabel, link.url)
+                                }
+                                className="flex items-center gap-3 min-w-0 flex-1 group"
+                              >
                                 <div
                                   className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
                                     isTg
@@ -872,18 +1197,101 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 >
                                   {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
                                 </div>
-                                <div className="min-w-0">
-                                  <div className="text-xs sm:text-sm font-semibold truncate">
-                                    {link.buttonLabel}
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5 group-hover:underline">
+                                    <span className="truncate">{link.buttonLabel}</span>
+                                    <ExternalLink className="w-3 h-3 text-slate-300 shrink-0" />
                                   </div>
                                   <div className="text-[11px] text-slate-300 truncate">
                                     {[link.qualityTag, link.notes].filter(Boolean).join(' · ') ||
                                       (isTg ? 'Telegram Channel' : 'Direct Website')}
                                   </div>
                                 </div>
+                              </a>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void copyText(link.url, linkCopyKey)}
+                                  title="Copy Link"
+                                  aria-label={`Copy link for ${link.buttonLabel}`}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1"
+                                >
+                                  {isCopied ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                  <span className="hidden sm:inline">
+                                    {isCopied ? 'Copied' : 'Copy'}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isReported}
+                                  onClick={() => void handleReportDeadLink(link)}
+                                  title="Report Dead Link"
+                                  aria-label={`Report dead link for ${link.buttonLabel}`}
+                                  className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                                    isReported
+                                      ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                                      : 'bg-white/5 hover:bg-amber-500/15 border-white/10 text-slate-400 hover:text-amber-300'
+                                  }`}
+                                >
+                                  <Flag className="w-3 h-3" />
+                                  {isReported && <span>Reported</span>}
+                                </button>
+                                {isAdmin && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingLink(link);
+                                        setLinkModalOpen(true);
+                                      }}
+                                      aria-label={`Edit ${link.buttonLabel}`}
+                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (confirmingDelete) {
+                                          setConfirmDeleteLinkId(null);
+                                          void deleteDirectLink(link.id);
+                                        } else {
+                                          setConfirmDeleteLinkId(link.id);
+                                          setTimeout(
+                                            () =>
+                                              setConfirmDeleteLinkId((curr) =>
+                                                curr === link.id ? null : curr
+                                              ),
+                                            3000
+                                          );
+                                        }
+                                      }}
+                                      aria-label={
+                                        confirmingDelete
+                                          ? `Confirm delete ${link.buttonLabel}`
+                                          : `Delete ${link.buttonLabel}`
+                                      }
+                                      className={`min-h-[34px] px-2 rounded-lg flex items-center justify-center text-[11px] font-semibold transition-colors ${
+                                        confirmingDelete
+                                          ? 'bg-[var(--rx-secondary)] text-white'
+                                          : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
+                                      }`}
+                                    >
+                                      {confirmingDelete ? (
+                                        <span>Confirm</span>
+                                      ) : (
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  </>
+                                )}
                               </div>
-                              <ExternalLink className="w-3.5 h-3.5 text-slate-300 shrink-0" />
-                            </a>
+                            </div>
                           );
                         })}
                       </div>
@@ -899,6 +1307,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               href={url}
                               target="_blank"
                               rel="noopener noreferrer"
+                              onClick={() => void recordLastUsedSite(detail, site.name, url)}
                               className="min-h-[44px] flex items-center justify-between gap-2 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-3 py-2 text-xs sm:text-sm font-medium text-white transition-colors"
                             >
                               <span className="truncate">{site.name}</span>
@@ -913,6 +1322,127 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
             </section>
           ) : null}
+
+          {/* OP & ED Soundtracks + Metrolist (Anime only) */}
+          {detail && !isManga && (loadingThemes || themes.openings.length > 0 || themes.endings.length > 0) && (
+            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Music2 className="w-4 h-4 text-[var(--rx-secondary)]" />
+                  <h2 className="font-display text-base font-semibold text-white">
+                    OP &amp; ED Soundtracks
+                  </h2>
+                </div>
+                <span className="text-[11px] text-slate-400">Open in Metrolist / YouTube Music</span>
+              </div>
+
+              {loadingThemes ? (
+                <div className="h-16 rounded-xl bg-white/5 animate-pulse" />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {themes.openings.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                        Openings ({themes.openings.length})
+                      </div>
+                      <div className="space-y-2">
+                        {themes.openings.slice(0, 8).map((song, idx) => {
+                          const cleanQuery = song.replace(/^\d+:\s*/, '').replace(/\s*\(ep[^)]*\)$/i, '');
+                          const metrolistUrl = `https://music.youtube.com/search?q=${encodeURIComponent(
+                            `${cleanQuery} ${title}`
+                          )}`;
+                          const songKey = `op-${idx}`;
+                          return (
+                            <div
+                              key={songKey}
+                              className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex items-center justify-between gap-2"
+                            >
+                              <span className="text-xs text-slate-200 line-clamp-2 flex-1">
+                                {song}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <a
+                                  href={metrolistUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <span>Metrolist</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyText(cleanQuery, songKey)}
+                                  aria-label={`Copy song ${cleanQuery}`}
+                                  className="min-h-[32px] min-w-[32px] rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center"
+                                >
+                                  {copiedKey === songKey ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {themes.endings.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-[var(--rx-secondary-text)]">
+                        Endings ({themes.endings.length})
+                      </div>
+                      <div className="space-y-2">
+                        {themes.endings.slice(0, 8).map((song, idx) => {
+                          const cleanQuery = song.replace(/^\d+:\s*/, '').replace(/\s*\(ep[^)]*\)$/i, '');
+                          const metrolistUrl = `https://music.youtube.com/search?q=${encodeURIComponent(
+                            `${cleanQuery} ${title}`
+                          )}`;
+                          const songKey = `ed-${idx}`;
+                          return (
+                            <div
+                              key={songKey}
+                              className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex items-center justify-between gap-2"
+                            >
+                              <span className="text-xs text-slate-200 line-clamp-2 flex-1">
+                                {song}
+                              </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <a
+                                  href={metrolistUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-secondary-soft)] hover:opacity-90 border border-[var(--rx-secondary)]/40 text-[var(--rx-secondary-text)] text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <span>Metrolist</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyText(cleanQuery, songKey)}
+                                  aria-label={`Copy song ${cleanQuery}`}
+                                  className="min-h-[32px] min-w-[32px] rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center"
+                                >
+                                  {copiedKey === songKey ? (
+                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3.5 h-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Synopsis & Trailer (Spoiler-aware) */}
           {detail && (
@@ -1186,6 +1716,40 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           )}
         </div>
       </div>
+
+      {detail && isAdmin && (
+        <DirectLinkModal
+          open={linkModalOpen}
+          editingLink={editingLink}
+          presetAnime={{
+            anilistId: detail.id,
+            animeTitle: title,
+            coverImage: detail.coverImage?.extraLarge || detail.coverImage?.large || undefined,
+          }}
+          onClose={() => {
+            setLinkModalOpen(false);
+            setEditingLink(null);
+          }}
+          onSave={async (input: DirectLinkInput, editingId?: string) => {
+            if (editingId) {
+              await updateDirectLink(editingId, input);
+            } else {
+              await addDirectLink(input);
+            }
+          }}
+        />
+      )}
+
+      {detail && isManga && activeReaderIdx !== null && chapters[activeReaderIdx] && (
+        <MangaReaderOverlay
+          mangaTitle={title}
+          chapters={chapters}
+          initialChapterIndex={activeReaderIdx}
+          dataSaver={preferences.dataSaver}
+          onClose={() => setActiveReaderIdx(null)}
+          onAutoTrackChapter={(chNum) => void handleAutoTrackChapter(chNum)}
+        />
+      )}
     </div>
   );
 };

@@ -47,6 +47,7 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({
+      status: 'ok',
       ok: true,
       hasServerKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
@@ -495,6 +496,453 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to generate wallpaper ideas.';
       res.status(500).json({ok: false, error: msg});
+    }
+  });
+
+  function isPublicHttpUrl(rawUrl: string): URL | null {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      const host = parsed.hostname.toLowerCase();
+      if (
+        !host ||
+        host === 'localhost' ||
+        host === '0.0.0.0' ||
+        host === '::1' ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal') ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+        /^fc00:/i.test(host) ||
+        /^fd/i.test(host) ||
+        /^fe80:/i.test(host)
+      ) {
+        return null;
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .trim();
+  }
+
+  app.post('/api/manga/chapters', async (req, res) => {
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
+    const searchUrl = typeof req.body?.searchUrl === 'string' ? req.body.searchUrl.trim() : '';
+    const extensionName =
+      typeof req.body?.extensionName === 'string' ? req.body.extensionName.trim().toLowerCase() : '';
+
+    if (!title) {
+      res.status(400).json({ok: false, error: 'Manga title is required.'});
+      return;
+    }
+
+    const isMangaDex =
+      extensionName.includes('mangadex') || searchUrl.toLowerCase().includes('mangadex.org');
+
+    if (isMangaDex || !searchUrl) {
+      try {
+        const searchResp = await fetch(
+          `https://api.mangadex.org/manga?title=${encodeURIComponent(
+            title
+          )}&limit=5&contentRating[]=safe&contentRating[]=suggestive&order[relevance]=desc`,
+          {
+            headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+        if (!searchResp.ok) {
+          throw new Error(`MangaDex search returned ${searchResp.status}`);
+        }
+        const searchJson = (await searchResp.json()) as {
+          data?: {id: string; attributes?: {title?: Record<string, string>}}[];
+        };
+        const firstManga = searchJson.data?.[0];
+        if (!firstManga?.id) {
+          res.json({
+            ok: true,
+            source: 'mangadex',
+            chapters: [],
+            fallbackExternalUrl: searchUrl || `https://mangadex.org/titles?q=${encodeURIComponent(title)}`,
+          });
+          return;
+        }
+
+        const feedResp = await fetch(
+          `https://api.mangadex.org/manga/${encodeURIComponent(
+            firstManga.id
+          )}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=150&includes[]=scanlation_group`,
+          {
+            headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        if (!feedResp.ok) {
+          throw new Error(`MangaDex feed returned ${feedResp.status}`);
+        }
+        const feedJson = (await feedResp.json()) as {
+          data?: {
+            id: string;
+            attributes?: {
+              chapter?: string | null;
+              title?: string | null;
+              pages?: number;
+              externalUrl?: string | null;
+              publishAt?: string;
+            };
+            relationships?: {type: string; attributes?: {name?: string}}[];
+          }[];
+        };
+
+        const seenChapters = new Set<string>();
+        const chapters = (feedJson.data ?? [])
+          .filter((c) => (c.attributes?.pages ?? 0) > 0 && !c.attributes?.externalUrl)
+          .filter((c) => {
+            const key = c.attributes?.chapter || c.id;
+            if (seenChapters.has(key)) return false;
+            seenChapters.add(key);
+            return true;
+          })
+          .map((c) => {
+            const chNum = c.attributes?.chapter || 'Oneshot';
+            const chTitle = c.attributes?.title ? ` — ${c.attributes.title}` : '';
+            const group =
+              c.relationships?.find((r) => r.type === 'scanlation_group')?.attributes?.name ||
+              'MangaDex';
+            return {
+              id: c.id,
+              chapterNumber: chNum,
+              label: `Chapter ${chNum}${chTitle}`,
+              url: `https://mangadex.org/chapter/${c.id}`,
+              pagesCount: c.attributes?.pages ?? 0,
+              scanlationGroup: group,
+              publishedAt: c.attributes?.publishAt || '',
+              source: 'mangadex',
+            };
+          });
+
+        res.json({
+          ok: true,
+          source: 'mangadex',
+          mangaId: firstManga.id,
+          chapters,
+          fallbackExternalUrl: `https://mangadex.org/title/${firstManga.id}`,
+        });
+        return;
+      } catch (err) {
+        res.json({
+          ok: true,
+          source: 'mangadex',
+          chapters: [],
+          fallbackExternalUrl: searchUrl || `https://mangadex.org/titles?q=${encodeURIComponent(title)}`,
+          note: err instanceof Error ? err.message : 'Unable to fetch MangaDex chapters.',
+        });
+        return;
+      }
+    }
+
+    const parsedSearchUrl = isPublicHttpUrl(searchUrl);
+    if (!parsedSearchUrl) {
+      res.status(400).json({ok: false, error: 'Invalid extension URL.'});
+      return;
+    }
+
+    try {
+      const resp = await fetch(parsedSearchUrl.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!resp.ok) {
+        res.json({
+          ok: true,
+          source: 'extension',
+          chapters: [],
+          fallbackExternalUrl: parsedSearchUrl.toString(),
+        });
+        return;
+      }
+
+      const html = await resp.text();
+      const anchorRegex = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+      const tokens = title
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((w: string) => w.length >= 3);
+
+      let candidateSeriesUrl: string | null = null;
+      const directChapterLinks: {id: string; chapterNumber: string; label: string; url: string; source: string}[] = [];
+
+      let match: RegExpExecArray | null;
+      while ((match = anchorRegex.exec(html)) !== null) {
+        const href = decodeHtmlEntities(match[1]);
+        const text = decodeHtmlEntities(match[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+        if (!href || href.startsWith('#') || href.startsWith('javascript:')) continue;
+
+        let resolved: string;
+        try {
+          resolved = new URL(href, parsedSearchUrl.origin).toString();
+        } catch {
+          continue;
+        }
+        if (!isPublicHttpUrl(resolved)) continue;
+
+        const chMatch =
+          text.match(/\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i) ||
+          resolved.match(/(?:chapter|ch)[-_\/]?(\d+(?:\.\d+)?)/i);
+        if (chMatch) {
+          directChapterLinks.push({
+            id: resolved,
+            chapterNumber: chMatch[1],
+            label: text || `Chapter ${chMatch[1]}`,
+            url: resolved,
+            source: 'extension',
+          });
+          continue;
+        }
+
+        if (!candidateSeriesUrl && tokens.length > 0) {
+          const hay = `${text} ${resolved}`.toLowerCase();
+          const hits = tokens.filter((t: string) => hay.includes(t)).length;
+          if (hits >= Math.min(2, tokens.length) && /(manga|series|title|comic|manhwa)/i.test(resolved)) {
+            candidateSeriesUrl = resolved;
+          }
+        }
+      }
+
+      let chapters = directChapterLinks;
+      if (chapters.length === 0 && candidateSeriesUrl) {
+        const seriesResp = await fetch(candidateSeriesUrl, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml',
+            Referer: parsedSearchUrl.origin,
+          },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (seriesResp.ok) {
+          const seriesHtml = await seriesResp.text();
+          let sMatch: RegExpExecArray | null;
+          anchorRegex.lastIndex = 0;
+          while ((sMatch = anchorRegex.exec(seriesHtml)) !== null) {
+            const href = decodeHtmlEntities(sMatch[1]);
+            const text = decodeHtmlEntities(sMatch[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+            let resolved: string;
+            try {
+              resolved = new URL(href, candidateSeriesUrl).toString();
+            } catch {
+              continue;
+            }
+            if (!isPublicHttpUrl(resolved)) continue;
+            const chMatch =
+              text.match(/\bch(?:apter)?\.?\s*(\d+(?:\.\d+)?)/i) ||
+              resolved.match(/(?:chapter|ch)[-_\/]?(\d+(?:\.\d+)?)/i);
+            if (chMatch) {
+              chapters.push({
+                id: resolved,
+                chapterNumber: chMatch[1],
+                label: text || `Chapter ${chMatch[1]}`,
+                url: resolved,
+                source: 'extension',
+              });
+            }
+          }
+        }
+      }
+
+      const deduped = Array.from(new Map(chapters.map((c) => [c.url, c])).values()).slice(0, 120);
+      res.json({
+        ok: true,
+        source: 'extension',
+        chapters: deduped,
+        fallbackExternalUrl: candidateSeriesUrl || parsedSearchUrl.toString(),
+      });
+    } catch {
+      res.json({
+        ok: true,
+        source: 'extension',
+        chapters: [],
+        fallbackExternalUrl: parsedSearchUrl.toString(),
+      });
+    }
+  });
+
+  app.post('/api/manga/pages', async (req, res) => {
+    const source = typeof req.body?.source === 'string' ? req.body.source : '';
+    const chapterId = typeof req.body?.chapterId === 'string' ? req.body.chapterId.trim() : '';
+    const chapterUrl = typeof req.body?.chapterUrl === 'string' ? req.body.chapterUrl.trim() : '';
+    const dataSaver = Boolean(req.body?.dataSaver);
+
+    if (source === 'mangadex' && chapterId) {
+      try {
+        const atHomeResp = await fetch(
+          `https://api.mangadex.org/at-home/server/${encodeURIComponent(chapterId)}`,
+          {
+            headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+        if (!atHomeResp.ok) {
+          throw new Error(`MangaDex image server returned ${atHomeResp.status}`);
+        }
+        const atHomeJson = (await atHomeResp.json()) as {
+          baseUrl?: string;
+          chapter?: {hash?: string; data?: string[]; dataSaver?: string[]};
+        };
+        const baseUrl = atHomeJson.baseUrl || '';
+        const hash = atHomeJson.chapter?.hash || '';
+        const files = dataSaver
+          ? atHomeJson.chapter?.dataSaver ?? atHomeJson.chapter?.data ?? []
+          : atHomeJson.chapter?.data ?? [];
+        const folder = dataSaver && atHomeJson.chapter?.dataSaver?.length ? 'data-saver' : 'data';
+
+        const pages = files.map((file, idx) => ({
+          index: idx + 1,
+          imageUrl: `${baseUrl}/${folder}/${hash}/${file}`,
+        }));
+
+        res.json({
+          ok: true,
+          pages,
+          fallbackExternalUrl: `https://mangadex.org/chapter/${encodeURIComponent(chapterId)}`,
+        });
+        return;
+      } catch (err) {
+        res.json({
+          ok: true,
+          pages: [],
+          fallbackExternalUrl: `https://mangadex.org/chapter/${encodeURIComponent(chapterId)}`,
+          error: err instanceof Error ? err.message : 'Unable to load chapter pages.',
+        });
+        return;
+      }
+    }
+
+    const parsedChapterUrl = isPublicHttpUrl(chapterUrl);
+    if (!parsedChapterUrl) {
+      res.status(400).json({ok: false, error: 'Valid chapterUrl is required.'});
+      return;
+    }
+
+    try {
+      const resp = await fetch(parsedChapterUrl.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+          Referer: parsedChapterUrl.origin,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) {
+        res.json({
+          ok: true,
+          pages: [],
+          fallbackExternalUrl: parsedChapterUrl.toString(),
+        });
+        return;
+      }
+
+      const html = await resp.text();
+      const imgRegex = /<img[^>]+?(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["'][^>]*>/gi;
+      const seen = new Set<string>();
+      const pages: {index: number; imageUrl: string; rawUrl: string}[] = [];
+
+      let match: RegExpExecArray | null;
+      while ((match = imgRegex.exec(html)) !== null) {
+        const rawSrc = decodeHtmlEntities(match[1]);
+        if (!rawSrc || rawSrc.startsWith('data:') || /\.(svg|gif|ico)(\?|$)/i.test(rawSrc)) continue;
+        if (/(logo|avatar|icon|banner|badge|discord|paypal|kofi|emoji)/i.test(rawSrc)) continue;
+
+        let resolved: string;
+        try {
+          resolved = new URL(rawSrc, parsedChapterUrl.toString()).toString();
+        } catch {
+          continue;
+        }
+        if (!isPublicHttpUrl(resolved) || seen.has(resolved)) continue;
+        seen.add(resolved);
+        pages.push({
+          index: pages.length + 1,
+          imageUrl: resolved,
+          rawUrl: resolved,
+        });
+      }
+
+      res.json({
+        ok: true,
+        pages,
+        referer: parsedChapterUrl.origin,
+        fallbackExternalUrl: parsedChapterUrl.toString(),
+      });
+    } catch {
+      res.json({
+        ok: true,
+        pages: [],
+        fallbackExternalUrl: parsedChapterUrl.toString(),
+      });
+    }
+  });
+
+  app.get('/api/manga/image-proxy', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    const rawReferer = typeof req.query.referer === 'string' ? req.query.referer : '';
+    const targetUrl = isPublicHttpUrl(rawUrl);
+    if (!targetUrl) {
+      res.status(400).send('Invalid image URL');
+      return;
+    }
+
+    const refererUrl = rawReferer ? isPublicHttpUrl(rawReferer) : null;
+    try {
+      const upstream = await fetch(targetUrl.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+          Referer: refererUrl ? refererUrl.origin : targetUrl.origin,
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!upstream.ok) {
+        res.status(upstream.status).send('Failed to fetch upstream image');
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+      if (!contentType.startsWith('image/')) {
+        res.status(415).send('Upstream response is not an image');
+        return;
+      }
+
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      if (buffer.length > 15 * 1024 * 1024) {
+        res.status(413).send('Image exceeds size limit');
+        return;
+      }
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch {
+      res.status(502).send('Image proxy error');
     }
   });
 

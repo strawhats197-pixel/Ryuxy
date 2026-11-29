@@ -1,0 +1,657 @@
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Loader2,
+  Maximize2,
+  RotateCcw,
+  Settings,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  fetchMangaPages,
+  loadReaderSettings,
+  openExternalReaderUrl,
+  saveReaderSettings,
+} from '../services/mangaReader';
+import {
+  MangaChapter,
+  MangaFitMode,
+  MangaPage,
+  MangaReaderBg,
+  MangaReaderSettings,
+  MangaReadingMode,
+} from '../types/anime';
+
+interface MangaReaderOverlayProps {
+  mangaTitle: string;
+  chapters: MangaChapter[];
+  initialChapterIndex: number;
+  dataSaver: boolean;
+  onClose: () => void;
+  onAutoTrackChapter: (chapterNumber: number) => void;
+}
+
+const READING_MODES: {value: MangaReadingMode; label: string}[] = [
+  {value: 'longstrip', label: 'Longstrip (Webtoon)'},
+  {value: 'vertical_paged', label: 'Vertical Paged'},
+  {value: 'rtl', label: 'Right-to-Left (Manga)'},
+  {value: 'ltr', label: 'Left-to-Right'},
+];
+
+const FIT_MODES: {value: MangaFitMode; label: string}[] = [
+  {value: 'fit_width', label: 'Fit Width'},
+  {value: 'fit_height', label: 'Fit Height'},
+  {value: 'original', label: 'Original Size'},
+];
+
+const BG_OPTIONS: {value: MangaReaderBg; label: string; textDark?: boolean}[] = [
+  {value: '#000000', label: 'Pitch Black'},
+  {value: '#121216', label: 'Dark Gray'},
+  {value: '#F4ECD8', label: 'Sepia Warm', textDark: true},
+  {value: '#FFFFFF', label: 'White', textDark: true},
+];
+
+export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
+  mangaTitle,
+  chapters,
+  initialChapterIndex,
+  dataSaver,
+  onClose,
+  onAutoTrackChapter,
+}) => {
+  const [chapterIndex, setChapterIndex] = useState(initialChapterIndex);
+  const [pages, setPages] = useState<MangaPage[]>([]);
+  const [fallbackUrl, setFallbackUrl] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [currentPageIdx, setCurrentPageIdx] = useState(0);
+  const [showHud, setShowHud] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [settings, setSettings] = useState<MangaReaderSettings>(() => loadReaderSettings());
+
+  const trackedChaptersRef = useRef<Set<string>>(new Set());
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const touchStartRef = useRef<{x: number; y: number; dist: number | null}>({
+    x: 0,
+    y: 0,
+    dist: null,
+  });
+  const lastTapRef = useRef<number>(0);
+
+  const currentChapter = chapters[chapterIndex];
+  const isLightBg = settings.backgroundColor === '#F4ECD8' || settings.backgroundColor === '#FFFFFF';
+
+  const updateSettings = useCallback((patch: Partial<MangaReaderSettings>) => {
+    setSettings((prev) => {
+      const next = {...prev, ...patch};
+      saveReaderSettings(next);
+      return next;
+    });
+  }, []);
+
+  // Keep Screen Awake via WakeLock API when enabled
+  useEffect(() => {
+    if (!settings.keepScreenAwake) return;
+    let sentinel: {release: () => Promise<void>} | null = null;
+    const nav = navigator as unknown as {
+      wakeLock?: {request: (type: 'screen') => Promise<{release: () => Promise<void>}>};
+    };
+    nav.wakeLock
+      ?.request('screen')
+      .then((s) => {
+        sentinel = s;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      void sentinel?.release().catch(() => undefined);
+    };
+  }, [settings.keepScreenAwake]);
+
+  // Fetch chapter pages whenever chapterIndex changes
+  useEffect(() => {
+    if (!currentChapter) return;
+    let active = true;
+    setLoading(true);
+    setPages([]);
+    setCurrentPageIdx(0);
+    setZoomScale(1);
+    setFallbackUrl(currentChapter.url);
+
+    if (scrollContainerRef.current) {
+      scrollContainerRef.current.scrollTop = 0;
+    }
+
+    fetchMangaPages(currentChapter, dataSaver)
+      .then((res) => {
+        if (!active) return;
+        setPages(res.pages);
+        setFallbackUrl(res.fallbackExternalUrl);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [currentChapter, dataSaver]);
+
+  const markChapterCompleted = useCallback(() => {
+    if (!settings.autoTrackProgress || !currentChapter) return;
+    if (trackedChaptersRef.current.has(currentChapter.id)) return;
+    const num = currentChapter.numericChapter;
+    if (num !== null && num > 0) {
+      trackedChaptersRef.current.add(currentChapter.id);
+      onAutoTrackChapter(Math.floor(num));
+    }
+  }, [settings.autoTrackProgress, currentChapter, onAutoTrackChapter]);
+
+  // Trigger auto-track when reaching the final page in horizontal/paged mode
+  useEffect(() => {
+    if (pages.length > 0 && currentPageIdx >= pages.length - 1) {
+      markChapterCompleted();
+    }
+  }, [currentPageIdx, pages.length, markChapterCompleted]);
+
+  const isHorizontal = settings.readingMode === 'rtl' || settings.readingMode === 'ltr';
+
+  const goNextPage = useCallback(() => {
+    if (pages.length === 0) return;
+    setCurrentPageIdx((prev) => {
+      if (prev < pages.length - 1) return prev + 1;
+      if (chapterIndex < chapters.length - 1) {
+        markChapterCompleted();
+        setChapterIndex((c) => c + 1);
+        return 0;
+      }
+      return prev;
+    });
+  }, [pages.length, chapterIndex, chapters.length, markChapterCompleted]);
+
+  const goPrevPage = useCallback(() => {
+    if (pages.length === 0) return;
+    setCurrentPageIdx((prev) => {
+      if (prev > 0) return prev - 1;
+      if (chapterIndex > 0) {
+        setChapterIndex((c) => c - 1);
+        return 0;
+      }
+      return prev;
+    });
+  }, [pages.length, chapterIndex]);
+
+  const handleViewportClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 260) {
+      setZoomScale((z) => (z > 1.1 ? 1 : 1.75));
+      lastTapRef.current = 0;
+      return;
+    }
+    lastTapRef.current = now;
+
+    if (!isHorizontal) {
+      setShowHud((v) => !v);
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = (e.clientX - rect.left) / rect.width;
+    if (relX < 0.28) {
+      if (settings.readingMode === 'rtl') {
+        goNextPage();
+      } else {
+        goPrevPage();
+      }
+    } else if (relX > 0.72) {
+      if (settings.readingMode === 'rtl') {
+        goPrevPage();
+      } else {
+        goNextPage();
+      }
+    } else {
+      setShowHud((v) => !v);
+    }
+  };
+
+  const handleScrollVertical = (e: React.UIEvent<HTMLDivElement>) => {
+    if (isHorizontal || pages.length === 0) return;
+    const el = e.currentTarget;
+    const ratio = (el.scrollTop + el.clientHeight * 0.65) / Math.max(1, el.scrollHeight);
+    const estIdx = Math.min(pages.length - 1, Math.max(0, Math.floor(ratio * pages.length)));
+    setCurrentPageIdx(estIdx);
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 160) {
+      markChapterCompleted();
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      touchStartRef.current.dist = Math.hypot(dx, dy);
+    } else if (e.touches.length === 1) {
+      touchStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+        dist: null,
+      };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && touchStartRef.current.dist) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const newDist = Math.hypot(dx, dy);
+      const delta = newDist / touchStartRef.current.dist;
+      if (Math.abs(delta - 1) > 0.04) {
+        setZoomScale((prev) => Math.min(2.6, Math.max(1, Number((prev * delta).toFixed(2)))));
+        touchStartRef.current.dist = newDist;
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!isHorizontal || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+    const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && zoomScale <= 1.05) {
+      if (dx < 0) {
+        // swiped left
+        if (settings.readingMode === 'ltr') goNextPage();
+        else goPrevPage();
+      } else {
+        // swiped right
+        if (settings.readingMode === 'ltr') goPrevPage();
+        else goNextPage();
+      }
+    }
+  };
+
+  const imageFitClass = useMemo(() => {
+    if (settings.fitMode === 'fit_height') return 'max-h-[92vh] w-auto mx-auto object-contain';
+    if (settings.fitMode === 'original') return 'w-auto max-w-none mx-auto';
+    return 'w-full max-w-3xl mx-auto h-auto object-contain';
+  }, [settings.fitMode]);
+
+  const activePage = pages[currentPageIdx] ?? pages[0];
+  const hasPrevChapter = chapterIndex > 0;
+  const hasNextChapter = chapterIndex < chapters.length - 1;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex flex-col select-none"
+      style={{backgroundColor: settings.backgroundColor}}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Reading ${mangaTitle}`}
+    >
+      {/* Top Floating Bar */}
+      {showHud && (
+        <header className="fixed top-0 left-0 right-0 z-20 pt-[env(safe-area-inset-top)] bg-black/85 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Exit manga reader"
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-xs font-bold truncate">{mangaTitle}</div>
+              <div className="text-[11px] text-slate-300 truncate">
+                {currentChapter?.label || 'Chapter'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
+              aria-label="Zoom out"
+              className="min-h-[38px] min-w-[38px] rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
+            >
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoomScale((z) => Math.min(2.5, Number((z + 0.25).toFixed(2))))}
+              aria-label="Zoom in"
+              className="min-h-[38px] min-w-[38px] rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
+            >
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowSettings((v) => !v)}
+              aria-label="Reader settings"
+              className={`min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center ${
+                showSettings ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
+              }`}
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Main Reader Viewport */}
+      <div
+        ref={scrollContainerRef}
+        onClick={handleViewportClick}
+        onScroll={handleScrollVertical}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        className={`flex-1 overflow-auto ${
+          isHorizontal ? 'flex items-center justify-center p-2' : 'pt-14 pb-20'
+        }`}
+      >
+        {loading ? (
+          <div className="h-full min-h-[60vh] flex flex-col items-center justify-center gap-3 px-6 text-center">
+            <Loader2 className="w-8 h-8 animate-spin text-[var(--rx-accent)]" />
+            <p className={`text-sm font-medium ${isLightBg ? 'text-slate-800' : 'text-slate-200'}`}>
+              Loading chapter pages...
+            </p>
+          </div>
+        ) : pages.length === 0 ? (
+          <div className="h-full min-h-[60vh] flex flex-col items-center justify-center gap-4 px-6 text-center max-w-md mx-auto">
+            <Maximize2 className="w-9 h-9 text-[var(--rx-accent)]" />
+            <div className="space-y-1.5">
+              <h3 className={`font-display text-base font-bold ${isLightBg ? 'text-slate-900' : 'text-white'}`}>
+                External Reader Required for This Source
+              </h3>
+              <p className={`text-xs leading-relaxed ${isLightBg ? 'text-slate-700' : 'text-slate-300'}`}>
+                This site protects its pages dynamically. Open it cleanly inside the in-app browser without leaving Ryuxy.
+              </p>
+            </div>
+            {fallbackUrl && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void openExternalReaderUrl(fallbackUrl);
+                }}
+                className="min-h-[44px] px-5 rounded-xl bg-[var(--rx-accent)] text-white text-sm font-semibold inline-flex items-center gap-2"
+              >
+                <span>Open In-App Browser</span>
+                <ExternalLink className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        ) : isHorizontal && activePage ? (
+          <div
+            className="w-full flex items-center justify-center"
+            style={{transform: `scale(${zoomScale})`, transformOrigin: 'center center'}}
+          >
+            <img
+              src={activePage.imageUrl}
+              alt={`Page ${activePage.index}`}
+              referrerPolicy="no-referrer"
+              className={imageFitClass}
+            />
+          </div>
+        ) : (
+          <div
+            className="flex flex-col items-center"
+            style={{
+              gap: `${settings.readingMode === 'longstrip' ? settings.pageGap : Math.max(8, settings.pageGap)}px`,
+              transform: `scale(${zoomScale})`,
+              transformOrigin: 'top center',
+            }}
+          >
+            {pages.map((page) => (
+              <img
+                key={page.index}
+                src={page.imageUrl}
+                alt={`Page ${page.index}`}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className={imageFitClass}
+              />
+            ))}
+
+            {/* End-of-Chapter Nav */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xl mx-auto px-4 pt-6 pb-8 flex items-center justify-between gap-3"
+            >
+              <button
+                type="button"
+                disabled={!hasPrevChapter}
+                onClick={() => setChapterIndex((i) => Math.max(0, i - 1))}
+                className="flex-1 min-h-[46px] px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span>Previous Chapter</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasNextChapter}
+                onClick={() => {
+                  markChapterCompleted();
+                  setChapterIndex((i) => Math.min(chapters.length - 1, i + 1));
+                }}
+                className="flex-1 min-h-[46px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+              >
+                <span>Next Chapter</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Persistent Page Counter Pill when enabled */}
+      {settings.showPageIndicator && pages.length > 0 && (
+        <div className="fixed bottom-16 right-3 z-20 rounded-lg bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none">
+          {currentPageIdx + 1} / {pages.length}
+        </div>
+      )}
+
+      {/* Bottom Floating Navigation Bar */}
+      {showHud && (
+        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[env(safe-area-inset-bottom)] bg-black/85 backdrop-blur-md border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-white">
+          <button
+            type="button"
+            disabled={!hasPrevChapter}
+            onClick={() => setChapterIndex((i) => Math.max(0, i - 1))}
+            className="min-h-[40px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Prev Ch</span>
+          </button>
+
+          {pages.length > 0 && isHorizontal ? (
+            <input
+              type="range"
+              min={0}
+              max={pages.length - 1}
+              value={currentPageIdx}
+              onChange={(e) => setCurrentPageIdx(Number(e.target.value))}
+              className="flex-1 accent-[var(--rx-accent)]"
+              aria-label="Page slider"
+            />
+          ) : (
+            <span className="text-xs font-mono text-slate-300 truncate">
+              {currentChapter?.label || ''}
+            </span>
+          )}
+
+          <button
+            type="button"
+            disabled={!hasNextChapter}
+            onClick={() => {
+              markChapterCompleted();
+              setChapterIndex((i) => Math.min(chapters.length - 1, i + 1));
+            }}
+            className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+          >
+            <span>Next Ch</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </footer>
+      )}
+
+      {/* Reader Settings Drawer */}
+      {showSettings && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[78vh] overflow-y-auto rounded-t-3xl bg-[#141620] border-t border-white/15 p-5 pb-8 space-y-5 text-white shadow-2xl"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-base font-bold">Reader Settings</h3>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setZoomScale(1)}
+                className="min-h-[34px] px-2.5 rounded-lg bg-white/10 text-xs flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Zoom</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettings(false)}
+                className="min-h-[36px] min-w-[36px] rounded-lg bg-white/10 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-slate-300">Reading Mode</div>
+            <div className="grid grid-cols-2 gap-2">
+              {READING_MODES.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => updateSettings({readingMode: m.value})}
+                  className={`min-h-[40px] px-3 rounded-xl text-xs font-medium border text-left ${
+                    settings.readingMode === m.value
+                      ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                      : 'bg-white/5 border-white/10 text-slate-300'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-slate-300">Image Fit / Scale</div>
+            <div className="grid grid-cols-3 gap-2">
+              {FIT_MODES.map((f) => (
+                <button
+                  key={f.value}
+                  type="button"
+                  onClick={() => updateSettings({fitMode: f.value})}
+                  className={`min-h-[38px] px-2.5 rounded-xl text-xs font-medium border ${
+                    settings.fitMode === f.value
+                      ? 'bg-[var(--rx-secondary)] border-[var(--rx-secondary)] text-white'
+                      : 'bg-white/5 border-white/10 text-slate-300'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold text-slate-300">Reader Background</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {BG_OPTIONS.map((bg) => (
+                <button
+                  key={bg.value}
+                  type="button"
+                  onClick={() => updateSettings({backgroundColor: bg.value})}
+                  className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border flex items-center gap-2 ${
+                    settings.backgroundColor === bg.value
+                      ? 'border-[var(--rx-accent)] ring-2 ring-[var(--rx-accent)]/40'
+                      : 'border-white/15'
+                  }`}
+                  style={{
+                    backgroundColor: bg.value,
+                    color: bg.textDark ? '#111827' : '#F8FAFC',
+                  }}
+                >
+                  <span className="truncate">{bg.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!isHorizontal && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span className="font-semibold">Page Gap (Longstrip / Vertical)</span>
+                <span className="font-mono">{settings.pageGap}px</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={32}
+                step={2}
+                value={settings.pageGap}
+                onChange={(e) => updateSettings({pageGap: Number(e.target.value)})}
+                className="w-full accent-[var(--rx-accent)]"
+              />
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            {[
+              {
+                key: 'showPageIndicator' as const,
+                label: 'Show page number indicator',
+                val: settings.showPageIndicator,
+              },
+              {
+                key: 'keepScreenAwake' as const,
+                label: 'Keep screen awake while reading',
+                val: settings.keepScreenAwake,
+              },
+              {
+                key: 'autoTrackProgress' as const,
+                label: 'Auto-track chapter progress on completion',
+                val: settings.autoTrackProgress,
+              },
+            ].map((row) => (
+              <div
+                key={row.key}
+                className="flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3.5 py-2.5"
+              >
+                <span className="text-xs text-slate-200">{row.label}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={row.val}
+                  onClick={() => updateSettings({[row.key]: !row.val})}
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    row.val ? 'bg-[var(--rx-accent)]' : 'bg-white/20'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                      row.val ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

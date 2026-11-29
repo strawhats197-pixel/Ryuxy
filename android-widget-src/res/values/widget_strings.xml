@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ryuxy_widget_brand">RYUXY</string>
+    <string name="ryuxy_widget_description">Track your currently watching anime progress and upcoming episodes on your home screen.</string>
+    <string name="ryuxy_widget_poster_desc">Anime cover poster</string>
+</resources>
