@@ -10,6 +10,20 @@ import {
 export const APP_VERSION = 'v1.0.0';
 export const BUILD_DATE = '2026-11-29';
 
+export function apiUrl(path: string): string {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const isCapacitorNative =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor?.isNativePlatform?.()
+    );
+  const configuredBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (isCapacitorNative && configuredBase) {
+    return `${configuredBase}${cleanPath}`;
+  }
+  return cleanPath;
+}
+
 export interface ThemeOption {
   id: ThemeId;
   name: string;
@@ -134,7 +148,7 @@ export interface AIRecommendation {
 }
 
 export async function testAiApiKey(apiKey: string): Promise<{ok: boolean; reply?: string; error?: string}> {
-  const res = await fetch('/api/ai/test', {
+  const res = await fetch(apiUrl('/api/ai/test'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -151,7 +165,7 @@ export async function fetchAiRecommendations(params: {
   watchlist: WatchlistEntry[];
   apiKey?: string;
 }): Promise<AIRecommendation[]> {
-  const res = await fetch('/api/ai/recommend', {
+  const res = await fetch(apiUrl('/api/ai/recommend'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -204,7 +218,7 @@ export async function fetchAiWallpapers(params: {
       mustWatch: Boolean(w.mustWatch),
     }));
 
-  const res = await fetch('/api/ai/wallpapers', {
+  const res = await fetch(apiUrl('/api/ai/wallpapers'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

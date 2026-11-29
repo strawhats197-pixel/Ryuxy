@@ -24,6 +24,7 @@ import {
 import {getPreferredTitle, isMangaMedia} from '../services/anilist';
 import {
   APP_VERSION,
+  apiUrl,
   fetchLatestGithubRelease,
   getThemeMeta,
 } from '../services/appMeta';
@@ -284,7 +285,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   // Check if server has a default GEMINI_API_KEY
   useEffect(() => {
-    fetch('/api/health')
+    fetch(apiUrl('/api/health'))
       .then((r) => (r.ok ? r.json() : null))
       .then((data: {hasServerKey?: boolean} | null) => {
         if (data && typeof data.hasServerKey === 'boolean') {
