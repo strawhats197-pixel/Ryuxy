@@ -1,0 +1,76 @@
+{
+  "project_info": {
+    "project_number": "328453539320",
+    "project_id": "plenary-groove-64cnq",
+    "storage_bucket": "plenary-groove-64cnq.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:328453539320:android:4bcf1ca87af338d008820d",
+        "android_client_info": {
+          "package_name": "com.jalmeter.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "328453539320-8u3ncvkbati05ddkglr7ekovfjnon3at.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.jalmeter.app",
+            "certificate_hash": "684b1c7b63308df173c9c06db0f2ceea00def2b6"
+          }
+        },
+        {
+          "client_id": "328453539320-mh717v6o5sj5fcj2n91dd3m755p6nrhn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1Qujuex4MMpgRRTf1eWpYgTlrX4SIj3s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "328453539320-mh717v6o5sj5fcj2n91dd3m755p6nrhn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:328453539320:android:460682943c42977108820d",
+        "android_client_info": {
+          "package_name": "com.ryuxy.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "328453539320-mh717v6o5sj5fcj2n91dd3m755p6nrhn.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1Qujuex4MMpgRRTf1eWpYgTlrX4SIj3s"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "328453539320-mh717v6o5sj5fcj2n91dd3m755p6nrhn.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
