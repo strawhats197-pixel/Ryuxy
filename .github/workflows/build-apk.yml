@@ -97,10 +97,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-            - name: Verify APK SHA-1 matches Firebase
+      - name: Verify APK SHA-1 matches Firebase
         run: |
           $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" || true
-
 
       - name: Prepare APK artifact
         run: |
