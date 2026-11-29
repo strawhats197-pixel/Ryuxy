@@ -44,7 +44,39 @@ jobs:
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          if [ -f "google-services.json" ]; then
+            cp google-services.json android/app/google-services.json
+          fi
           npx cap sync android
+
+      - name: Configure Google Services Gradle plugin
+        run: |
+          if ! grep -q "com.google.gms.google-services" android/build.gradle; then
+            sed -i 's/dependencies {/dependencies {\n        classpath "com.google.gms:google-services:4.4.2"/' android/build.gradle
+          fi
+          if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
+            echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
+          fi
+
+      - name: Configure debug keystore & print SHA-1
+        run: |
+          mkdir -p ~/.android
+          if [ -f "debug.keystore" ]; then
+            cp debug.keystore ~/.android/debug.keystore
+          else
+            keytool -genkeypair -v \
+              -keystore ~/.android/debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+            cp ~/.android/debug.keystore ./debug.keystore
+          fi
+          echo "=== COPY THIS SHA-1 INTO FIREBASE CONSOLE ==="
+          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android | grep "SHA1:"
 
       - name: Apply Ryuxy Android launcher icons
         run: |
@@ -64,20 +96,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Prepare APK & Keystore artifacts
         run: |
           mkdir -p release-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/Ryuxy-debug.apk
+          cp ~/.android/debug.keystore release-apk/debug.keystore
 
-      - name: Upload Ryuxy APK artifact
+      - name: Upload Ryuxy APK & Keystore
         uses: actions/upload-artifact@v4
         with:
           name: Ryuxy-APK
-          path: release-apk/Ryuxy-debug.apk
+          path: |
+            release-apk/Ryuxy-debug.apk
+            release-apk/debug.keystore
           retention-days: 30
-
-      - name: Attach APK to GitHub Release (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release-apk/Ryuxy-debug.apk
