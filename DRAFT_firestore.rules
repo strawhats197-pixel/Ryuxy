@@ -1,0 +1,318 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'strawhats197@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Validation blueprint: UserPrivateProfile
+    function isValidUserPrivateProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: FriendProfile
+    function isValidFriendProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'episodesWatched', 'moviesWatched', 'completedCount', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'episodesWatched', 'moviesWatched', 'completedCount', 'visibility', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 100000
+        && data.moviesWatched is number && data.moviesWatched >= 0 && data.moviesWatched <= 10000
+        && data.completedCount is number && data.completedCount >= 0 && data.completedCount <= 20000
+        && data.visibility is string && data.visibility == 'friends'
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: WatchlistEntry
+    function isValidWatchlistEntry(data, userId) {
+      return data.keys().hasAll(['uid', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'genres', 'notes', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.anilistId is number && data.anilistId > 0
+        && (!('malId' in data) || data.malId == null || (data.malId is number && data.malId > 0))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT']
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA'])
+        && (!('countryOfOrigin' in data) || data.countryOfOrigin in ['JP', 'KR', 'CN', 'TW'])
+        && (!('totalEpisodes' in data) || data.totalEpisodes == null || (data.totalEpisodes is number && data.totalEpisodes >= 0 && data.totalEpisodes <= 5000))
+        && data.status in ['watching', 'watch_later', 'completed', 'dropped']
+        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 5000
+        && (!('watchedEpisodeNumbers' in data) || (
+          data.watchedEpisodeNumbers is list &&
+          data.watchedEpisodeNumbers.size() <= 2000 &&
+          (data.watchedEpisodeNumbers.size() == 0 || data.watchedEpisodeNumbers[0] is number)
+        ))
+        && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
+        && data.mustWatch is bool
+        && (!('genres' in data) || (
+          data.genres is list &&
+          data.genres.size() <= 10 &&
+          (data.genres.size() == 0 || (data.genres[0] is string && data.genres[0].size() <= 40))
+        ))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: GroupWatchlistEntry
+    function isValidGroupWatchlistEntry(data) {
+      return data.keys().hasAll(['uid', 'userName', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'genres', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'anilistId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'visibility', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.anilistId is number && data.anilistId > 0
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT']
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA'])
+        && (!('countryOfOrigin' in data) || data.countryOfOrigin in ['JP', 'KR', 'CN', 'TW'])
+        && data.status in ['watching', 'watch_later', 'completed', 'dropped']
+        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 5000
+        && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
+        && data.mustWatch is bool
+        && data.genres is list && data.genres.size() <= 10
+        && (data.genres.size() == 0 || (data.genres[0] is string && data.genres[0].size() <= 40))
+        && data.visibility is string && data.visibility == 'friends'
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: ActivityItem
+    function isValidActivityItem(data) {
+      return data.keys().hasAll(['uid', 'userName', 'anilistId', 'animeTitle', 'actionType', 'mustWatch', 'visibility', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'userPhoto', 'anilistId', 'animeTitle', 'coverImage', 'actionType', 'rating', 'mustWatch', 'note', 'visibility', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('userPhoto' in data) || (data.userPhoto is string && data.userPhoto.size() <= 500))
+        && data.anilistId is number && data.anilistId > 0
+        && data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 240
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && data.actionType in ['started', 'completed', 'rated', 'must_watch', 'updated']
+        && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
+        && data.mustWatch is bool
+        && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+        && data.visibility is string && data.visibility == 'friends'
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: AnimeRequest
+    function isValidAnimeRequest(data) {
+      return data.keys().hasAll(['uid', 'userName', 'anilistId', 'animeTitle', 'requestNote', 'status', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'userPhoto', 'anilistId', 'animeTitle', 'coverImage', 'requestNote', 'status', 'visibility', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('userPhoto' in data) || (data.userPhoto is string && data.userPhoto.size() <= 500))
+        && data.anilistId is number && data.anilistId > 0
+        && data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 240
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && data.requestNote is string && data.requestNote.size() >= 1 && data.requestNote.size() <= 300
+        && data.status in ['Pending', 'Added']
+        && data.visibility is string && data.visibility == 'friends'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: PublicAppSettings
+    function isValidPublicAppSettings(data) {
+      return data.keys().hasAll(['sheetCsvUrl', 'searchTemplates', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'mangaExtensions', 'updatedBy', 'updatedAt'])
+        && data.sheetCsvUrl is string && data.sheetCsvUrl.size() <= 1000
+        && data.searchTemplates is list && data.searchTemplates.size() <= 25
+        && (data.searchTemplates.size() == 0 || (
+          data.searchTemplates[0] is map &&
+          data.searchTemplates[0].keys().hasAll(['id', 'name', 'urlTemplate']) &&
+          data.searchTemplates[0].keys().hasOnly(['id', 'name', 'urlTemplate', 'accentColor', 'languageCategory'])
+        ))
+        && (!('mangaExtensions' in data) || (
+          data.mangaExtensions is list &&
+          data.mangaExtensions.size() <= 25 &&
+          (data.mangaExtensions.size() == 0 || (
+            data.mangaExtensions[0] is map &&
+            data.mangaExtensions[0].keys().hasAll(['id', 'name', 'urlTemplate', 'enabled']) &&
+            data.mangaExtensions[0].keys().hasOnly(['id', 'name', 'urlTemplate', 'enabled'])
+          ))
+        ))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: AdminRecord
+    function isValidAdminRecord(data, adminId) {
+      return data.keys().hasAll(['uid', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'label', 'grantedAt'])
+        && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && (!('label' in data) || (data.label is string && data.label.size() <= 80))
+        && data.grantedAt is timestamp;
+    }
+
+    // /users/{userId} - Owner-only PII document
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // /users/{userId}/watchlist/{anilistId} - Owner-only personal tracking
+      match /watchlist/{anilistId} {
+        allow get: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
+        allow list: if isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(anilistId) && isOwner(userId)
+          && isValidWatchlistEntry(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(anilistId) && isOwner(userId)
+          && isValidWatchlistEntry(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().anilistId == existing().anilistId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'genres', 'notes', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
+      }
+    }
+
+    // /groupWatchlist/{entryId} - Non-PII shared friend-group watchlist trends for heatmap
+    match /groupWatchlist/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(entryId) && isVerifiedUser()
+        && isValidGroupWatchlistEntry(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(entryId) && isVerifiedUser()
+        && isValidGroupWatchlistEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().anilistId == existing().anilistId
+        && isOwner(existing().uid)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'updatedAt']);
+      allow delete: if isValidId(entryId) && (isOwner(existing().uid) || isAdmin());
+    }
+
+    // /friendProfiles/{userId} - Public friend group stats (no PII)
+    match /friendProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(userId) && isOwner(userId)
+        && isValidFriendProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId)
+        && isValidFriendProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'episodesWatched', 'moviesWatched', 'completedCount', 'updatedAt']);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // /activity/{activityId} - Shared friend group feed
+    match /activity/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(activityId) && isVerifiedUser()
+        && isValidActivityItem(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(activityId) && isVerifiedUser()
+        && isValidActivityItem(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (isOwner(existing().uid) || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'mustWatch', 'note']);
+      allow delete: if isValidId(activityId) && (isOwner(existing().uid) || isAdmin());
+    }
+
+    // /requests/{requestId} - Friend group Telegram / link upload request box
+    match /requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(requestId) && isVerifiedUser()
+        && isValidAnimeRequest(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isVerifiedUser()
+        && isValidAnimeRequest(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'requestNote', 'updatedAt'])) ||
+          (isOwner(existing().uid) && existing().status == 'Pending' && incoming().status == 'Pending' && incoming().diff(existing()).affectedKeys().hasOnly(['requestNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId) && (isOwner(existing().uid) || isAdmin());
+    }
+
+    // /settings/public - Global streaming search templates & Google Sheet CSV URL
+    match /settings/{settingId} {
+      allow get: if settingId == 'public';
+      allow create: if settingId == 'public' && isAdmin()
+        && isValidPublicAppSettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if settingId == 'public' && isAdmin()
+        && isValidPublicAppSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'mangaExtensions', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // /admins/{adminId} - Designated admin UIDs
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
+      allow create: if isValidId(adminId) && isAdmin()
+        && isValidAdminRecord(incoming(), adminId)
+        && incoming().grantedAt == request.time;
+      allow update: if isValidId(adminId) && isAdmin()
+        && isValidAdminRecord(incoming(), adminId)
+        && incoming().uid == existing().uid
+        && incoming().grantedAt == existing().grantedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label']);
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+  }
+}

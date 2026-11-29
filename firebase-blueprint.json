@@ -1,0 +1,413 @@
+{
+  "entities": {
+    "UserPrivateProfile": {
+      "title": "UserPrivateProfile",
+      "description": "Private user account metadata including email for owner-only access.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "FriendProfile": {
+      "title": "FriendProfile",
+      "description": "Public friend profile and watch leaderboard statistics visible to signed-in group members.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "episodesWatched": {
+          "type": "number"
+        },
+        "moviesWatched": {
+          "type": "number"
+        },
+        "completedCount": {
+          "type": "number"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "episodesWatched", "moviesWatched", "completedCount", "visibility", "updatedAt"]
+    },
+    "WatchlistEntry": {
+      "title": "WatchlistEntry",
+      "description": "Individual user tracking state and episode/movie progress for an AniList entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "anilistId": {
+          "type": "number"
+        },
+        "malId": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "format": {
+          "type": "string",
+          "enum": ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT"]
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["ANIME", "MANGA"]
+        },
+        "countryOfOrigin": {
+          "type": "string",
+          "enum": ["JP", "KR", "CN", "TW"]
+        },
+        "totalEpisodes": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["watching", "watch_later", "completed", "dropped"]
+        },
+        "episodesWatched": {
+          "type": "number"
+        },
+        "watchedEpisodeNumbers": {
+          "type": "array"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "mustWatch": {
+          "type": "boolean"
+        },
+        "genres": {
+          "type": "array"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "anilistId", "title", "format", "status", "episodesWatched", "mustWatch", "updatedAt"]
+    },
+    "GroupWatchlistEntry": {
+      "title": "GroupWatchlistEntry",
+      "description": "Non-PII friend-group shared watchlist summary used for popularity and genre trend heatmaps.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "anilistId": {
+          "type": "number"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "format": {
+          "type": "string",
+          "enum": ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT"]
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["ANIME", "MANGA"]
+        },
+        "countryOfOrigin": {
+          "type": "string",
+          "enum": ["JP", "KR", "CN", "TW"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["watching", "watch_later", "completed", "dropped"]
+        },
+        "episodesWatched": {
+          "type": "number"
+        },
+        "rating": {
+          "type": "number"
+        },
+        "mustWatch": {
+          "type": "boolean"
+        },
+        "genres": {
+          "type": "array"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "anilistId", "title", "format", "status", "episodesWatched", "mustWatch", "genres", "visibility", "updatedAt"]
+    },
+    "ActivityItem": {
+      "title": "ActivityItem",
+      "description": "Shared group watch activity log entry when a friend starts, completes, rates, or recommends an anime.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "anilistId": {
+          "type": "number"
+        },
+        "animeTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "actionType": {
+          "type": "string",
+          "enum": ["started", "completed", "rated", "must_watch", "updated"]
+        },
+        "rating": {
+          "type": "number"
+        },
+        "mustWatch": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "anilistId", "animeTitle", "actionType", "mustWatch", "visibility", "createdAt"]
+    },
+    "AnimeRequest": {
+      "title": "AnimeRequest",
+      "description": "Friend request for Telegram or direct streaming links for an anime.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "anilistId": {
+          "type": "number"
+        },
+        "animeTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "requestNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Added"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "anilistId", "animeTitle", "requestNote", "status", "visibility", "createdAt", "updatedAt"]
+    },
+    "PublicAppSettings": {
+      "title": "PublicAppSettings",
+      "description": "Global auto-search website templates and live Google Sheet CSV URL configured by admin.",
+      "type": "object",
+      "properties": {
+        "sheetCsvUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "searchTemplates": {
+          "type": "array"
+        },
+        "mangaExtensions": {
+          "type": "array"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["sheetCsvUrl", "searchTemplates", "updatedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Designated admin user record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateProfile" },
+      "description": "Owner-only user account record containing email and profile metadata."
+    },
+    "/users/{userId}/watchlist/{anilistId}": {
+      "schema": { "$ref": "#/entities/WatchlistEntry" },
+      "description": "User's personal anime/movie watchlist and episode progress."
+    },
+    "/friendProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/FriendProfile" },
+      "description": "Public friend group stats and display info for leaderboard."
+    },
+    "/groupWatchlist/{entryId}": {
+      "schema": { "$ref": "#/entities/GroupWatchlistEntry" },
+      "description": "Friend-group shared watchlist trend records for D3 popularity heatmaps."
+    },
+    "/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityItem" },
+      "description": "Shared friend group watch activity stream."
+    },
+    "/requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AnimeRequest" },
+      "description": "Shared anime upload request box for Telegram and direct links."
+    },
+    "/settings/public": {
+      "schema": { "$ref": "#/entities/PublicAppSettings" },
+      "description": "Global auto-search templates and Google Sheet CSV URL."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin UID registry for role checks."
+    }
+  }
+}
