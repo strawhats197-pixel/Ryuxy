@@ -36,7 +36,7 @@ jobs:
 
       - name: Build web assets for Capacitor
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ryuxy.onrender.com' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project
@@ -47,7 +47,9 @@ jobs:
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
           fi
+          npx cap update android
           npx cap sync android
+          cat android/app/src/main/assets/capacitor.plugins.json || true
 
       - name: Configure Google Services Gradle plugin
         run: |
