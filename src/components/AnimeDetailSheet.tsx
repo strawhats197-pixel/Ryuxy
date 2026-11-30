@@ -166,6 +166,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   onRegisterReaderClose,
 }) => {
   const {
+    user,
     isAdmin,
     watchlist,
     customLists,
