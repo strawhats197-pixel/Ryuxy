@@ -174,7 +174,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
   const activeStatusLabel = tracked ? MANGA_STATUS_LABELS[tracked.status] : null;
 
   return (
-    <article className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/8 hover:border-[var(--rx-accent)]/45 p-3.5 flex flex-col justify-between gap-3.5 transition-colors">
+    <article className="rx-glass-card rounded-2xl p-3.5 flex flex-col justify-between gap-3.5 transition-colors hover:border-[var(--rx-accent)]/45">
       {/* Top clickable media summary */}
       <div className="flex gap-3.5">
         <button
@@ -273,7 +273,11 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
           type="button"
           onClick={() => void onIncrementChapter(media, tracked)}
           disabled={busy || isAtMax}
-          className="flex-1 min-h-[38px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+          className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+            isAtMax
+              ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200'
+              : 'rx-pill-cta text-white'
+          }`}
         >
           {isAtMax ? (
             <>
@@ -546,7 +550,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     <div className="space-y-6 pb-8">
       {/* Continue Reading Quick-Resume Bar */}
       {continueReading && (
-        <section className="rounded-2xl bg-[var(--rx-surface)]/95 border border-[var(--rx-accent)]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -589,7 +593,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             <button
               type="button"
               onClick={() => void incrementEpisode(continueReading)}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>+1 Ch</span>
@@ -638,8 +642,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           onClick={() => setShowExtensions((v) => !v)}
           className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
             showExtensions
-              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-              : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
+              ? 'rx-pill-cta border-[var(--rx-accent)] text-white'
+              : 'rx-glass-card text-white hover:border-[var(--rx-accent)]/60'
           }`}
         >
           <Puzzle className="w-4 h-4" />
@@ -648,23 +652,23 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       </div>
 
       {!user && (
-        <div className="rounded-2xl bg-[var(--rx-surface)]/90 border border-[var(--rx-accent)]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-0.5">
             <h2 className="font-display text-sm font-semibold text-white">
               Sync chapters &amp; reading lists with Firestore
             </h2>
             <p className="text-xs text-slate-400">
-              Sign in with Google to save +1 Ch progress and toggle Reading, Read Later, Completed, or Dropped across devices.
+              Sign in to save +1 Ch progress and toggle Reading, Read Later, Completed, or Dropped across devices.
             </p>
           </div>
           <button
             type="button"
             onClick={() =>
-              requestSignIn('Sign in with Google to save manga progress to Firestore.')
+              requestSignIn('Sign in to save manga progress to Firestore.')
             }
-            className="min-h-[40px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold whitespace-nowrap shrink-0"
           >
-            Sign in with Google
+            Sign In
           </button>
         </div>
       )}

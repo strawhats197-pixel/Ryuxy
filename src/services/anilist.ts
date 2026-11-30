@@ -8,6 +8,7 @@ import {
   MediaSeason,
   MediaStatus,
   MediaType,
+  UnifiedFranchiseGroup,
 } from '../types/anime';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
@@ -138,7 +139,114 @@ const MEDIA_CARD_FRAGMENT = `
     airingAt
     timeUntilAiring
   }
+  relations {
+    edges {
+      relationType(version: 2)
+      node {
+        id
+        type
+        format
+        status
+        episodes
+        chapters
+        countryOfOrigin
+        seasonYear
+        startDate {
+          year
+          month
+          day
+        }
+        title {
+          romaji
+          english
+          native
+        }
+        coverImage {
+          large
+          extraLarge
+        }
+      }
+    }
+  }
 `;
+
+export function resolveKnownEpisodeCount(media?: {
+  episodes?: number | null;
+  chapters?: number | null;
+  format?: MediaFormat | null;
+  type?: MediaType;
+  nextAiringEpisode?: {episode: number} | null;
+} | null): number | null {
+  if (!media) return null;
+  if (isMangaMedia(media)) {
+    return typeof media.chapters === 'number' && media.chapters > 0 ? media.chapters : null;
+  }
+  if (typeof media.episodes === 'number' && media.episodes > 0) {
+    return media.episodes;
+  }
+  if (media.nextAiringEpisode && media.nextAiringEpisode.episode > 1) {
+    return media.nextAiringEpisode.episode - 1;
+  }
+  return null;
+}
+
+export function groupUnifiedFranchises(items: AnimeMedia[]): UnifiedFranchiseGroup[] {
+  const byId = new Map<number, AnimeMedia>();
+  for (const m of items) byId.set(m.id, m);
+
+  const isMainTvSeries = (format?: MediaFormat | null) => format === 'TV';
+  const visited = new Set<number>();
+  const groups: UnifiedFranchiseGroup[] = [];
+
+  for (const media of items) {
+    if (visited.has(media.id)) continue;
+    const cluster: AnimeMedia[] = [media];
+    visited.add(media.id);
+
+    if (isMainTvSeries(media.format)) {
+      const edges = media.relations?.edges ?? [];
+      for (const edge of edges) {
+        if (edge.relationType !== 'PREQUEL' && edge.relationType !== 'SEQUEL') continue;
+        if (edge.node.type !== (media.type || 'ANIME')) continue;
+        if (!isMainTvSeries(edge.node.format)) continue;
+        const related = byId.get(edge.node.id);
+        if (related && isMainTvSeries(related.format) && !visited.has(related.id)) {
+          cluster.push(related);
+          visited.add(related.id);
+        }
+      }
+    }
+
+    cluster.sort((a, b) => {
+      const ya = a.seasonYear || a.startDate?.year || 9999;
+      const yb = b.seasonYear || b.startDate?.year || 9999;
+      if (ya !== yb) return ya - yb;
+      return a.id - b.id;
+    });
+
+    const primaryMedia =
+      cluster.find((c) => c.id === media.id) ||
+      cluster[cluster.length - 1] ||
+      media;
+    const extraRelationSeasons = isMainTvSeries(primaryMedia.format)
+      ? (primaryMedia.relations?.edges ?? []).filter(
+          (e) =>
+            (e.relationType === 'PREQUEL' || e.relationType === 'SEQUEL') &&
+            e.node.type === (primaryMedia.type || 'ANIME') &&
+            isMainTvSeries(e.node.format) &&
+            !cluster.some((c) => c.id === e.node.id)
+        ).length
+      : 0;
+
+    groups.push({
+      primaryMedia,
+      seasons: cluster,
+      seasonCount: cluster.length + extraRelationSeasons,
+    });
+  }
+
+  return groups;
+}
 
 export async function fetchTrendingAnime(page = 1, perPage = 16): Promise<AnimeMedia[]> {
   const query = `
@@ -158,13 +266,28 @@ export async function fetchTrendingAnime(page = 1, perPage = 16): Promise<AnimeM
   return data.Page.media;
 }
 
+export function getLocalWeekBoundsSec(): {startSec: number; endSec: number} {
+  const now = new Date();
+  const day = now.getDay(); // 0=Sun..6=Sat
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  const monday = new Date(now);
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(now.getDate() + diffToMon);
+  const startSec = Math.floor(monday.getTime() / 1000);
+  const endSec = startSec + 7 * 86400;
+  return {startSec, endSec};
+}
+
 export async function fetchAiringToday(hoursAhead = 48): Promise<AiringScheduleItem[]> {
+  const now = new Date();
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const startSec = Math.floor(startOfToday.getTime() / 1000);
   const nowSec = Math.floor(Date.now() / 1000);
-  const startSec = nowSec - 3600 * 3;
   const endSec = nowSec + 3600 * hoursAhead;
   const query = `
     query ($start: Int, $end: Int) {
-      Page(page: 1, perPage: 24) {
+      Page(page: 1, perPage: 45) {
         airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
           id
           episode
@@ -180,12 +303,90 @@ export async function fetchAiringToday(hoursAhead = 48): Promise<AiringScheduleI
   const bucket = Math.floor(nowSec / 600);
   const data = await queryAniList<{Page: {airingSchedules: AiringScheduleItem[]}}>(
     query,
-    {start: startSec, end: endSec},
+    {start: startSec - 1, end: endSec},
     `airing_${hoursAhead}_${bucket}`
   );
   return data.Page.airingSchedules.filter(
     (item) => item.media && item.media.format !== 'MUSIC'
   );
+}
+
+export async function fetchWeeklyAllAiring(): Promise<AiringScheduleItem[]> {
+  const {startSec, endSec} = getLocalWeekBoundsSec();
+  const query = `
+    query ($page: Int, $start: Int, $end: Int) {
+      Page(page: $page, perPage: 50) {
+        airingSchedules(airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
+          id
+          episode
+          airingAt
+          timeUntilAiring
+          media {
+            ${MEDIA_CARD_FRAGMENT}
+          }
+        }
+      }
+    }
+  `;
+  const bucket = Math.floor(Date.now() / 600000);
+  const [p1, p2] = await Promise.all([
+    queryAniList<{Page: {airingSchedules: AiringScheduleItem[]}}>(
+      query,
+      {page: 1, start: startSec - 1, end: endSec},
+      `weekly_all_1_${startSec}_${bucket}`
+    ),
+    queryAniList<{Page: {airingSchedules: AiringScheduleItem[]}}>(
+      query,
+      {page: 2, start: startSec - 1, end: endSec},
+      `weekly_all_2_${startSec}_${bucket}`
+    ).catch(() => ({Page: {airingSchedules: [] as AiringScheduleItem[]}})),
+  ]);
+
+  const combined = [...p1.Page.airingSchedules, ...p2.Page.airingSchedules].filter(
+    (item) => item.media && item.media.format !== 'MUSIC'
+  );
+  const seen = new Set<string>();
+  return combined.filter((item) => {
+    const key = `${item.media.id}_${item.episode}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export async function fetchWeeklyAiringForIds(mediaIds: number[]): Promise<AiringScheduleItem[]> {
+  const cleanIds = Array.from(new Set(mediaIds.filter((n) => n > 0))).slice(0, 40);
+  if (cleanIds.length === 0) return [];
+  const {startSec, endSec} = getLocalWeekBoundsSec();
+
+  const query = `
+    query ($page: Int, $mediaIds: [Int], $start: Int, $end: Int) {
+      Page(page: $page, perPage: 50) {
+        airingSchedules(mediaId_in: $mediaIds, airingAt_greater: $start, airingAt_lesser: $end, sort: TIME) {
+          id
+          episode
+          airingAt
+          timeUntilAiring
+          media {
+            ${MEDIA_CARD_FRAGMENT}
+          }
+        }
+      }
+    }
+  `;
+  const bucket = Math.floor(Date.now() / 600000);
+  const data = await queryAniList<{Page: {airingSchedules: AiringScheduleItem[]}}>(
+    query,
+    {page: 1, mediaIds: cleanIds, start: startSec - 1, end: endSec},
+    `weekly_airing_${cleanIds.join('_')}_${startSec}_${bucket}`
+  );
+  const seen = new Set<string>();
+  return data.Page.airingSchedules.filter((item) => {
+    const key = `${item.media.id}_${item.episode}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export async function fetchUpcomingAnime(page = 1, perPage = 16): Promise<AnimeMedia[]> {
@@ -207,8 +408,8 @@ export async function fetchUpcomingAnime(page = 1, perPage = 16): Promise<AnimeM
 }
 
 export function getCurrentAndNextSeason(): {
-  current: {season: MediaSeason; year: number; label: string};
-  next: {season: MediaSeason; year: number; label: string};
+  current: {season: MediaSeason; year: number; label: string; key: string};
+  next: {season: MediaSeason; year: number; label: string; key: string};
 } {
   const now = new Date();
   const month = now.getMonth() + 1;
@@ -223,8 +424,18 @@ export function getCurrentAndNextSeason(): {
 
   const fmt = (s: MediaSeason, y: number) => `${s.charAt(0)}${s.slice(1).toLowerCase()} ${y}`;
   return {
-    current: {season: currentSeason, year, label: fmt(currentSeason, year)},
-    next: {season: nextSeason, year: nextYear, label: fmt(nextSeason, nextYear)},
+    current: {
+      season: currentSeason,
+      year,
+      label: fmt(currentSeason, year),
+      key: `${currentSeason}_${year}`,
+    },
+    next: {
+      season: nextSeason,
+      year: nextYear,
+      label: fmt(nextSeason, nextYear),
+      key: `${nextSeason}_${nextYear}`,
+    },
   };
 }
 
@@ -398,35 +609,6 @@ export async function fetchMediaDetail(id: number, typeHint?: MediaType): Promis
           site
           thumbnail
         }
-        relations {
-          edges {
-            relationType(version: 2)
-            node {
-              id
-              type
-              format
-              status
-              episodes
-              chapters
-              countryOfOrigin
-              seasonYear
-              startDate {
-                year
-                month
-                day
-              }
-              title {
-                romaji
-                english
-                native
-              }
-              coverImage {
-                large
-                extraLarge
-              }
-            }
-          }
-        }
       }
     }
   `;
@@ -442,6 +624,134 @@ export async function fetchMediaDetail(id: number, typeHint?: MediaType): Promis
 
 export async function fetchAnimeDetail(id: number): Promise<AnimeMedia> {
   return fetchMediaDetail(id);
+}
+
+export async function fetchAniListUserList(
+  userName: string
+): Promise<
+  {
+    anilistId: number;
+    malId: number | null;
+    title: string;
+    coverImage: string;
+    format: MediaFormat;
+    mediaType: MediaType;
+    countryOfOrigin?: CountryCode;
+    totalEpisodes: number | null;
+    status: 'watching' | 'watch_later' | 'completed' | 'dropped';
+    episodesWatched: number;
+    rating: number | null;
+    genres: string[];
+  }[]
+> {
+  const cleanUser = userName.trim();
+  if (!cleanUser) return [];
+
+  const query = `
+    query ($userName: String, $type: MediaType) {
+      MediaListCollection(userName: $userName, type: $type) {
+        lists {
+          status
+          entries {
+            status
+            score(format: POINT_10)
+            progress
+            media {
+              id
+              idMal
+              type
+              countryOfOrigin
+              format
+              episodes
+              chapters
+              genres
+              nextAiringEpisode { episode }
+              title { english romaji native }
+              coverImage { extraLarge large }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const statusMap: Record<string, 'watching' | 'watch_later' | 'completed' | 'dropped'> = {
+    CURRENT: 'watching',
+    REPEATING: 'watching',
+    PLANNING: 'watch_later',
+    COMPLETED: 'completed',
+    PAUSED: 'watch_later',
+    DROPPED: 'dropped',
+  };
+
+  const results: {
+    anilistId: number;
+    malId: number | null;
+    title: string;
+    coverImage: string;
+    format: MediaFormat;
+    mediaType: MediaType;
+    countryOfOrigin?: CountryCode;
+    totalEpisodes: number | null;
+    status: 'watching' | 'watch_later' | 'completed' | 'dropped';
+    episodesWatched: number;
+    rating: number | null;
+    genres: string[];
+  }[] = [];
+
+  for (const type of ['ANIME', 'MANGA'] as MediaType[]) {
+    try {
+      const resp = await fetch(ANILIST_ENDPOINT, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+        body: JSON.stringify({query, variables: {userName: cleanUser, type}}),
+      });
+      if (!resp.ok) continue;
+      const json = (await resp.json()) as {
+        data?: {
+          MediaListCollection?: {
+            lists?: {
+              entries?: {
+                status?: string;
+                score?: number;
+                progress?: number;
+                media?: AnimeMedia;
+              }[];
+            }[];
+          };
+        };
+      };
+      const lists = json.data?.MediaListCollection?.lists ?? [];
+      for (const list of lists) {
+        for (const entry of list.entries ?? []) {
+          const m = entry.media;
+          if (!m) continue;
+          const total = resolveKnownEpisodeCount(m);
+          results.push({
+            anilistId: m.id,
+            malId: m.idMal ?? null,
+            title: getPreferredTitle(m.title),
+            coverImage: m.coverImage?.extraLarge || m.coverImage?.large || '',
+            format: m.format || (type === 'MANGA' ? 'MANGA' : 'TV'),
+            mediaType: type,
+            countryOfOrigin: m.countryOfOrigin || undefined,
+            totalEpisodes: total,
+            status: statusMap[entry.status || 'PLANNING'] || 'watch_later',
+            episodesWatched: Math.max(0, Number(entry.progress) || 0),
+            rating:
+              entry.score && entry.score >= 1 && entry.score <= 10
+                ? Math.round(entry.score)
+                : null,
+            genres: (m.genres ?? []).slice(0, 8),
+          });
+        }
+      }
+    } catch {
+      // continue to next media type
+    }
+  }
+
+  return results;
 }
 
 export function isMangaMedia(media?: {type?: MediaType; format?: MediaFormat | null} | null): boolean {

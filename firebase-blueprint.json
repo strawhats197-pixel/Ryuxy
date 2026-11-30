@@ -2,7 +2,7 @@
   "entities": {
     "UserPrivateProfile": {
       "title": "UserPrivateProfile",
-      "description": "Private user account metadata including email and username for owner-only access.",
+      "description": "Private user account metadata including email, phone number, linked providers, and username for owner-only access.",
       "type": "object",
       "properties": {
         "uid": {
@@ -27,6 +27,13 @@
           "format": "email",
           "maxLength": 160
         },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "linkedProviders": {
+          "type": "array"
+        },
         "photoURL": {
           "type": "string",
           "maxLength": 150000
@@ -40,7 +47,7 @@
           "format": "date-time"
         }
       },
-      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
     },
     "UsernameClaim": {
       "title": "UsernameClaim",
@@ -68,7 +75,7 @@
     },
     "FriendProfile": {
       "title": "FriendProfile",
-      "description": "Public friend profile, bio mood, top 3x3 favorites, and watch leaderboard stats visible to signed-in group members.",
+      "description": "Public friend profile, bio mood, top 3x3 favorites, XP & seasonal Astral rank, and leaderboard stats.",
       "type": "object",
       "properties": {
         "uid": {
@@ -103,6 +110,10 @@
         "topFavorites": {
           "type": "array"
         },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin", "member"]
+        },
         "episodesWatched": {
           "type": "number"
         },
@@ -111,6 +122,26 @@
         },
         "completedCount": {
           "type": "number"
+        },
+        "lifetimeXP": {
+          "type": "number"
+        },
+        "seasonalXP": {
+          "type": "number"
+        },
+        "activeSeasonKey": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "dailyStreak": {
+          "type": "number"
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "pastSeasonTrophies": {
+          "type": "array"
         },
         "visibility": {
           "type": "string",
@@ -178,6 +209,9 @@
           "type": "number"
         },
         "mustWatch": {
+          "type": "boolean"
+        },
+        "completionXpAwarded": {
           "type": "boolean"
         },
         "genres": {
@@ -329,6 +363,39 @@
       },
       "required": ["uid", "userName", "anilistId", "animeTitle", "actionType", "mustWatch", "visibility", "createdAt"]
     },
+    "ActivityReaction": {
+      "title": "ActivityReaction",
+      "description": "Quick emoji reaction by a group member on an activity item.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "emoji": {
+          "type": "string",
+          "enum": ["🔥", "❤️", "😱"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "activityId", "userName", "emoji", "updatedAt"]
+    },
     "AnimeRequest": {
       "title": "AnimeRequest",
       "description": "Friend request for Telegram or direct streaming links for an anime.",
@@ -460,7 +527,7 @@
     },
     "BrokenLinkReport": {
       "title": "BrokenLinkReport",
-      "description": "Friend report flagging a dead Telegram or streaming link for owner review.",
+      "description": "Friend report flagging a dead Telegram or streaming link for staff review.",
       "type": "object",
       "properties": {
         "uid": {
@@ -523,7 +590,7 @@
     },
     "PublicAppSettings": {
       "title": "PublicAppSettings",
-      "description": "Global auto-search website templates and manga extensions configured by admin.",
+      "description": "Global auto-search templates, manga extensions, and global home announcement.",
       "type": "object",
       "properties": {
         "sheetCsvUrl": {
@@ -536,6 +603,9 @@
         "mangaExtensions": {
           "type": "array"
         },
+        "announcement": {
+          "type": "object"
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128
@@ -547,9 +617,32 @@
       },
       "required": ["searchTemplates", "updatedBy", "updatedAt"]
     },
+    "StaffSettings": {
+      "title": "StaffSettings",
+      "description": "Strict Monarch-controlled staff settings enforcing max-1 Sentinel and banned UID list.",
+      "type": "object",
+      "properties": {
+        "sentinelUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "bannedUids": {
+          "type": "array"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["bannedUids", "updatedBy", "updatedAt"]
+    },
     "DirectLink": {
       "title": "DirectLink",
-      "description": "Curated Telegram or direct stream link for a specific anime synced across the friend group.",
+      "description": "Curated Telegram or direct stream link for a specific anime managed by Monarch or Sentinel.",
       "type": "object",
       "properties": {
         "anilistId": {
@@ -590,6 +683,10 @@
           "type": "string",
           "maxLength": 300
         },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "pending", "rejected"]
+        },
         "visibility": {
           "type": "string",
           "enum": ["friends"]
@@ -619,7 +716,7 @@
     },
     "AdminRecord": {
       "title": "AdminRecord",
-      "description": "Designated admin user record keyed by Firebase Auth UID.",
+      "description": "Designated Sentinel staff user record keyed by Firebase Auth UID.",
       "type": "object",
       "properties": {
         "uid": {
@@ -627,6 +724,10 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
         },
         "label": {
           "type": "string",
@@ -638,12 +739,268 @@
         }
       },
       "required": ["uid", "grantedAt"]
+    },
+    "LinkSubmission": {
+      "title": "LinkSubmission",
+      "description": "Community-submitted anime website or Telegram link awaiting Monarch/Sentinel review and +150 XP award.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "anilistId": {
+          "type": "number"
+        },
+        "animeTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "coverImage": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "url": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "xpAwarded": {
+          "type": "boolean"
+        },
+        "approvedLinkId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "animeTitle", "url", "status", "xpAwarded", "visibility", "createdAt", "updatedAt"]
+    },
+    "CustomList": {
+      "title": "CustomList",
+      "description": "User-created custom colored emoji list folder with Private or Friends visibility.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "emoji": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["private", "friends"]
+        },
+        "anilistIds": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "name", "emoji", "accentColor", "visibility", "anilistIds", "createdAt", "updatedAt"]
+    },
+    "SharedWatchlist": {
+      "title": "SharedWatchlist",
+      "description": "Collaborative group watch room playlist where friends contribute and sync series.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "entries": {
+          "type": "array"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "title", "entries", "visibility", "createdAt", "updatedAt"]
+    },
+    "CommunityMessage": {
+      "title": "CommunityMessage",
+      "description": "Real-time global community chat message supporting replies, spoiler tags, and media card sharing.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userPhoto": {
+          "type": "string",
+          "maxLength": 150000
+        },
+        "userRole": {
+          "type": "string",
+          "enum": ["owner", "admin", "member"]
+        },
+        "seasonalRank": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "lifetimeLevel": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "replyToId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "replyPreview": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "attachedMedia": {
+          "type": "object"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "userName", "text", "visibility", "createdAt"]
+    },
+    "StaffLog": {
+      "title": "StaffLog",
+      "description": "Immutable staff audit trail recording Monarch and Sentinel moderation actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["owner", "admin"]
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "targetLabel": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
-      "description": "Owner-only user account record containing email and profile metadata."
+      "description": "Owner-only user account record containing email, phone number, linked providers, and profile metadata."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameClaim" },
@@ -651,11 +1008,11 @@
     },
     "/users/{userId}/watchlist/{anilistId}": {
       "schema": { "$ref": "#/entities/WatchlistEntry" },
-      "description": "User's personal anime/movie watchlist, tags, and episode progress."
+      "description": "User's personal anime/manga watchlist, tags, and episode/chapter progress."
     },
     "/friendProfiles/{userId}": {
       "schema": { "$ref": "#/entities/FriendProfile" },
-      "description": "Public friend group stats, bio mood, and 3x3 favorites."
+      "description": "Public friend group stats, XP/Astral ranks, bio mood, and 3x3 favorites."
     },
     "/groupWatchlist/{entryId}": {
       "schema": { "$ref": "#/entities/GroupWatchlistEntry" },
@@ -664,6 +1021,10 @@
     "/activity/{activityId}": {
       "schema": { "$ref": "#/entities/ActivityItem" },
       "description": "Shared friend group watch activity stream."
+    },
+    "/activity/{activityId}/reactions/{userId}": {
+      "schema": { "$ref": "#/entities/ActivityReaction" },
+      "description": "Emoji reactions on friend activity stream items."
     },
     "/requests/{requestId}": {
       "schema": { "$ref": "#/entities/AnimeRequest" },
@@ -679,19 +1040,43 @@
     },
     "/broken_link_reports/{reportId}": {
       "schema": { "$ref": "#/entities/BrokenLinkReport" },
-      "description": "Dead link reports flagged by friends for owner review."
+      "description": "Dead link reports flagged by friends for staff review."
     },
     "/settings/public": {
       "schema": { "$ref": "#/entities/PublicAppSettings" },
-      "description": "Global auto-search templates and manga extensions."
+      "description": "Global auto-search templates, manga extensions, and global home announcement."
+    },
+    "/settings/staff": {
+      "schema": { "$ref": "#/entities/StaffSettings" },
+      "description": "Monarch-managed single Sentinel UID slot and banned UID list."
     },
     "/direct_links/{linkId}": {
       "schema": { "$ref": "#/entities/DirectLink" },
-      "description": "Shared owner-managed Telegram and direct stream links per anime."
+      "description": "Shared Monarch/Sentinel-managed Telegram and direct stream links per anime."
+    },
+    "/link_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/LinkSubmission" },
+      "description": "Community-submitted anime links awaiting Monarch/Sentinel review and +150 XP award."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Admin UID registry for role checks."
+      "description": "Designated Sentinel UID registry."
+    },
+    "/custom_lists/{listId}": {
+      "schema": { "$ref": "#/entities/CustomList" },
+      "description": "User custom colored emoji watchlist folders."
+    },
+    "/shared_watchlists/{listId}": {
+      "schema": { "$ref": "#/entities/SharedWatchlist" },
+      "description": "Collaborative group shared watchlists."
+    },
+    "/community_chat/{messageId}": {
+      "schema": { "$ref": "#/entities/CommunityMessage" },
+      "description": "Real-time global community chat messages."
+    },
+    "/staff_logs/{logId}": {
+      "schema": { "$ref": "#/entities/StaffLog" },
+      "description": "Immutable staff moderation audit trail."
     }
   }
 }

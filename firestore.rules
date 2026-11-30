@@ -28,29 +28,68 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isMonarch() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email == 'strawhats197@gmail.com';
+    }
+
+    function isNotBanned() {
+      return isMonarch() ||
+        !exists(/databases/$(database)/documents/settings/staff) ||
+        !('bannedUids' in get(/databases/$(database)/documents/settings/staff).data) ||
+        !(request.auth.uid in get(/databases/$(database)/documents/settings/staff).data.bannedUids);
+    }
+
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        ('phone_number' in request.auth.token && request.auth.token.phone_number != null)
+      ) && isNotBanned();
     }
 
     function isOwner(userId) {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function isSentinel() {
       return isVerifiedUser() && (
-        request.auth.token.email == 'strawhats197@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        (
+          exists(/databases/$(database)/documents/settings/staff) &&
+          'sentinelUid' in get(/databases/$(database)/documents/settings/staff).data &&
+          get(/databases/$(database)/documents/settings/staff).data.sentinelUid == request.auth.uid
+        ) || (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          (
+            !('role' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin'
+          )
+        )
       );
+    }
+
+    function isSentinelOrMonarch() {
+      return isMonarch() || isSentinel();
+    }
+
+    function isStaff() {
+      return isSentinelOrMonarch();
     }
 
     // Validation blueprint: UserPrivateProfile
     function isValidUserPrivateProfile(data, userId) {
-      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'email', 'phoneNumber', 'linkedProviders', 'photoURL', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
-        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32))
+        && (!('linkedProviders' in data) || (
+          data.linkedProviders is list &&
+          data.linkedProviders.size() <= 10 &&
+          (data.linkedProviders.size() == 0 || (data.linkedProviders[0] is string && data.linkedProviders[0].size() <= 40))
+        ))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 150000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -68,13 +107,14 @@ service cloud.firestore {
     // Validation blueprint: FriendProfile
     function isValidFriendProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'episodesWatched', 'moviesWatched', 'completedCount', 'visibility', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'photoURL', 'mood', 'favoriteCharacter', 'topFavorites', 'episodesWatched', 'moviesWatched', 'completedCount', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'photoURL', 'mood', 'favoriteCharacter', 'topFavorites', 'role', 'episodesWatched', 'moviesWatched', 'completedCount', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'dailyStreak', 'lastActiveDate', 'pastSeasonTrophies', 'visibility', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 150000))
         && (!('mood' in data) || (data.mood is string && data.mood.size() <= 120))
         && (!('favoriteCharacter' in data) || (data.favoriteCharacter is string && data.favoriteCharacter.size() <= 80))
+        && (!('role' in data) || data.role in ['owner', 'admin', 'member'])
         && (!('topFavorites' in data) || (
           data.topFavorites is list &&
           data.topFavorites.size() <= 9 &&
@@ -87,6 +127,20 @@ service cloud.firestore {
         && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 100000
         && data.moviesWatched is number && data.moviesWatched >= 0 && data.moviesWatched <= 10000
         && data.completedCount is number && data.completedCount >= 0 && data.completedCount <= 20000
+        && (!('lifetimeXP' in data) || (data.lifetimeXP is number && data.lifetimeXP >= 0 && data.lifetimeXP <= 100000000))
+        && (!('seasonalXP' in data) || (data.seasonalXP is number && data.seasonalXP >= 0 && data.seasonalXP <= 100000000))
+        && (!('activeSeasonKey' in data) || (data.activeSeasonKey is string && data.activeSeasonKey.size() <= 24))
+        && (!('dailyStreak' in data) || (data.dailyStreak is number && data.dailyStreak >= 0 && data.dailyStreak <= 10000))
+        && (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() <= 16))
+        && (!('pastSeasonTrophies' in data) || (
+          data.pastSeasonTrophies is list &&
+          data.pastSeasonTrophies.size() <= 24 &&
+          (data.pastSeasonTrophies.size() == 0 || (
+            data.pastSeasonTrophies[0] is map &&
+            data.pastSeasonTrophies[0].keys().hasAll(['seasonKey', 'rankName', 'xp']) &&
+            data.pastSeasonTrophies[0].keys().hasOnly(['seasonKey', 'rankName', 'xp'])
+          ))
+        ))
         && data.visibility is string && data.visibility == 'friends'
         && data.updatedAt is timestamp;
     }
@@ -94,7 +148,7 @@ service cloud.firestore {
     // Validation blueprint: WatchlistEntry
     function isValidWatchlistEntry(data, userId) {
       return data.keys().hasAll(['uid', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.anilistId is number && data.anilistId > 0
         && (!('malId' in data) || data.malId == null || (data.malId is number && data.malId > 0))
@@ -113,6 +167,7 @@ service cloud.firestore {
         ))
         && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
         && data.mustWatch is bool
+        && (!('completionXpAwarded' in data) || data.completionXpAwarded is bool)
         && (!('genres' in data) || (
           data.genres is list &&
           data.genres.size() <= 10 &&
@@ -125,7 +180,7 @@ service cloud.firestore {
         ))
         && (!('lastUsedSiteName' in data) || (data.lastUsedSiteName is string && data.lastUsedSiteName.size() <= 100))
         && (!('lastUsedSiteUrl' in data) || (data.lastUsedSiteUrl is string && data.lastUsedSiteUrl.size() <= 1000))
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500))
         && data.updatedAt is timestamp;
     }
 
@@ -167,6 +222,17 @@ service cloud.firestore {
         && (!('note' in data) || (data.note is string && data.note.size() <= 400))
         && data.visibility is string && data.visibility == 'friends'
         && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: ActivityReaction
+    function isValidActivityReaction(data, activityId, userId) {
+      return data.keys().hasAll(['uid', 'activityId', 'userName', 'emoji', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'activityId', 'userName', 'emoji', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.activityId is string && data.activityId == activityId && isValidId(data.activityId)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.emoji in ['🔥', '❤️', '😱']
+        && data.updatedAt is timestamp;
     }
 
     // Validation blueprint: AnimeRequest
@@ -234,7 +300,7 @@ service cloud.firestore {
     // Validation blueprint: PublicAppSettings
     function isValidPublicAppSettings(data) {
       return data.keys().hasAll(['searchTemplates', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'mangaExtensions', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'mangaExtensions', 'announcement', 'updatedBy', 'updatedAt'])
         && (!('sheetCsvUrl' in data) || (data.sheetCsvUrl is string && data.sheetCsvUrl.size() <= 1000))
         && data.searchTemplates is list && data.searchTemplates.size() <= 25
         && (data.searchTemplates.size() == 0 || (
@@ -251,6 +317,24 @@ service cloud.firestore {
             data.mangaExtensions[0].keys().hasOnly(['id', 'name', 'urlTemplate', 'enabled'])
           ))
         ))
+        && (!('announcement' in data) || (
+          data.announcement is map &&
+          data.announcement.keys().hasAll(['message', 'active']) &&
+          data.announcement.keys().hasOnly(['message', 'active', 'tone', 'updatedBy', 'updatedAt']) &&
+          data.announcement.message is string && data.announcement.message.size() <= 240 &&
+          data.announcement.active is bool
+        ))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: StaffSettings
+    function isValidStaffSettings(data) {
+      return data.keys().hasAll(['bannedUids', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['sentinelUid', 'bannedUids', 'updatedBy', 'updatedAt'])
+        && (!('sentinelUid' in data) || data.sentinelUid == '' || isValidId(data.sentinelUid))
+        && data.bannedUids is list && data.bannedUids.size() <= 500
+        && (data.bannedUids.size() == 0 || isValidId(data.bannedUids[0]))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
         && data.updatedAt is timestamp;
     }
@@ -258,7 +342,7 @@ service cloud.firestore {
     // Validation blueprint: DirectLink
     function isValidDirectLink(data) {
       return data.keys().hasAll(['anilistId', 'animeTitle', 'buttonLabel', 'platformType', 'languageCategory', 'url', 'visibility', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'languageCategory', 'url', 'qualityTag', 'notes', 'visibility', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'languageCategory', 'url', 'qualityTag', 'notes', 'status', 'visibility', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.anilistId is number && data.anilistId > 0
         && data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
@@ -269,6 +353,7 @@ service cloud.firestore {
         && data.url.matches('^(https?://|tg://).*$')
         && (!('qualityTag' in data) || (data.qualityTag is string && data.qualityTag.size() <= 80))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (!('status' in data) || data.status in ['approved', 'pending', 'rejected'])
         && data.visibility is string && data.visibility == 'friends'
         && data.createdBy is string && isValidId(data.createdBy)
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
@@ -279,15 +364,106 @@ service cloud.firestore {
     // Validation blueprint: AdminRecord
     function isValidAdminRecord(data, adminId) {
       return data.keys().hasAll(['uid', 'grantedAt'])
-        && data.keys().hasOnly(['uid', 'label', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'label', 'grantedAt'])
         && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && (!('role' in data) || data.role in ['admin'])
         && (!('label' in data) || (data.label is string && data.label.size() <= 80))
         && data.grantedAt is timestamp;
     }
 
+    // Validation blueprint: LinkSubmission
+    function isValidLinkSubmission(data) {
+      return data.keys().hasAll(['uid', 'userName', 'animeTitle', 'url', 'status', 'xpAwarded', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'anilistId', 'animeTitle', 'coverImage', 'url', 'status', 'xpAwarded', 'approvedLinkId', 'reviewedBy', 'visibility', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('anilistId' in data) || (data.anilistId is number && data.anilistId > 0))
+        && data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 240
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
+        && data.url is string && data.url.size() >= 5 && data.url.size() <= 1000
+        && data.url.matches('^(https?://|tg://).*$')
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.xpAwarded is bool
+        && (!('approvedLinkId' in data) || isValidId(data.approvedLinkId))
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && data.visibility is string && data.visibility == 'friends'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: CustomList
+    function isValidCustomList(data) {
+      return data.keys().hasAll(['uid', 'userName', 'name', 'emoji', 'accentColor', 'visibility', 'anilistIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'name', 'emoji', 'accentColor', 'visibility', 'anilistIds', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16
+        && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 24
+        && data.visibility in ['private', 'friends']
+        && data.anilistIds is list && data.anilistIds.size() <= 250
+        && (data.anilistIds.size() == 0 || data.anilistIds[0] is number)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: SharedWatchlist
+    function isValidSharedWatchlist(data) {
+      return data.keys().hasAll(['uid', 'userName', 'title', 'entries', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'title', 'description', 'entries', 'visibility', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && (!('description' in data) || (data.description is string && data.description.size() <= 240))
+        && data.entries is list && data.entries.size() <= 60
+        && (data.entries.size() == 0 || (
+          data.entries[0] is map &&
+          data.entries[0].keys().hasAll(['anilistId', 'title', 'addedByUid', 'addedByName']) &&
+          data.entries[0].keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType', 'addedByUid', 'addedByName'])
+        ))
+        && data.visibility is string && data.visibility == 'friends'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: CommunityMessage
+    function isValidCommunityMessage(data) {
+      return data.keys().hasAll(['uid', 'userName', 'text', 'visibility', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'userPhoto', 'userRole', 'seasonalRank', 'lifetimeLevel', 'text', 'replyToId', 'replyPreview', 'attachedMedia', 'visibility', 'createdAt'])
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && (!('userPhoto' in data) || (data.userPhoto is string && data.userPhoto.size() <= 150000))
+        && (!('userRole' in data) || data.userRole in ['owner', 'admin', 'member'])
+        && (!('seasonalRank' in data) || (data.seasonalRank is string && data.seasonalRank.size() <= 40))
+        && (!('lifetimeLevel' in data) || (data.lifetimeLevel is number && data.lifetimeLevel >= 1 && data.lifetimeLevel <= 1000))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && (!('replyToId' in data) || (data.replyToId is string && data.replyToId.size() <= 128))
+        && (!('replyPreview' in data) || (data.replyPreview is string && data.replyPreview.size() <= 200))
+        && (!('attachedMedia' in data) || (
+          data.attachedMedia is map &&
+          data.attachedMedia.keys().hasAll(['anilistId', 'title']) &&
+          data.attachedMedia.keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
+        ))
+        && data.visibility is string && data.visibility == 'friends'
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: StaffLog
+    function isValidStaffLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'targetLabel', 'details', 'createdAt'])
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.actorRole in ['owner', 'admin']
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 100
+        && (!('targetLabel' in data) || (data.targetLabel is string && data.targetLabel.size() <= 200))
+        && (!('details' in data) || (data.details is string && data.details.size() <= 400))
+        && data.createdAt is timestamp;
+    }
+
     // /users/{userId} - Owner-only PII document
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow get: if isValidId(userId) && (isOwner(userId) || isSentinelOrMonarch());
       allow create: if isValidId(userId) && isOwner(userId)
         && isValidUserPrivateProfile(incoming(), userId)
         && incoming().createdAt == request.time
@@ -297,8 +473,8 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'email', 'photoURL', 'updatedAt']);
-      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'email', 'phoneNumber', 'linkedProviders', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && (isOwner(userId) || isMonarch());
 
       // /users/{userId}/watchlist/{anilistId} - Owner-only personal tracking
       match /watchlist/{anilistId} {
@@ -312,7 +488,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().anilistId == existing().anilistId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
       }
     }
@@ -329,7 +505,7 @@ service cloud.firestore {
 
     // /groupWatchlist/{entryId} - Non-PII shared friend-group watchlist trends
     match /groupWatchlist/{entryId} {
-      allow get: if isValidId(entryId) && isSignedIn() && existing().visibility == 'friends';
+      allow get: if isValidId(entryId) && isSignedIn() && (resource == null || existing().visibility == 'friends');
       allow list: if isSignedIn() && resource.data.visibility == 'friends';
       allow create: if isValidId(entryId) && isVerifiedUser()
         && isValidGroupWatchlistEntry(incoming())
@@ -341,25 +517,31 @@ service cloud.firestore {
         && isOwner(existing().uid)
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'updatedAt']);
-      allow delete: if isValidId(entryId) && (isOwner(existing().uid) || isAdmin());
+      allow delete: if isValidId(entryId) && (isOwner(existing().uid) || isSentinelOrMonarch());
     }
 
-    // /friendProfiles/{userId} - Public friend group stats, bio, and 3x3 favorites
+    // /friendProfiles/{userId} - Public friend group stats, XP ranks, bio, and 3x3 favorites
     match /friendProfiles/{userId} {
-      allow get: if isValidId(userId) && isSignedIn() && existing().visibility == 'friends';
+      allow get: if isValidId(userId) && (isOwner(userId) || (isSignedIn() && (resource == null || existing().visibility == 'friends')));
       allow list: if isSignedIn() && resource.data.visibility == 'friends';
       allow create: if isValidId(userId) && isOwner(userId)
         && isValidFriendProfile(incoming(), userId)
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isOwner(userId)
+      allow update: if isValidId(userId)
         && isValidFriendProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'photoURL', 'mood', 'favoriteCharacter', 'topFavorites', 'episodesWatched', 'moviesWatched', 'completedCount', 'updatedAt']);
-      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'photoURL', 'mood', 'favoriteCharacter', 'topFavorites', 'role', 'episodesWatched', 'moviesWatched', 'completedCount', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'dailyStreak', 'lastActiveDate', 'pastSeasonTrophies', 'updatedAt'])) ||
+          (isSentinelOrMonarch()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lifetimeXP', 'seasonalXP', 'updatedAt'])
+            && incoming().lifetimeXP == (('lifetimeXP' in existing() ? existing().lifetimeXP : 0) + 150)
+            && incoming().seasonalXP == (('seasonalXP' in existing() ? existing().seasonalXP : 0) + 150))
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isMonarch());
     }
 
-    // /activity/{activityId} - Shared friend group feed
+    // /activity/{activityId} - Shared friend group feed & emoji reactions
     match /activity/{activityId} {
       allow get: if isValidId(activityId) && isSignedIn() && existing().visibility == 'friends';
       allow list: if isSignedIn() && resource.data.visibility == 'friends';
@@ -370,9 +552,19 @@ service cloud.firestore {
         && isValidActivityItem(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
-        && (isOwner(existing().uid) || isAdmin())
+        && (isOwner(existing().uid) || isStaff())
         && incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'mustWatch', 'note']);
-      allow delete: if isValidId(activityId) && (isOwner(existing().uid) || isAdmin());
+      allow delete: if isValidId(activityId) && (isOwner(existing().uid) || isStaff());
+
+      match /reactions/{userId} {
+        allow get: if isValidId(activityId) && isValidId(userId) && isSignedIn();
+        allow list: if isValidId(activityId) && isSignedIn();
+        allow create, update: if isValidId(activityId) && isValidId(userId) && isOwner(userId)
+          && exists(/databases/$(database)/documents/activity/$(activityId))
+          && isValidActivityReaction(incoming(), activityId, userId)
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(activityId) && isValidId(userId) && (isOwner(userId) || isStaff());
+      }
     }
 
     // /requests/{requestId} - Friend group Telegram / link upload request box
@@ -391,10 +583,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'requestNote', 'updatedAt'])) ||
+          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'requestNote', 'updatedAt'])) ||
           (isOwner(existing().uid) && existing().status == 'Pending' && incoming().status == 'Pending' && incoming().diff(existing()).affectedKeys().hasOnly(['requestNote', 'updatedAt']))
         );
-      allow delete: if isValidId(requestId) && (isOwner(existing().uid) || isAdmin());
+      allow delete: if isValidId(requestId) && (isOwner(existing().uid) || isStaff());
     }
 
     // /polls/{pollId} - Group watch-together polls
@@ -406,7 +598,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(pollId) && (isOwner(existing().uid) || isAdmin());
+      allow delete: if isValidId(pollId) && (isOwner(existing().uid) || isStaff());
 
       match /votes/{userId} {
         allow get: if isValidId(pollId) && isValidId(userId) && isSignedIn();
@@ -415,11 +607,11 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/polls/$(pollId))
           && isValidPollVote(incoming(), pollId, userId)
           && incoming().updatedAt == request.time;
-        allow delete: if isValidId(pollId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow delete: if isValidId(pollId) && isValidId(userId) && (isOwner(userId) || isStaff());
       }
     }
 
-    // /broken_link_reports/{reportId} - Dead link reports for owner moderation
+    // /broken_link_reports/{reportId} - Dead link reports for staff moderation
     match /broken_link_reports/{reportId} {
       allow get: if isValidId(reportId) && isSignedIn() && existing().visibility == 'friends';
       allow list: if isSignedIn() && resource.data.visibility == 'friends';
@@ -429,63 +621,182 @@ service cloud.firestore {
         && incoming().status == 'Open'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(reportId) && isAdmin()
+      allow update: if isValidId(reportId) && isStaff()
         && isValidBrokenLinkReport(incoming())
         && incoming().uid == existing().uid
         && incoming().linkId == existing().linkId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-      allow delete: if isValidId(reportId) && isAdmin();
+      allow delete: if isValidId(reportId) && isSentinelOrMonarch();
     }
 
-    // /direct_links/{linkId} - Shared owner/admin-curated Telegram & direct stream links
+    // /direct_links/{linkId} - Monarch/Sentinel-curated Telegram & direct stream links
     match /direct_links/{linkId} {
-      allow get: if isValidId(linkId) && isSignedIn() && existing().visibility == 'friends';
+      allow get: if isValidId(linkId) && isSignedIn() && existing().visibility == 'friends' && (
+        !('status' in existing()) ||
+        existing().status == 'approved' ||
+        isSentinelOrMonarch()
+      );
       allow list: if isSignedIn() && resource.data.visibility == 'friends';
-      allow create: if isValidId(linkId) && isVerifiedUser()
+      allow create: if isValidId(linkId) && isSentinelOrMonarch()
         && isValidDirectLink(incoming())
-        && isAdmin()
+        && incoming().status == 'approved'
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(linkId) && isVerifiedUser()
+      allow update: if isValidId(linkId) && isSentinelOrMonarch()
         && isValidDirectLink(incoming())
-        && isAdmin()
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'languageCategory', 'url', 'qualityTag', 'notes', 'updatedBy', 'updatedAt']);
-      allow delete: if isValidId(linkId) && isAdmin();
+        && incoming().diff(existing()).affectedKeys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'languageCategory', 'url', 'qualityTag', 'notes', 'status', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(linkId) && isSentinelOrMonarch();
     }
 
-    // /settings/public - Global streaming search templates & manga extensions
-    match /settings/{settingId} {
-      allow get: if settingId == 'public';
-      allow create: if settingId == 'public' && isAdmin()
-        && isValidPublicAppSettings(incoming())
+    // /link_submissions/{submissionId} - Community-submitted anime links reviewed by Monarch/Sentinel (+150 XP)
+    match /link_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (
+        existing().uid == request.auth.uid ||
+        (existing().visibility == 'friends' && isSentinelOrMonarch())
+      );
+      allow list: if isSignedIn() && (
+        resource.data.uid == request.auth.uid ||
+        (resource.data.visibility == 'friends' && isSentinelOrMonarch())
+      );
+      allow create: if isValidId(submissionId) && isVerifiedUser()
+        && isValidLinkSubmission(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().xpAwarded == false
+        && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if settingId == 'public' && isAdmin()
+      allow update: if isValidId(submissionId) && isVerifiedUser()
+        && isValidLinkSubmission(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSentinelOrMonarch()
+            && existing().status == 'pending'
+            && incoming().status in ['approved', 'rejected']
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'xpAwarded', 'approvedLinkId', 'reviewedBy', 'updatedAt'])) ||
+          (isOwner(existing().uid)
+            && existing().status == 'approved'
+            && existing().xpAwarded == false
+            && incoming().status == 'approved'
+            && incoming().xpAwarded == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['xpAwarded', 'updatedAt']))
+        );
+      allow delete: if isValidId(submissionId) && (
+        isSentinelOrMonarch() ||
+        (isOwner(existing().uid) && existing().status == 'pending')
+      );
+    }
+
+    // /settings/{settingId} - Global public settings & Monarch-controlled staff settings
+    match /settings/{settingId} {
+      allow get: if settingId == 'public' || (settingId == 'staff' && isSignedIn());
+      allow create: if (
+        settingId == 'public' && isSentinelOrMonarch()
         && isValidPublicAppSettings(incoming())
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'mangaExtensions', 'updatedBy', 'updatedAt']);
+      ) || (
+        settingId == 'staff' && isMonarch()
+        && isValidStaffSettings(incoming())
+        && incoming().updatedAt == request.time
+      );
+      allow update: if (
+        settingId == 'public' && isSentinelOrMonarch()
+        && isValidPublicAppSettings(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'mangaExtensions', 'announcement', 'updatedBy', 'updatedAt'])
+      ) || (
+        settingId == 'staff' && isValidStaffSettings(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          isMonarch() ||
+          (isSentinel() && incoming().diff(existing()).affectedKeys().hasOnly(['bannedUids', 'updatedBy', 'updatedAt']))
+        )
+      );
       allow delete: if false;
     }
 
-    // /admins/{adminId} - Designated admin UIDs
+    // /admins/{adminId} - Designated Sentinel UID record (strictly Monarch-controlled, max 1 Sentinel)
     match /admins/{adminId} {
-      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isAdmin());
-      allow create: if isValidId(adminId) && isAdmin()
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isSentinelOrMonarch());
+      allow list: if isSentinelOrMonarch();
+      allow create: if isValidId(adminId) && isMonarch()
         && isValidAdminRecord(incoming(), adminId)
         && incoming().grantedAt == request.time;
-      allow update: if isValidId(adminId) && isAdmin()
+      allow update: if isValidId(adminId) && isMonarch()
         && isValidAdminRecord(incoming(), adminId)
         && incoming().uid == existing().uid
-        && incoming().grantedAt == existing().grantedAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['label']);
-      allow delete: if isValidId(adminId) && isAdmin();
+        && incoming().grantedAt == existing().grantedAt;
+      allow delete: if isValidId(adminId) && isMonarch();
+    }
+
+    // /custom_lists/{listId} - User custom colored emoji folders
+    match /custom_lists/{listId} {
+      allow get: if isValidId(listId) && isSignedIn() && (existing().uid == request.auth.uid || existing().visibility == 'friends');
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.visibility == 'friends');
+      allow create: if isValidId(listId) && isVerifiedUser()
+        && isValidCustomList(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(listId) && isOwner(existing().uid)
+        && isValidCustomList(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'name', 'emoji', 'accentColor', 'visibility', 'anilistIds', 'updatedAt']);
+      allow delete: if isValidId(listId) && (isOwner(existing().uid) || isSentinelOrMonarch());
+    }
+
+    // /shared_watchlists/{listId} - Collaborative friend group playlists
+    match /shared_watchlists/{listId} {
+      allow get: if isValidId(listId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(listId) && isVerifiedUser()
+        && isValidSharedWatchlist(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(listId) && isVerifiedUser()
+        && isValidSharedWatchlist(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(existing().uid) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'entries', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt'])
+        );
+      allow delete: if isValidId(listId) && (isOwner(existing().uid) || isSentinelOrMonarch());
+    }
+
+    // /community_chat/{messageId} - Real-time global community chat
+    match /community_chat/{messageId} {
+      allow get: if isValidId(messageId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(messageId) && isVerifiedUser()
+        && isValidCommunityMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(messageId) && (isOwner(existing().uid) || isStaff());
+    }
+
+    // /staff_logs/{logId} - Immutable staff audit trail
+    match /staff_logs/{logId} {
+      allow get: if isValidId(logId) && isStaff();
+      allow list: if isStaff();
+      allow create: if isValidId(logId) && isStaff()
+        && isValidStaffLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }

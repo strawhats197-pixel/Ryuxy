@@ -11,7 +11,7 @@
     <ImageView
         android:id="@+id/widget_poster"
         android:layout_width="64dp"
-        android:layout_height="90dp"
+        android:layout_height="92dp"
         android:background="@drawable/ryuxy_widget_poster_bg"
         android:contentDescription="@string/ryuxy_widget_poster_desc"
         android:scaleType="centerCrop" />
@@ -23,17 +23,37 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widget_brand"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/ryuxy_widget_badge_bg"
-            android:paddingHorizontal="7dp"
-            android:paddingVertical="2dp"
-            android:text="@string/ryuxy_widget_brand"
-            android:textColor="#FDA4AF"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_brand"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/ryuxy_widget_badge_bg"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2dp"
+                android:text="@string/ryuxy_widget_brand"
+                android:textColor="#FDA4AF"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_alert"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Airing Radar"
+                android:textColor="#FB923C"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/widget_title"
@@ -41,7 +61,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
             android:ellipsize="end"
-            android:maxLines="2"
+            android:maxLines="1"
             android:text="Ryuxy Watchlist"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
@@ -51,23 +71,42 @@
             android:id="@+id/widget_progress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="3dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Episode 0"
             android:textColor="#CBD5E1"
             android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/widget_alert"
+        <ProgressBar
+            android:id="@+id/widget_progressbar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="5dp"
+            android:layout_marginTop="6dp"
+            android:max="100"
+            android:progress="0"
+            android:progressBackgroundTint="#26FFFFFF"
+            android:progressTint="#F43F5E" />
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="New episode ready"
-            android:textColor="#FB923C"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:layout_marginTop="7dp"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/widget_plus_btn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/ryuxy_widget_cta_bg"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="5dp"
+                android:text="+1 Ep"
+                android:textColor="#FFFFFF"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

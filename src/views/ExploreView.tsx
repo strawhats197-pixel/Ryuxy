@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {
   Calendar,
   Image as ImageIcon,
+  Layers,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -15,6 +16,7 @@ import {
   ANILIST_GENRES,
   fetchSeasonalAnime,
   getCurrentAndNextSeason,
+  groupUnifiedFranchises,
   searchAnime,
 } from '../services/anilist';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
@@ -67,6 +69,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [showAi, setShowAi] = useState(initialPanel === 'picks');
   const [showWallpapers, setShowWallpapers] = useState(initialPanel === 'wallpapers');
   const [showSeasonal, setShowSeasonal] = useState(false);
+  const [combineSeasons, setCombineSeasons] = useState(false);
   const [seasonMode, setSeasonMode] = useState<'current' | 'next'>('current');
 
   const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
@@ -266,9 +269,25 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <span>Seasonal Chart</span>
           </button>
 
-          {(query || genre || format || status || showSeasonal) && (
+          <button
+            type="button"
+            onClick={() => setCombineSeasons((v) => !v)}
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              combineSeasons
+                ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
+            }`}
+          >
+            <Layers className="w-4 h-4 text-[var(--rx-secondary)]" />
+            <span>Combine Seasons</span>
+          </button>
+
+          {(query || genre || format || status || showSeasonal || combineSeasons) && (
             <button
-              onClick={clearFilters}
+              onClick={() => {
+                clearFilters();
+                setCombineSeasons(false);
+              }}
               className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] border border-white/10 hover:border-white/25 text-xs font-medium text-slate-300 flex items-center gap-1.5 whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -406,9 +425,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       ) : (
         <>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {results.map((anime) => (
-              <AnimeCard key={anime.id} anime={anime} onSelect={onSelectAnime} />
-            ))}
+            {combineSeasons
+              ? groupUnifiedFranchises(results).map((group) => (
+                  <div key={group.primaryMedia.id} className="relative">
+                    {group.seasonCount > 1 && (
+                      <span className="pointer-events-none absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-full bg-black/80 border border-[var(--rx-accent)]/60 text-[10px] font-bold text-white shadow">
+                        {group.seasonCount} Seasons
+                      </span>
+                    )}
+                    <AnimeCard anime={group.primaryMedia} onSelect={onSelectAnime} />
+                  </div>
+                ))
+              : results.map((anime) => (
+                  <AnimeCard key={anime.id} anime={anime} onSelect={onSelectAnime} />
+                ))}
           </div>
 
           {results.length >= 24 && (

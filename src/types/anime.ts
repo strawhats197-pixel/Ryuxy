@@ -17,7 +17,49 @@ export type MediaFormat =
 export type MediaStatus = 'FINISHED' | 'RELEASING' | 'NOT_YET_RELEASED' | 'CANCELLED' | 'HIATUS';
 export type WatchStatus = 'watching' | 'watch_later' | 'completed' | 'dropped';
 export type LanguageCategory = 'hindi_dub' | 'eng_dub' | 'sub' | 'multi';
-export type ThemeId = 'crimson' | 'neon_blue' | 'violet' | 'emerald' | 'gold';
+
+export type StaffRole = 'owner' | 'admin' | 'member';
+export type BgMode = 'slate' | 'amoled';
+
+export type ThemeId =
+  | 'crimson'
+  | 'shadow_monarch'
+  | 'hollow_purple'
+  | 'cursed_sukuna'
+  | 'arctic_harbor'
+  | 'midnight_fern'
+  | 'lavender_fog'
+  | 'custom';
+
+export interface CustomThemeHex {
+  bgPrimary: string;
+  accentColor: string;
+  accentGlow: string;
+}
+
+export type SeasonalRankName =
+  | 'Spark'
+  | 'Ember'
+  | 'Flame'
+  | 'Nova'
+  | 'Eclipse'
+  | 'Celestial'
+  | 'Transcendent';
+
+export interface SeasonTrophy {
+  seasonKey: string;
+  rankName: string;
+  xp: number;
+}
+
+export interface XpStats {
+  lifetimeXP: number;
+  seasonalXP: number;
+  activeSeasonKey: string;
+  dailyStreak: number;
+  lastActiveDate: string;
+  pastSeasonTrophies: SeasonTrophy[];
+}
 
 export interface FuzzyDate {
   year: number | null;
@@ -113,6 +155,23 @@ export interface AnimeMedia {
   };
 }
 
+export interface FranchiseSeasonItem {
+  id: number;
+  title: string;
+  seasonYear: number | null;
+  format: MediaFormat | null;
+  status: MediaStatus | null;
+  episodes: number | null;
+  coverImage: string;
+  orderIndex: number;
+}
+
+export interface UnifiedFranchiseGroup {
+  primaryMedia: AnimeMedia;
+  seasons: AnimeMedia[];
+  seasonCount: number;
+}
+
 export interface AiringScheduleItem {
   id: number;
   episode: number;
@@ -134,6 +193,27 @@ export interface JikanEpisode {
 export interface JikanThemes {
   openings: string[];
   endings: string[];
+}
+
+export interface FillerRange {
+  start: number;
+  end: number;
+  type: 'canon' | 'filler' | 'mixed';
+}
+
+export interface CatchMeUpResult {
+  episodeLimit: number;
+  summary: string;
+  keyPoints: string[];
+  whereWeLeftOff: string;
+  cachedAt?: number;
+}
+
+export interface ImdbRating {
+  imdbId: string;
+  rating: number | null;
+  votes: number | null;
+  url: string;
 }
 
 export interface FavoriteSlot {
@@ -163,6 +243,7 @@ export interface WatchlistEntry {
   lastUsedSiteName?: string;
   lastUsedSiteUrl?: string;
   notes?: string;
+  completionXpAwarded?: boolean;
   updatedAt?: unknown;
 }
 
@@ -193,9 +274,16 @@ export interface FriendProfile {
   mood?: string;
   favoriteCharacter?: string;
   topFavorites?: FavoriteSlot[];
+  role?: StaffRole;
   episodesWatched: number;
   moviesWatched: number;
   completedCount: number;
+  lifetimeXP?: number;
+  seasonalXP?: number;
+  activeSeasonKey?: string;
+  dailyStreak?: number;
+  lastActiveDate?: string;
+  pastSeasonTrophies?: SeasonTrophy[];
   visibility: 'friends';
   updatedAt?: unknown;
 }
@@ -214,6 +302,16 @@ export interface ActivityItem {
   note?: string;
   visibility: 'friends';
   createdAt?: unknown;
+}
+
+export type ActivityReactionEmoji = '🔥' | '❤️' | '😱';
+
+export interface ActivityReaction {
+  uid: string;
+  activityId: string;
+  userName: string;
+  emoji: ActivityReactionEmoji;
+  updatedAt?: unknown;
 }
 
 export interface AnimeRequest {
@@ -287,14 +385,104 @@ export interface MangaExtension {
   name: string;
   urlTemplate: string;
   enabled: boolean;
+  origins?: CountryCode[];
+}
+
+export interface GlobalAnnouncement {
+  message: string;
+  active: boolean;
+  tone?: 'crimson' | 'amber' | 'violet';
+  updatedBy?: string;
+  updatedAt?: unknown;
 }
 
 export interface PublicAppSettings {
   sheetCsvUrl?: string;
   searchTemplates: SearchSiteTemplate[];
   mangaExtensions?: MangaExtension[];
+  announcement?: GlobalAnnouncement;
   updatedBy: string;
   updatedAt?: unknown;
+}
+
+export interface StaffSettings {
+  sentinelUid?: string;
+  bannedUids: string[];
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+
+export interface AdminRecord {
+  uid: string;
+  role?: 'admin';
+  label?: string;
+  grantedAt?: unknown;
+}
+
+export interface StaffLog {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: 'owner' | 'admin';
+  action: string;
+  targetLabel?: string;
+  details?: string;
+  createdAt?: unknown;
+}
+
+export interface CustomList {
+  id: string;
+  uid: string;
+  userName: string;
+  name: string;
+  emoji: string;
+  accentColor: string;
+  visibility: 'private' | 'friends';
+  anilistIds: number[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SharedWatchlistEntryItem {
+  anilistId: number;
+  title: string;
+  coverImage?: string;
+  mediaType?: MediaType;
+  addedByUid: string;
+  addedByName: string;
+}
+
+export interface SharedWatchlist {
+  id: string;
+  uid: string;
+  userName: string;
+  title: string;
+  description?: string;
+  entries: SharedWatchlistEntryItem[];
+  visibility: 'friends';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CommunityMessage {
+  id: string;
+  uid: string;
+  userName: string;
+  userPhoto?: string;
+  userRole?: StaffRole;
+  seasonalRank?: string;
+  lifetimeLevel?: number;
+  text: string;
+  replyToId?: string;
+  replyPreview?: string;
+  attachedMedia?: {
+    anilistId: number;
+    title: string;
+    coverImage?: string;
+    mediaType?: MediaType;
+  };
+  visibility: 'friends';
+  createdAt?: unknown;
 }
 
 export interface DirectLink {
@@ -308,6 +496,7 @@ export interface DirectLink {
   url: string;
   qualityTag: string;
   notes: string;
+  status?: 'approved' | 'pending' | 'rejected';
   visibility?: 'friends';
   createdBy?: string;
   updatedBy?: string;
@@ -325,10 +514,30 @@ export interface DirectLinkInput {
   url: string;
   qualityTag?: string;
   notes?: string;
+  status?: 'approved' | 'pending' | 'rejected';
+}
+
+export interface LinkSubmission {
+  id: string;
+  uid: string;
+  userName: string;
+  anilistId?: number;
+  animeTitle: string;
+  coverImage?: string;
+  url: string;
+  status: 'pending' | 'approved' | 'rejected';
+  xpAwarded: boolean;
+  approvedLinkId?: string;
+  reviewedBy?: string;
+  visibility: 'friends';
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface UserPreferences {
   theme: ThemeId;
+  bgMode: BgMode;
+  customHex?: CustomThemeHex;
   defaultAudio: LanguageCategory;
   spoilerProtection: boolean;
   dataSaver: boolean;
@@ -383,7 +592,7 @@ export interface MangaChapter {
   pagesCount?: number;
   scanlationGroup?: string;
   publishedAt?: string;
-  source: 'mangadex' | 'extension';
+  source: 'mangadex' | 'comick' | 'weebcentral' | 'mangapill' | 'extension';
 }
 
 export interface MangaPage {
@@ -415,5 +624,28 @@ export interface WidgetAnimeData {
   progressLabel: string;
   nextEpisodeAlert: string;
   seasonStatus: string;
+  updatedAt: number;
+}
+
+export interface RadarWidgetItem {
+  anilistId: number;
+  title: string;
+  alert: string;
+  coverImage: string;
+}
+
+export interface RadarWidgetData {
+  items: RadarWidgetItem[];
+  updatedAt: number;
+}
+
+export interface RankWidgetData {
+  displayName: string;
+  roleLabel: string;
+  seasonalRank: SeasonalRankName;
+  lifetimeLevel: number;
+  xpProgressPct: number;
+  dailyStreak: number;
+  xpSummary: string;
   updatedAt: number;
 }

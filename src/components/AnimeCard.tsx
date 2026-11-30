@@ -71,7 +71,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({anime, onSelect, subtitleOv
       onClick={() => onSelect(anime)}
       className="group text-left w-full flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
     >
-      <div className="relative w-full aspect-[3/4] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/8 group-hover:border-[var(--rx-accent)]/60 transition-colors">
+      <div className="rx-glass-card relative w-full aspect-[3/4] rounded-2xl overflow-hidden group-hover:border-[var(--rx-accent)]/60 transition-colors">
         {!imgError && coverUrl ? (
           <img
             src={coverUrl}
@@ -95,7 +95,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({anime, onSelect, subtitleOv
         <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[var(--rx-bg)] via-[var(--rx-bg)]/60 to-transparent pointer-events-none" />
 
         {tracked && (
-          <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-lg bg-[var(--rx-bg)]/85 backdrop-blur-md border border-[var(--rx-accent)]/50 px-2 py-1 text-[11px] font-medium text-[var(--rx-accent-text)]">
+          <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-lg bg-[var(--rx-bg)]/90 border-t border-l border-white/25 border-b border-r border-[var(--rx-accent)]/50 px-2 py-1 text-[11px] font-medium text-[var(--rx-accent-text)] shadow-md">
             <BookmarkCheck className="w-3 h-3 text-[var(--rx-secondary)]" />
             <span>{statusText}</span>
           </div>

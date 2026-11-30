@@ -20,10 +20,19 @@ export interface DirectLinkPreset {
   coverImage?: string;
 }
 
+export interface DirectLinkSubmissionPreset {
+  submissionId: string;
+  animeTitle: string;
+  url: string;
+  anilistId?: number;
+  coverImage?: string;
+}
+
 interface DirectLinkModalProps {
   open: boolean;
   editingLink?: DirectLink | null;
   presetAnime?: DirectLinkPreset | null;
+  presetSubmission?: DirectLinkSubmissionPreset | null;
   onClose: () => void;
   onSave: (input: DirectLinkInput, editingId?: string) => Promise<void>;
 }
@@ -41,6 +50,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   open,
   editingLink,
   presetAnime,
+  presetSubmission,
   onClose,
   onSave,
 }) => {
@@ -57,6 +67,8 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   const [url, setUrl] = useState<string>('');
   const [qualityTag, setQualityTag] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+
+  const submitModeLabel = presetSubmission ? 'Approve & Publish (+150 XP)' : 'Publish Link';
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -77,6 +89,22 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setUrl(editingLink.url);
       setQualityTag(editingLink.qualityTag || '');
       setNotes(editingLink.notes || '');
+    } else if (presetSubmission) {
+      const lowerUrl = presetSubmission.url.trim().toLowerCase();
+      const detectedPlatform =
+        lowerUrl.includes('t.me/') || lowerUrl.startsWith('tg://') ? 'telegram' : 'website';
+      setAnilistId(presetSubmission.anilistId ? String(presetSubmission.anilistId) : '');
+      setAnimeTitle(presetSubmission.animeTitle);
+      setCoverImage(presetSubmission.coverImage || '');
+      setButtonLabel('');
+      setPlatformType(detectedPlatform);
+      setLanguageCategory('sub');
+      setUrl(presetSubmission.url);
+      setQualityTag('');
+      setNotes('');
+      if (!presetSubmission.anilistId && presetSubmission.animeTitle.trim().length >= 2) {
+        setSearchQuery(presetSubmission.animeTitle.trim());
+      }
     } else if (presetAnime) {
       setAnilistId(String(presetAnime.anilistId));
       setAnimeTitle(presetAnime.animeTitle);
@@ -98,7 +126,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setQualityTag('');
       setNotes('');
     }
-  }, [open, editingLink, presetAnime]);
+  }, [open, editingLink, presetAnime, presetSubmission]);
 
   useEffect(() => {
     if (!open) return;
@@ -220,10 +248,16 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="font-display text-base font-bold text-white truncate">
-                {editingLink ? 'Edit Direct Link' : 'Add Direct / Telegram Link'}
+                {editingLink
+                  ? 'Edit Direct Link'
+                  : presetSubmission
+                  ? 'Approve Community Submission'
+                  : 'Add Direct / Telegram Link'}
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
-                Syncs immediately to all friends via Firebase Firestore
+                {presetSubmission
+                  ? 'Match AniList entry, pick platform & audio category, and award +150 XP'
+                  : 'Syncs immediately to all friends via Firebase Firestore'}
               </p>
             </div>
           </div>
@@ -495,10 +529,16 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+              className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
             >
               {saving ? <Sparkles className="w-4 h-4 animate-pulse" /> : <CheckCircle2 className="w-4 h-4" />}
-              <span>{saving ? 'Saving...' : editingLink ? 'Save Changes' : 'Publish Link'}</span>
+              <span>
+                {saving
+                  ? 'Saving...'
+                  : editingLink
+                  ? 'Save Changes'
+                  : submitModeLabel}
+              </span>
             </button>
           </div>
         </form>

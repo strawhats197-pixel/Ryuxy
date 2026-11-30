@@ -49,7 +49,9 @@ export async function fetchAnimeEpisodes(malId: number, page = 1): Promise<Jikan
     let attempt = 0;
     while (attempt < 3) {
       attempt += 1;
-      const res = await fetch(`${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`);
+      const res = await fetch(`${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`, {
+        signal: AbortSignal.timeout(8000),
+      });
       if (res.status === 429) {
         await new Promise((r) => setTimeout(r, 900 * attempt));
         continue;
@@ -95,7 +97,9 @@ export async function fetchAnimeThemes(malId: number): Promise<JikanThemes> {
     let attempt = 0;
     while (attempt < 3) {
       attempt += 1;
-      const res = await fetch(`${JIKAN_BASE}/anime/${malId}/themes`);
+      const res = await fetch(`${JIKAN_BASE}/anime/${malId}/themes`, {
+        signal: AbortSignal.timeout(8000),
+      });
       if (res.status === 429) {
         await new Promise((r) => setTimeout(r, 900 * attempt));
         continue;

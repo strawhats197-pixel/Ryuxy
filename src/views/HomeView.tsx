@@ -2,16 +2,19 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bell,
   BellRing,
+  CalendarDays,
   Check,
   Clock,
   Copy,
   ExternalLink,
   Flame,
   Image as ImageIcon,
+  Megaphone,
   Play,
   Plus,
   Send,
   Sparkles,
+  X,
 } from 'lucide-react';
 import {AnimeCard} from '../components/AnimeCard';
 import {PopularityHeatmap} from '../components/PopularityHeatmap';
@@ -20,6 +23,8 @@ import {
   fetchAiringToday,
   fetchTrendingAnime,
   fetchUpcomingAnime,
+  fetchWeeklyAiringForIds,
+  fetchWeeklyAllAiring,
   formatAniListDate,
   formatCountdown,
   getPreferredTitle,
@@ -28,6 +33,9 @@ import {
 } from '../services/anilist';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {AiringScheduleItem, AnimeMedia} from '../types/anime';
+
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const DISPLAY_WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sun
 
 interface HomeViewProps {
   onSelectAnime: (anime: AnimeMedia) => void;
@@ -44,11 +52,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenExploreUpcoming,
   onOpenWallpapers,
 }) => {
-  const {user, watchlist, watchlistArray, upsertWatchlist, incrementEpisode, directLinks, preferences} =
-    useVault();
+  const {
+    user,
+    watchlist,
+    watchlistArray,
+    announcement,
+    upsertWatchlist,
+    incrementEpisode,
+    directLinks,
+    preferences,
+  } = useVault();
 
   const [trending, setTrending] = useState<AnimeMedia[]>([]);
   const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>([]);
+  const [weeklyAllAiring, setWeeklyAllAiring] = useState<AiringScheduleItem[]>([]);
+  const [weeklySchedule, setWeeklySchedule] = useState<AiringScheduleItem[]>([]);
+  const [scheduleScope, setScheduleScope] = useState<'watching' | 'all'>('watching');
+  const userToggledScheduleRef = useRef(false);
+  const [selectedWeekday, setSelectedWeekday] = useState<number>(() => new Date().getDay());
+  const [dismissedAnnouncementMsg, setDismissedAnnouncementMsg] = useState('');
   const [upcoming, setUpcoming] = useState<AnimeMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -76,8 +98,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
       fetchTrendingAnime(1, 14),
       fetchAiringToday(48),
       fetchUpcomingAnime(1, 12),
+      fetchWeeklyAllAiring().catch(() => [] as AiringScheduleItem[]),
     ])
-      .then(([trendRes, airingRes, upRes]) => {
+      .then(([trendRes, airingRes, upRes, weeklyAllRes]) => {
         if (!active) return;
         setTrending(trendRes);
         const seen = new Set<number>();
@@ -87,6 +110,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           return true;
         });
         setAiringToday(dedupAiring.slice(0, 12));
+        setWeeklyAllAiring(weeklyAllRes.length > 0 ? weeklyAllRes : airingRes);
         setUpcoming(upRes);
       })
       .catch((err) => {
@@ -101,6 +125,56 @@ export const HomeView: React.FC<HomeViewProps> = ({
       active = false;
     };
   }, []);
+
+  const watchingIdsKey = useMemo(
+    () =>
+      watchlistArray
+        .filter(
+          (w) =>
+            w.status === 'watching' &&
+            !isMangaMedia({type: w.mediaType, format: w.format})
+        )
+        .map((w) => w.anilistId)
+        .sort((a, b) => a - b)
+        .join(','),
+    [watchlistArray]
+  );
+
+  useEffect(() => {
+    if (!userToggledScheduleRef.current) {
+      setScheduleScope(watchingIdsKey ? 'watching' : 'all');
+    }
+  }, [watchingIdsKey]);
+
+  useEffect(() => {
+    const ids = watchingIdsKey ? watchingIdsKey.split(',').map(Number).filter(Boolean) : [];
+    if (ids.length === 0) {
+      setWeeklySchedule([]);
+      return;
+    }
+    let active = true;
+    fetchWeeklyAiringForIds(ids)
+      .then((items) => {
+        if (active) setWeeklySchedule(items);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [watchingIdsKey]);
+
+  const weeklyByDay = useMemo(() => {
+    const map: Record<number, AiringScheduleItem[]> = {0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []};
+    const source = scheduleScope === 'watching' ? weeklySchedule : weeklyAllAiring;
+    for (const item of source) {
+      const d = new Date(item.airingAt * 1000).getDay();
+      map[d].push(item);
+    }
+    for (const dayIdx of Object.keys(map)) {
+      map[Number(dayIdx)].sort((a, b) => a.airingAt - b.airingAt);
+    }
+    return map;
+  }, [scheduleScope, weeklySchedule, weeklyAllAiring]);
 
   const heroSlides = trending.slice(0, 5);
   const currentHero = heroSlides[heroIdx] ?? null;
@@ -149,9 +223,37 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="space-y-8 pb-8">
+      {/* Global Staff Announcement Banner */}
+      {announcement?.active &&
+        announcement.message.trim() &&
+        dismissedAnnouncementMsg !== announcement.message && (
+          <div
+            className={`rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border ${
+              announcement.tone === 'amber'
+                ? 'border-amber-400/40 bg-amber-500/10 text-amber-100'
+                : announcement.tone === 'violet'
+                ? 'border-violet-400/40 bg-violet-500/10 text-violet-100'
+                : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-white'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Megaphone className="w-4 h-4 shrink-0 text-[var(--rx-accent-bright)]" />
+              <p className="text-xs sm:text-sm font-medium leading-snug">{announcement.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedAnnouncementMsg(announcement.message)}
+              aria-label="Dismiss announcement"
+              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-slate-300 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
       {/* Continue Watching Quick-Resume Bar */}
       {continueWatching && (
-        <section className="rounded-2xl bg-[var(--rx-surface)]/95 border border-[var(--rx-accent)]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <section className="rx-glass-card rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-[var(--rx-accent)]/40">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -422,6 +524,147 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug group-hover:text-[var(--rx-secondary-text)] transition-colors">
                       {title}
                     </h3>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Weekly Airing Schedule (Mon–Sun) */}
+      <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+            <div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-white">
+                Weekly Airing Schedule
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Local broadcast times · includes episodes that aired earlier today
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="inline-flex items-center rounded-xl bg-[var(--rx-bg)]/90 border border-white/10 p-1 gap-1"
+            role="tablist"
+            aria-label="Weekly schedule filter"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scheduleScope === 'watching'}
+              onClick={() => {
+                userToggledScheduleRef.current = true;
+                setScheduleScope('watching');
+              }}
+              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition ${
+                scheduleScope === 'watching'
+                  ? 'rx-pill-cta text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              My Watching
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={scheduleScope === 'all'}
+              onClick={() => {
+                userToggledScheduleRef.current = true;
+                setScheduleScope('all');
+              }}
+              className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition ${
+                scheduleScope === 'all'
+                  ? 'rx-pill-cta text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              All Airing
+            </button>
+          </div>
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          {DISPLAY_WEEKDAYS.map((dayIdx) => {
+            const count = weeklyByDay[dayIdx]?.length ?? 0;
+            const active = selectedWeekday === dayIdx;
+            const isToday = dayIdx === new Date().getDay();
+            return (
+              <button
+                key={dayIdx}
+                type="button"
+                onClick={() => setSelectedWeekday(dayIdx)}
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
+                  active
+                    ? 'rx-pill-cta text-white'
+                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                }`}
+              >
+                <span>{isToday ? `${WEEKDAY_LABELS[dayIdx]} · Today` : WEEKDAY_LABELS[dayIdx]}</span>
+                {count > 0 && (
+                  <span className="font-mono text-[10px] opacity-80">({count})</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {(weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <p className="text-xs text-slate-400">
+              {scheduleScope === 'watching'
+                ? `No shows from your Watching list air on ${WEEKDAY_LABELS[selectedWeekday]}.`
+                : `No scheduled releases found for ${WEEKDAY_LABELS[selectedWeekday]}.`}
+            </p>
+            {scheduleScope === 'watching' && (
+              <button
+                type="button"
+                onClick={() => {
+                  userToggledScheduleRef.current = true;
+                  setScheduleScope('all');
+                }}
+                className="text-xs font-semibold text-[var(--rx-accent-text)] hover:underline"
+              >
+                Switch to All Airing →
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {weeklyByDay[selectedWeekday].slice(0, scheduleScope === 'all' ? 12 : 9).map((slot) => {
+              const airDate = new Date(slot.airingAt * 1000);
+              const localTime = airDate.toLocaleTimeString([], {
+                hour: 'numeric',
+                minute: '2-digit',
+              });
+              const hasAired = slot.airingAt * 1000 <= Date.now();
+              return (
+                <button
+                  key={`wk-${slot.id}`}
+                  type="button"
+                  onClick={() => onSelectAnime(slot.media)}
+                  className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 hover:border-[var(--rx-accent)]/50 p-2.5 flex items-center gap-3 text-left transition"
+                >
+                  {slot.media.coverImage?.large && (
+                    <img
+                      src={slot.media.coverImage.large}
+                      alt={getPreferredTitle(slot.media.title)}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      className="w-10 h-14 rounded-lg object-cover shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-white truncate">
+                      {getPreferredTitle(slot.media.title)}
+                    </div>
+                    <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
+                      Ep {slot.episode} · {localTime} ·{' '}
+                      {hasAired ? 'Aired' : formatCountdown(slot.airingAt)}
+                    </div>
                   </div>
                 </button>
               );

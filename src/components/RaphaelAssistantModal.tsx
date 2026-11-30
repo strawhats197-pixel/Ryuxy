@@ -1,0 +1,347 @@
+import React, {useRef, useState} from 'react';
+import {
+  Camera,
+  Check,
+  Loader2,
+  Plus,
+  Send,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+} from 'lucide-react';
+import {useVault} from '../context/VaultContext';
+import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
+import {askRaphaelAi} from '../services/appMeta';
+import {AnimeMedia} from '../types/anime';
+
+interface RaphaelAssistantModalProps {
+  open: boolean;
+  onClose: () => void;
+  onSelectAnime: (anime: AnimeMedia) => void;
+}
+
+interface EnrichedSuggestion {
+  title: string;
+  reason: string;
+  matchScore: number;
+  mediaType: 'ANIME' | 'MANGA';
+  media: AnimeMedia | null;
+}
+
+export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
+  open,
+  onClose,
+  onSelectAnime,
+}) => {
+  const {watchlist, watchlistArray, preferences, upsertWatchlist} = useVault();
+  const [queryText, setQueryText] = useState('');
+  const [imageDataUrl, setImageDataUrl] = useState('');
+  const [imageMime, setImageMime] = useState('image/jpeg');
+  const [loading, setLoading] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [replyText, setReplyText] = useState('');
+  const [detectedTitle, setDetectedTitle] = useState('');
+  const [results, setResults] = useState<EnrichedSuggestion[]>([]);
+  const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  if (!open) return null;
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageMime(file.type || 'image/jpeg');
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAsk = async (presetPrompt?: string) => {
+    const activePrompt = (presetPrompt ?? queryText).trim();
+    if (!activePrompt && !imageDataUrl) {
+      setErrorMsg('Ask Raphael a question or upload an anime screenshot first.');
+      return;
+    }
+    if (presetPrompt) setQueryText(presetPrompt);
+
+    setLoading(true);
+    setErrorMsg('');
+    setStatusMsg('Connecting to Raphael...');
+
+    try {
+      const res = await askRaphaelAi({
+        query: activePrompt,
+        imageBase64: imageDataUrl || undefined,
+        imageMimeType: imageMime,
+        watchlist: watchlistArray,
+        apiKey: preferences.aiApiKey,
+        onStatusChange: (m) => setStatusMsg(m),
+      });
+
+      setReplyText(res.reply);
+      setDetectedTitle(res.detectedTitle);
+      setStatusMsg('Resolving AniList cards...');
+
+      const enriched = await Promise.all(
+        res.suggestions.map(async (s) => {
+          try {
+            const found =
+              s.mediaType === 'MANGA'
+                ? await searchManga({search: s.title, page: 1, perPage: 1})
+                : await searchAnime({search: s.title, page: 1, perPage: 1});
+            return {
+              ...s,
+              media: found[0] ?? null,
+            };
+          } catch {
+            return {...s, media: null};
+          }
+        })
+      );
+      setResults(enriched);
+      setStatusMsg('');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Raphael could not process that request.');
+      setStatusMsg('');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleQuickAdd = async (media: AnimeMedia) => {
+    const ok = await upsertWatchlist(media, {status: 'watch_later'}, true);
+    if (ok) {
+      setAddedIds((prev) => ({...prev, [media.id]: true}));
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+      <div className="rx-glass-panel w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div className="flex items-center gap-3">
+            <div className="relative h-10 w-10 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center shadow-lg shadow-[var(--rx-glow)]">
+              <Sparkles className="w-5 h-5 text-[var(--rx-accent-bright)]" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                Raphael AI
+                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]">
+                  Vision + Discovery
+                </span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                Natural language recommendations &amp; screenshot anime identifier
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Raphael AI"
+            className="h-10 w-10 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {/* Quick prompt chips */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              'Dark psychological thriller like Death Note',
+              'Hype battle shonen with god-tier animation',
+              'Best Solo Leveling-style manhwa to binge',
+              'Cozy slice-of-life for tonight',
+            ].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => void handleAsk(chip)}
+                className="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 transition"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          {/* Input composer */}
+          <div className="rx-glass-card rounded-2xl p-3 space-y-3">
+            <textarea
+              value={queryText}
+              onChange={(e) => setQueryText(e.target.value)}
+              rows={2}
+              placeholder="Ask Raphael anything or drop an anime screenshot to identify the series..."
+              className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
+            />
+
+            {imageDataUrl && (
+              <div className="relative inline-flex items-center gap-3 p-2 rounded-xl bg-black/40 border border-white/10">
+                <img
+                  src={imageDataUrl}
+                  alt="Screenshot preview"
+                  className="h-16 w-24 object-cover rounded-lg"
+                />
+                <div className="text-xs text-slate-300 pr-7">
+                  Screenshot attached for Vision scan
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImageDataUrl('')}
+                  className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/70 text-slate-300 hover:text-white flex items-center justify-center"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="min-h-10 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5"
+                >
+                  <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  Identify Screenshot
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleAsk()}
+                className="rx-pill-cta min-h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Thinking...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4" />
+                    Ask Raphael
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {statusMsg && (
+            <div className="flex items-center gap-2 text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              {statusMsg}
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-2.5 rounded-xl">
+              {errorMsg}
+            </div>
+          )}
+
+          {/* Reply & Detected Title */}
+          {(replyText || detectedTitle) && (
+            <div className="rx-glass-card rounded-2xl p-4 space-y-2">
+              {detectedTitle && (
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]">
+                  <Wand2 className="w-3.5 h-3.5" />
+                  Detected: {detectedTitle}
+                </div>
+              )}
+              <p className="text-sm text-slate-200 leading-relaxed">{replyText}</p>
+            </div>
+          )}
+
+          {/* Suggestions with 1-tap Add */}
+          {results.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                Tailored Matches
+              </h3>
+              <div className="grid grid-cols-1 gap-3">
+                {results.map((item, idx) => {
+                  const media = item.media;
+                  const inVault = media ? Boolean(watchlist[media.id] || addedIds[media.id]) : false;
+                  return (
+                    <div
+                      key={`${item.title}-${idx}`}
+                      className="rx-glass-card rounded-2xl p-3 flex items-center gap-3"
+                    >
+                      {media?.coverImage?.large ? (
+                        <img
+                          src={media.coverImage.large}
+                          alt={item.title}
+                          className="w-14 h-20 object-cover rounded-xl shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-20 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-xs text-slate-500">
+                          {item.mediaType}
+                        </div>
+                      )}
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (media) {
+                                onSelectAnime(media);
+                                onClose();
+                              }
+                            }}
+                            className="text-sm font-bold text-white hover:text-[var(--rx-accent-bright)] text-left truncate"
+                          >
+                            {media ? getPreferredTitle(media.title) : item.title}
+                          </button>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                            {item.matchScore}% Match
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-1 line-clamp-2">{item.reason}</p>
+                      </div>
+
+                      {media && (
+                        <div className="flex flex-col gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickAdd(media)}
+                            disabled={inVault}
+                            className={`min-h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
+                              inVault
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-white border border-[var(--rx-accent)]/30'
+                            }`}
+                          >
+                            {inVault ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                            {inVault ? 'Saved' : 'Add'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

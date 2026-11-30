@@ -2,11 +2,23 @@ import {Capacitor} from '@capacitor/core';
 import {FirebaseAuthentication} from '@capacitor-firebase/authentication';
 import {initializeApp} from 'firebase/app';
 import {
+  ConfirmationResult,
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
+  linkWithCredential,
+  linkWithPhoneNumber,
+  PhoneAuthProvider,
+  RecaptchaVerifier,
+  sendEmailVerification,
   signInWithCredential,
+  signInWithEmailAndPassword,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  updateProfile,
+  UserCredential,
 } from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -83,7 +95,40 @@ async function testConnection() {
 
 void testConnection();
 
-export async function signInWithGooglePopup() {
+export async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
+  if (!auth.currentUser) return null;
+  try {
+    return await auth.currentUser.getIdToken(forceRefresh);
+  } catch {
+    return null;
+  }
+}
+
+export function clearUserLocalCaches(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (
+        k.startsWith('ryuxy_offline_queue') ||
+        k.startsWith('ryuxy_watchlist_cache') ||
+        k.startsWith('ryuxy_catch_up_') ||
+        k.startsWith('ryuxy_filler_') ||
+        k.startsWith('ryuxy_wrapped_') ||
+        k.startsWith('ryuxy_prefs_v1') ||
+        k.startsWith('ryuxy_user_cache')
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // ignore storage cleanup errors
+  }
+}
+
+export async function signInWithGooglePopup(): Promise<UserCredential> {
   if (Capacitor.isNativePlatform()) {
     const result = await FirebaseAuthentication.signInWithGoogle();
     const idToken = result.credential?.idToken ?? null;
@@ -97,9 +142,199 @@ export async function signInWithGooglePopup() {
   return signInWithPopup(auth, googleProvider);
 }
 
-export async function signOutAccount() {
+export async function signInWithEmail(email: string, password: string): Promise<UserCredential> {
+  return signInWithEmailAndPassword(auth, email.trim(), password);
+}
+
+export async function registerWithEmail(
+  email: string,
+  password: string,
+  displayName?: string
+): Promise<UserCredential> {
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  if (displayName?.trim()) {
+    await updateProfile(cred.user, {displayName: displayName.trim().slice(0, 80)});
+  }
+  try {
+    await sendEmailVerification(cred.user);
+  } catch {
+    // ignore verification mail throttling
+  }
+  return cred;
+}
+
+export async function linkEmailPasswordToCurrentUser(
+  email: string,
+  password: string
+): Promise<UserCredential> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in first to link an email and password.');
+  }
+  const credential = EmailAuthProvider.credential(email.trim(), password);
+  return linkWithCredential(auth.currentUser, credential);
+}
+
+export interface PhoneOtpSession {
+  mode: 'web' | 'native';
+  verificationId?: string;
+  confirmationResult?: ConfirmationResult;
+  autoCompletedCredential?: ReturnType<typeof PhoneAuthProvider.credential>;
+}
+
+let activeRecaptcha: RecaptchaVerifier | null = null;
+
+export function clearRecaptchaVerifier(): void {
+  if (activeRecaptcha) {
+    try {
+      activeRecaptcha.clear();
+    } catch {
+      // ignore
+    }
+    activeRecaptcha = null;
+  }
+}
+
+export async function sendPhoneOtp(
+  phoneNumber: string,
+  recaptchaContainerId: string,
+  isLinking = false
+): Promise<PhoneOtpSession> {
+  const cleanPhone = phoneNumber.trim();
+  if (!/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
+    throw new Error('Enter phone number in international E.164 format (e.g. +919876543210).');
+  }
+
   if (Capacitor.isNativePlatform()) {
-    await FirebaseAuthentication.signOut();
+    return new Promise<PhoneOtpSession>((resolve, reject) => {
+      let settled = false;
+      const cleanupHandles: Array<{remove: () => Promise<void>}> = [];
+
+      const cleanup = () => {
+        cleanupHandles.forEach((h) => {
+          void h.remove().catch(() => {});
+        });
+      };
+
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(new Error('Phone verification timed out. Please try again.'));
+        }
+      }, 30000);
+
+      void (async () => {
+        try {
+          const hSent = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            cleanup();
+            resolve({mode: 'native', verificationId: event.verificationId});
+          });
+          const hFailed = await FirebaseAuthentication.addListener(
+            'phoneVerificationFailed',
+            (event) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              cleanup();
+              reject(new Error(event.message || 'Phone verification failed.'));
+            }
+          );
+          const hCompleted = await FirebaseAuthentication.addListener(
+            'phoneVerificationCompleted',
+            (event) => {
+              if (settled) return;
+              const vId = (event as {verificationId?: string}).verificationId;
+              const smsCode = (event as {smsCode?: string}).smsCode;
+              if (vId && smsCode) {
+                settled = true;
+                clearTimeout(timer);
+                cleanup();
+                resolve({
+                  mode: 'native',
+                  verificationId: vId,
+                  autoCompletedCredential: PhoneAuthProvider.credential(vId, smsCode),
+                });
+              }
+            }
+          );
+          cleanupHandles.push(hSent, hFailed, hCompleted);
+
+          if (isLinking) {
+            await FirebaseAuthentication.linkWithPhoneNumber({phoneNumber: cleanPhone});
+          } else {
+            await FirebaseAuthentication.signInWithPhoneNumber({phoneNumber: cleanPhone});
+          }
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            cleanup();
+            reject(err instanceof Error ? err : new Error('Failed to send OTP.'));
+          }
+        }
+      })();
+    });
+  }
+
+  clearRecaptchaVerifier();
+  activeRecaptcha = new RecaptchaVerifier(auth, recaptchaContainerId, {
+    size: 'invisible',
+  });
+
+  if (isLinking) {
+    if (!auth.currentUser) throw new Error('Sign in first to link a phone number.');
+    const confirmationResult = await linkWithPhoneNumber(
+      auth.currentUser,
+      cleanPhone,
+      activeRecaptcha
+    );
+    return {mode: 'web', confirmationResult};
+  }
+
+  const confirmationResult = await signInWithPhoneNumber(auth, cleanPhone, activeRecaptcha);
+  return {mode: 'web', confirmationResult};
+}
+
+export async function confirmPhoneOtp(
+  session: PhoneOtpSession,
+  otpCode: string,
+  isLinking = false
+): Promise<UserCredential> {
+  const cleanCode = otpCode.trim();
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter the 6-digit SMS verification code.');
+  }
+
+  if (session.mode === 'native') {
+    const credential =
+      session.autoCompletedCredential ??
+      PhoneAuthProvider.credential(session.verificationId || '', cleanCode);
+    if (isLinking) {
+      if (!auth.currentUser) throw new Error('Sign in first to link phone number.');
+      return linkWithCredential(auth.currentUser, credential);
+    }
+    return signInWithCredential(auth, credential);
+  }
+
+  if (!session.confirmationResult) {
+    throw new Error('OTP session expired. Please request a new code.');
+  }
+  const res = await session.confirmationResult.confirm(cleanCode);
+  clearRecaptchaVerifier();
+  return res;
+}
+
+export async function signOutAccount() {
+  clearUserLocalCaches();
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await FirebaseAuthentication.signOut();
+    } catch {
+      // ignore native signout failure
+    }
   }
   return signOut(auth);
 }

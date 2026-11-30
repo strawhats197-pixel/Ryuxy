@@ -3,6 +3,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  List,
   Loader2,
   Maximize2,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import {apiUrl} from '../services/appMeta';
 import {
   fetchMangaPages,
   loadReaderSettings,
@@ -70,7 +72,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [currentPageIdx, setCurrentPageIdx] = useState(0);
   const [showHud, setShowHud] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
+  const [showChapterDrawer, setShowChapterDrawer] = useState(false);
+  const [chapterPage, setChapterPage] = useState(() => Math.floor(initialChapterIndex / 50));
   const [zoomScale, setZoomScale] = useState(1);
+  const [proxiedPages, setProxiedPages] = useState<Record<number, string>>({});
   const [settings, setSettings] = useState<MangaReaderSettings>(() => loadReaderSettings());
 
   const trackedChaptersRef = useRef<Set<string>>(new Set());
@@ -83,6 +88,8 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const lastTapRef = useRef<number>(0);
 
   const currentChapter = chapters[chapterIndex];
+  const CHAPTERS_PER_PAGE = 50;
+  const totalChapterPages = Math.max(1, Math.ceil(chapters.length / CHAPTERS_PER_PAGE));
   const isLightBg = settings.backgroundColor === '#F4ECD8' || settings.backgroundColor === '#FFFFFF';
 
   const updateSettings = useCallback((patch: Partial<MangaReaderSettings>) => {
@@ -118,6 +125,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     let active = true;
     setLoading(true);
     setPages([]);
+    setProxiedPages({});
     setCurrentPageIdx(0);
     setZoomScale(1);
     setFallbackUrl(currentChapter.url);
@@ -314,6 +322,22 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => {
+                setShowSettings(false);
+                setShowChapterDrawer((v) => !v);
+              }}
+              aria-label="Chapter list"
+              className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
+                showChapterDrawer ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
+              }`}
+            >
+              <List className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                Ch {chapterIndex + 1}/{chapters.length}
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setZoomScale((z) => Math.max(1, Number((z - 0.25).toFixed(2))))}
               aria-label="Zoom out"
               className="min-h-[38px] min-w-[38px] rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
@@ -330,7 +354,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setShowSettings((v) => !v)}
+              onClick={() => {
+                setShowChapterDrawer(false);
+                setShowSettings((v) => !v);
+              }}
               aria-label="Reader settings"
               className={`min-h-[38px] min-w-[38px] rounded-lg flex items-center justify-center ${
                 showSettings ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
@@ -392,9 +419,18 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             style={{transform: `scale(${zoomScale})`, transformOrigin: 'center center'}}
           >
             <img
-              src={activePage.imageUrl}
+              src={proxiedPages[activePage.index] || activePage.imageUrl}
               alt={`Page ${activePage.index}`}
               referrerPolicy="no-referrer"
+              onError={() => {
+                const raw = activePage.rawUrl || activePage.imageUrl;
+                if (!proxiedPages[activePage.index] && raw && !raw.includes('/api/manga/image-proxy')) {
+                  setProxiedPages((prev) => ({
+                    ...prev,
+                    [activePage.index]: apiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(raw)}`),
+                  }));
+                }
+              }}
               className={imageFitClass}
             />
           </div>
@@ -410,10 +446,19 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             {pages.map((page) => (
               <img
                 key={page.index}
-                src={page.imageUrl}
+                src={proxiedPages[page.index] || page.imageUrl}
                 alt={`Page ${page.index}`}
                 loading="lazy"
                 referrerPolicy="no-referrer"
+                onError={() => {
+                  const raw = page.rawUrl || page.imageUrl;
+                  if (!proxiedPages[page.index] && raw && !raw.includes('/api/manga/image-proxy')) {
+                    setProxiedPages((prev) => ({
+                      ...prev,
+                      [page.index]: apiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(raw)}`),
+                    }));
+                  }
+                }}
                 className={imageFitClass}
               />
             ))}
@@ -649,6 +694,83 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 </button>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Paginated Chapter Jump Drawer (supports 500+ chapter manga smoothly) */}
+      {showChapterDrawer && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[75vh] flex flex-col rounded-t-3xl bg-[#141620] border-t border-white/15 p-4 pb-8 text-white shadow-2xl space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-bold">Jump to Chapter</h3>
+              <p className="text-[11px] text-slate-400">{chapters.length} chapters indexed</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowChapterDrawer(false)}
+              className="min-h-[36px] min-w-[36px] rounded-lg bg-white/10 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {totalChapterPages > 1 && (
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {Array.from({length: totalChapterPages}).map((_, pIdx) => {
+                const start = pIdx * CHAPTERS_PER_PAGE + 1;
+                const end = Math.min(chapters.length, (pIdx + 1) * CHAPTERS_PER_PAGE);
+                return (
+                  <button
+                    key={pIdx}
+                    type="button"
+                    onClick={() => setChapterPage(pIdx)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-mono shrink-0 ${
+                      chapterPage === pIdx
+                        ? 'bg-[var(--rx-accent)] text-white font-bold'
+                        : 'bg-white/5 text-slate-300 border border-white/10'
+                    }`}
+                  >
+                    #{start}–{end}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-2 pr-1">
+            {chapters
+              .slice(
+                chapterPage * CHAPTERS_PER_PAGE,
+                (chapterPage + 1) * CHAPTERS_PER_PAGE
+              )
+              .map((ch, localIdx) => {
+                const absIdx = chapterPage * CHAPTERS_PER_PAGE + localIdx;
+                const active = absIdx === chapterIndex;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      setChapterIndex(absIdx);
+                      setShowChapterDrawer(false);
+                    }}
+                    className={`min-h-[42px] px-3 py-2 rounded-xl text-left text-xs border transition ${
+                      active
+                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-white font-bold'
+                        : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="truncate">{ch.label}</div>
+                    {ch.scanlationGroup && (
+                      <div className="text-[10px] text-slate-400 truncate">{ch.scanlationGroup}</div>
+                    )}
+                  </button>
+                );
+              })}
           </div>
         </div>
       )}

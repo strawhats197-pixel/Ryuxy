@@ -18,7 +18,11 @@ import {
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {isMangaMedia} from '../services/anilist';
-import {fetchAiWallpapers, getThemeMeta} from '../services/appMeta';
+import {
+  extractDominantHexFromImage,
+  fetchAiWallpapers,
+  getThemeMeta,
+} from '../services/appMeta';
 import {
   WallpaperArtworkOption,
   WallpaperFormat,
@@ -74,6 +78,7 @@ export const WallpaperFinderPanel: React.FC = () => {
     activeAvatarUrl,
     hasServerAiKey,
     setCustomAvatar,
+    updatePreferences,
   } = useVault();
 
   const [formatFilter, setFormatFilter] = useState<FormatFilter>('all');
@@ -91,6 +96,7 @@ export const WallpaperFinderPanel: React.FC = () => {
   // Action states
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [settingAvatarUrl, setSettingAvatarUrl] = useState<string | null>(null);
+  const [matchingThemeUrl, setMatchingThemeUrl] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -255,6 +261,32 @@ export const WallpaperFinderPanel: React.FC = () => {
       );
     } finally {
       setSettingAvatarUrl(null);
+    }
+  };
+
+  const handleMatchThemeToWallpaper = async (imageUrl: string, title: string) => {
+    if (!imageUrl) return;
+    setMatchingThemeUrl(imageUrl);
+    try {
+      const hex = await extractDominantHexFromImage(imageUrl);
+      if (!hex) {
+        showToast(
+          'Source image blocks canvas pixel extraction — try an AniList artwork option or custom hex in Profile.',
+          'info'
+        );
+        return;
+      }
+      updatePreferences({
+        theme: 'custom',
+        customHex: {
+          bgPrimary: preferences.bgMode === 'amoled' ? '#000000' : hex.bgPrimary,
+          accentColor: hex.accentColor,
+          accentGlow: hex.accentGlow,
+        },
+      });
+      showToast(`Synced Ryuxy accent theme (${hex.accentColor}) to "${title}"!`, 'success');
+    } finally {
+      setMatchingThemeUrl(null);
     }
   };
 
@@ -632,6 +664,24 @@ export const WallpaperFinderPanel: React.FC = () => {
                         </span>
                       </button>
                     )}
+
+                    {previewUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleMatchThemeToWallpaper(previewUrl, item.conceptTitle)
+                        }
+                        disabled={matchingThemeUrl === previewUrl}
+                        className="w-full min-h-[36px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                      >
+                        {matchingThemeUrl === previewUrl ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Palette className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                        )}
+                        <span>Match App Theme to Wallpaper</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </article>
@@ -755,21 +805,41 @@ export const WallpaperFinderPanel: React.FC = () => {
               </button>
 
               {activeModalArtwork?.imageUrl && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleSetAvatar(activeModalArtwork.imageUrl, modalItem.conceptTitle)
-                  }
-                  disabled={settingAvatarUrl === activeModalArtwork.imageUrl}
-                  className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
-                >
-                  {settingAvatarUrl === activeModalArtwork.imageUrl ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <UserCheck className="w-4 h-4" />
-                  )}
-                  <span>Set as My Ryuxy Avatar</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleSetAvatar(activeModalArtwork.imageUrl, modalItem.conceptTitle)
+                    }
+                    disabled={settingAvatarUrl === activeModalArtwork.imageUrl}
+                    className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {settingAvatarUrl === activeModalArtwork.imageUrl ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <UserCheck className="w-4 h-4" />
+                    )}
+                    <span>Set as My Ryuxy Avatar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleMatchThemeToWallpaper(
+                        activeModalArtwork.imageUrl,
+                        modalItem.conceptTitle
+                      )
+                    }
+                    disabled={matchingThemeUrl === activeModalArtwork.imageUrl}
+                    className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {matchingThemeUrl === activeModalArtwork.imageUrl ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Palette className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                    )}
+                    <span>Match App Theme to Wallpaper</span>
+                  </button>
+                </>
               )}
 
               <a

@@ -1,7 +1,9 @@
 import {
+  CountryCode,
   DirectLink,
   LanguageCategory,
   MangaExtension,
+  MediaFormat,
   SearchSiteTemplate,
 } from '../types/anime';
 
@@ -82,8 +84,33 @@ export const DEFAULT_MANGA_EXTENSIONS: MangaExtension[] = [
     name: 'Asura Scans',
     urlTemplate: 'https://asuracomic.net/?s={query}',
     enabled: true,
+    origins: ['KR'],
   },
 ];
+
+const MANHWA_ONLY_EXTENSION_PATTERN = /(asura|reaper|flame|luminous|voidscans|rizzfables|hiveworks)/i;
+
+export function isExtensionCompatibleWithMedia(
+  ext: MangaExtension,
+  countryOfOrigin?: CountryCode | null,
+  format?: MediaFormat | null
+): boolean {
+  const isJapaneseManga = countryOfOrigin === 'JP' || format === 'ONE_SHOT';
+  const combined = `${ext.id} ${ext.name} ${ext.urlTemplate}`;
+
+  if (isJapaneseManga) {
+    if (ext.origins && ext.origins.length > 0 && !ext.origins.includes('JP')) {
+      return false;
+    }
+    if (MANHWA_ONLY_EXTENSION_PATTERN.test(combined)) {
+      return false;
+    }
+  } else if (countryOfOrigin && ext.origins && ext.origins.length > 0) {
+    return ext.origins.includes(countryOfOrigin);
+  }
+
+  return true;
+}
 
 export function normalizeLanguageCategory(
   raw?: string | null,
