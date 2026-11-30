@@ -63,7 +63,14 @@ jobs:
               echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
             fi
           fi
-
+      - name: Restore signing key from GitHub secret
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || exit 1
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          chmod 600 debug.keystore
+          
       - name: Configure debug.keystore & signingConfigs
         run: |
           mkdir -p ~/.android release-apk android/app
