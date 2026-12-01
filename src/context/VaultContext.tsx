@@ -37,8 +37,10 @@ import {
   signOutAccount,
 } from '../lib/firebase';
 import {getCurrentAndNextSeason, getPreferredTitle, isMangaMedia} from '../services/anilist';
+import {isCinemaMedia} from '../services/tmdb';
 import {
   APP_VERSION,
+  FONT_OPTIONS,
   apiUrl,
   applyThemeToDocument,
   computeLifetimeLevel,
@@ -64,6 +66,7 @@ import {
   AdminRecord,
   AnimeMedia,
   AnimeRequest,
+  ArenaHighScore,
   BrokenLinkReport,
   CommunityMessage,
   CountryCode,
@@ -71,6 +74,7 @@ import {
   DirectLink,
   DirectLinkInput,
   FavoriteSlot,
+  FontPreset,
   FriendProfile,
   GlobalAnnouncement,
   GroupWatchlistEntry,
@@ -161,6 +165,7 @@ interface VaultContextValue {
   customLists: CustomList[];
   sharedWatchlists: SharedWatchlist[];
   communityMessages: CommunityMessage[];
+  arenaScores: ArenaHighScore[];
   hasMoreChatMessages: boolean;
   staffSettings: StaffSettings;
   adminRecords: AdminRecord[];
@@ -278,6 +283,14 @@ interface VaultContextValue {
   }) => Promise<boolean>;
   deleteCommunityMessage: (messageId: string) => Promise<void>;
   loadOlderChatMessages: () => void;
+  awardArenaXp: (xpDelta: number) => Promise<void>;
+  submitArenaScore: (input: {
+    category: 'all' | 'ANIME' | 'CINEMA';
+    score: number;
+    xpEarned: number;
+    correctCount: number;
+    totalQuestions: number;
+  }) => Promise<void>;
 }
 
 const VaultContext = createContext<VaultContextValue | null>(null);
@@ -293,8 +306,9 @@ const LOCAL_XP_KEY = 'ryuxy_xp_stats_v1';
 const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'crimson',
   bgMode: 'slate',
+  fontFamily: 'montserrat',
   customHex: {
-    bgPrimary: '#0F1115',
+    bgPrimary: '#0B0F19',
     accentColor: '#E11D48',
     accentGlow: '#FB7185',
   },
@@ -314,6 +328,17 @@ const DEFAULT_XP_STATS = (): XpStats => ({
   lastActiveDate: '',
   pastSeasonTrophies: [],
 });
+
+function toSafeArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
+function normalizeFontPreset(raw: unknown): FontPreset {
+  if (typeof raw === 'string' && FONT_OPTIONS.some((f) => f.id === raw)) {
+    return raw as FontPreset;
+  }
+  return 'montserrat';
+}
 
 const VALID_FORMATS: MediaFormat[] = [
   'TV',
@@ -440,7 +465,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ...DEFAULT_PREFERENCES,
           ...parsed,
           theme: normalizeThemeId(parsed.theme),
-          bgMode: parsed.bgMode === 'amoled' ? 'amoled' : 'slate',
+          bgMode:
+            parsed.bgMode === 'amoled' || parsed.bgMode === 'light'
+              ? parsed.bgMode
+              : 'slate',
+          fontFamily: normalizeFontPreset(parsed.fontFamily),
           customHex: parsed.customHex || DEFAULT_PREFERENCES.customHex,
         };
       }
@@ -453,17 +482,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [localProfileMeta, setLocalProfileMeta] = useState<Partial<EditableProfileData>>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_PROFILE_META_KEY);
-      if (raw) return JSON.parse(raw) as Partial<EditableProfileData>;
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<EditableProfileData>;
+        return {
+          ...parsed,
+          topFavorites: toSafeArray<FavoriteSlot>(parsed.topFavorites),
+        };
+      }
     } catch {
       // ignore
     }
-    return {};
+    return {topFavorites: []};
   });
 
   const [localXpStats, setLocalXpStats] = useState<XpStats>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_XP_KEY);
-      if (raw) return {...DEFAULT_XP_STATS(), ...(JSON.parse(raw) as Partial<XpStats>)};
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<XpStats>;
+        return {
+          ...DEFAULT_XP_STATS(),
+          ...parsed,
+          pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsed.pastSeasonTrophies),
+        };
+      }
     } catch {
       // ignore
     }
@@ -488,7 +530,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const cached =
         localStorage.getItem(OFFLINE_WATCHLIST_CACHE_KEY) ||
         localStorage.getItem(LEGACY_WATCHLIST_CACHE_KEY);
-      if (cached) return JSON.parse(cached) as Record<number, WatchlistEntry>;
+      if (cached) {
+        const rawMap = JSON.parse(cached) as Record<number, WatchlistEntry>;
+        const cleanMap: Record<number, WatchlistEntry> = {};
+        if (rawMap && typeof rawMap === 'object') {
+          for (const [k, v] of Object.entries(rawMap)) {
+            if (!v || typeof v !== 'object') continue;
+            cleanMap[Number(k)] = {
+              ...v,
+              genres: toSafeArray<string>(v.genres),
+              customTags: toSafeArray<string>(v.customTags),
+              watchedEpisodeNumbers: toSafeArray<number>(v.watchedEpisodeNumbers),
+            };
+          }
+        }
+        return cleanMap;
+      }
     } catch {
       // ignore
     }
@@ -519,6 +576,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [customLists, setCustomLists] = useState<CustomList[]>([]);
   const [sharedWatchlists, setSharedWatchlists] = useState<SharedWatchlist[]>([]);
   const [communityMessages, setCommunityMessages] = useState<CommunityMessage[]>([]);
+  const [arenaScores, setArenaScores] = useState<ArenaHighScore[]>([]);
   const [chatLimit, setChatLimit] = useState<number>(50);
   const [hasMoreChatMessages, setHasMoreChatMessages] = useState<boolean>(false);
 
@@ -544,20 +602,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const isAdmin = userRole === 'owner' || userRole === 'admin';
   const isStaff = isAdmin;
   const isBanned = useMemo(
-    () => Boolean(user && !isOwner && staffSettings.bannedUids.includes(user.uid)),
+    () => Boolean(user && !isOwner && toSafeArray<string>(staffSettings.bannedUids).includes(user.uid)),
     [user, isOwner, staffSettings.bannedUids]
   );
 
-  // Apply theme CSS variables, AMOLED mode, theme-color meta, and native Android StatusBar styling
+  // Apply theme CSS variables, 3-mode background, 6-font typography, theme-color meta, and native Android StatusBar styling
   useEffect(() => {
-    applyThemeToDocument(preferences.theme, preferences.bgMode, preferences.customHex);
+    const activeFont = normalizeFontPreset(preferences.fontFamily);
+    applyThemeToDocument(preferences.theme, preferences.bgMode, preferences.customHex, activeFont);
     const meta = getThemeMeta(preferences.theme);
     const statusHex =
-      preferences.bgMode === 'amoled'
+      preferences.bgMode === 'light'
+        ? '#F8FAFC'
+        : preferences.bgMode === 'amoled'
         ? '#000000'
         : preferences.theme === 'custom' && preferences.customHex?.bgPrimary
         ? preferences.customHex.bgPrimary
-        : '#0F1115';
+        : '#0B0F19';
     const themeMetaEl = document.querySelector('meta[name="theme-color"]');
     if (themeMetaEl) {
       themeMetaEl.setAttribute('content', statusHex || meta.bgHex);
@@ -569,7 +630,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
     if (Capacitor.isNativePlatform()) {
       void StatusBar.setOverlaysWebView({overlay: false}).catch(() => undefined);
-      void StatusBar.setStyle({style: Style.Dark}).catch(() => undefined);
+      void StatusBar.setStyle({
+        style: preferences.bgMode === 'light' ? Style.Light : Style.Dark,
+      }).catch(() => undefined);
       void StatusBar.setBackgroundColor({color: statusHex}).catch(() => undefined);
     }
   }, [preferences]);
@@ -631,11 +694,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       activeSeasonKey: myFriendDoc?.activeSeasonKey || localXpStats.activeSeasonKey || currentKey,
       dailyStreak: myFriendDoc?.dailyStreak ?? localXpStats.dailyStreak ?? 0,
       lastActiveDate: myFriendDoc?.lastActiveDate || localXpStats.lastActiveDate || '',
-      pastSeasonTrophies:
-        myFriendDoc?.pastSeasonTrophies ?? localXpStats.pastSeasonTrophies ?? [],
+      pastSeasonTrophies: toSafeArray<SeasonTrophy>(
+        Array.isArray(myFriendDoc?.pastSeasonTrophies)
+          ? myFriendDoc.pastSeasonTrophies
+          : localXpStats.pastSeasonTrophies
+      ),
     };
     if (base.activeSeasonKey !== currentKey) {
-      const trophies = [...base.pastSeasonTrophies];
+      const trophies = [...toSafeArray<SeasonTrophy>(base.pastSeasonTrophies)];
       if (base.seasonalXP > 0 && !trophies.some((t) => t.seasonKey === base.activeSeasonKey)) {
         trophies.unshift({
           seasonKey: base.activeSeasonKey,
@@ -692,7 +758,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       mood: myFriendDoc?.mood || localProfileMeta.mood || '',
       favoriteCharacter:
         myFriendDoc?.favoriteCharacter || localProfileMeta.favoriteCharacter || '',
-      topFavorites: myFriendDoc?.topFavorites || localProfileMeta.topFavorites || [],
+      topFavorites: toSafeArray<FavoriteSlot>(
+        Array.isArray(myFriendDoc?.topFavorites)
+          ? myFriendDoc.topFavorites
+          : localProfileMeta.topFavorites
+      ),
     }),
     [myFriendDoc, localProfileMeta, user, activeAvatarUrl]
   );
@@ -734,7 +804,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       let seasonalXP = source.seasonalXP;
       let activeSeasonKey = source.activeSeasonKey || currentKey;
-      let trophies: SeasonTrophy[] = [...source.pastSeasonTrophies];
+      let trophies: SeasonTrophy[] = [...toSafeArray<SeasonTrophy>(source.pastSeasonTrophies)];
 
       if (activeSeasonKey !== currentKey) {
         if (seasonalXP > 0 && !trophies.some((t) => t.seasonKey === activeSeasonKey)) {
@@ -829,13 +899,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           : currentUserProfile.favoriteCharacter;
       const nextTopFavorites =
         patch.topFavorites !== undefined
-          ? patch.topFavorites.slice(0, 9).map((item) => ({
-              anilistId: Number(item.anilistId),
-              title: String(item.title).slice(0, 160),
-              ...(item.coverImage ? {coverImage: String(item.coverImage).slice(0, 500)} : {}),
-              ...(item.mediaType ? {mediaType: item.mediaType} : {}),
-            }))
-          : currentUserProfile.topFavorites;
+          ? toSafeArray<FavoriteSlot>(patch.topFavorites)
+              .slice(0, 9)
+              .map((item) => ({
+                anilistId: Number(item.anilistId),
+                title: String(item.title).slice(0, 160),
+                ...(item.coverImage ? {coverImage: String(item.coverImage).slice(0, 500)} : {}),
+                ...(item.mediaType ? {mediaType: item.mediaType} : {}),
+              }))
+          : toSafeArray<FavoriteSlot>(currentUserProfile.topFavorites);
 
       setLocalProfileMeta({
         displayName: nextDisplayName,
@@ -1024,10 +1096,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setCustomLists([]);
     setSharedWatchlists([]);
     setCommunityMessages([]);
+    setArenaScores([]);
     setAdminRecords([]);
     setMyAdminRecord(null);
     setStaffLogs([]);
-    setLocalProfileMeta({});
+    setLocalProfileMeta({topFavorites: []});
     setLocalXpStats(DEFAULT_XP_STATS());
     setPendingSyncCount(0);
   }, []);
@@ -1267,11 +1340,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
 
       const activeXp = overrideXp ?? xpNow;
-      const safeTrophies = (activeXp.pastSeasonTrophies || []).slice(0, 24).map((t) => ({
-        seasonKey: String(t.seasonKey || '').slice(0, 24),
-        rankName: String(t.rankName || '').slice(0, 40),
-        xp: Math.max(0, Math.round(Number(t.xp) || 0)),
-      }));
+      const safeTrophies = toSafeArray<SeasonTrophy>(activeXp.pastSeasonTrophies)
+        .slice(0, 24)
+        .map((t) => ({
+          seasonKey: String(t.seasonKey || '').slice(0, 24),
+          rankName: String(t.rankName || '').slice(0, 40),
+          xp: Math.max(0, Math.round(Number(t.xp) || 0)),
+        }));
       const safeEpCount = Math.min(100000, Math.max(0, Math.round(episodesWatched)));
       const safeMovieCount = Math.min(10000, Math.max(0, Math.round(moviesWatched)));
       const safeCompleted = Math.min(20000, Math.max(0, Math.round(completedCount)));
@@ -1477,7 +1552,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const nextMap: Record<number, WatchlistEntry> = {};
         const entries: WatchlistEntry[] = [];
         snapshot.forEach((docSnap) => {
-          const item = docSnap.data() as WatchlistEntry;
+          const raw = docSnap.data() as WatchlistEntry;
+          const item: WatchlistEntry = {
+            ...raw,
+            genres: toSafeArray<string>(raw.genres),
+            customTags: toSafeArray<string>(raw.customTags),
+            watchedEpisodeNumbers: toSafeArray<number>(raw.watchedEpisodeNumbers),
+          };
           nextMap[item.anilistId] = item;
           entries.push(item);
         });
@@ -1499,7 +1580,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       (snapshot) => {
         const list: GroupWatchlistEntry[] = [];
         snapshot.forEach((docSnap) => {
-          list.push({id: docSnap.id, ...(docSnap.data() as GroupWatchlistEntry)});
+          const raw = docSnap.data() as GroupWatchlistEntry;
+          list.push({
+            id: docSnap.id,
+            ...raw,
+            genres: toSafeArray<string>(raw.genres),
+          });
         });
         list.sort((a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt));
         setGroupWatchlist(list);
@@ -1514,7 +1600,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       (snapshot) => {
         const list: FriendProfile[] = [];
         snapshot.forEach((docSnap) => {
-          list.push(docSnap.data() as FriendProfile);
+          const raw = docSnap.data() as FriendProfile;
+          list.push({
+            ...raw,
+            topFavorites: toSafeArray<FavoriteSlot>(raw.topFavorites),
+            pastSeasonTrophies: toSafeArray<SeasonTrophy>(raw.pastSeasonTrophies),
+          });
         });
         list.sort(
           (a, b) =>
@@ -1719,9 +1810,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       query(collection(db, 'shared_watchlists'), where('visibility', '==', 'friends')),
       (snap) => {
         const list: SharedWatchlist[] = [];
-        snap.forEach((d) => list.push({id: d.id, ...(d.data() as Omit<SharedWatchlist, 'id'>)}));
+        snap.forEach((d) => {
+          const raw = d.data() as Omit<SharedWatchlist, 'id'>;
+          list.push({
+            id: d.id,
+            ...raw,
+            entries: toSafeArray(raw.entries),
+          });
+        });
         list.sort((a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt));
         setSharedWatchlists(list);
+      },
+      () => undefined
+    );
+
+    const unsubArenaScores = onSnapshot(
+      query(collection(db, 'arena_scores'), where('visibility', '==', 'friends'), limit(30)),
+      (snap) => {
+        const list: ArenaHighScore[] = [];
+        snap.forEach((d) => {
+          list.push({id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
+        });
+        list.sort((a, b) => (b.score || 0) - (a.score || 0));
+        setArenaScores(list);
       },
       () => undefined
     );
@@ -1740,6 +1851,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubOwnCustomLists();
       unsubFriendCustomLists();
       unsubSharedLists();
+      unsubArenaScores();
     };
   }, [authReady, user]);
 
@@ -1772,10 +1884,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => unsubChat();
   }, [authReady, user, chatLimit]);
 
-  const loadOlderChatMessages = useCallback(() => {
-    setChatLimit((prev) => Math.min(300, prev + 50));
-  }, []);
-
   // Keep localXpStats synchronized upward with Firestore myFriendDoc (e.g. +150 XP admin link award)
   useEffect(() => {
     if (!myFriendDoc) return;
@@ -1794,10 +1902,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         myFriendDoc.lastActiveDate && myFriendDoc.lastActiveDate === prev.lastActiveDate
           ? Math.max(prev.dailyStreak, myFriendDoc.dailyStreak ?? 0)
           : myFriendDoc.dailyStreak ?? prev.dailyStreak;
-      const nextTrophies =
-        myFriendDoc.pastSeasonTrophies && myFriendDoc.pastSeasonTrophies.length > 0
-          ? myFriendDoc.pastSeasonTrophies
-          : prev.pastSeasonTrophies;
+      const docTrophies = toSafeArray<SeasonTrophy>(myFriendDoc.pastSeasonTrophies);
+      const prevTrophies = toSafeArray<SeasonTrophy>(prev.pastSeasonTrophies);
+      const nextTrophies = docTrophies.length > 0 ? docTrophies : prevTrophies;
 
       if (
         prev.lifetimeXP === nextLifetime &&
@@ -1805,7 +1912,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         prev.activeSeasonKey === docSeason &&
         prev.dailyStreak === nextStreak &&
         prev.lastActiveDate === nextLastDate &&
-        prev.pastSeasonTrophies.length === nextTrophies.length
+        prevTrophies.length === nextTrophies.length
       ) {
         return prev;
       }
@@ -1845,8 +1952,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           activeSeasonKey: serverData?.activeSeasonKey || localXpStats.activeSeasonKey || currentKey,
           dailyStreak: serverData?.dailyStreak ?? localXpStats.dailyStreak ?? 0,
           lastActiveDate: serverData?.lastActiveDate || localXpStats.lastActiveDate || '',
-          pastSeasonTrophies:
-            serverData?.pastSeasonTrophies ?? localXpStats.pastSeasonTrophies ?? [],
+          pastSeasonTrophies: toSafeArray<SeasonTrophy>(
+            Array.isArray(serverData?.pastSeasonTrophies)
+              ? serverData?.pastSeasonTrophies
+              : localXpStats.pastSeasonTrophies
+          ),
         };
 
         if (base.lastActiveDate === today && base.activeSeasonKey === currentKey) {
@@ -2012,8 +2122,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       logActivity = false
     ) => {
       const existing = watchlist[anime.id];
-      const isManga = isMangaMedia(anime);
-      const mediaType: MediaType = isManga ? 'MANGA' : 'ANIME';
+      const isCinema = isCinemaMedia(anime);
+      const isManga = !isCinema && isMangaMedia(anime);
+      const mediaType: MediaType = isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
       const format = sanitizeFormat(anime.format, mediaType);
       const origin = sanitizeOrigin(anime.countryOfOrigin) ?? existing?.countryOfOrigin;
       const rawTotalUnits =
@@ -2035,16 +2146,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       nextEps = Math.max(0, Math.min(5000, Math.round(nextEps)));
 
-      const watchedNums = (patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers ?? []).slice(
-        0,
-        2000
-      );
+      const watchedNums = toSafeArray<number>(
+        patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers
+      ).slice(0, 2000);
       const nextRating = patch.rating !== undefined ? patch.rating : existing?.rating ?? null;
       const nextMustWatch = patch.mustWatch ?? existing?.mustWatch ?? false;
-      const nextGenres = (anime.genres?.length ? anime.genres : existing?.genres ?? [])
+      const nextGenres = toSafeArray<string>(anime.genres?.length ? anime.genres : existing?.genres)
         .slice(0, 10)
         .map((g) => g.slice(0, 40));
-      const nextCustomTags = (patch.customTags ?? existing?.customTags ?? [])
+      const nextCustomTags = toSafeArray<string>(patch.customTags ?? existing?.customTags)
         .slice(0, 15)
         .map((t) => t.trim().slice(0, 32))
         .filter(Boolean);
@@ -2063,21 +2173,38 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       );
       const title = getPreferredTitle(anime.title).slice(0, 240);
       const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
+      const tmdbId = anime.tmdbId ?? existing?.tmdbId ?? null;
+      const imdbId = anime.imdbId ?? existing?.imdbId ?? null;
+      const imdbRating = anime.imdbRating ?? existing?.imdbRating ?? null;
+      const seasonsCount = anime.seasonsCount ?? existing?.seasonsCount ?? null;
+      const runtimeMinutes = anime.runtimeMinutes ?? anime.duration ?? existing?.runtimeMinutes ?? null;
 
-      // Compute XP gain (+20 XP/ch, +15 XP/ep, +100 XP first-time completion)
+      // Compute XP gain (+20 XP/ch, +15 XP/ep, +100 XP series completion once; Cinema Movie flat +40 XP once)
       const prevEps = existing?.episodesWatched ?? 0;
       const unitDelta = Math.max(0, nextEps - prevEps);
-      let xpDelta = unitDelta * (isManga ? 20 : 15);
+      const isCinemaMovie = isCinema && format === 'MOVIE';
+      let xpDelta = isCinemaMovie ? 0 : unitDelta * (isManga ? 20 : 15);
       const alreadyAwardedCompletion = Boolean(existing?.completionXpAwarded);
       const nextCompletionAwarded = alreadyAwardedCompletion || nextStatus === 'completed';
       if (nextStatus === 'completed' && !alreadyAwardedCompletion) {
-        xpDelta += 100;
+        xpDelta += isCinemaMovie ? 40 : 100;
       }
       const nextXp = xpDelta > 0 ? computeNextXpStats(xpDelta) : undefined;
 
       const ref = doc(db, 'users', firebaseUser.uid, 'watchlist', String(anime.id));
       const baseFields = {
         ...(anime.idMal ? {malId: anime.idMal} : {}),
+        ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+        ...(imdbId ? {imdbId: String(imdbId).slice(0, 24)} : {}),
+        ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+          ? {imdbRating: Math.round(imdbRating * 10) / 10}
+          : {}),
+        ...(typeof seasonsCount === 'number' && seasonsCount >= 0
+          ? {seasonsCount: Math.min(200, Math.round(seasonsCount))}
+          : {}),
+        ...(typeof runtimeMinutes === 'number' && runtimeMinutes >= 0
+          ? {runtimeMinutes: Math.min(2000, Math.round(runtimeMinutes))}
+          : {}),
         title,
         ...(coverImage ? {coverImage} : {}),
         format,
@@ -2123,6 +2250,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const userName = currentUserProfile.displayName.slice(0, 80);
       const groupFields = {
         userName,
+        ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+        ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+          ? {imdbRating: Math.round(imdbRating * 10) / 10}
+          : {}),
         title,
         ...(coverImage ? {coverImage} : {}),
         format,
@@ -2159,6 +2290,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         void syncFriendProfileStats(firebaseUser, Object.values(watchlist), nextXp);
       }
 
+      const becameWatching =
+        nextStatus === 'watching' && (!existing || existing.status !== 'watching');
+      const becameCompleted =
+        nextStatus === 'completed' && (!existing || existing.status !== 'completed');
+      const progressedUnits = nextEps > (existing?.episodesWatched ?? 0);
+
       if (logActivity) {
         const actionType: ActivityItem['actionType'] =
           nextStatus === 'completed'
@@ -2177,6 +2314,27 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           note: nextNotes,
           actionType,
         });
+      } else if (becameWatching || becameCompleted || progressedUnits) {
+        const autoActionType: ActivityItem['actionType'] = becameCompleted
+          ? 'completed'
+          : becameWatching
+          ? 'started'
+          : 'updated';
+        const autoNote =
+          nextNotes ||
+          (progressedUnits
+            ? isManga
+              ? `Read Ch ${nextEps}`
+              : isCinema && format === 'MOVIE'
+              ? ''
+              : `Watched Ep ${nextEps}`
+            : '');
+        void postReviewActivity(anime, {
+          rating: nextRating,
+          mustWatch: Boolean(nextMustWatch),
+          note: autoNote,
+          actionType: autoActionType,
+        }).catch(() => undefined);
       }
     },
     [
@@ -2215,8 +2373,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       // Apply immediate optimistic local state update
       const existing = watchlist[anime.id];
-      const isManga = isMangaMedia(anime);
-      const mediaType: MediaType = isManga ? 'MANGA' : 'ANIME';
+      const isCinema = isCinemaMedia(anime);
+      const isManga = !isCinema && isMangaMedia(anime);
+      const mediaType: MediaType = isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
       const format = sanitizeFormat(anime.format, mediaType);
       const rawTotal =
         (isManga ? anime.chapters : anime.episodes) ??
@@ -2232,6 +2391,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         uid: user.uid,
         anilistId: anime.id,
         malId: anime.idMal,
+        tmdbId: anime.tmdbId ?? existing?.tmdbId ?? null,
+        imdbId: anime.imdbId ?? existing?.imdbId ?? null,
+        imdbRating: anime.imdbRating ?? existing?.imdbRating ?? null,
+        seasonsCount: anime.seasonsCount ?? existing?.seasonsCount ?? null,
+        runtimeMinutes: anime.runtimeMinutes ?? anime.duration ?? existing?.runtimeMinutes ?? null,
         title: getPreferredTitle(anime.title).slice(0, 240),
         coverImage: (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500),
         format,
@@ -2240,11 +2404,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         totalEpisodes: rawTotal,
         status: nextStatus,
         episodesWatched: nextEps,
-        watchedEpisodeNumbers: patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers ?? [],
+        watchedEpisodeNumbers: toSafeArray<number>(
+          patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers
+        ),
         rating: patch.rating !== undefined ? patch.rating : existing?.rating ?? null,
         mustWatch: patch.mustWatch ?? existing?.mustWatch ?? false,
-        genres: anime.genres?.length ? anime.genres : existing?.genres ?? [],
-        customTags: patch.customTags ?? existing?.customTags ?? [],
+        genres: toSafeArray<string>(anime.genres?.length ? anime.genres : existing?.genres),
+        customTags: toSafeArray<string>(patch.customTags ?? existing?.customTags),
         lastUsedSiteName: patch.lastUsedSiteName ?? existing?.lastUsedSiteName,
         lastUsedSiteUrl: patch.lastUsedSiteUrl ?? existing?.lastUsedSiteUrl,
         notes: patch.notes !== undefined ? patch.notes || '' : existing?.notes ?? '',
@@ -2393,12 +2559,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         .sort((a, b) => a - b)
         .slice(0, 2000);
 
-      const isManga = entry.mediaType === 'MANGA' || entry.format === 'MANGA';
+      const isCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+      const isManga = !isCinema && (entry.mediaType === 'MANGA' || entry.format === 'MANGA');
+      const isCinemaMovie = isCinema && entry.format === 'MOVIE';
       const delta = Math.max(0, nextCount - entry.episodesWatched);
-      let xpDelta = delta * (isManga ? 20 : 15);
+      let xpDelta = isCinemaMovie ? 0 : delta * (isManga ? 20 : 15);
       const alreadyAwardedCompletion = Boolean(entry.completionXpAwarded);
       const nextCompletionAwarded = alreadyAwardedCompletion || nextStatus === 'completed';
-      if (nextStatus === 'completed' && !alreadyAwardedCompletion) xpDelta += 100;
+      if (nextStatus === 'completed' && !alreadyAwardedCompletion) {
+        xpDelta += isCinemaMovie ? 40 : 100;
+      }
       const nextXp = xpDelta > 0 ? computeNextXpStats(xpDelta) : undefined;
 
       // Optimistic update
@@ -2472,6 +2642,35 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (nextXp) {
           void syncFriendProfileStats(user, Object.values(watchlist), nextXp);
         }
+        if (delta > 0 || nextStatus !== entry.status) {
+          const actId = makeReverseChronoId('act', user.uid);
+          const autoActionType: ActivityItem['actionType'] =
+            nextStatus === 'completed' && entry.status !== 'completed'
+              ? 'completed'
+              : entry.episodesWatched === 0
+              ? 'started'
+              : 'updated';
+          const autoNote = isManga
+            ? `Read Ch ${nextCount}`
+            : isCinemaMovie
+            ? ''
+            : `Watched Ep ${nextCount}`;
+          const userPhoto = sanitizeAvatarString(currentUserProfile.photoURL);
+          void setDoc(doc(db, 'activity', actId), {
+            uid: user.uid,
+            userName: currentUserProfile.displayName.slice(0, 80),
+            ...(userPhoto ? {userPhoto} : {}),
+            anilistId: entry.anilistId,
+            animeTitle: entry.title.slice(0, 240),
+            ...(entry.coverImage ? {coverImage: entry.coverImage.slice(0, 500)} : {}),
+            actionType: autoActionType,
+            ...(entry.rating ? {rating: Math.min(10, Math.max(1, Math.round(entry.rating)))} : {}),
+            mustWatch: Boolean(entry.mustWatch),
+            ...(autoNote ? {note: autoNote.slice(0, 400)} : {}),
+            visibility: 'friends',
+            createdAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, docPath);
       }
@@ -2481,6 +2680,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       isBanned,
       isOnline,
       watchlist,
+      currentUserProfile.displayName,
+      currentUserProfile.photoURL,
       requestSignIn,
       computeNextXpStats,
       enqueueOfflineMutation,
@@ -2599,8 +2800,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
         for (const row of slice) {
           const {anime, status, episodesWatched, rating} = row;
-          const isManga = isMangaMedia(anime);
-          const mediaType: MediaType = isManga ? 'MANGA' : 'ANIME';
+          const isCinema = isCinemaMedia(anime);
+          const isManga = !isCinema && isMangaMedia(anime);
+          const mediaType: MediaType = isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
           const format = sanitizeFormat(anime.format, mediaType);
           const origin = sanitizeOrigin(anime.countryOfOrigin);
           const totalUnits = (isManga ? anime.chapters : anime.episodes) ?? (format === 'MOVIE' ? 1 : null);
@@ -2614,7 +2816,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
           const title = getPreferredTitle(anime.title).slice(0, 240);
           const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
-          const genres = (anime.genres || []).slice(0, 10).map((g) => g.slice(0, 40));
+          const genres = toSafeArray<string>(anime.genres).slice(0, 10).map((g) => g.slice(0, 40));
+          const tmdbId = anime.tmdbId ?? null;
+          const imdbId = anime.imdbId ?? null;
+          const imdbRating = anime.imdbRating ?? null;
+          const seasonsCount = anime.seasonsCount ?? null;
+          const runtimeMinutes = anime.runtimeMinutes ?? anime.duration ?? null;
 
           const ref = doc(db, 'users', user.uid, 'watchlist', String(anime.id));
           const existingCompletion = Boolean(watchlist[anime.id]?.completionXpAwarded);
@@ -2623,6 +2830,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             uid: user.uid,
             anilistId: anime.id,
             ...(anime.idMal ? {malId: anime.idMal} : {}),
+            ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+            ...(imdbId ? {imdbId: String(imdbId).slice(0, 24)} : {}),
+            ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+              ? {imdbRating: Math.round(imdbRating * 10) / 10}
+              : {}),
+            ...(typeof seasonsCount === 'number' && seasonsCount >= 0
+              ? {seasonsCount: Math.min(200, Math.round(seasonsCount))}
+              : {}),
+            ...(typeof runtimeMinutes === 'number' && runtimeMinutes >= 0
+              ? {runtimeMinutes: Math.min(2000, Math.round(runtimeMinutes))}
+              : {}),
             title,
             ...(coverImage ? {coverImage} : {}),
             format,
@@ -2645,6 +2863,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             uid: user.uid,
             userName,
             anilistId: anime.id,
+            ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+            ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+              ? {imdbRating: Math.round(imdbRating * 10) / 10}
+              : {}),
             title,
             ...(coverImage ? {coverImage} : {}),
             format,
@@ -2663,6 +2885,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             uid: user.uid,
             anilistId: anime.id,
             malId: anime.idMal,
+            tmdbId,
+            imdbId,
+            imdbRating,
+            seasonsCount,
+            runtimeMinutes,
             title,
             coverImage,
             format,
@@ -3544,6 +3771,72 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [user, isBanned, isStaff, writeStaffLog]
   );
 
+  const loadOlderChatMessages = useCallback(() => {
+    setChatLimit((prev) => Math.min(300, prev + 50));
+  }, []);
+
+  const awardArenaXp = useCallback(
+    async (xpDelta: number) => {
+      if (xpDelta <= 0) return;
+      const nextXp = computeNextXpStats(xpDelta);
+      if (user && !isBanned) {
+        await syncFriendProfileStats(user, Object.values(watchlist), nextXp);
+      }
+    },
+    [user, isBanned, watchlist, computeNextXpStats, syncFriendProfileStats]
+  );
+
+  const submitArenaScore = useCallback(
+    async (input: {
+      category: 'all' | 'ANIME' | 'CINEMA';
+      score: number;
+      xpEarned: number;
+      correctCount: number;
+      totalQuestions: number;
+    }) => {
+      const earned = Math.max(0, Math.min(1000, Math.round(input.xpEarned)));
+      const nextXp = earned > 0 ? computeNextXpStats(earned) : undefined;
+      if (!user || isBanned) return;
+
+      const dateKey = getTodayDateString();
+      const scoreId = `${dateKey}_${user.uid}`;
+      const scoreRef = doc(db, 'arena_scores', scoreId);
+      const photo = sanitizeAvatarString(currentUserProfile.photoURL);
+      const cleanScore = Math.max(0, Math.min(10000, Math.round(input.score)));
+      const cleanCorrect = Math.max(0, Math.min(50, Math.round(input.correctCount)));
+      const cleanTotal = Math.max(1, Math.min(50, Math.round(input.totalQuestions)));
+
+      try {
+        const existingSnap = await getDoc(scoreRef);
+        const existingScore = existingSnap.exists()
+          ? Number((existingSnap.data() as {score?: number})?.score || 0)
+          : 0;
+        if (cleanScore >= existingScore || !existingSnap.exists()) {
+          await setDoc(scoreRef, {
+            id: scoreId,
+            uid: user.uid,
+            displayName: currentUserProfile.displayName.slice(0, 80),
+            ...(photo ? {photoURL: photo} : {}),
+            dateKey,
+            category: input.category,
+            score: cleanScore,
+            xpEarned: earned,
+            correctCount: cleanCorrect,
+            totalQuestions: cleanTotal,
+            visibility: 'friends',
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (nextXp) {
+          void syncFriendProfileStats(user, Object.values(watchlist), nextXp);
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `arena_scores/${scoreId}`);
+      }
+    },
+    [user, isBanned, currentUserProfile, watchlist, computeNextXpStats, syncFriendProfileStats]
+  );
+
   const watchlistArray = useMemo(
     () =>
       Object.values(watchlist).sort(
@@ -3575,7 +3868,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (parsed.preferences && typeof parsed.preferences === 'object') {
         updatePreferences({
           theme: normalizeThemeId(parsed.preferences.theme ?? preferences.theme),
-          bgMode: parsed.preferences.bgMode === 'amoled' ? 'amoled' : preferences.bgMode,
+          bgMode:
+            parsed.preferences.bgMode === 'amoled' || parsed.preferences.bgMode === 'light'
+              ? parsed.preferences.bgMode
+              : preferences.bgMode,
+          fontFamily: normalizeFontPreset(parsed.preferences.fontFamily ?? preferences.fontFamily),
           defaultAudio: parsed.preferences.defaultAudio ?? preferences.defaultAudio,
           spoilerProtection: Boolean(parsed.preferences.spoilerProtection),
           dataSaver: Boolean(parsed.preferences.dataSaver),
@@ -3604,14 +3901,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const nextLocal: Record<number, WatchlistEntry> = {...watchlist};
         for (const item of parsed.watchlist) {
           if (!item || typeof item.anilistId !== 'number' || !item.title) continue;
+          const cleanType: MediaType =
+            item.mediaType === 'CINEMA' || item.anilistId >= 100_000_000
+              ? 'CINEMA'
+              : item.mediaType === 'MANGA'
+              ? 'MANGA'
+              : 'ANIME';
           const cleanEntry: WatchlistEntry = {
             uid: user?.uid || item.uid || 'local',
             anilistId: item.anilistId,
             malId: item.malId ?? null,
+            tmdbId: item.tmdbId ?? null,
+            imdbId: item.imdbId ?? null,
+            imdbRating: item.imdbRating ?? null,
+            seasonsCount: item.seasonsCount ?? null,
+            runtimeMinutes: item.runtimeMinutes ?? null,
             title: String(item.title).slice(0, 240),
             coverImage: item.coverImage ? String(item.coverImage).slice(0, 500) : undefined,
-            format: sanitizeFormat(item.format, item.mediaType),
-            mediaType: item.mediaType === 'MANGA' ? 'MANGA' : 'ANIME',
+            format: sanitizeFormat(item.format, cleanType),
+            mediaType: cleanType,
             countryOfOrigin: sanitizeOrigin(item.countryOfOrigin),
             totalEpisodes: item.totalEpisodes ?? null,
             status: ['watching', 'watch_later', 'completed', 'dropped'].includes(item.status)
@@ -3724,6 +4032,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     customLists,
     sharedWatchlists,
     communityMessages,
+    arenaScores,
     hasMoreChatMessages,
     staffSettings,
     adminRecords,
@@ -3787,6 +4096,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     sendCommunityMessage,
     deleteCommunityMessage,
     loadOlderChatMessages,
+    awardArenaXp,
+    submitArenaScore,
   };
 
   return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;

@@ -1,0 +1,331 @@
+import {Browser} from '@capacitor/browser';
+import {Capacitor, PluginListenerHandle} from '@capacitor/core';
+import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
+import {
+  APP_VERSION,
+  checkForSwUpdate,
+  clearDismissedReleaseTag,
+  dismissReleaseTag,
+  fetchLatestGithubRelease,
+  getInstalledAppInfo,
+  GITHUB_RELEASE_REPO,
+  isNativeAndroidUpdaterAvailable,
+  isReleaseDismissed,
+  RyuxyUpdater,
+} from '../services/appMeta';
+import {GitHubReleaseInfo} from '../types/anime';
+
+export type DownloadPhase =
+  | 'idle'
+  | 'downloading'
+  | 'downloaded'
+  | 'needs_permission'
+  | 'installing'
+  | 'error';
+
+export interface AppUpdateContextValue {
+  installedVersion: string;
+  isNativeAndroid: boolean;
+  checking: boolean;
+  lastCheckedAt: number | null;
+  checkError: string;
+  release: GitHubReleaseInfo | null;
+  swUpdateAvailable: boolean;
+  swStatusMessage: string;
+  hasUpdate: boolean;
+  modalOpen: boolean;
+  downloadPhase: DownloadPhase;
+  downloadPercent: number;
+  bytesDownloaded: number;
+  totalBytes: number;
+  downloadedFilePath: string;
+  downloadError: string;
+  openModal: () => void;
+  closeModal: (dismissForTag?: boolean) => void;
+  checkForUpdates: (options?: {manual?: boolean}) => Promise<void>;
+  startDownloadUpdate: () => Promise<void>;
+  installDownloadedApk: () => Promise<void>;
+  grantInstallPermissionAndInstall: () => Promise<void>;
+  applySwUpdate: () => Promise<void>;
+}
+
+const AppUpdateContext = createContext<AppUpdateContextValue | null>(null);
+
+export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
+  const [installedVersion, setInstalledVersion] = useState(APP_VERSION);
+  const [isNativeAndroid, setIsNativeAndroid] = useState(
+    () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
+  );
+  const [checking, setChecking] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
+  const [checkError, setCheckError] = useState('');
+  const [release, setRelease] = useState<GitHubReleaseInfo | null>(null);
+  const [swUpdateAvailable, setSwUpdateAvailable] = useState(false);
+  const [swStatusMessage, setSwStatusMessage] = useState('');
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [downloadPhase, setDownloadPhase] = useState<DownloadPhase>('idle');
+  const [downloadPercent, setDownloadPercent] = useState(0);
+  const [bytesDownloaded, setBytesDownloaded] = useState(0);
+  const [totalBytes, setTotalBytes] = useState(0);
+  const [downloadedFilePath, setDownloadedFilePath] = useState('');
+  const [downloadError, setDownloadError] = useState('');
+
+  const startupRanRef = useRef(false);
+  const checkingRef = useRef(false);
+
+  const checkForUpdates = useCallback(async (options?: {manual?: boolean}) => {
+    const manual = Boolean(options?.manual);
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+    setChecking(true);
+    setCheckError('');
+
+    try {
+      const appInfo = await getInstalledAppInfo();
+      setInstalledVersion(appInfo.version);
+      setIsNativeAndroid(appInfo.isNativeAndroid);
+
+      let swHasUpdate = false;
+      if (!appInfo.isNativeAndroid && 'serviceWorker' in navigator) {
+        const swRes = await checkForSwUpdate();
+        swHasUpdate = swRes.status === 'update_available';
+        setSwUpdateAvailable(swHasUpdate);
+        setSwStatusMessage(swRes.message);
+      } else {
+        setSwUpdateAvailable(false);
+        setSwStatusMessage('');
+      }
+
+      const ghRelease = await fetchLatestGithubRelease(GITHUB_RELEASE_REPO, appInfo.version);
+      setRelease(ghRelease);
+      setLastCheckedAt(Date.now());
+
+      if (manual && ghRelease.hasUpdate) {
+        clearDismissedReleaseTag();
+      }
+
+      if (ghRelease.hasUpdate) {
+        if (manual || !isReleaseDismissed(ghRelease.tagName)) {
+          setModalOpen(true);
+        }
+      } else if (manual && swHasUpdate) {
+        setModalOpen(true);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to check GitHub releases right now.';
+      setCheckError(message);
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (startupRanRef.current) return;
+    startupRanRef.current = true;
+    void checkForUpdates({manual: false});
+  }, [checkForUpdates]);
+
+  const openModal = useCallback(() => {
+    setModalOpen(true);
+  }, []);
+
+  const closeModal = useCallback(
+    (dismissForTag = true) => {
+      setModalOpen(false);
+      if (dismissForTag && release?.hasUpdate && release.tagName) {
+        dismissReleaseTag(release.tagName);
+      }
+    },
+    [release]
+  );
+
+  const installDownloadedApk = useCallback(
+    async (overridePath?: string) => {
+      const targetPath = overridePath || downloadedFilePath;
+      if (!targetPath) {
+        setDownloadPhase('error');
+        setDownloadError('Downloaded APK file is missing. Please download the update again.');
+        return;
+      }
+
+      if (!isNativeAndroidUpdaterAvailable()) {
+        if (release?.apkAsset?.downloadUrl) {
+          await Browser.open({url: release.apkAsset.downloadUrl}).catch(() => undefined);
+        }
+        return;
+      }
+
+      setDownloadError('');
+      setDownloadPhase('installing');
+      try {
+        const res = await RyuxyUpdater.installApk({filePath: targetPath});
+        if (res.needsPermission) {
+          setDownloadPhase('needs_permission');
+          return;
+        }
+        if (res.started) {
+          setDownloadPhase('downloaded');
+        }
+      } catch (err) {
+        setDownloadPhase('error');
+        setDownloadError(
+          err instanceof Error ? err.message : 'Failed to open Android package installer.'
+        );
+      }
+    },
+    [downloadedFilePath, release]
+  );
+
+  const grantInstallPermissionAndInstall = useCallback(async () => {
+    if (!isNativeAndroidUpdaterAvailable()) return;
+    setDownloadError('');
+    try {
+      const perm = await RyuxyUpdater.openInstallPermissionSettings();
+      if (perm.granted) {
+        await installDownloadedApk();
+      } else {
+        setDownloadPhase('needs_permission');
+        setDownloadError(
+          'Allow "Install unknown apps" for Ryuxy in Android Settings, then tap Install Update.'
+        );
+      }
+    } catch (err) {
+      setDownloadPhase('needs_permission');
+      setDownloadError(
+        err instanceof Error ? err.message : 'Unable to open Android install permission settings.'
+      );
+    }
+  }, [installDownloadedApk]);
+
+  const startDownloadUpdate = useCallback(async () => {
+    const apk = release?.apkAsset;
+    if (!apk?.downloadUrl) {
+      if (release?.htmlUrl) {
+        if (Capacitor.isNativePlatform()) {
+          await Browser.open({url: release.htmlUrl}).catch(() => undefined);
+        } else {
+          const anchor = document.createElement('a');
+          anchor.href = release.htmlUrl;
+          anchor.rel = 'noopener noreferrer';
+          document.body.appendChild(anchor);
+          anchor.click();
+          document.body.removeChild(anchor);
+        }
+      }
+      return;
+    }
+
+    // Native Android direct in-app APK downloader + FileProvider installer
+    if (isNativeAndroidUpdaterAvailable()) {
+      setDownloadError('');
+      setDownloadPhase('downloading');
+      setDownloadPercent(0);
+      setBytesDownloaded(0);
+      setTotalBytes(apk.sizeBytes || 0);
+
+      let listener: PluginListenerHandle | null = null;
+      try {
+        listener = await RyuxyUpdater.addListener('apkDownloadProgress', (evt) => {
+          setDownloadPercent(evt.percent);
+          setBytesDownloaded(evt.bytesDownloaded);
+          if (evt.totalBytes > 0) {
+            setTotalBytes(evt.totalBytes);
+          }
+        });
+
+        const result = await RyuxyUpdater.downloadApk({
+          url: apk.downloadUrl,
+          fileName: apk.name,
+          expectedSize: apk.sizeBytes,
+        });
+
+        setDownloadedFilePath(result.filePath);
+        setDownloadPercent(100);
+        setBytesDownloaded(result.bytesDownloaded);
+        setDownloadPhase('downloaded');
+      } catch (err) {
+        setDownloadPhase('error');
+        setDownloadError(
+          err instanceof Error
+            ? err.message
+            : 'Download interrupted. Check your connection and try again.'
+        );
+      } finally {
+        if (listener) {
+          await listener.remove().catch(() => undefined);
+        }
+      }
+      return;
+    }
+
+    // Fallback when running on an older native APK without RyuxyUpdaterPlugin, or on Web/PWA
+    if (Capacitor.isNativePlatform()) {
+      await Browser.open({url: apk.downloadUrl}).catch(() => undefined);
+    } else {
+      const anchor = document.createElement('a');
+      anchor.href = apk.downloadUrl;
+      anchor.download = apk.name;
+      anchor.rel = 'noopener noreferrer';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    }
+  }, [release]);
+
+  const applySwUpdate = useCallback(async () => {
+    try {
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg?.waiting) {
+        reg.waiting.postMessage({type: 'SKIP_WAITING'});
+      }
+    } catch {
+      // ignore
+    }
+    window.location.reload();
+  }, []);
+
+  const hasUpdate = Boolean(release?.hasUpdate || swUpdateAvailable);
+
+  return (
+    <AppUpdateContext.Provider
+      value={{
+        installedVersion,
+        isNativeAndroid,
+        checking,
+        lastCheckedAt,
+        checkError,
+        release,
+        swUpdateAvailable,
+        swStatusMessage,
+        hasUpdate,
+        modalOpen,
+        downloadPhase,
+        downloadPercent,
+        bytesDownloaded,
+        totalBytes,
+        downloadedFilePath,
+        downloadError,
+        openModal,
+        closeModal,
+        checkForUpdates,
+        startDownloadUpdate,
+        installDownloadedApk: () => installDownloadedApk(),
+        grantInstallPermissionAndInstall,
+        applySwUpdate,
+      }}
+    >
+      {children}
+    </AppUpdateContext.Provider>
+  );
+};
+
+export function useAppUpdater(): AppUpdateContextValue {
+  const ctx = useContext(AppUpdateContext);
+  if (!ctx) {
+    throw new Error('useAppUpdater must be used inside AppUpdateProvider.');
+  }
+  return ctx;
+}

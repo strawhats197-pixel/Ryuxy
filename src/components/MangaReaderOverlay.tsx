@@ -6,6 +6,7 @@ import {
   List,
   Loader2,
   Maximize2,
+  Puzzle,
   RotateCcw,
   Settings,
   X,
@@ -20,7 +21,9 @@ import {
   saveReaderSettings,
 } from '../services/mangaReader';
 import {
+  CountryCode,
   MangaChapter,
+  MangaExtension,
   MangaFitMode,
   MangaPage,
   MangaReaderBg,
@@ -33,6 +36,11 @@ interface MangaReaderOverlayProps {
   chapters: MangaChapter[];
   initialChapterIndex: number;
   dataSaver: boolean;
+  origin?: CountryCode | null;
+  availableExtensions?: MangaExtension[];
+  sourceAvailability?: Record<string, boolean> | null;
+  activeSourceLabel?: string;
+  onSwitchSource?: (sourceMode: 'auto' | 'mangadex_only' | 'extension', ext?: MangaExtension) => void;
   onClose: () => void;
   onAutoTrackChapter: (chapterNumber: number) => void;
 }
@@ -62,6 +70,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   chapters,
   initialChapterIndex,
   dataSaver,
+  origin,
+  availableExtensions,
+  sourceAvailability,
+  activeSourceLabel,
+  onSwitchSource,
   onClose,
   onAutoTrackChapter,
 }) => {
@@ -73,10 +86,15 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [showHud, setShowHud] = useState(true);
   const [showSettings, setShowSettings] = useState(false);
   const [showChapterDrawer, setShowChapterDrawer] = useState(false);
+  const [showSourceDrawer, setShowSourceDrawer] = useState(false);
   const [chapterPage, setChapterPage] = useState(() => Math.floor(initialChapterIndex / 50));
   const [zoomScale, setZoomScale] = useState(1);
   const [proxiedPages, setProxiedPages] = useState<Record<number, string>>({});
-  const [settings, setSettings] = useState<MangaReaderSettings>(() => loadReaderSettings());
+  const [settings, setSettings] = useState<MangaReaderSettings>(() => {
+    const saved = loadReaderSettings();
+    const isWebtoonOrigin = origin === 'KR' || origin === 'CN' || origin === 'TW';
+    return isWebtoonOrigin ? {...saved, readingMode: 'longstrip'} : saved;
+  });
 
   const trackedChaptersRef = useRef<Set<string>>(new Set());
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -86,6 +104,10 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     dist: null,
   });
   const lastTapRef = useRef<number>(0);
+
+  useEffect(() => {
+    setChapterIndex(initialChapterIndex);
+  }, [initialChapterIndex]);
 
   const currentChapter = chapters[chapterIndex];
   const CHAPTERS_PER_PAGE = 50;
@@ -100,7 +122,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     });
   }, []);
 
-  // Keep Screen Awake via WakeLock API when enabled
   useEffect(() => {
     if (!settings.keepScreenAwake) return;
     let sentinel: {release: () => Promise<void>} | null = null;
@@ -119,7 +140,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     };
   }, [settings.keepScreenAwake]);
 
-  // Fetch chapter pages whenever chapterIndex changes
   useEffect(() => {
     if (!currentChapter) return;
     let active = true;
@@ -159,7 +179,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     }
   }, [settings.autoTrackProgress, currentChapter, onAutoTrackChapter]);
 
-  // Trigger auto-track when reaching the final page in horizontal/paged mode
   useEffect(() => {
     if (pages.length > 0 && currentPageIdx >= pages.length - 1) {
       markChapterCompleted();
@@ -210,17 +229,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = (e.clientX - rect.left) / rect.width;
     if (relX < 0.28) {
-      if (settings.readingMode === 'rtl') {
-        goNextPage();
-      } else {
-        goPrevPage();
-      }
+      if (settings.readingMode === 'rtl') goNextPage();
+      else goPrevPage();
     } else if (relX > 0.72) {
-      if (settings.readingMode === 'rtl') {
-        goPrevPage();
-      } else {
-        goNextPage();
-      }
+      if (settings.readingMode === 'rtl') goPrevPage();
+      else goNextPage();
     } else {
       setShowHud((v) => !v);
     }
@@ -270,11 +283,9 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
     if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && zoomScale <= 1.05) {
       if (dx < 0) {
-        // swiped left
         if (settings.readingMode === 'ltr') goNextPage();
         else goPrevPage();
       } else {
-        // swiped right
         if (settings.readingMode === 'ltr') goPrevPage();
         else goNextPage();
       }
@@ -299,9 +310,8 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       aria-modal="true"
       aria-label={`Reading ${mangaTitle}`}
     >
-      {/* Top Floating Bar */}
       {showHud && (
-        <header className="fixed top-0 left-0 right-0 z-20 pt-[env(safe-area-inset-top)] bg-black/85 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
+        <header className="fixed top-0 left-0 right-0 z-20 pt-[env(safe-area-inset-top)] bg-black/75 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -315,15 +325,34 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               <div className="text-xs font-bold truncate">{mangaTitle}</div>
               <div className="text-[11px] text-slate-300 truncate">
                 {currentChapter?.label || 'Chapter'}
+                {activeSourceLabel ? ` · ${activeSourceLabel}` : ''}
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onSwitchSource && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettings(false);
+                  setShowChapterDrawer(false);
+                  setShowSourceDrawer((v) => !v);
+                }}
+                aria-label="Switch Extension Source"
+                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
+                  showSourceDrawer ? 'bg-[var(--rx-accent)] text-white' : 'bg-white/10 hover:bg-white/20'
+                }`}
+              >
+                <Puzzle className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Source</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 setShowSettings(false);
+                setShowSourceDrawer(false);
                 setShowChapterDrawer((v) => !v);
               }}
               aria-label="Chapter list"
@@ -356,6 +385,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               type="button"
               onClick={() => {
                 setShowChapterDrawer(false);
+                setShowSourceDrawer(false);
                 setShowSettings((v) => !v);
               }}
               aria-label="Reader settings"
@@ -369,7 +399,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         </header>
       )}
 
-      {/* Main Reader Viewport */}
       <div
         ref={scrollContainerRef}
         onClick={handleViewportClick}
@@ -393,25 +422,40 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             <Maximize2 className="w-9 h-9 text-[var(--rx-accent)]" />
             <div className="space-y-1.5">
               <h3 className={`font-display text-base font-bold ${isLightBg ? 'text-slate-900' : 'text-white'}`}>
-                External Reader Required for This Source
+                Pages Protected on This Source
               </h3>
               <p className={`text-xs leading-relaxed ${isLightBg ? 'text-slate-700' : 'text-slate-300'}`}>
-                This site protects its pages dynamically. Open it cleanly inside the in-app browser without leaving Ryuxy.
+                Switch extensions in-reader or open this chapter cleanly in the in-app browser without leaving Ryuxy.
               </p>
             </div>
-            {fallbackUrl && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void openExternalReaderUrl(fallbackUrl);
-                }}
-                className="min-h-[44px] px-5 rounded-xl bg-[var(--rx-accent)] text-white text-sm font-semibold inline-flex items-center gap-2"
-              >
-                <span>Open In-App Browser</span>
-                <ExternalLink className="w-4 h-4" />
-              </button>
-            )}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {onSwitchSource && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShowSourceDrawer(true);
+                  }}
+                  className="min-h-[44px] px-4 rounded-xl bg-white/15 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                >
+                  <Puzzle className="w-4 h-4" />
+                  <span>Switch Source</span>
+                </button>
+              )}
+              {fallbackUrl && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void openExternalReaderUrl(fallbackUrl);
+                  }}
+                  className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-2"
+                >
+                  <span>Open In-App Browser</span>
+                  <ExternalLink className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         ) : isHorizontal && activePage ? (
           <div
@@ -463,7 +507,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               />
             ))}
 
-            {/* End-of-Chapter Nav */}
             <div
               onClick={(e) => e.stopPropagation()}
               className="w-full max-w-xl mx-auto px-4 pt-6 pb-8 flex items-center justify-between gap-3"
@@ -484,7 +527,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                   markChapterCompleted();
                   setChapterIndex((i) => Math.min(chapters.length - 1, i + 1));
                 }}
-                className="flex-1 min-h-[46px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
+                className="rx-pill-cta flex-1 min-h-[46px] px-4 rounded-xl text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
               >
                 <span>Next Chapter</span>
                 <ChevronRight className="w-4 h-4" />
@@ -494,16 +537,14 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         )}
       </div>
 
-      {/* Persistent Page Counter Pill when enabled */}
       {settings.showPageIndicator && pages.length > 0 && (
         <div className="fixed bottom-16 right-3 z-20 rounded-lg bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none">
           {currentPageIdx + 1} / {pages.length}
         </div>
       )}
 
-      {/* Bottom Floating Navigation Bar */}
       {showHud && (
-        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[env(safe-area-inset-bottom)] bg-black/85 backdrop-blur-md border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-white">
+        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[env(safe-area-inset-bottom)] bg-black/75 backdrop-blur-md border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-white">
           <button
             type="button"
             disabled={!hasPrevChapter}
@@ -537,7 +578,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
               markChapterCompleted();
               setChapterIndex((i) => Math.min(chapters.length - 1, i + 1));
             }}
-            className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+            className="rx-pill-cta min-h-[40px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
           >
             <span>Next Ch</span>
             <ChevronRight className="w-4 h-4" />
@@ -545,7 +586,69 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         </footer>
       )}
 
-      {/* Reader Settings Drawer */}
+      {showSourceDrawer && onSwitchSource && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-x-0 bottom-0 z-30 max-h-[65vh] overflow-y-auto rounded-t-3xl bg-[#141620] border-t border-white/15 p-5 pb-8 space-y-3 text-white shadow-2xl"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-base font-bold">Switch Manga Extension</h3>
+            <button
+              type="button"
+              onClick={() => setShowSourceDrawer(false)}
+              className="min-h-[36px] min-w-[36px] rounded-lg bg-white/10 flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onSwitchSource('auto');
+                setShowSourceDrawer(false);
+              }}
+              className="min-h-[42px] px-3.5 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)] text-left text-xs font-semibold"
+            >
+              Auto Cascade (Recommended)
+            </button>
+            {sourceAvailability?.mangadex !== false && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchSource('mangadex_only');
+                  setShowSourceDrawer(false);
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+              >
+                MangaDex
+              </button>
+            )}
+            {(availableExtensions ?? [])
+              .filter(
+                (e) =>
+                  e.enabled &&
+                  e.id !== 'mangadex' &&
+                  !e.name.toLowerCase().includes('mangadex') &&
+                  (!sourceAvailability || sourceAvailability[e.id] !== false)
+              )
+              .map((ext) => (
+                <button
+                  key={ext.id}
+                  type="button"
+                  onClick={() => {
+                    onSwitchSource('extension', ext);
+                    setShowSourceDrawer(false);
+                  }}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+                >
+                  {ext.name}
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+
       {showSettings && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -656,26 +759,11 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
 
           <div className="space-y-2.5">
             {[
-              {
-                key: 'showPageIndicator' as const,
-                label: 'Show page number indicator',
-                val: settings.showPageIndicator,
-              },
-              {
-                key: 'keepScreenAwake' as const,
-                label: 'Keep screen awake while reading',
-                val: settings.keepScreenAwake,
-              },
-              {
-                key: 'autoTrackProgress' as const,
-                label: 'Auto-track chapter progress on completion',
-                val: settings.autoTrackProgress,
-              },
+              {key: 'showPageIndicator' as const, label: 'Show page number indicator', val: settings.showPageIndicator},
+              {key: 'keepScreenAwake' as const, label: 'Keep screen awake while reading', val: settings.keepScreenAwake},
+              {key: 'autoTrackProgress' as const, label: 'Auto-track chapter progress on completion', val: settings.autoTrackProgress},
             ].map((row) => (
-              <div
-                key={row.key}
-                className="flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3.5 py-2.5"
-              >
+              <div key={row.key} className="flex items-center justify-between gap-3 rounded-xl bg-white/5 px-3.5 py-2.5">
                 <span className="text-xs text-slate-200">{row.label}</span>
                 <button
                   type="button"
@@ -698,7 +786,6 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         </div>
       )}
 
-      {/* Paginated Chapter Jump Drawer (supports 500+ chapter manga smoothly) */}
       {showChapterDrawer && (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -743,10 +830,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
 
           <div className="flex-1 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-2 pr-1">
             {chapters
-              .slice(
-                chapterPage * CHAPTERS_PER_PAGE,
-                (chapterPage + 1) * CHAPTERS_PER_PAGE
-              )
+              .slice(chapterPage * CHAPTERS_PER_PAGE, (chapterPage + 1) * CHAPTERS_PER_PAGE)
               .map((ch, localIdx) => {
                 const absIdx = chapterPage * CHAPTERS_PER_PAGE + localIdx;
                 const active = absIdx === chapterIndex;

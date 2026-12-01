@@ -1,3 +1,5 @@
+import {App as CapApp} from '@capacitor/app';
+import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {GoogleGenAI, Type} from '@google/genai';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {
@@ -5,6 +7,8 @@ import {
   CatchMeUpResult,
   CustomThemeHex,
   FillerRange,
+  FontPreset,
+  GitHubReleaseAsset,
   GitHubReleaseInfo,
   ImdbRating,
   MediaType,
@@ -17,9 +21,25 @@ import {
   WatchStatus,
 } from '../types/anime';
 
-export const APP_VERSION = 'v1.0.0';
-export const BUILD_DATE = '2026-11-30';
-const GEMINI_MODEL = 'gemini-4-hydrogen';
+export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy';
+export const APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v1.0.0').trim();
+export const BUILD_DATE = '2026-12-01';
+const GEMINI_MODEL = 'gemini-2.5-flash';
+
+export interface FontOption {
+  id: FontPreset;
+  label: string;
+  stack: string;
+}
+
+export const FONT_OPTIONS: FontOption[] = [
+  {id: 'montserrat', label: 'Montserrat (Default)', stack: '"Montserrat", system-ui, sans-serif'},
+  {id: 'plus_jakarta', label: 'Plus Jakarta Sans', stack: '"Plus Jakarta Sans", system-ui, sans-serif'},
+  {id: 'outfit', label: 'Outfit', stack: '"Outfit", system-ui, sans-serif'},
+  {id: 'space_grotesk', label: 'Space Grotesk', stack: '"Space Grotesk", system-ui, sans-serif'},
+  {id: 'inter', label: 'Inter', stack: '"Inter", system-ui, sans-serif'},
+  {id: 'poppins', label: 'Poppins', stack: '"Poppins", system-ui, sans-serif'},
+];
 
 export function apiUrl(path: string): string {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
@@ -95,6 +115,22 @@ async function fetchJsonWithWakeRetry<T>(
   throw lastErr instanceof Error ? lastErr : new Error('Request failed.');
 }
 
+export interface ThemeModePalette {
+  bgHex: string;
+  sidebarHex: string;
+  surfaceHex: string;
+  surfaceHoverHex: string;
+  borderHex: string;
+  accentHex: string;
+  accentHoverHex: string;
+  secondaryHex: string;
+  glowHex: string;
+  textHex: string;
+  mutedTextHex: string;
+  dockBg: string;
+  softBgHex?: string;
+}
+
 export interface ThemeOption {
   id: ThemeId;
   name: string;
@@ -108,6 +144,8 @@ export interface ThemeOption {
   secondaryHex: string;
   glowHex: string;
   textHex: string;
+  swatchHexes?: [string, string, string];
+  modePalettes?: Partial<Record<BgMode, ThemeModePalette>>;
 }
 
 export const THEME_OPTIONS: ThemeOption[] = [
@@ -168,18 +206,64 @@ export const THEME_OPTIONS: ThemeOption[] = [
     textHex: '#F1F5F9',
   },
   {
-    id: 'arctic_harbor',
-    name: 'Arctic Harbor',
-    subtitle: 'Deep fjord slate & frosted ice',
-    bgHex: '#08131F',
-    sidebarHex: '#0D1E30',
-    surfaceHex: '#16314A',
-    surfaceHoverHex: '#2E4F6B',
-    accentHex: '#5F7F98',
-    accentHoverHex: '#4B6A82',
-    secondaryHex: '#A9BDC9',
-    glowHex: '#A9BDC9',
-    textHex: '#E8EFF3',
+    id: 'jade_pulse',
+    name: 'Jade Pulse',
+    subtitle: 'Deep emerald obsidian & fresh mint',
+    bgHex: '#0B1D17',
+    sidebarHex: '#0D261E',
+    surfaceHex: '#0F3D36',
+    surfaceHoverHex: '#155148',
+    accentHex: '#1CA88A',
+    accentHoverHex: '#158970',
+    secondaryHex: '#7FE0C7',
+    glowHex: '#7FE0C7',
+    textHex: '#F0FDF9',
+    swatchHexes: ['#0B1D17', '#1CA88A', '#7FE0C7'],
+    modePalettes: {
+      slate: {
+        bgHex: '#0B1D17',
+        sidebarHex: '#0D261E',
+        surfaceHex: '#0F3D36',
+        surfaceHoverHex: '#155148',
+        borderHex: 'rgba(127, 224, 199, 0.16)',
+        accentHex: '#1CA88A',
+        accentHoverHex: '#158970',
+        secondaryHex: '#7FE0C7',
+        glowHex: '#7FE0C7',
+        textHex: '#F0FDF9',
+        mutedTextHex: '#9FD9CA',
+        dockBg: 'rgba(15, 61, 54, 0.88)',
+      },
+      amoled: {
+        bgHex: '#000000',
+        sidebarHex: '#050E0B',
+        surfaceHex: '#0B1D17',
+        surfaceHoverHex: '#112D24',
+        borderHex: 'rgba(127, 224, 199, 0.14)',
+        accentHex: '#1CA88A',
+        accentHoverHex: '#158970',
+        secondaryHex: '#7FE0C7',
+        glowHex: '#7FE0C7',
+        textHex: '#F0FDF9',
+        mutedTextHex: '#93CEC0',
+        dockBg: 'rgba(11, 29, 23, 0.90)',
+      },
+      light: {
+        bgHex: '#F3FCF9',
+        sidebarHex: '#FFFFFF',
+        surfaceHex: '#FFFFFF',
+        surfaceHoverHex: '#E6F9F3',
+        borderHex: '#CFF5EA',
+        accentHex: '#0F6B5B',
+        accentHoverHex: '#0B5447',
+        secondaryHex: '#1CA88A',
+        glowHex: '#1CA88A',
+        textHex: '#0B1D17',
+        mutedTextHex: '#35665B',
+        dockBg: 'rgba(255, 255, 255, 0.92)',
+        softBgHex: '#CFF5EA',
+      },
+    },
   },
   {
     id: 'midnight_fern',
@@ -196,25 +280,73 @@ export const THEME_OPTIONS: ThemeOption[] = [
     textHex: '#DCEBE6',
   },
   {
-    id: 'lavender_fog',
-    name: 'Lavender Fog',
-    subtitle: 'Velvet plum & misty lilac glass',
-    bgHex: '#1A161F',
-    sidebarHex: '#221D28',
-    surfaceHex: '#2F2936',
-    surfaceHoverHex: '#584B63',
-    accentHex: '#84758D',
-    accentHoverHex: '#6E5F77',
-    secondaryHex: '#B1A1B3',
-    glowHex: '#B1A1B3',
-    textHex: '#F4EEF1',
+    id: 'astral_lavender',
+    name: 'Astral Lavender',
+    subtitle: 'Luminous royal iris & electric orchid',
+    bgHex: '#120C24',
+    sidebarHex: '#17102E',
+    surfaceHex: '#1E1538',
+    surfaceHoverHex: '#2A1E4D',
+    accentHex: '#A855F7',
+    accentHoverHex: '#9333EA',
+    secondaryHex: '#E879F9',
+    glowHex: '#E879F9',
+    textHex: '#FAF5FF',
+    swatchHexes: ['#1E1538', '#A855F7', '#E879F9'],
+    modePalettes: {
+      slate: {
+        bgHex: '#120C24',
+        sidebarHex: '#17102E',
+        surfaceHex: '#1E1538',
+        surfaceHoverHex: '#2A1E4D',
+        borderHex: 'rgba(232, 121, 249, 0.18)',
+        accentHex: '#A855F7',
+        accentHoverHex: '#9333EA',
+        secondaryHex: '#E879F9',
+        glowHex: '#E879F9',
+        textHex: '#FAF5FF',
+        mutedTextHex: '#C4B5FD',
+        dockBg: 'rgba(30, 21, 56, 0.88)',
+      },
+      amoled: {
+        bgHex: '#000000',
+        sidebarHex: '#0A0614',
+        surfaceHex: '#140E26',
+        surfaceHoverHex: '#20173B',
+        borderHex: 'rgba(192, 132, 252, 0.16)',
+        accentHex: '#C084FC',
+        accentHoverHex: '#A855F7',
+        secondaryHex: '#E879F9',
+        glowHex: '#E879F9',
+        textHex: '#FAF5FF',
+        mutedTextHex: '#C4B5FD',
+        dockBg: 'rgba(20, 14, 38, 0.90)',
+      },
+      light: {
+        bgHex: '#FAF5FF',
+        sidebarHex: '#FFFFFF',
+        surfaceHex: '#FFFFFF',
+        surfaceHoverHex: '#F3E8FF',
+        borderHex: '#F3E8FF',
+        accentHex: '#9333EA',
+        accentHoverHex: '#7E22CE',
+        secondaryHex: '#C084FC',
+        glowHex: '#C084FC',
+        textHex: '#1E1035',
+        mutedTextHex: '#5B3E80',
+        dockBg: 'rgba(255, 255, 255, 0.92)',
+        softBgHex: '#F3E8FF',
+      },
+    },
   },
 ];
 
 const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   neon_blue: 'shadow_monarch',
   violet: 'hollow_purple',
-  emerald: 'shadow_monarch',
+  emerald: 'jade_pulse',
+  arctic_harbor: 'jade_pulse',
+  lavender_fog: 'astral_lavender',
   gear_5: 'crimson',
   gold: 'crimson',
 };
@@ -231,7 +363,7 @@ export function getThemeMeta(id: ThemeId): ThemeOption {
   return THEME_OPTIONS.find((t) => t.id === normalized) ?? THEME_OPTIONS[0];
 }
 
-function hexToRgba(hex: string, alpha: number): string {
+function parseHexChannels(hex: string): {r: number; g: number; b: number} {
   const clean = hex.replace('#', '').trim();
   const full =
     clean.length === 3
@@ -240,56 +372,122 @@ function hexToRgba(hex: string, alpha: number): string {
           .map((c) => c + c)
           .join('')
       : clean.padEnd(6, '0').slice(0, 6);
-  const r = parseInt(full.slice(0, 2), 16) || 225;
-  const g = parseInt(full.slice(2, 4), 16) || 29;
-  const b = parseInt(full.slice(4, 6), 16) || 72;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  return {
+    r: Number.isFinite(r) ? r : 225,
+    g: Number.isFinite(g) ? g : 29,
+    b: Number.isFinite(b) ? b : 72,
+  };
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const {r, g, b} = parseHexChannels(hex);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function hexToRgbTriplet(hex: string): string {
+  const {r, g, b} = parseHexChannels(hex);
+  return `${r}, ${g}, ${b}`;
 }
 
 export function applyThemeToDocument(
   themeId: ThemeId,
   bgMode: BgMode,
-  customHex?: CustomThemeHex
+  customHex?: CustomThemeHex,
+  fontFamily: FontPreset = 'montserrat'
 ): void {
   const root = document.documentElement;
   const normalized = normalizeThemeId(themeId);
   root.dataset.theme = normalized;
   root.dataset.bgMode = bgMode;
 
+  if (bgMode === 'light') {
+    root.classList.remove('dark');
+  } else {
+    root.classList.add('dark');
+  }
+
+  const fontMeta = FONT_OPTIONS.find((f) => f.id === fontFamily) ?? FONT_OPTIONS[0];
+  root.style.setProperty('--font-sans', fontMeta.stack);
+  root.style.setProperty('--font-display', fontMeta.stack);
+
   const preset = getThemeMeta(normalized);
+  const modePalette = normalized !== 'custom' ? preset.modePalettes?.[bgMode] : undefined;
+
+  const isLight = bgMode === 'light';
+  const isAmoled = bgMode === 'amoled';
+
   const accent =
-    normalized === 'custom' && customHex?.accentColor ? customHex.accentColor : preset.accentHex;
+    normalized === 'custom' && customHex?.accentColor
+      ? customHex.accentColor
+      : modePalette?.accentHex ?? preset.accentHex;
   const accentHover =
-    normalized === 'custom' && customHex?.accentColor ? customHex.accentColor : preset.accentHoverHex;
+    normalized === 'custom' && customHex?.accentColor
+      ? customHex.accentColor
+      : modePalette?.accentHoverHex ?? preset.accentHoverHex;
   const glow =
-    normalized === 'custom' && customHex?.accentGlow ? customHex.accentGlow : preset.glowHex;
+    normalized === 'custom' && customHex?.accentGlow
+      ? customHex.accentGlow
+      : modePalette?.glowHex ?? preset.glowHex;
+  const secondary = modePalette?.secondaryHex ?? preset.secondaryHex;
+
   const baseBg =
-    bgMode === 'amoled'
+    modePalette?.bgHex ??
+    (isLight
+      ? '#F8FAFC'
+      : isAmoled
       ? '#000000'
       : normalized === 'custom' && customHex?.bgPrimary
       ? customHex.bgPrimary
-      : preset.bgHex;
-  const sidebar = bgMode === 'amoled' ? '#050507' : preset.sidebarHex;
-  const surface = bgMode === 'amoled' ? '#090A0F' : preset.surfaceHex;
-  const surfaceHover = bgMode === 'amoled' ? '#131620' : preset.surfaceHoverHex;
+      : '#0B0F19');
+  const sidebar =
+    modePalette?.sidebarHex ?? (isLight ? '#FFFFFF' : isAmoled ? '#050507' : '#0F1524');
+  const surface =
+    modePalette?.surfaceHex ?? (isLight ? '#FFFFFF' : isAmoled ? '#0A0A0C' : '#111827');
+  const surfaceHover =
+    modePalette?.surfaceHoverHex ?? (isLight ? '#F1F5F9' : isAmoled ? '#14151B' : '#1D273B');
+  const borderCol =
+    modePalette?.borderHex ?? (isLight ? '#E2E8F0' : 'rgba(255, 255, 255, 0.1)');
+  const textCol = modePalette?.textHex ?? (isLight ? '#0F172A' : preset.textHex);
+  const mutedTextCol = modePalette?.mutedTextHex ?? (isLight ? '#475569' : '#94A3B8');
+  const dockBg =
+    modePalette?.dockBg ??
+    (isLight
+      ? 'rgba(255, 255, 255, 0.88)'
+      : isAmoled
+      ? 'rgba(10, 10, 12, 0.88)'
+      : 'rgba(17, 24, 39, 0.84)');
+  const accentSoft = modePalette?.softBgHex ?? hexToRgba(accent, isLight ? 0.12 : 0.18);
 
   root.style.setProperty('--bg-primary', baseBg);
+  root.style.setProperty('--bg-base', baseBg);
   root.style.setProperty('--rx-bg', baseBg);
   root.style.setProperty('--rx-sidebar', sidebar);
   root.style.setProperty('--rx-surface', surface);
   root.style.setProperty('--rx-surface-hover', surfaceHover);
-  root.style.setProperty('--rx-text', preset.textHex);
+  root.style.setProperty('--rx-border', borderCol);
+  root.style.setProperty('--rx-text', textCol);
+  root.style.setProperty('--rx-text-muted', mutedTextCol);
+  root.style.setProperty('--rx-dock-bg', dockBg);
   root.style.setProperty('--accent-color', accent);
+  root.style.setProperty('--accent-rgb', hexToRgbTriplet(accent));
   root.style.setProperty('--rx-accent', accent);
   root.style.setProperty('--rx-accent-hover', accentHover);
   root.style.setProperty('--accent-glow', glow);
-  root.style.setProperty('--rx-accent-bright', glow);
-  root.style.setProperty('--rx-accent-text', glow);
-  root.style.setProperty('--rx-accent-soft', hexToRgba(accent, 0.18));
-  root.style.setProperty('--rx-accent-glow', hexToRgba(accent, 0.45));
-  root.style.setProperty('--rx-secondary', preset.secondaryHex);
-  root.style.setProperty('--rx-secondary-soft', hexToRgba(preset.secondaryHex, 0.18));
-  root.style.setProperty('--rx-secondary-text', preset.textHex);
+  root.style.setProperty('--rx-accent-bright', isLight ? accent : glow);
+  root.style.setProperty('--rx-accent-text', isLight ? accent : glow);
+  root.style.setProperty('--rx-accent-soft', accentSoft);
+  root.style.setProperty('--rx-accent-glow', hexToRgba(accent, 0.4));
+  root.style.setProperty('--rx-secondary', secondary);
+  root.style.setProperty('--rx-secondary-soft', hexToRgba(secondary, isLight ? 0.12 : 0.18));
+  root.style.setProperty('--rx-secondary-text', isLight ? secondary : textCol);
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', baseBg);
+  }
 }
 
 export function extractDominantHexFromImage(imageUrl: string): Promise<CustomThemeHex | null> {
@@ -513,37 +711,181 @@ export async function checkForSwUpdate(): Promise<{
   }
 }
 
+export interface InstalledAppInfo {
+  version: string;
+  build: string;
+  isNativeAndroid: boolean;
+}
+
+export function normalizeVersionLabel(version: string): string {
+  const clean = version.trim().replace(/^v/i, '');
+  return clean ? `v${clean}` : APP_VERSION;
+}
+
+export async function getInstalledAppInfo(): Promise<InstalledAppInfo> {
+  const isNativeAndroid =
+    Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  if (isNativeAndroid) {
+    try {
+      const info = await CapApp.getInfo();
+      const rawVersion = (info.version || '').trim();
+      return {
+        version: rawVersion ? normalizeVersionLabel(rawVersion) : APP_VERSION,
+        build: String(info.build || '1'),
+        isNativeAndroid: true,
+      };
+    } catch {
+      return {
+        version: APP_VERSION,
+        build: '1',
+        isNativeAndroid: true,
+      };
+    }
+  }
+  return {
+    version: normalizeVersionLabel(APP_VERSION),
+    build: 'web',
+    isNativeAndroid: false,
+  };
+}
+
 export function compareSemver(latestTag: string, currentTag: string): number {
-  const parse = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, '')
-      .split('-')[0]
-      .split('.')
-      .map((n) => parseInt(n, 10) || 0);
+  const parse = (raw: string) => {
+    const cleaned = raw.trim().replace(/^v/i, '').split('+')[0];
+    const dashIdx = cleaned.indexOf('-');
+    const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+    const preStr = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : '';
+    const core = coreStr.split('.').map((n) => {
+      const parsed = parseInt(n, 10);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    });
+    const pre = preStr
+      ? preStr.split('.').map((part) => (/^\d+$/.test(part) ? Number(part) : part.toLowerCase()))
+      : [];
+    return {core, pre};
+  };
+
   const a = parse(latestTag);
   const b = parse(currentTag);
-  const len = Math.max(a.length, b.length, 3);
+  const len = Math.max(a.core.length, b.core.length, 3);
   for (let i = 0; i < len; i += 1) {
-    const va = a[i] ?? 0;
-    const vb = b[i] ?? 0;
+    const va = a.core[i] ?? 0;
+    const vb = b.core[i] ?? 0;
     if (va > vb) return 1;
     if (va < vb) return -1;
+  }
+
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return 1;
+  if (b.pre.length === 0) return -1;
+
+  const preLen = Math.max(a.pre.length, b.pre.length);
+  for (let i = 0; i < preLen; i += 1) {
+    const pa = a.pre[i];
+    const pb = b.pre[i];
+    if (pa === undefined) return -1;
+    if (pb === undefined) return 1;
+    if (pa === pb) continue;
+    if (typeof pa === 'number' && typeof pb === 'number') {
+      return pa > pb ? 1 : -1;
+    }
+    if (typeof pa === 'number') return -1;
+    if (typeof pb === 'number') return 1;
+    return pa > pb ? 1 : -1;
   }
   return 0;
 }
 
-export async function fetchLatestGithubRelease(repo: string): Promise<GitHubReleaseInfo> {
+interface RawGithubAsset {
+  name?: string;
+  browser_download_url?: string;
+  content_type?: string;
+  size?: number;
+  state?: string;
+}
+
+export function selectApkAssetFromRelease(
+  assets: RawGithubAsset[] | undefined
+): GitHubReleaseAsset | null {
+  if (!Array.isArray(assets) || assets.length === 0) return null;
+
+  const candidates = assets
+    .filter((asset) => {
+      const url = (asset.browser_download_url || '').trim();
+      const name = (asset.name || '').trim();
+      const lowerName = name.toLowerCase();
+      const lowerUrl = url.toLowerCase();
+      const lowerType = (asset.content_type || '').toLowerCase();
+      if (!url.startsWith('https://')) return false;
+      if (asset.state && asset.state !== 'uploaded') return false;
+      // Never pick ZIP archives or GitHub Actions run artifact links
+      if (
+        lowerName.endsWith('.zip') ||
+        lowerName.endsWith('.tar.gz') ||
+        lowerUrl.includes('/actions/runs/') ||
+        lowerUrl.includes('/artifacts/')
+      ) {
+        return false;
+      }
+      return (
+        lowerName.endsWith('.apk') ||
+        lowerType === 'application/vnd.android.package-archive'
+      );
+    })
+    .map((asset) => ({
+      name: (asset.name || 'Ryuxy.apk').trim(),
+      downloadUrl: (asset.browser_download_url || '').trim(),
+      sizeBytes: typeof asset.size === 'number' ? asset.size : 0,
+      contentType: asset.content_type || 'application/vnd.android.package-archive',
+    }));
+
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => {
+    const score = (item: GitHubReleaseAsset) => {
+      const lower = item.name.toLowerCase();
+      let s = 0;
+      if (lower.includes('ryuxy')) s += 4;
+      if (lower.includes('release')) s += 2;
+      if (lower.includes('universal') || lower.includes('arm64')) s += 1;
+      return s;
+    };
+    return score(b) - score(a);
+  });
+
+  return candidates[0];
+}
+
+export async function fetchLatestGithubRelease(
+  repo: string = GITHUB_RELEASE_REPO,
+  installedVersionOverride?: string
+): Promise<GitHubReleaseInfo> {
   const cleanRepo = repo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(cleanRepo)) {
     throw new Error('Enter a valid GitHub repository in owner/repo format.');
   }
 
+  const installedVersion =
+    installedVersionOverride?.trim() || (await getInstalledAppInfo()).version;
+
   const res = await fetch(`https://api.github.com/repos/${cleanRepo}/releases/latest`, {
     headers: {Accept: 'application/vnd.github+json'},
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
   });
+
   if (res.status === 404) {
-    throw new Error('No published releases found for that repository.');
+    return {
+      tagName: installedVersion,
+      name: installedVersion,
+      htmlUrl: `https://github.com/${cleanRepo}/releases`,
+      publishedAt: '',
+      body: '',
+      hasUpdate: false,
+      installedVersion,
+      apkAsset: null,
+      noPublishedRelease: true,
+    };
   }
   if (!res.ok) {
     throw new Error(`GitHub check failed (${res.status}).`);
@@ -555,16 +897,106 @@ export async function fetchLatestGithubRelease(repo: string): Promise<GitHubRele
     html_url?: string;
     published_at?: string;
     body?: string;
+    draft?: boolean;
+    prerelease?: boolean;
+    assets?: RawGithubAsset[];
   };
-  const tagName = data.tag_name || 'v0.0.0';
+
+  if (data.draft || data.prerelease) {
+    return {
+      tagName: installedVersion,
+      name: installedVersion,
+      htmlUrl: `https://github.com/${cleanRepo}/releases`,
+      publishedAt: '',
+      body: '',
+      hasUpdate: false,
+      installedVersion,
+      apkAsset: null,
+      noPublishedRelease: true,
+    };
+  }
+
+  const tagName = normalizeVersionLabel(data.tag_name || data.name || '0.0.0');
+  const apkAsset = selectApkAssetFromRelease(data.assets);
+
   return {
     tagName,
-    name: data.name || tagName,
+    name: (data.name || tagName).trim(),
     htmlUrl: data.html_url || `https://github.com/${cleanRepo}/releases`,
     publishedAt: data.published_at || '',
     body: data.body || '',
-    hasUpdate: compareSemver(tagName, APP_VERSION) > 0,
+    hasUpdate: compareSemver(tagName, installedVersion) > 0,
+    installedVersion,
+    apkAsset,
+    noPublishedRelease: false,
   };
+}
+
+const DISMISSED_UPDATE_TAG_KEY = 'ryuxy_dismissed_update_tag';
+
+export function isReleaseDismissed(tagName: string): boolean {
+  try {
+    const saved = localStorage.getItem(DISMISSED_UPDATE_TAG_KEY);
+    return Boolean(saved && normalizeVersionLabel(saved) === normalizeVersionLabel(tagName));
+  } catch {
+    return false;
+  }
+}
+
+export function dismissReleaseTag(tagName: string): void {
+  try {
+    localStorage.setItem(DISMISSED_UPDATE_TAG_KEY, normalizeVersionLabel(tagName));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearDismissedReleaseTag(): void {
+  try {
+    localStorage.removeItem(DISMISSED_UPDATE_TAG_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface ApkDownloadProgressEvent {
+  percent: number;
+  bytesDownloaded: number;
+  totalBytes: number;
+}
+
+export interface ApkDownloadResult {
+  filePath: string;
+  fileName: string;
+  bytesDownloaded: number;
+}
+
+export interface RyuxyUpdaterPluginInterface {
+  downloadApk(options: {
+    url: string;
+    fileName: string;
+    expectedSize?: number;
+  }): Promise<ApkDownloadResult>;
+  canRequestPackageInstalls(): Promise<{granted: boolean}>;
+  openInstallPermissionSettings(): Promise<{granted: boolean}>;
+  installApk(options: {filePath: string}): Promise<{
+    started: boolean;
+    needsPermission: boolean;
+  }>;
+  addListener(
+    eventName: 'apkDownloadProgress',
+    listenerFunc: (event: ApkDownloadProgressEvent) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+export const RyuxyUpdater = registerPlugin<RyuxyUpdaterPluginInterface>('RyuxyUpdater');
+
+export function isNativeAndroidUpdaterAvailable(): boolean {
+  return (
+    Capacitor.isNativePlatform() &&
+    Capacitor.getPlatform() === 'android' &&
+    Capacitor.isPluginAvailable('RyuxyUpdater')
+  );
 }
 
 export interface AIRecommendation {
@@ -574,25 +1006,70 @@ export interface AIRecommendation {
   reason: string;
 }
 
+async function callDirectGeminiJson<T>(apiKey: string, prompt: string, timeoutMs = 15000): Promise<T> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
+    apiKey.trim()
+  )}`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      contents: [{parts: [{text: prompt}]}],
+      generationConfig: {
+        responseMimeType: 'application/json',
+        temperature: 0.7,
+      },
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const json = (await res.json()) as {
+    candidates?: {content?: {parts?: {text?: string}[]}}[];
+    error?: {message?: string};
+  };
+  if (!res.ok) {
+    throw new Error(json.error?.message || `Gemini API returned ${res.status}`);
+  }
+  const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+  return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()) as T;
+}
+
 export async function testAiApiKey(apiKey: string): Promise<{ok: boolean; reply?: string; error?: string}> {
+  const trimmed = apiKey.trim();
+  if (trimmed) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
+        trimmed
+      )}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({contents: [{parts: [{text: 'Reply with OK in 1 word.'}]}]}),
+        signal: AbortSignal.timeout(12000),
+      });
+      const json = (await res.json()) as {
+        candidates?: {content?: {parts?: {text?: string}[]}}[];
+        error?: {message?: string};
+      };
+      if (!res.ok) {
+        return {ok: false, error: json.error?.message || `Gemini returned ${res.status}`};
+      }
+      const reply = (json.candidates?.[0]?.content?.parts?.[0]?.text || 'OK').trim();
+      return {ok: true, reply};
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to reach Gemini API.',
+      };
+    }
+  }
+
   try {
     return await fetchJsonWithWakeRetry<{ok: boolean; reply?: string; error?: string}>('/api/ai/test', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(apiKey.trim() ? {'x-gemini-api-key': apiKey.trim()} : {}),
-      },
+      headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({}),
     });
   } catch (err) {
-    if (apiKey.trim()) {
-      const ai = new GoogleGenAI({apiKey: apiKey.trim()});
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: 'Reply with OK in 1 word.',
-      });
-      return {ok: true, reply: (response.text || 'OK').trim()};
-    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : 'Unable to reach AI server.',
@@ -607,82 +1084,67 @@ export async function fetchAiRecommendations(params: {
   apiKey?: string;
   onStatusChange?: (msg: string) => void;
 }): Promise<AIRecommendation[]> {
-  try {
-    const data = await fetchJsonWithWakeRetry<{
-      ok?: boolean;
-      recommendations?: AIRecommendation[];
-      error?: string;
-    }>(
-      '/api/ai/recommend',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
-        },
-        body: JSON.stringify({
-          mood: params.mood,
-          mediaType: params.mediaType,
-          watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
-            title: w.title,
-            format: w.format,
-            status: w.status,
-            rating: w.rating ?? null,
-          })),
-        }),
-      },
-      params.onStatusChange
-    );
-    if (!data.ok) {
-      throw new Error(data.error || 'AI recommender failed.');
-    }
-    return data.recommendations ?? [];
-  } catch (err) {
-    if (!params.apiKey?.trim()) throw err;
+  const localKey = params.apiKey?.trim() || '';
+  const historyText = params.watchlist
+    .slice(0, 15)
+    .map((w) => `- ${w.title} (${w.format}, ${w.status}${w.rating ? `, ${w.rating}/10` : ''})`)
+    .join('\n');
 
-    params.onStatusChange?.('Using your direct Gemini key fallback...');
-    const ai = new GoogleGenAI({apiKey: params.apiKey.trim()});
-    const historyText = params.watchlist
-      .slice(0, 15)
-      .map((w) => `- ${w.title} (${w.format}, ${w.status}${w.rating ? `, ${w.rating}/10` : ''})`)
-      .join('\n');
+  const categoryLabel =
+    params.mediaType === 'MANGA'
+      ? 'manga, manhwa, and manhua'
+      : params.mediaType === 'CINEMA'
+      ? 'movies, TV series, web series, and K-dramas'
+      : 'anime series or movies';
+
+  // Fast direct client execution whenever user provides their own Gemini API key (bypasses cold-start waits)
+  if (localKey) {
+    params.onStatusChange?.('Generating tailored picks with Gemini 2.5 Flash...');
     const prompt = [
-      `Recommend 5 ${params.mediaType === 'MANGA' ? 'manga / manhwa / manhua' : 'anime'} titles.`,
-      `User mood/request: ${params.mood || 'Top hidden gems'}`,
+      `Recommend 5 ${categoryLabel} titles as strict JSON.`,
+      `Schema: { "recommendations": [{ "title": string, "originOrFormat": string, "matchScore": integer (70-99), "reason": string }] }`,
+      `Do NOT recommend titles already in the user's list if avoidable.`,
+      `User mood/request: ${params.mood || 'Top hidden gems with unforgettable pacing'}`,
       `User list:\n${historyText || 'None yet'}`,
     ].join('\n\n');
 
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            recommendations: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  title: {type: Type.STRING},
-                  originOrFormat: {type: Type.STRING},
-                  matchScore: {type: Type.INTEGER},
-                  reason: {type: Type.STRING},
-                },
-                required: ['title', 'originOrFormat', 'matchScore', 'reason'],
-              },
-            },
-          },
-          required: ['recommendations'],
-        },
-      },
-    });
-    const parsed = JSON.parse((response.text || '{}').trim()) as {
-      recommendations?: AIRecommendation[];
-    };
-    return parsed.recommendations ?? [];
+    const parsed = await callDirectGeminiJson<{recommendations?: AIRecommendation[]}>(
+      localKey,
+      prompt,
+      15000
+    );
+    return (parsed.recommendations ?? []).slice(0, 5);
   }
+
+  params.onStatusChange?.('Asking Ryuxy AI...');
+  const idToken = await getFirebaseIdToken();
+  const res = await fetch(apiUrl('/api/ai/recommend'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(idToken ? {Authorization: `Bearer ${idToken}`} : {}),
+    },
+    body: JSON.stringify({
+      mood: params.mood,
+      mediaType: params.mediaType,
+      watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
+        title: w.title,
+        format: w.format,
+        status: w.status,
+        rating: w.rating ?? null,
+      })),
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const data = (await res.json()) as {
+    ok?: boolean;
+    recommendations?: AIRecommendation[];
+    error?: string;
+  };
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || `AI recommender failed (${res.status}).`);
+  }
+  return data.recommendations ?? [];
 }
 
 export interface RaphaelSuggestion {
@@ -1003,10 +1465,16 @@ export async function fetchWrappedPersona(params: {
   }
 }
 
-export async function fetchImdbRating(title: string, year?: number | null): Promise<ImdbRating | null> {
+export async function fetchImdbRating(
+  title: string,
+  year?: number | null,
+  imdbId?: string | null
+): Promise<ImdbRating | null> {
   try {
-    const qs = new URLSearchParams({title: title.trim()});
+    const qs = new URLSearchParams();
+    if (title.trim()) qs.set('title', title.trim());
     if (year) qs.set('year', String(year));
+    if (imdbId?.trim()) qs.set('imdbId', imdbId.trim());
     const res = await fetch(apiUrl(`/api/media/imdb?${qs.toString()}`), {
       signal: AbortSignal.timeout(6500),
     });

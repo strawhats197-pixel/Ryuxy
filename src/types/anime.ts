@@ -1,4 +1,4 @@
-export type MediaType = 'ANIME' | 'MANGA';
+export type MediaType = 'ANIME' | 'MANGA' | 'CINEMA';
 export type CountryCode = 'JP' | 'KR' | 'CN' | 'TW';
 export type MediaSeason = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
 
@@ -19,16 +19,23 @@ export type WatchStatus = 'watching' | 'watch_later' | 'completed' | 'dropped';
 export type LanguageCategory = 'hindi_dub' | 'eng_dub' | 'sub' | 'multi';
 
 export type StaffRole = 'owner' | 'admin' | 'member';
-export type BgMode = 'slate' | 'amoled';
+export type BgMode = 'slate' | 'amoled' | 'light';
+export type FontPreset =
+  | 'montserrat'
+  | 'plus_jakarta'
+  | 'outfit'
+  | 'space_grotesk'
+  | 'inter'
+  | 'poppins';
 
 export type ThemeId =
   | 'crimson'
   | 'shadow_monarch'
   | 'hollow_purple'
   | 'cursed_sukuna'
-  | 'arctic_harbor'
+  | 'jade_pulse'
   | 'midnight_fern'
-  | 'lavender_fog'
+  | 'astral_lavender'
   | 'custom';
 
 export interface CustomThemeHex {
@@ -153,6 +160,19 @@ export interface AnimeMedia {
   relations?: {
     edges: AnimeRelationEdge[];
   };
+  tmdbId?: number | null;
+  cinemaKind?: 'movie' | 'tv';
+  imdbId?: string | null;
+  imdbRating?: number | null;
+  seasonsCount?: number | null;
+  runtimeMinutes?: number | null;
+  cinemaSeasons?: {
+    seasonNumber: number;
+    name: string;
+    episodeCount: number;
+    airDate?: string | null;
+    posterPath?: string | null;
+  }[];
 }
 
 export interface FranchiseSeasonItem {
@@ -227,6 +247,11 @@ export interface WatchlistEntry {
   uid: string;
   anilistId: number;
   malId?: number | null;
+  tmdbId?: number | null;
+  imdbId?: string | null;
+  imdbRating?: number | null;
+  seasonsCount?: number | null;
+  runtimeMinutes?: number | null;
   title: string;
   coverImage?: string;
   format: MediaFormat;
@@ -252,6 +277,8 @@ export interface GroupWatchlistEntry {
   uid: string;
   userName: string;
   anilistId: number;
+  tmdbId?: number | null;
+  imdbRating?: number | null;
   title: string;
   coverImage?: string;
   format: MediaFormat;
@@ -537,6 +564,7 @@ export interface LinkSubmission {
 export interface UserPreferences {
   theme: ThemeId;
   bgMode: BgMode;
+  fontFamily?: FontPreset;
   customHex?: CustomThemeHex;
   defaultAudio: LanguageCategory;
   spoilerProtection: boolean;
@@ -544,6 +572,21 @@ export interface UserPreferences {
   aiApiKey: string;
   githubRepo: string;
   customAvatarUrl?: string;
+}
+
+export interface ArenaHighScore {
+  id: string;
+  uid: string;
+  displayName: string;
+  photoURL?: string;
+  dateKey: string;
+  category: 'all' | 'ANIME' | 'CINEMA';
+  score: number;
+  xpEarned: number;
+  correctCount: number;
+  totalQuestions: number;
+  visibility: 'friends';
+  updatedAt?: unknown;
 }
 
 export type WallpaperFormat = 'pfp' | 'phone' | 'desktop';
@@ -574,6 +617,13 @@ export interface WallpaperSuggestion {
   artworkOptions?: WallpaperArtworkOption[];
 }
 
+export interface GitHubReleaseAsset {
+  name: string;
+  downloadUrl: string;
+  sizeBytes: number;
+  contentType: string;
+}
+
 export interface GitHubReleaseInfo {
   tagName: string;
   name: string;
@@ -581,6 +631,9 @@ export interface GitHubReleaseInfo {
   publishedAt: string;
   body: string;
   hasUpdate: boolean;
+  installedVersion: string;
+  apkAsset: GitHubReleaseAsset | null;
+  noPublishedRelease?: boolean;
 }
 
 export interface MangaChapter {

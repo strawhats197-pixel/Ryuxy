@@ -3,6 +3,7 @@ import {
   Bell,
   BellRing,
   CalendarDays,
+  Captions,
   Check,
   Clock,
   Copy,
@@ -10,8 +11,8 @@ import {
   Flame,
   Image as ImageIcon,
   Megaphone,
+  Mic,
   Play,
-  Plus,
   Send,
   Sparkles,
   X,
@@ -32,6 +33,7 @@ import {
   stripHtml,
 } from '../services/anilist';
 import {openExternalReaderUrl} from '../services/mangaReader';
+import {isCinemaMedia} from '../services/tmdb';
 import {AiringScheduleItem, AnimeMedia} from '../types/anime';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -132,7 +134,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         .filter(
           (w) =>
             w.status === 'watching' &&
-            !isMangaMedia({type: w.mediaType, format: w.format})
+            !isMangaMedia({type: w.mediaType, format: w.format}) &&
+            !isCinemaMedia({id: w.anilistId, type: w.mediaType})
         )
         .map((w) => w.anilistId)
         .sort((a, b) => a - b)
@@ -178,6 +181,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const heroSlides = trending.slice(0, 5);
   const currentHero = heroSlides[heroIdx] ?? null;
+
+  const heroAudioFlags = useMemo(() => {
+    if (!currentHero) return {sub: false, eng: false, hindi: false};
+    const links = directLinks.filter((l) => l.anilistId === currentHero.id);
+    return {
+      sub: links.some((l) => l.languageCategory === 'sub' || l.languageCategory === 'multi'),
+      eng: links.some((l) => l.languageCategory === 'eng_dub' || l.languageCategory === 'multi'),
+      hindi: links.some((l) => l.languageCategory === 'hindi_dub'),
+    };
+  }, [currentHero, directLinks]);
 
   useEffect(() => {
     if (heroSlides.length <= 1) return;
@@ -230,10 +243,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div
             className={`rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border ${
               announcement.tone === 'amber'
-                ? 'border-amber-400/40 bg-amber-500/10 text-amber-100'
+                ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
                 : announcement.tone === 'violet'
-                ? 'border-violet-400/40 bg-violet-500/10 text-violet-100'
-                : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-white'
+                ? 'border-violet-400/40 bg-violet-500/10 text-violet-300'
+                : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -244,7 +257,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               type="button"
               onClick={() => setDismissedAnnouncementMsg(announcement.message)}
               aria-label="Dismiss announcement"
-              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-slate-300 hover:text-white"
+              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -258,7 +271,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectAnimeId(continueWatching.anilistId)}
-              className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-white/10"
+              className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
             >
               {continueWatching.coverImage ? (
                 <img
@@ -278,11 +291,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={() => onSelectAnimeId(continueWatching.anilistId)}
                 className="text-left block w-full"
               >
-                <h2 className="font-display text-sm sm:text-base font-bold text-white truncate hover:text-[var(--rx-accent-text)]">
+                <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
                   {continueWatching.title}
                 </h2>
               </button>
-              <div className="text-xs font-mono text-slate-300 tabular-nums">
+              <div className="text-xs font-mono text-[var(--rx-text-muted)] tabular-nums">
                 Ep {continueWatching.episodesWatched} / {continueWatching.totalEpisodes ?? '?'}
               </div>
             </div>
@@ -292,16 +305,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={() => void incrementEpisode(continueWatching)}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <Plus className="w-3.5 h-3.5" />
               <span>+1 Ep</span>
             </button>
             {continueWatching.lastUsedSiteUrl ? (
               <button
                 type="button"
                 onClick={() => void openExternalReaderUrl(continueWatching.lastUsedSiteUrl!)}
-                className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
                 <span>Open {continueWatching.lastUsedSiteName || 'Last Site'}</span>
@@ -310,7 +322,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectAnimeId(continueWatching.anilistId)}
-                className="min-h-[40px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5" />
                 <span>Resume</span>
@@ -320,12 +332,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       )}
 
-      {/* Hero Banner Carousel (Touch Swipe + Bottom Dots, No Overlapping Arrows) */}
+      {/* Hero Banner Carousel */}
       <section
         onTouchStart={handleHeroTouchStart}
         onTouchMove={handleHeroTouchMove}
         onTouchEnd={handleHeroTouchEnd}
-        className="relative rounded-3xl overflow-hidden bg-[var(--rx-surface)] border border-white/10 min-h-[290px] sm:min-h-[360px] flex items-end select-none"
+        className="relative rounded-3xl overflow-hidden bg-slate-950 border border-[var(--rx-border)] min-h-[290px] sm:min-h-[360px] flex items-end select-none"
       >
         {loading && !currentHero ? (
           <div className="w-full h-[300px] sm:h-[360px] bg-white/5 animate-pulse" />
@@ -339,7 +351,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onError={(e) => {
                   (e.currentTarget as HTMLImageElement).src = FALLBACK_HERO;
                 }}
-                className="absolute inset-0 w-full h-full object-cover opacity-65 transition-opacity duration-500"
+                className="absolute inset-0 w-full h-full object-cover opacity-70 transition-opacity duration-500"
               />
             ) : (
               <div
@@ -350,20 +362,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 }}
               />
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-[var(--rx-bg)] via-[var(--rx-bg)]/70 to-[var(--rx-bg)]/20" />
-            <div className="absolute inset-0 bg-gradient-to-r from-[var(--rx-bg)]/90 via-[var(--rx-bg)]/45 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/60 to-black/20" />
+            <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/45 to-transparent" />
 
             <div className="relative z-10 w-full px-4 sm:px-8 pt-5 pb-11 sm:pb-12 flex flex-col gap-3 max-w-2xl">
-              <div className="flex items-center gap-2 text-xs font-medium text-[var(--rx-secondary-text)]">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--rx-secondary)]">
                 <Flame className="w-4 h-4" />
                 <span>Trending Spotlight #{heroIdx + 1}</span>
-                {currentHero.averageScore && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="font-mono text-amber-300 tabular-nums">
-                      {(currentHero.averageScore / 10).toFixed(1)} ★
-                    </span>
-                  </>
+                {currentHero.imdbRating ? (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums">
+                    ★ {currentHero.imdbRating.toFixed(1)} IMDb
+                  </span>
+                ) : currentHero.averageScore ? (
+                  <span className="font-mono text-amber-300 tabular-nums">
+                    · {(currentHero.averageScore / 10).toFixed(1)} ★
+                  </span>
+                ) : null}
+                {typeof currentHero.seasonsCount === 'number' && currentHero.seasonsCount >= 2 && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[11px]">
+                    {currentHero.seasonsCount} Seasons
+                  </span>
                 )}
               </div>
 
@@ -383,16 +401,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span>{currentHero.genres.slice(0, 3).join(' / ')}</span>
                   </>
                 )}
+                {heroAudioFlags.sub && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/15 text-white text-[10px]">
+                    <Captions className="w-3 h-3" /> Sub
+                  </span>
+                )}
+                {heroAudioFlags.eng && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/15 text-white text-[10px]">
+                    <Mic className="w-3 h-3" /> Eng
+                  </span>
+                )}
+                {heroAudioFlags.hindi && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-200 text-[10px] font-bold">
+                    HI
+                  </span>
+                )}
               </div>
 
-              <p className="text-xs sm:text-sm text-slate-300 line-clamp-2 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-200 line-clamp-2 leading-relaxed">
                 {stripHtml(currentHero.description)}
               </p>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   onClick={() => onSelectAnime(currentHero)}
-                  className="min-h-[42px] px-4 sm:px-5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="rx-pill-cta min-h-[42px] px-4 sm:px-5 rounded-xl text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Play className="w-4 h-4 fill-current shrink-0" />
                   <span>Watch &amp; Track</span>
@@ -401,7 +434,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() =>
                     void upsertWatchlist(currentHero, {status: 'watch_later'})
                   }
-                  className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-white/10 hover:bg-white/15 backdrop-blur-md text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   {watchlist[currentHero.id]?.status === 'watch_later' ? (
                     <BellRing className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
@@ -410,8 +443,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   )}
                   <span>
                     {watchlist[currentHero.id]?.status === 'watch_later'
-                      ? 'In Watch Later'
-                      : 'Watch Later'}
+                      ? 'Saved Later'
+                      : 'Later'}
                   </span>
                 </button>
               </div>
@@ -443,16 +476,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {onOpenWallpapers && (
-        <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
               <ImageIcon className="w-5 h-5" />
             </div>
             <div className="space-y-0.5">
-              <h2 className="font-display text-sm sm:text-base font-bold text-white">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
                 AI Wallpaper &amp; PFP Finder
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[var(--rx-text-muted)]">
                 Get theme-matched anime PFP &amp; wallpaper ideas from your watching list with Pinterest, Wallhaven &amp; download links.
               </p>
             </div>
@@ -460,7 +493,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={onOpenWallpapers}
-            className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-4 h-4" />
             <span>Open Finder</span>
@@ -473,11 +506,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--rx-text)]">
               New Episodes Airing Today
             </h2>
           </div>
-          <span className="text-xs text-slate-400 font-mono tabular-nums">
+          <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums">
             {airingToday.length} drops
           </span>
         </div>
@@ -500,7 +533,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   key={slot.id}
                   onClick={() => onSelectAnime(m)}
-                  className="w-40 sm:w-44 shrink-0 text-left group rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-[var(--rx-secondary)]/50 overflow-hidden transition-transform duration-200 hover:-translate-y-0.5"
+                  className="rx-glass-card w-40 sm:w-44 shrink-0 text-left group rounded-2xl overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:border-[var(--rx-secondary)]/50"
                 >
                   <div className="relative aspect-[3/4] bg-[var(--rx-bg)]">
                     {cover ? (
@@ -512,16 +545,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className="w-full h-full object-cover"
                       />
                     ) : null}
-                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--rx-bg)] via-[var(--rx-bg)]/65 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/45 to-transparent" />
                     <div className="absolute bottom-2 left-2.5 right-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums">
                       <span className="text-white font-semibold">Ep {slot.episode}</span>
-                      <span className="text-[var(--rx-secondary-text)] font-semibold">
+                      <span className="text-[var(--rx-secondary)] font-semibold">
                         {formatCountdown(slot.airingAt)}
                       </span>
                     </div>
                   </div>
                   <div className="p-2.5">
-                    <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-2 leading-snug group-hover:text-[var(--rx-secondary-text)] transition-colors">
+                    <h3 className="font-display text-xs sm:text-sm font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug group-hover:text-[var(--rx-accent-text)] transition-colors">
                       {title}
                     </h3>
                   </div>
@@ -538,17 +571,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)]" />
             <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-white">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
                 Weekly Airing Schedule
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[var(--rx-text-muted)]">
                 Local broadcast times · includes episodes that aired earlier today
               </p>
             </div>
           </div>
 
           <div
-            className="inline-flex items-center rounded-xl bg-[var(--rx-bg)]/90 border border-white/10 p-1 gap-1"
+            className="inline-flex items-center rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-1 gap-1"
             role="tablist"
             aria-label="Weekly schedule filter"
           >
@@ -563,7 +596,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition ${
                 scheduleScope === 'watching'
                   ? 'rx-pill-cta text-white'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
               }`}
             >
               My Watching
@@ -579,7 +612,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition ${
                 scheduleScope === 'all'
                   ? 'rx-pill-cta text-white'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
               }`}
             >
               All Airing
@@ -600,7 +633,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 transition ${
                   active
                     ? 'rx-pill-cta text-white'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                    : 'bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
                 }`}
               >
                 <span>{isToday ? `${WEEKDAY_LABELS[dayIdx]} · Today` : WEEKDAY_LABELS[dayIdx]}</span>
@@ -614,7 +647,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {(weeklyByDay[selectedWeekday]?.length ?? 0) === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[var(--rx-text-muted)]">
               {scheduleScope === 'watching'
                 ? `No shows from your Watching list air on ${WEEKDAY_LABELS[selectedWeekday]}.`
                 : `No scheduled releases found for ${WEEKDAY_LABELS[selectedWeekday]}.`}
@@ -646,7 +679,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   key={`wk-${slot.id}`}
                   type="button"
                   onClick={() => onSelectAnime(slot.media)}
-                  className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 hover:border-[var(--rx-accent)]/50 p-2.5 flex items-center gap-3 text-left transition"
+                  className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/50 p-2.5 flex items-center gap-3 text-left transition"
                 >
                   {slot.media.coverImage?.large && (
                     <img
@@ -658,7 +691,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-white truncate">
+                    <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
                       {getPreferredTitle(slot.media.title)}
                     </div>
                     <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
@@ -684,19 +717,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Send className="w-4 h-4 text-sky-400" />
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white">
-              Recently Added Telegram Links
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--rx-text)]">
+              Recently Added Telegram Drops
             </h2>
           </div>
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-[var(--rx-text-muted)]">
             {user ? 'Live Firestore Sync' : 'Sign in to sync'}
           </span>
         </div>
 
         {telegramLinks.length === 0 ? (
-          <div className="rounded-2xl bg-[var(--rx-surface)]/75 border border-white/8 p-5 text-xs text-slate-400">
+          <div className="rx-glass-card rounded-2xl p-5 text-xs text-[var(--rx-text-muted)]">
             {user
-              ? 'No Telegram drops have been added yet. Open any anime and tap "+ Add Link" (Owner) or add links in Profile → Admin Sources.'
+              ? 'No Telegram drops have been added yet. Open any anime and tap "+ Add Link" (Staff) or submit a community link in Friends → Requests.'
               : 'Sign in with Google to view your friend group’s shared Telegram anime drops.'}
           </div>
         ) : (
@@ -706,23 +739,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
               return (
                 <div
                   key={link.id}
-                  className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
+                  className="rx-glass-card rounded-2xl hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
                 >
                   <div className="space-y-1">
                     <div className="text-xs font-medium text-sky-400 truncate">
                       {link.qualityTag || 'Telegram Drop'}
                     </div>
-                    <h3 className="font-display text-sm font-semibold text-white truncate">
+                    <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] truncate">
                       {link.animeTitle}
                     </h3>
-                    <p className="text-xs text-slate-400 line-clamp-1">{link.buttonLabel}</p>
+                    <p className="text-xs text-[var(--rx-text-muted)] line-clamp-1">{link.buttonLabel}</p>
                   </div>
                   <div className="flex items-center gap-1.5 pt-1">
                     <a
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>Open</span>
@@ -732,7 +765,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       type="button"
                       onClick={() => void handleCopyTelegramLink(link.id, link.url)}
                       aria-label={`Copy link for ${link.animeTitle}`}
-                      className="min-h-[40px] min-w-[40px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center transition-colors"
+                      className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center transition-colors"
                     >
                       {isCopied ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -743,7 +776,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {link.anilistId > 0 && (
                       <button
                         onClick={() => onSelectAnimeId(link.anilistId)}
-                        className="min-h-[40px] px-3 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-slate-200 transition-colors"
+                        className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text)] transition-colors"
                       >
                         Details
                       </button>
@@ -761,7 +794,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Flame className="w-4 h-4 text-[var(--rx-accent)]" />
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white">Trending Now</h2>
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--rx-text)]">
+              Trending Now
+            </h2>
           </div>
         </div>
 
@@ -785,13 +820,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <h2 className="font-display text-lg sm:text-xl font-bold text-white">
+            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--rx-text)]">
               Upcoming &amp; Coming Soon
             </h2>
           </div>
           <button
             onClick={onOpenExploreUpcoming}
-            className="text-xs font-medium text-[var(--rx-accent-bright)] hover:text-[var(--rx-accent-text)]"
+            className="text-xs font-medium text-[var(--rx-accent-text)] hover:underline"
           >
             View all
           </button>
@@ -812,7 +847,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               return (
                 <div
                   key={anime.id}
-                  className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 flex items-center gap-3.5"
+                  className="rx-glass-card rounded-2xl p-3 flex items-center gap-3.5"
                 >
                   <button
                     onClick={() => onSelectAnime(anime)}
@@ -833,18 +868,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       onClick={() => onSelectAnime(anime)}
                       className="text-left block w-full"
                     >
-                      <h3 className="font-display text-sm font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
+                      <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
                         {title}
                       </h3>
                     </button>
-                    <div className="text-xs text-slate-400 truncate tabular-nums">
+                    <div className="text-xs text-[var(--rx-text-muted)] truncate tabular-nums">
                       {anime.format || 'TV'} · Premiere: {dateStr}
                     </div>
                     <button
                       onClick={() => void upsertWatchlist(anime, {status: 'watch_later'})}
                       className={`min-h-[36px] px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                         reminded
-                          ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary-text)] border border-[var(--rx-secondary)]/40'
+                          ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary)] border border-[var(--rx-secondary)]/40'
                           : 'bg-[var(--rx-accent-soft)] hover:opacity-90 text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/40'
                       }`}
                     >

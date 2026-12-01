@@ -37,6 +37,7 @@ jobs:
       - name: Build web assets for Capacitor
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ryuxy.onrender.com' }}
+          VITE_APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project
@@ -49,6 +50,27 @@ jobs:
           fi
           npx cap update android
           npx cap sync android
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          raw_ver = ref_name if ref_name.startswith("v") else ""
+          if not raw_ver:
+              meta = Path("src/services/appMeta.ts").read_text()
+              m = re.search(r"APP_VERSION\s*=.*?['\"](v?[\d.]+)['\"]", meta)
+              raw_ver = m.group(1) if m else "1.0.0"
+          clean_ver = raw_ver.lstrip("vV").split("-")[0]
+          parts = [int(p) if p.isdigit() else 0 for p in clean_ver.split(".")]
+          while len(parts) < 3:
+              parts.append(0)
+          ver_code = max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
+          gradle_path = Path("android/app/build.gradle")
+          gradle_txt = gradle_path.read_text()
+          gradle_txt = re.sub(r'versionCode\s+\d+', f'versionCode {ver_code}', gradle_txt, count=1)
+          gradle_txt = re.sub(r'versionName\s+"[^"]+"', f'versionName "{clean_ver}"', gradle_txt, count=1)
+          gradle_path.write_text(gradle_txt)
+          print(f"Configured Android versionName={clean_ver} versionCode={ver_code}")
+          PY
           cat android/app/src/main/assets/capacitor.plugins.json || true
 
       - name: Configure Google Services Gradle plugin
@@ -113,6 +135,12 @@ jobs:
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           if manifest_path.exists():
               xml = manifest_path.read_text()
+              if 'REQUEST_INSTALL_PACKAGES' not in xml:
+                  xml = xml.replace(
+                      '<uses-permission android:name="android.permission.INTERNET" />',
+                      '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
+                      1
+                  )
               if 'android:scheme="ryuxy"' not in xml:
                   deep_link = """            <intent-filter>
                           <action android:name="android.intent.action.VIEW" />

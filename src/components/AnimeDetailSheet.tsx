@@ -5,8 +5,10 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Copy,
   ExternalLink,
@@ -26,6 +28,7 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Share2,
   Star,
   Tag,
   Trash2,
@@ -52,7 +55,9 @@ import {
   MangaChapterSource,
   fetchMangaChapters,
   openExternalReaderUrl,
+  probeMangaSourcesAvailability,
 } from '../services/mangaReader';
+import {fetchCinemaDetail, isCinemaMedia} from '../services/tmdb';
 import {
   LANGUAGE_CATEGORY_LABEL,
   LANGUAGE_CATEGORY_ORDER,
@@ -220,6 +225,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [savedBanner, setSavedBanner] = useState('');
   const [newTagInput, setNewTagInput] = useState('');
   const [customListPickerOpen, setCustomListPickerOpen] = useState(false);
+  const [showReviewPanel, setShowReviewPanel] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const [requestOpen, setRequestOpen] = useState(false);
   const [requestNote, setRequestNote] = useState('Need 1080p Dual / Hindi Dub Telegram link');
@@ -237,6 +244,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [chapterChunkPage, setChapterChunkPage] = useState(0);
   const [chaptersFallbackUrl, setChaptersFallbackUrl] = useState('');
   const [loadingChapters, setLoadingChapters] = useState(false);
+  const [sourceAvailability, setSourceAvailability] = useState<Record<string, boolean> | null>(null);
   const [activeReaderIdx, setActiveReaderIdx] = useState<number | null>(null);
 
   useEffect(() => {
@@ -263,11 +271,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setChapters([]);
     setChapterChunkPage(0);
     setChaptersFallbackUrl('');
+    setSourceAvailability(null);
     setActiveReaderIdx(null);
 
     let active = true;
     setLoadingDetail(true);
-    fetchMediaDetail(animeId, initialMedia?.type)
+    const detailLoader =
+      isCinemaMedia({id: animeId, type: initialMedia?.type})
+        ? fetchCinemaDetail(animeId)
+        : fetchMediaDetail(animeId, initialMedia?.type);
+
+    detailLoader
       .then((res) => {
         if (active) setDetail(res);
       })
@@ -305,6 +319,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [animeId, entry?.rating, entry?.mustWatch, entry?.notes, entry?.episodesWatched]);
 
   const isManga = isMangaMedia(detail);
+  const isCinema = isCinemaMedia(detail);
   const resolvedTotalCount = useMemo(() => resolveKnownEpisodeCount(detail), [detail]);
   const title = useMemo(() => getPreferredTitle(detail?.title), [detail?.title]);
 
@@ -313,13 +328,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     if (!detail || !title || title === 'Untitled') return;
     let active = true;
     const year = detail.seasonYear || detail.startDate?.year || null;
-    fetchImdbRating(title, year)
+    fetchImdbRating(title, year, detail.imdbId)
       .then((res) => {
         if (active) setImdbInfo(res);
       })
       .catch(() => undefined);
 
-    if (!isManga && detail.format !== 'MOVIE' && resolvedTotalCount && resolvedTotalCount >= 12) {
+    if (!isManga && !isCinema && detail.format !== 'MOVIE' && resolvedTotalCount && resolvedTotalCount >= 12) {
       fetchFillerRanges({
         anilistId: detail.id,
         title,
@@ -335,7 +350,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [detail, title, isManga, resolvedTotalCount, preferences.aiApiKey]);
+  }, [detail, title, isManga, isCinema, resolvedTotalCount, preferences.aiApiKey]);
 
   const fallbackEpisodeTotal = useMemo(() => {
     if (resolvedTotalCount && resolvedTotalCount > 0) return resolvedTotalCount;
@@ -395,7 +410,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   useEffect(() => {
     const malId = detail?.idMal;
-    if (!detail || isManga) return;
+    if (!detail || isManga || isCinema) return;
 
     let active = true;
     if (malId) {
@@ -417,28 +432,54 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [detail, isManga, loadEpisodeChecklist]);
+  }, [detail, isManga, isCinema, loadEpisodeChecklist]);
 
   const compatibleMangaExtensions = useMemo(
     () =>
-      mangaExtensions.filter(
-        (e) =>
-          e.enabled &&
-          isExtensionCompatibleWithMedia(e, detail?.countryOfOrigin, detail?.format)
-      ),
-    [mangaExtensions, detail?.countryOfOrigin, detail?.format]
+      mangaExtensions.filter((e) => {
+        if (!e.enabled) return false;
+        if (e.id === 'mangadex' || e.name.toLowerCase().includes('mangadex')) return false;
+        if (!isExtensionCompatibleWithMedia(e, detail?.countryOfOrigin, detail?.format)) return false;
+        if (sourceAvailability && sourceAvailability[e.id] === false) return false;
+        return true;
+      }),
+    [mangaExtensions, detail?.countryOfOrigin, detail?.format, sourceAvailability]
   );
 
-  // Auto-reset incompatible source selection (e.g. Asura Scans on Japanese manga)
+  // Probe available manga extensions dynamically so broken/empty sources are hidden cleanly
+  useEffect(() => {
+    if (!detail || !isManga || !title || title === 'Loading...') return;
+    let active = true;
+    const altTitles = [detail.title.english, detail.title.romaji, detail.title.native].filter(
+      (t): t is string => Boolean(t && t.trim())
+    );
+    const enabledCandidates = mangaExtensions.filter(
+      (e) => e.enabled && isExtensionCompatibleWithMedia(e, detail.countryOfOrigin, detail.format)
+    );
+    void probeMangaSourcesAvailability(title, enabledCandidates, {
+      altTitles,
+      countryOfOrigin: detail.countryOfOrigin,
+      mediaFormat: detail.format,
+    })
+      .then((avail) => {
+        if (active) setSourceAvailability(avail);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [detail, isManga, title, mangaExtensions]);
+
+  // Auto-reset incompatible or unavailable source selection
   useEffect(() => {
     if (
       selectedSourceId !== 'auto_multi' &&
-      selectedSourceId !== 'mangadex_only' &&
+      !(selectedSourceId === 'mangadex_only' && sourceAvailability?.mangadex !== false) &&
       !compatibleMangaExtensions.some((e) => e.id === selectedSourceId)
     ) {
       setSelectedSourceId('auto_multi');
     }
-  }, [selectedSourceId, compatibleMangaExtensions]);
+  }, [selectedSourceId, compatibleMangaExtensions, sourceAvailability]);
 
   // Fetch built-in manga chapters when detail is manga
   useEffect(() => {
@@ -489,6 +530,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       detail.title.native,
     ]);
   }, [allDirectLinks, detail, isManga]);
+
+  const audioAvailability = useMemo(() => {
+    const cats = new Set(directLinks.map((l) => l.languageCategory));
+    return {
+      hasSub: cats.has('sub') || cats.has('multi'),
+      hasEng: cats.has('eng_dub') || cats.has('multi'),
+      hasHindi: cats.has('hindi_dub') || cats.has('multi'),
+    };
+  }, [directLinks]);
 
   const orderedLanguageGroups = useMemo(() => {
     const orderedCats = [
@@ -545,22 +595,42 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   );
 
   const seasonPills = useMemo(() => {
-    if (!detail || detail.type === 'MANGA' || detail.format !== 'TV') return [];
+    if (!detail || isManga || isCinema) return [];
+    const allowedRel = new Set([
+      'PREQUEL',
+      'SEQUEL',
+      'SIDE_STORY',
+      'SPIN_OFF',
+      'PARENT',
+      'SUMMARY',
+      'ALTERNATIVE',
+    ]);
+    const allowedFmt = new Set(['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL']);
     const edges = (detail.relations?.edges ?? []).filter(
       (e) =>
-        (e.relationType === 'PREQUEL' || e.relationType === 'SEQUEL') &&
+        allowedRel.has(e.relationType) &&
         e.node.type === 'ANIME' &&
-        e.node.format === 'TV'
+        (!e.node.format || allowedFmt.has(e.node.format))
     );
     if (edges.length === 0) return [];
-    const map = new Map<
-      number,
-      {id: number; label: string; year: number | null; isCurrent: boolean}
-    >();
+
+    type RawPill = {
+      id: number;
+      label: string;
+      format: string;
+      year: number | null;
+      month: number;
+      day: number;
+      isCurrent: boolean;
+    };
+    const map = new Map<number, RawPill>();
     map.set(detail.id, {
       id: detail.id,
       label: getPreferredTitle(detail.title),
+      format: detail.format || 'TV',
       year: detail.seasonYear || detail.startDate?.year || null,
+      month: detail.startDate?.month || 13,
+      day: detail.startDate?.day || 32,
       isCurrent: true,
     });
     for (const e of edges) {
@@ -568,18 +638,48 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         map.set(e.node.id, {
           id: e.node.id,
           label: getPreferredTitle(e.node.title),
+          format: e.node.format || 'TV',
           year: e.node.seasonYear || e.node.startDate?.year || null,
+          month: e.node.startDate?.month || 13,
+          day: e.node.startDate?.day || 32,
           isCurrent: false,
         });
       }
     }
-    return Array.from(map.values()).sort((a, b) => {
+
+    const sorted = Array.from(map.values()).sort((a, b) => {
       const ya = a.year || 9999;
       const yb = b.year || 9999;
       if (ya !== yb) return ya - yb;
+      if (a.month !== b.month) return a.month - b.month;
+      if (a.day !== b.day) return a.day - b.day;
       return a.id - b.id;
     });
-  }, [detail]);
+
+    let tvIdx = 0;
+    return sorted.map((item) => {
+      let prefix: string;
+      if (item.format === 'MOVIE') {
+        prefix = 'Movie';
+      } else if (item.format === 'OVA') {
+        prefix = 'OVA';
+      } else if (item.format === 'ONA') {
+        prefix = 'ONA';
+      } else if (item.format === 'SPECIAL') {
+        prefix = 'Special';
+      } else {
+        tvIdx += 1;
+        prefix = `S${tvIdx}`;
+      }
+      return {
+        id: item.id,
+        prefix,
+        label: item.label,
+        year: item.year,
+        isCurrent: item.isCurrent,
+      };
+    });
+  }, [detail, isManga, isCinema]);
 
   const connectedRelations = useMemo(() => {
     const seasonIds = new Set(seasonPills.map((s) => s.id));
@@ -768,6 +868,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const blurSynopsis =
     preferences.spoilerProtection && !revealSpoiler && entry?.status !== 'completed';
 
+  const handleShareTitle = async () => {
+    if (!detail) return;
+    try {
+      const payload = [
+        {
+          id: detail.id,
+          title,
+          mediaType: detail.type || (isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+          coverImage: coverSrc || undefined,
+          format: detail.format || undefined,
+          status: entry?.status || 'watch_later',
+        },
+      ];
+      const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+      const shareUrl = `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(encoded)}`;
+      if (typeof navigator.share === 'function') {
+        await navigator.share({title: `${title} on Ryuxy`, url: shareUrl});
+      } else {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareCopied(true);
+        setTimeout(() => setShareCopied(false), 2000);
+      }
+    } catch {
+      // ignore cancelled share
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[var(--rx-bg)]/95 backdrop-blur-md overflow-y-auto"
@@ -776,24 +903,36 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       aria-label={title}
     >
       {/* Top Floating Bar with Android Safe Area Inset */}
-      <div className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-[var(--rx-bg)]/85 backdrop-blur-md border-b border-white/8">
+      <div className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-[var(--rx-bg)]/85 backdrop-blur-md border-b border-[var(--rx-border)]">
         <div className="flex items-center justify-between px-4 sm:px-6 h-14">
           <button
+            type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] -ml-2 px-2 flex items-center gap-2 text-sm font-medium text-slate-200 hover:text-white transition-colors"
+            className="min-h-[44px] min-w-[44px] -ml-2 px-2 flex items-center gap-2 text-sm font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
             <span>Back</span>
           </button>
-          <span className="font-display text-sm font-semibold text-white truncate max-w-[55%]">
+          <span className="font-display text-sm font-semibold text-[var(--rx-text)] truncate max-w-[55%]">
             {title}
           </span>
           <button
-            onClick={onClose}
-            aria-label="Close detail view"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center text-slate-400 hover:text-white transition-colors"
+            type="button"
+            onClick={() => void handleShareTitle()}
+            aria-label="Share title link"
+            className="min-h-[40px] px-3 -mr-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] flex items-center gap-1.5 text-xs font-semibold text-[var(--rx-text)] hover:border-[var(--rx-accent)] transition-colors"
           >
-            <X className="w-5 h-5" />
+            {shareCopied ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-400" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="w-4 h-4" />
+                <span className="hidden sm:inline">Share</span>
+              </>
+            )}
           </button>
         </div>
       </div>
@@ -862,19 +1001,25 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               ) : (
                 <>
                   <div className="space-y-1">
-                    <h1 className="font-display text-2xl sm:text-3xl font-bold text-white leading-tight [text-wrap:balance]">
+                    <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
                       {title}
                     </h1>
                     {detail?.title.romaji && detail.title.romaji !== title && (
-                      <p className="text-sm text-slate-400 truncate">{detail.title.romaji}</p>
+                      <p className="text-sm text-[var(--rx-text-muted)] truncate">{detail.title.romaji}</p>
                     )}
                   </div>
 
                   {/* Unboxed Metadata Line */}
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-slate-300 tabular-nums">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[var(--rx-text-muted)] tabular-nums">
                     <span>
                       {isManga
                         ? getOriginLabel(detail?.countryOfOrigin, detail?.format)
+                        : isCinema
+                        ? detail?.format === 'MOVIE'
+                          ? 'Movie'
+                          : detail?.countryOfOrigin === 'KR'
+                          ? 'K-Drama'
+                          : 'TV Series'
                         : detail?.format?.replace('_', ' ') || 'TV'}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -891,30 +1036,41 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         ? `${detail.episodes} Episodes`
                         : 'Episodes TBA'}
                     </span>
-                    {!isManga && detail?.duration && (
+                    {detail?.seasonsCount && detail.seasonsCount > 1 && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span>{detail.duration} min</span>
+                        <span>{detail.seasonsCount} Seasons</span>
                       </>
                     )}
-                    {detail?.averageScore && (
+                    {!isManga && (detail?.runtimeMinutes || detail?.duration) && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <span className="text-amber-300 font-mono font-semibold">
+                        <span>{detail.runtimeMinutes || detail.duration} min</span>
+                      </>
+                    )}
+                    {detail?.averageScore && !isCinema && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-amber-400 font-mono font-semibold">
                           {(detail.averageScore / 10).toFixed(1)} ★ AniList
                         </span>
                       </>
                     )}
-                    {imdbInfo?.rating && (
+                    {(imdbInfo?.rating || detail?.imdbRating) && (
                       <>
                         <span aria-hidden="true">·</span>
                         <a
-                          href={imdbInfo.url}
+                          href={
+                            imdbInfo?.url ||
+                            (detail?.imdbId
+                              ? `https://www.imdb.com/title/${detail.imdbId}/`
+                              : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
+                          }
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-300 font-mono font-bold hover:bg-amber-400/25"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold hover:bg-amber-400/25"
                         >
-                          IMDb {imdbInfo.rating.toFixed(1)}
+                          ★ {(imdbInfo?.rating ?? detail?.imdbRating ?? 0).toFixed(1)} IMDb
                           <ExternalLink className="w-2.5 h-2.5" />
                         </a>
                       </>
@@ -927,10 +1083,31 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+                  {/* Audio Availability Badges */}
+                  {(audioAvailability.hasSub || audioAvailability.hasEng || audioAvailability.hasHindi) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {audioAvailability.hasSub && (
+                        <span className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
+                          CC Sub
+                        </span>
+                      )}
+                      {audioAvailability.hasEng && (
+                        <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)]">
+                          Eng Dub
+                        </span>
+                      )}
+                      {audioAvailability.hasHindi && (
+                        <span className="px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-[var(--rx-secondary-text)]">
+                          Hindi Dub
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--rx-text-muted)]">
                     <span>
                       Status:{' '}
-                      <strong className="text-slate-200 font-medium">
+                      <strong className="text-[var(--rx-text)] font-medium">
                         {detail?.status === 'RELEASING'
                           ? isManga
                             ? 'Publishing'
@@ -1026,32 +1203,51 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   )}
 
-                  {/* In-Page Season Selector Strip */}
-                  {seasonPills.length > 1 && (
+                  {/* In-Page Season Selector Strip (AniList Sequels + Cinema TV Seasons) */}
+                  {detail?.cinemaSeasons && detail.cinemaSeasons.length > 0 ? (
                     <div className="pt-2 space-y-1.5">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                        Seasons &amp; Sequels
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
+                        Seasons ({detail.cinemaSeasons.length})
                       </div>
                       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                        {seasonPills.map((sp, sIdx) => (
-                          <button
-                            key={sp.id}
-                            type="button"
-                            onClick={() => {
-                              if (!sp.isCurrent) onNavigateAnime(sp.id);
-                            }}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition ${
-                              sp.isCurrent
-                                ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-300'
-                            }`}
+                        {detail.cinemaSeasons.map((cs) => (
+                          <div
+                            key={cs.seasonNumber}
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border border-[var(--rx-border)] bg-[var(--rx-surface)] text-[var(--rx-text)]"
                           >
-                            S{sIdx + 1}: {sp.label.slice(0, 26)}
-                            {sp.year ? ` (${sp.year})` : ''}
-                          </button>
+                            S{cs.seasonNumber}: {cs.episodeCount} Eps
+                            {cs.airDate ? ` · ${cs.airDate.slice(0, 4)}` : ''}
+                          </div>
                         ))}
                       </div>
                     </div>
+                  ) : (
+                    seasonPills.length > 1 && (
+                      <div className="pt-2 space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
+                          Seasons, Movies &amp; Specials
+                        </div>
+                        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                          {seasonPills.map((sp) => (
+                            <button
+                              key={sp.id}
+                              type="button"
+                              onClick={() => {
+                                if (!sp.isCurrent) onNavigateAnime(sp.id);
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition ${
+                                sp.isCurrent
+                                  ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                  : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                              }`}
+                            >
+                              {sp.prefix}: {sp.label.slice(0, 26)}
+                              {sp.year ? ` (${sp.year})` : ''}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
                   )}
                 </>
               )}
@@ -1130,10 +1326,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     -
                   </button>
                   <button
+                    type="button"
                     onClick={() => void handleProgressDelta(1)}
-                    className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] font-medium text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap"
+                    className="rx-pill-cta min-h-[44px] px-4 rounded-xl text-white font-semibold text-xs sm:text-sm flex items-center gap-1.5 whitespace-nowrap"
                   >
-                    <Plus className="w-4 h-4" />
                     <span>
                       {isManga
                         ? '+1 Chapter'
@@ -1237,129 +1433,154 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               )}
 
-              {/* Rating + Must Watch + Note */}
-              <div className="pt-3 border-t border-white/8 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <Star className="w-4 h-4 text-amber-300" />
-                    <span className="text-xs text-slate-300">Your Rating:</span>
-                    <select
-                      value={ratingInput ?? ''}
-                      onChange={(e) => setRatingInput(e.target.value ? Number(e.target.value) : null)}
-                      aria-label="Rating out of 10"
-                      className="min-h-[38px] rounded-lg bg-[var(--rx-bg)] border border-white/15 px-2.5 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    >
-                      <option value="">Unrated</option>
-                      {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
-                        <option key={n} value={n}>
-                          {n} / 10
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+              {/* Collapsible Rating, Must Watch, Note & Tags */}
+              <div className="pt-3 border-t border-[var(--rx-border)] space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setShowReviewPanel((v) => !v)}
+                  className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[var(--rx-text)] hover:text-[var(--rx-accent-text)]"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5 text-amber-400" />
+                    <span>
+                      {entry?.rating || entry?.notes || (entry?.customTags?.length ?? 0) > 0
+                        ? `Rating, Note & Tags (${entry?.rating ? `${entry.rating}/10` : 'Edited'})`
+                        : '+ Add Rating, Note & Tags'}
+                    </span>
+                  </span>
+                  {showReviewPanel ? (
+                    <ChevronUp className="w-4 h-4 text-[var(--rx-text-muted)]" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[var(--rx-text-muted)]" />
+                  )}
+                </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setMustWatchInput((v) => !v)}
-                    className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition-colors ${
-                      mustWatchInput
-                        ? 'bg-[var(--rx-secondary-soft)] border-[var(--rx-secondary)]/60 text-[var(--rx-secondary-text)]'
-                        : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
-                    }`}
-                  >
-                    <Flame className="w-3.5 h-3.5" />
-                    <span>{isManga ? 'Must Read Tag' : 'Must Watch Tag'}</span>
-                  </button>
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={noteInput}
-                    onChange={(e) => setNoteInput(e.target.value)}
-                    maxLength={400}
-                    placeholder="Add a quick review note for your friend group..."
-                    className="flex-1 min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                  />
-                  <button
-                    onClick={() => void handleSaveReview()}
-                    disabled={savingReview}
-                    className="min-h-[44px] px-5 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white font-medium text-sm transition-colors whitespace-nowrap disabled:opacity-60"
-                  >
-                    {savingReview ? 'Saving...' : 'Save & Share'}
-                  </button>
-                </div>
-
-                {savedBanner && (
-                  <p className="text-xs text-emerald-400 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{savedBanner}</span>
-                  </p>
-                )}
-
-                {/* Custom Personal Tags */}
-                <div className="pt-2 border-t border-white/8 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
-                    <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                    <span>Personal Mini-List Tags</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {(entry?.customTags ?? []).map((tag) => (
-                      <span
-                        key={tag}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/12 text-xs text-white"
-                      >
-                        <span>{tag}</span>
-                        <button
-                          type="button"
-                          onClick={() => void handleRemoveTag(tag)}
-                          aria-label={`Remove tag ${tag}`}
-                          className="text-slate-400 hover:text-rose-400"
+                {showReviewPanel && (
+                  <div className="space-y-3 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Star className="w-4 h-4 text-amber-400" />
+                        <span className="text-xs text-[var(--rx-text-muted)]">Your Rating:</span>
+                        <select
+                          value={ratingInput ?? ''}
+                          onChange={(e) => setRatingInput(e.target.value ? Number(e.target.value) : null)}
+                          aria-label="Rating out of 10"
+                          className="min-h-[38px] rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] px-2.5 text-xs font-mono text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
                         >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void handleAddTag(newTagInput);
-                      }}
-                      className="inline-flex items-center gap-1.5"
-                    >
+                          <option value="">Unrated</option>
+                          {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                            <option key={n} value={n}>
+                              {n} / 10
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setMustWatchInput((v) => !v)}
+                        className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition-colors ${
+                          mustWatchInput
+                            ? 'bg-[var(--rx-secondary-soft)] border-[var(--rx-secondary)]/60 text-[var(--rx-secondary-text)]'
+                            : 'bg-[var(--rx-bg)]/70 border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:border-white/25'
+                        }`}
+                      >
+                        <Flame className="w-3.5 h-3.5" />
+                        <span>{isManga ? 'Must Read Tag' : 'Must Watch Tag'}</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         type="text"
-                        value={newTagInput}
-                        onChange={(e) => setNewTagInput(e.target.value)}
-                        placeholder="+ Add tag..."
-                        maxLength={32}
-                        className="w-32 min-h-[32px] rounded-lg bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                        value={noteInput}
+                        onChange={(e) => setNoteInput(e.target.value)}
+                        maxLength={400}
+                        placeholder="Add a quick review note for your friend group..."
+                        className="flex-1 min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] px-3.5 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
                       />
-                      {newTagInput.trim() && (
-                        <button
-                          type="submit"
-                          className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
-                        >
-                          Add
-                        </button>
-                      )}
-                    </form>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
-                      (sug) => (
-                        <button
-                          key={sug}
-                          type="button"
-                          onClick={() => void handleAddTag(sug)}
-                          className="px-2 py-0.5 rounded-md bg-white/5 hover:bg-white/10 text-[11px] text-slate-300"
-                        >
-                          + {sug}
-                        </button>
-                      )
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveReview()}
+                        disabled={savingReview}
+                        className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white font-medium text-sm transition-colors whitespace-nowrap disabled:opacity-60"
+                      >
+                        {savingReview ? 'Saving...' : 'Save & Share'}
+                      </button>
+                    </div>
+
+                    {savedBanner && (
+                      <p className="text-xs text-emerald-400 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>{savedBanner}</span>
+                      </p>
                     )}
+
+                    {/* Custom Personal Tags */}
+                    <div className="pt-2 border-t border-[var(--rx-border)] space-y-2">
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--rx-text-muted)]">
+                        <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                        <span>Personal Mini-List Tags</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(entry?.customTags ?? []).map((tag) => (
+                          <span
+                            key={tag}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-xs text-[var(--rx-text)]"
+                          >
+                            <span>{tag}</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveTag(tag)}
+                              aria-label={`Remove tag ${tag}`}
+                              className="text-[var(--rx-text-muted)] hover:text-rose-400"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleAddTag(newTagInput);
+                          }}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <input
+                            type="text"
+                            value={newTagInput}
+                            onChange={(e) => setNewTagInput(e.target.value)}
+                            placeholder="+ Add tag..."
+                            maxLength={32}
+                            className="w-32 min-h-[32px] rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] px-2.5 text-xs text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+                          />
+                          {newTagInput.trim() && (
+                            <button
+                              type="submit"
+                              className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
+                            >
+                              Add
+                            </button>
+                          )}
+                        </form>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
+                          (sug) => (
+                            <button
+                              key={sug}
+                              type="button"
+                              onClick={() => void handleAddTag(sug)}
+                              className="px-2 py-0.5 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)] text-[11px] text-[var(--rx-text-muted)]"
+                            >
+                              + {sug}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </section>
           )}
@@ -1393,7 +1614,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       className="min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/15 px-3 text-xs font-medium text-white focus:outline-none focus:border-[var(--rx-accent)]"
                     >
                       <option value="auto_multi">Auto (All In-App Sources)</option>
-                      <option value="mangadex_only">MangaDex Direct</option>
+                      {sourceAvailability?.mangadex !== false && (
+                        <option value="mangadex_only">MangaDex</option>
+                      )}
                       {compatibleMangaExtensions.map((ext) => (
                         <option key={ext.id} value={ext.id}>
                           {ext.name}
@@ -1669,8 +1892,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                        {group.direct.length + group.sites.length} sources
+                      <span className="font-mono text-[11px] text-[var(--rx-text-muted)] tabular-nums">
+                        {group.direct.length + group.sites.length}{' '}
+                        {group.direct.length + group.sites.length === 1 ? 'source' : 'sources'}
                       </span>
                     </div>
 
@@ -1835,17 +2059,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           ) : null}
 
-          {/* OP & ED Soundtracks + Metrolist (Anime only) */}
-          {detail && !isManga && (loadingThemes || themes.openings.length > 0 || themes.endings.length > 0) && (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-4">
+          {/* OP & ED Soundtracks + Metrolist (Anime only, hidden when empty) */}
+          {detail && !isManga && !isCinema && (themes.openings.length > 0 || themes.endings.length > 0) && (
+            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-[var(--rx-border)] p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Music2 className="w-4 h-4 text-[var(--rx-secondary)]" />
-                  <h2 className="font-display text-base font-semibold text-white">
+                  <h2 className="font-display text-base font-semibold text-[var(--rx-text)]">
                     OP &amp; ED Soundtracks
                   </h2>
                 </div>
-                <span className="text-[11px] text-slate-400">Open in Metrolist / YouTube Music</span>
+                <span className="text-[11px] text-[var(--rx-text-muted)]">Open in Metrolist / YouTube Music</span>
               </div>
 
               {loadingThemes ? (
@@ -2295,6 +2519,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           chapters={chapters}
           initialChapterIndex={activeReaderIdx}
           dataSaver={preferences.dataSaver}
+          origin={detail.countryOfOrigin ?? null}
+          availableExtensions={compatibleMangaExtensions}
+          sourceAvailability={sourceAvailability}
+          activeSourceLabel={
+            selectedSourceId === 'mangadex_only'
+              ? 'MangaDex'
+              : compatibleMangaExtensions.find((e) => e.id === selectedSourceId)?.name || 'Auto'
+          }
+          onSwitchSource={(mode, ext) => {
+            if (mode === 'auto') setSelectedSourceId('auto_multi');
+            else if (mode === 'mangadex_only') setSelectedSourceId('mangadex_only');
+            else if (ext) setSelectedSourceId(ext.id);
+          }}
           onClose={() => setActiveReaderIdx(null)}
           onAutoTrackChapter={(chNum) => void handleAutoTrackChapter(chNum)}
         />

@@ -1,26 +1,37 @@
-import React, {useCallback, useEffect, useRef, useState} from 'react';
+import React, {startTransition, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
+import {doc, getDoc} from 'firebase/firestore';
 import {
   Bookmark,
   BookOpen,
+  Check,
   Compass,
+  Film,
   LogOut,
+  Plus,
   Search,
+  Share2,
   ShieldBan,
   Sparkles,
   Tv,
   UserCircle2,
   Users,
+  X,
 } from 'lucide-react';
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
+import {AstralRankBadge} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {RaphaelAssistantModal} from './components/RaphaelAssistantModal';
 import {SignInModal} from './components/SignInModal';
+import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
+import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
-import {AnimeMedia, MediaStatus} from './types/anime';
+import {db} from './lib/firebase';
+import {computeSeasonalRank} from './services/appMeta';
+import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
 import {ExploreView} from './views/ExploreView';
 import {FriendsView} from './views/FriendsView';
 import {HomeView} from './views/HomeView';
@@ -29,6 +40,21 @@ import {MyListsView} from './views/MyListsView';
 import {ProfileAdminView} from './views/ProfileAdminView';
 
 type TabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends' | 'profile';
+
+interface SharedListItemPreview {
+  id: number;
+  title: string;
+  cover?: string;
+  mediaType?: MediaType;
+  format?: MediaFormat;
+}
+
+interface SharedListPayload {
+  name: string;
+  emoji?: string;
+  ownerName?: string;
+  items: SharedListItemPreview[];
+}
 
 const PRIMARY_NAV_ITEMS: {
   key: Exclude<TabKey, 'profile'>;
@@ -43,28 +69,92 @@ const PRIMARY_NAV_ITEMS: {
   {key: 'friends', label: 'Friends', mobileLabel: 'Friends', icon: Users},
 ];
 
+function decodeShareParam(raw: string): SharedListPayload | null {
+  try {
+    const base64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = base64.length % 4 ? '='.repeat(4 - (base64.length % 4)) : '';
+    const binary = atob(base64 + pad);
+    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(json) as Partial<SharedListPayload>;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    const items: SharedListItemPreview[] = parsed.items
+      .filter((i) => i && typeof i.id === 'number' && typeof i.title === 'string')
+      .map((i) => ({
+        id: Number(i.id),
+        title: String(i.title),
+        cover: typeof i.cover === 'string' ? i.cover : undefined,
+        mediaType: i.mediaType,
+        format: i.format,
+      }));
+    return {
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : 'Shared Ryuxy List',
+      emoji: typeof parsed.emoji === 'string' ? parsed.emoji : '✨',
+      ownerName: typeof parsed.ownerName === 'string' ? parsed.ownerName : undefined,
+      items,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function previewItemToAnimeMedia(item: SharedListItemPreview): AnimeMedia {
+  const isManga = item.mediaType === 'MANGA';
+  const isCinema = item.mediaType === 'CINEMA' || item.id >= 100_000_000;
+  return {
+    id: item.id,
+    idMal: null,
+    type: item.mediaType || (isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+    title: {english: item.title, romaji: item.title, native: null},
+    coverImage: {large: item.cover || null, extraLarge: item.cover || null, color: null},
+    bannerImage: null,
+    description: null,
+    genres: [],
+    averageScore: null,
+    popularity: null,
+    format: item.format || (isManga ? 'MANGA' : 'TV'),
+    episodes: null,
+    chapters: null,
+    volumes: null,
+    duration: null,
+    status: null,
+    startDate: null,
+    endDate: null,
+    season: null,
+    seasonYear: null,
+    nextAiringEpisode: null,
+  };
+}
+
 const AppShell: React.FC = () => {
   const {
     user,
     isBanned,
     currentUserProfile,
     activeAvatarUrl,
+    xpStats,
+    watchlist,
+    watchlistArray,
+    customLists,
+    upsertWatchlist,
     requestSignIn,
     signOut,
     syncPendingWidgetUpdates,
     signInPromptOpen,
     setSignInPromptOpen,
-    watchlistArray,
   } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
+  const [visualTab, setVisualTab] = useState<TabKey>('anime');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
   const [exploreAiPanel, setExploreAiPanel] = useState<'picks' | 'wallpapers' | null>(null);
 
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
-  const [hasUpdate, setHasUpdate] = useState(false);
+  const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
   const [exitToastVisible, setExitToastVisible] = useState(false);
+  const [sharedPreview, setSharedPreview] = useState<SharedListPayload | null>(null);
+  const [addingAllShared, setAddingAllShared] = useState(false);
 
   const readerCloseRef = useRef<(() => void) | null>(null);
   const lastBackPressRef = useRef<number>(0);
@@ -73,15 +163,104 @@ const AppShell: React.FC = () => {
     readerCloseRef.current = fn;
   }, []);
 
+  const seasonalRankInfo = useMemo(
+    () => computeSeasonalRank(xpStats.seasonalXP),
+    [xpStats.seasonalXP]
+  );
+
+  // Parse ?share= link on mount
   useEffect(() => {
-    if (!('serviceWorker' in navigator)) return;
-    navigator.serviceWorker
-      .getRegistration()
-      .then((reg) => {
-        if (reg?.waiting) setHasUpdate(true);
-      })
-      .catch(() => undefined);
-  }, []);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const shareParam = params.get('share');
+    if (!shareParam) return;
+
+    if (shareParam.startsWith('list:')) {
+      const listId = shareParam.slice(5).trim();
+      if (!listId) return;
+      const localFound = customLists.find((l) => l.id === listId);
+      if (localFound) {
+        const items: SharedListItemPreview[] = localFound.anilistIds
+          .map((id) => watchlist[id])
+          .filter(Boolean)
+          .map((entry) => ({
+            id: entry.anilistId,
+            title: entry.title,
+            cover: entry.coverImage,
+            mediaType: entry.mediaType,
+            format: entry.format,
+          }));
+        setSharedPreview({
+          name: localFound.name,
+          emoji: localFound.emoji,
+          ownerName: localFound.userName,
+          items,
+        });
+        return;
+      }
+      if (user) {
+        void getDoc(doc(db, 'custom_lists', listId))
+          .then((snap) => {
+            if (!snap.exists()) return;
+            const data = snap.data() as {
+              name?: string;
+              emoji?: string;
+              userName?: string;
+              anilistIds?: number[];
+            };
+            const ids = Array.isArray(data.anilistIds) ? data.anilistIds : [];
+            setSharedPreview({
+              name: data.name || 'Shared List',
+              emoji: data.emoji || '✨',
+              ownerName: data.userName,
+              items: ids.map((id) => ({
+                id,
+                title: watchlist[id]?.title || `Title #${id}`,
+                cover: watchlist[id]?.coverImage,
+                mediaType: watchlist[id]?.mediaType,
+                format: watchlist[id]?.format,
+              })),
+            });
+          })
+          .catch(() => undefined);
+      }
+      return;
+    }
+
+    const decoded = decodeShareParam(shareParam);
+    if (decoded && decoded.items.length > 0) {
+      setSharedPreview(decoded);
+    }
+  }, [customLists, user, watchlist]);
+
+  const closeSharedPreview = () => {
+    setSharedPreview(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('share')) {
+        url.searchParams.delete('share');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  };
+
+  const handleAddAllShared = async () => {
+    if (!sharedPreview) return;
+    if (!user) {
+      requestSignIn('Sign in with Google to save shared titles to your watchlist.');
+      return;
+    }
+    setAddingAllShared(true);
+    try {
+      for (const item of sharedPreview.items) {
+        if (!watchlist[item.id]) {
+          await upsertWatchlist(previewItemToAnimeMedia(item), {status: 'watch_later'});
+        }
+      }
+    } finally {
+      setAddingAllShared(false);
+    }
+  };
 
   // Native Android hardware/gesture back button + deep link + widget resume sync
   useEffect(() => {
@@ -127,6 +306,10 @@ const AppShell: React.FC = () => {
         readerCloseRef.current();
         return;
       }
+      if (sharedPreview) {
+        closeSharedPreview();
+        return;
+      }
       if (raphaelOpen) {
         setRaphaelOpen(false);
         return;
@@ -140,7 +323,10 @@ const AppShell: React.FC = () => {
         return;
       }
       if (activeTab !== 'anime') {
-        setActiveTab('anime');
+        setVisualTab('anime');
+        startTransition(() => {
+          setActiveTab('anime');
+        });
         return;
       }
       const now = Date.now();
@@ -165,7 +351,15 @@ const AppShell: React.FC = () => {
       active = false;
       handles.forEach((h) => void h.remove().catch(() => undefined));
     };
-  }, [detailId, raphaelOpen, signInPromptOpen, activeTab, setSignInPromptOpen, syncPendingWidgetUpdates]);
+  }, [
+    detailId,
+    raphaelOpen,
+    sharedPreview,
+    signInPromptOpen,
+    activeTab,
+    setSignInPromptOpen,
+    syncPendingWidgetUpdates,
+  ]);
 
   const openMedia = (media: AnimeMedia) => {
     setDetailInitial(media);
@@ -178,23 +372,32 @@ const AppShell: React.FC = () => {
   };
 
   const handleOpenExploreUpcoming = () => {
-    setExploreStatusFilter('NOT_YET_RELEASED');
-    setExploreAiPanel(null);
-    setActiveTab('explore');
+    setVisualTab('explore');
+    startTransition(() => {
+      setExploreStatusFilter('NOT_YET_RELEASED');
+      setExploreAiPanel(null);
+      setActiveTab('explore');
+    });
   };
 
   const handleOpenWallpapers = () => {
-    setExploreStatusFilter('');
-    setExploreAiPanel('wallpapers');
-    setActiveTab('explore');
+    setVisualTab('explore');
+    startTransition(() => {
+      setExploreStatusFilter('');
+      setExploreAiPanel('wallpapers');
+      setActiveTab('explore');
+    });
   };
 
   const handleSelectTab = (tab: TabKey) => {
-    if (tab !== 'explore') {
-      setExploreStatusFilter('');
-      setExploreAiPanel(null);
-    }
-    setActiveTab(tab);
+    setVisualTab(tab);
+    startTransition(() => {
+      if (tab !== 'explore') {
+        setExploreStatusFilter('');
+        setExploreAiPanel(null);
+      }
+      setActiveTab(tab);
+    });
   };
 
   const activeNav = PRIMARY_NAV_ITEMS.find((n) => n.key === activeTab);
@@ -202,19 +405,19 @@ const AppShell: React.FC = () => {
 
   if (user && isBanned) {
     return (
-      <div className="min-h-screen bg-[var(--rx-bg)] text-slate-100 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
         <div className="rx-glass-panel rounded-3xl p-8 max-w-md w-full text-center space-y-4">
-          <div className="w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-300 flex items-center justify-center mx-auto">
+          <div className="w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto">
             <ShieldBan className="w-7 h-7" />
           </div>
-          <h1 className="font-display text-xl font-bold text-white">Account Suspended</h1>
-          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+          <h1 className="font-display text-xl font-bold text-[var(--rx-text)]">Account Suspended</h1>
+          <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] leading-relaxed">
             Your UID has been restricted from community features by Ryuxy staff. Sign out or contact the Monarch owner for appeal.
           </p>
           <button
             type="button"
             onClick={() => void signOut()}
-            className="min-h-[44px] px-5 rounded-xl bg-white/10 hover:bg-white/15 text-sm font-semibold text-white inline-flex items-center gap-2"
+            className="min-h-[44px] px-5 rounded-xl bg-white/10 hover:bg-white/15 border border-[var(--rx-border)] text-sm font-semibold text-[var(--rx-text)] inline-flex items-center gap-2"
           >
             <LogOut className="w-4 h-4" />
             <span>Sign Out</span>
@@ -224,11 +427,9 @@ const AppShell: React.FC = () => {
     );
   }
 
-  const activeTabIdx = PRIMARY_NAV_ITEMS.findIndex((n) => n.key === activeTab);
-
   return (
-    <div className="relative min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text,#F1F5F9)] flex flex-col lg:flex-row overflow-x-hidden">
-      {/* Subtle Theme-Reactive Ambient Light Orbs (fixed so they never push header down) */}
+    <div className="relative min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-hidden">
+      {/* Subtle Theme-Reactive Ambient Light Orbs */}
       <div
         aria-hidden="true"
         className="rx-ambient-orb fixed pointer-events-none z-0 -top-24 -left-20 w-72 h-72 opacity-25"
@@ -241,33 +442,37 @@ const AppShell: React.FC = () => {
       />
 
       {/* Desktop Sidebar Navigation */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[var(--rx-sidebar)] border-r border-white/8 p-5 justify-between relative z-10">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[var(--rx-sidebar)] border-r border-[var(--rx-border)] p-5 justify-between relative z-10">
         <div className="space-y-6">
           <button
             onClick={() => handleSelectTab('anime')}
             className="flex items-center gap-3 text-left focus:outline-none"
           >
             <img src="/icon.svg" alt="Ryuxy" className="w-9 h-9 rounded-xl shrink-0" />
-            <span className="font-display text-xl font-bold tracking-tight text-white">
+            <span className="font-display text-xl font-bold tracking-tight text-[var(--rx-text)]">
               Ryuxy
             </span>
           </button>
 
           {/* Desktop Quick Search + Raphael AI Trigger */}
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleSelectTab('explore')}
-              className="flex-1 min-h-[40px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-300 flex items-center gap-2"
-            >
-              <Search className="w-3.5 h-3.5 text-slate-400" />
-              <span>Search...</span>
-            </button>
+            {activeTab !== 'explore' && (
+              <button
+                type="button"
+                onClick={() => handleSelectTab('explore')}
+                className="flex-1 min-h-[40px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs text-[var(--rx-text-muted)] flex items-center gap-2"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Search...</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className="rx-pill-cta min-h-[40px] px-3 rounded-xl text-xs font-bold text-white flex items-center gap-1.5 shrink-0"
-              title="Open Raphael AI"
+              className={`rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shrink-0 ${
+                activeTab === 'explore' ? 'flex-1' : ''
+              }`}
+              title="Open Raphael"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Raphael</span>
@@ -285,7 +490,7 @@ const AppShell: React.FC = () => {
                   className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-colors whitespace-nowrap ${
                     isActive
                       ? 'rx-pill-cta text-white'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      : 'text-[var(--rx-text-muted)] hover:bg-[var(--rx-surface-hover)] hover:text-[var(--rx-text)]'
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -295,7 +500,7 @@ const AppShell: React.FC = () => {
                   {item.key === 'lists' && watchlistArray.length > 0 && (
                     <span
                       className={`font-mono text-xs tabular-nums ${
-                        isActive ? 'text-white/90' : 'text-slate-400'
+                        isActive ? 'text-white/90' : 'text-[var(--rx-text-muted)]'
                       }`}
                     >
                       {watchlistArray.length}
@@ -308,44 +513,56 @@ const AppShell: React.FC = () => {
         </div>
 
         {/* Sidebar Bottom: PWA Install + Profile Card */}
-        <div className="space-y-3 pt-4 border-t border-white/8">
+        <div className="space-y-3 pt-4 border-t border-[var(--rx-border)]">
           <PWAInstallButton />
           <button
             onClick={() => handleSelectTab('profile')}
             className={`w-full min-h-[48px] p-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
               activeTab === 'profile'
                 ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/60'
-                : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-white/8'
+                : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)]'
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              {activeAvatarUrl ? (
-                <img
-                  src={activeAvatarUrl}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-8 h-8 rounded-lg object-cover shrink-0"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
-                  {user ? displayName.charAt(0).toUpperCase() : 'G'}
-                </div>
-              )}
+              <div className="relative shrink-0">
+                {activeAvatarUrl ? (
+                  <img
+                    src={activeAvatarUrl}
+                    alt={displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-8 h-8 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
+                    {user ? displayName.charAt(0).toUpperCase() : 'G'}
+                  </div>
+                )}
+                {user && (
+                  <AstralRankBadge
+                    rank={seasonalRankInfo.rank}
+                    color={seasonalRankInfo.color}
+                    size="xs"
+                    className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--rx-sidebar)]"
+                  />
+                )}
+              </div>
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-white truncate">
+                <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
                   {user ? displayName : 'Profile & Settings'}
                 </div>
-                <div className="text-[11px] text-slate-400 truncate">
+                <div className="text-[11px] text-[var(--rx-text-muted)] truncate">
                   {user
-                    ? currentUserProfile.username
-                      ? `@${currentUserProfile.username}`
-                      : 'Cloud synced'
+                    ? `${seasonalRankInfo.rank} · ${xpStats.seasonalXP} XP`
                     : 'Themes, AI & Backup'}
                 </div>
               </div>
             </div>
             {hasUpdate && (
               <span
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openUpdateModal();
+                }}
                 className="w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] shrink-0"
                 title="Update available"
               />
@@ -357,7 +574,7 @@ const AppShell: React.FC = () => {
               onClick={() =>
                 requestSignIn('Sign in with Google to sync watchlists and connect with friends.')
               }
-              className="w-full min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white transition-colors"
+              className="w-full min-h-[42px] px-4 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] transition-colors"
             >
               Sign in with Google
             </button>
@@ -365,15 +582,15 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      {/* Mobile Compact App Header with Safe Area Inset + Search + Glowing Raphael Trigger */}
-      <header className="lg:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] rx-glass-panel border-b border-white/10">
+      {/* Mobile Compact App Header with Safe Area Inset + Conditional Search + Raphael Rank Pill */}
+      <header className="lg:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] rx-glass-panel border-b border-[var(--rx-border)]">
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('anime')}
             className="flex items-center gap-2.5 min-h-[44px] shrink-0"
           >
             <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg" />
-            <span className="font-display text-base font-bold text-white tracking-tight">
+            <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight">
               {activeTab === 'anime'
                 ? 'Ryuxy'
                 : activeTab === 'profile'
@@ -383,43 +600,71 @@ const AppShell: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => handleSelectTab('explore')}
-              aria-label="Search directory"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-300 hover:text-white"
-            >
-              <Search className="w-5 h-5" />
-            </button>
+            {activeTab !== 'explore' && (
+              <button
+                onClick={() => handleSelectTab('explore')}
+                aria-label="Search directory"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+              >
+                <Search className="w-5 h-5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5"
-              aria-label="Open Raphael AI"
+              className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
+              aria-label="Open Raphael"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>Raphael</span>
             </button>
             <button
               onClick={() => handleSelectTab('profile')}
-              aria-label="Profile and settings"
-              className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full ${
-                activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-slate-300'
+              aria-label={
+                user
+                  ? `Profile and settings (${seasonalRankInfo.rank} Rank)`
+                  : 'Profile and settings'
+              }
+              className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full border border-transparent hover:border-[var(--rx-border)] transition-colors ${
+                activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-[var(--rx-text-muted)]'
               }`}
             >
-              {activeAvatarUrl ? (
-                <img
-                  src={activeAvatarUrl}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  className={`w-7 h-7 rounded-full object-cover border ${
-                    activeTab === 'profile' ? 'border-[var(--rx-accent)]' : 'border-white/20'
-                  }`}
-                />
-              ) : (
-                <UserCircle2 className="w-6 h-6" />
-              )}
+              <span className="relative inline-flex items-center justify-center">
+                {activeAvatarUrl ? (
+                  <img
+                    src={activeAvatarUrl}
+                    alt={displayName}
+                    referrerPolicy="no-referrer"
+                    className={`w-8 h-8 rounded-full object-cover border ${
+                      activeTab === 'profile'
+                        ? 'border-[var(--rx-accent)]'
+                        : 'border-[var(--rx-border)]'
+                    }`}
+                  />
+                ) : user ? (
+                  <span
+                    className={`w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center border ${
+                      activeTab === 'profile'
+                        ? 'border-[var(--rx-accent)]'
+                        : 'border-[var(--rx-border)]'
+                    }`}
+                  >
+                    {displayName.charAt(0).toUpperCase()}
+                  </span>
+                ) : (
+                  <UserCircle2 className="w-7 h-7" />
+                )}
+                {user && (
+                  <AstralRankBadge
+                    rank={seasonalRankInfo.rank}
+                    color={seasonalRankInfo.color}
+                    size="xs"
+                    className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--bg-base)]"
+                  />
+                )}
+              </span>
               {hasUpdate && (
-                <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--rx-bg)]" />
+                <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--bg-base)]" />
               )}
             </button>
           </div>
@@ -427,7 +672,7 @@ const AppShell: React.FC = () => {
       </header>
 
       {/* Main Workspace */}
-      <main className="relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-7 pb-24 lg:pb-8">
+      <main className="relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-7 pb-28 lg:pb-8">
         {activeTab === 'anime' && (
           <HomeView
             onSelectAnime={openMedia}
@@ -451,108 +696,59 @@ const AppShell: React.FC = () => {
           />
         )}
         {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
-        {activeTab === 'profile' && (
-          <ProfileAdminView
-            onSelectMedia={openMedia}
-            onUpdateAvailabilityChange={setHasUpdate}
-          />
-        )}
+        {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
       </main>
 
-      {/* Mobile Fixed 5-Tab Bottom Navigation Bar with Gliding Curved Notch & Safe Area Inset */}
+      {/* Floating Frosted Pill Dock Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40"
+        className="lg:hidden fixed left-4 right-4 max-w-[440px] mx-auto z-40 pointer-events-none overflow-visible"
+        style={{bottom: 'calc(12px + env(safe-area-inset-bottom))'}}
       >
-        <div className="relative h-16 overflow-visible">
-          {activeTabIdx >= 0 ? (
-            <>
-              {/* Gliding Curved-Notch Backdrop (200% wide strip, pure GPU translate3d) */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 overflow-hidden -top-[1px]"
-              >
-                <div
-                  className="flex h-full w-[200%] will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
-                  style={{
-                    transform: `translate3d(${-45 + activeTabIdx * 10}%, 0, 0)`,
-                  }}
-                >
-                  <div className="flex-1 h-full bg-[var(--rx-sidebar)] border-t border-white/12" />
-                  <svg
-                    width="96"
-                    height="65"
-                    viewBox="0 0 96 65"
-                    preserveAspectRatio="none"
-                    className="w-[96px] h-full shrink-0 block"
-                  >
-                    <path
-                      d="M 0 0.5 C 18 0.5, 22 26, 48 26 C 74 26, 78 0.5, 96 0.5 L 96 65 L 0 65 Z"
-                      fill="var(--rx-sidebar)"
-                    />
-                    <path
-                      d="M 0 0.5 C 18 0.5, 22 26, 48 26 C 74 26, 78 0.5, 96 0.5"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.12)"
-                      strokeWidth="1"
-                    />
-                  </svg>
-                  <div className="flex-1 h-full bg-[var(--rx-sidebar)] border-t border-white/12" />
-                </div>
-              </div>
-
-              {/* Gliding Elevated Active Icon Orb */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute top-0 left-0 w-1/5 flex justify-center will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] z-10"
-                style={{
-                  transform: `translate3d(${activeTabIdx * 100}%, 0, 0)`,
-                }}
-              >
-                <div
-                  className="w-11 h-11 -mt-5 rounded-full border border-white/25 flex items-center justify-center"
-                  style={{
-                    background:
-                      'linear-gradient(135deg, var(--rx-accent), var(--rx-accent-hover, var(--rx-accent)))',
-                    boxShadow:
-                      '0 8px 20px -4px var(--rx-accent-glow, var(--rx-glow)), inset 0 1px 0 rgba(255,255,255,0.35)',
-                  }}
-                />
-              </div>
-            </>
-          ) : (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-[var(--rx-sidebar)] border-t border-white/12"
-            />
-          )}
-
-          {/* 5 Tab Buttons */}
-          <div className="relative z-20 grid grid-cols-5 items-center h-full">
+        <div
+          className="pointer-events-auto w-full px-3 h-[62px] rounded-full overflow-visible backdrop-blur-md border border-[rgba(0,0,0,0.08)] dark:border-[rgba(255,255,255,0.12)] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.65)]"
+          style={{backgroundColor: 'var(--rx-dock-bg)'}}
+        >
+          <div className="grid grid-cols-5 items-center h-full overflow-visible">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.key;
+              const isActive = visualTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
+                  onPointerDown={() => {
+                    if (visualTab !== item.key) setVisualTab(item.key);
+                  }}
                   onClick={() => handleSelectTab(item.key)}
-                  className={`min-h-[56px] flex flex-col items-center justify-end pb-2 gap-1 transition-colors ${
-                    isActive
-                      ? 'text-[var(--rx-accent-bright)]'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
+                  className="relative h-[62px] w-full flex flex-col items-center justify-end pb-[7px] select-none touch-manipulation focus:outline-none overflow-visible"
                 >
                   <span
-                    className={`will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-                      isActive ? '-translate-y-[18px] scale-110 text-white' : 'translate-y-0 scale-100'
+                    className={`relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center transform-gpu will-change-transform transition-transform duration-200 ease-out ${
+                      isActive ? '-translate-y-5' : 'translate-y-0'
                     }`}
                   >
-                    <Icon className="w-5 h-5" />
+                    <span
+                      aria-hidden="true"
+                      className={`absolute inset-0 rounded-full transform-gpu will-change-transform transition-[transform,opacity] duration-200 ease-out border-[4px] border-[var(--bg-base)] shadow-[0_6px_20px_rgba(var(--accent-rgb),0.45)] ${
+                        isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                      }`}
+                      style={{
+                        background:
+                          'linear-gradient(135deg, var(--rx-accent), var(--rx-accent-hover, var(--rx-accent)))',
+                      }}
+                    />
+                    <Icon
+                      className={`relative z-10 w-[19px] h-[19px] shrink-0 transition-opacity duration-200 ease-out ${
+                        isActive ? 'text-white opacity-100' : 'text-[var(--rx-text-muted)] opacity-85'
+                      }`}
+                    />
                   </span>
                   <span
-                    className={`text-[10px] tracking-tight whitespace-nowrap transition-opacity duration-200 ${
-                      isActive ? 'font-bold text-white' : 'font-medium'
+                    className={`-mt-2.5 text-[11px] leading-none tracking-tight whitespace-nowrap transition-opacity duration-200 ease-out ${
+                      isActive
+                        ? 'font-bold text-[var(--rx-text)] opacity-100'
+                        : 'font-medium text-[var(--rx-text-muted)] opacity-80'
                     }`}
                   >
                     {item.mobileLabel}
@@ -562,8 +758,128 @@ const AppShell: React.FC = () => {
             })}
           </div>
         </div>
-        <div className="h-[env(safe-area-inset-bottom)] bg-[var(--rx-sidebar)]" />
       </nav>
+
+      {/* Shareable List Preview Modal (?share=...) */}
+      {sharedPreview && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shared Watchlist Preview"
+        >
+          <div className="w-full sm:max-w-xl max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-[var(--rx-border)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] flex items-center justify-center text-lg shrink-0">
+                  {sharedPreview.emoji || <Share2 className="w-5 h-5 text-[var(--rx-accent-text)]" />}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-bold text-[var(--rx-text)] truncate">
+                    {sharedPreview.name}
+                  </h2>
+                  <p className="text-xs text-[var(--rx-text-muted)] truncate">
+                    {sharedPreview.ownerName ? `Shared by ${sharedPreview.ownerName} · ` : ''}
+                    {sharedPreview.items.length} title{sharedPreview.items.length === 1 ? '' : 's'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={closeSharedPreview}
+                aria-label="Close shared list"
+                className="min-h-[38px] min-w-[38px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-[var(--rx-text)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {sharedPreview.items.map((item) => {
+                const isSaved = Boolean(watchlist[item.id]);
+                return (
+                  <div
+                    key={item.id}
+                    className="rx-glass-card rounded-2xl p-2.5 flex items-center gap-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openMediaById(item.id)}
+                      className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
+                    >
+                      {item.cover ? (
+                        <img
+                          src={item.cover}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Film className="w-4 h-4 text-[var(--rx-accent)]" />
+                        </div>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openMediaById(item.id)}
+                      className="flex-1 min-w-0 text-left"
+                    >
+                      <div className="text-sm font-semibold text-[var(--rx-text)] truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] text-[var(--rx-text-muted)]">
+                        {item.mediaType || 'ANIME'} · Tap for details
+                      </div>
+                    </button>
+                    {isSaved ? (
+                      <span className="min-h-[34px] px-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Saved</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!user) {
+                            requestSignIn('Sign in with Google to save titles.');
+                            return;
+                          }
+                          void upsertWatchlist(previewItemToAnimeMedia(item), {
+                            status: 'watch_later',
+                          });
+                        }}
+                        className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="p-4 border-t border-[var(--rx-border)] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={closeSharedPreview}
+                className="min-h-[42px] px-4 rounded-xl border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                disabled={addingAllShared}
+                onClick={() => void handleAddAllShared()}
+                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {addingAllShared ? 'Saving...' : 'Add All to Watch Later'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Exit Confirmation Toast for Android Back Button */}
       {exitToastVisible && (
@@ -586,6 +902,7 @@ const AppShell: React.FC = () => {
         onSelectAnime={openMedia}
       />
       <SignInModal />
+      <UpdateAvailableModal />
       <OfflineIndicator />
       <WaterRippleOverlay />
     </div>
@@ -596,7 +913,9 @@ export default function App() {
   return (
     <ErrorBoundary>
       <VaultProvider>
-        <AppShell />
+        <AppUpdateProvider>
+          <AppShell />
+        </AppUpdateProvider>
       </VaultProvider>
     </ErrorBoundary>
   );

@@ -10,6 +10,7 @@ import {
   MediaType,
   UnifiedFranchiseGroup,
 } from '../types/anime';
+import {TMDB_MOVIE_OFFSET, fetchCinemaDetail} from './tmdb';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
@@ -525,6 +526,7 @@ export interface SearchMangaParams {
   search?: string;
   countryOfOrigin?: CountryCode | '';
   genre?: string;
+  tagIn?: string[];
   format?: 'MANGA' | 'NOVEL' | 'ONE_SHOT' | '';
   status?: MediaStatus | '';
   sort?: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
@@ -537,6 +539,7 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
     search,
     countryOfOrigin,
     genre,
+    tagIn,
     format,
     status,
     sort = 'TRENDING_DESC',
@@ -552,6 +555,7 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
   if (search?.trim()) variables.search = search.trim();
   if (countryOfOrigin) variables.countryOfOrigin = countryOfOrigin;
   if (genre) variables.genre = genre;
+  if (tagIn && tagIn.length > 0) variables.tagIn = tagIn;
   if (format) variables.format = format;
   if (status) variables.status = status;
 
@@ -562,6 +566,7 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
       $search: String,
       $countryOfOrigin: CountryCode,
       $genre: String,
+      $tagIn: [String],
       $format: MediaFormat,
       $status: MediaStatus,
       $sort: [MediaSort]
@@ -573,6 +578,7 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
           search: $search,
           countryOfOrigin: $countryOfOrigin,
           genre: $genre,
+          tag_in: $tagIn,
           format: $format,
           status: $status,
           sort: $sort
@@ -589,6 +595,9 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
 }
 
 export async function fetchMediaDetail(id: number, typeHint?: MediaType): Promise<AnimeMedia> {
+  if (typeHint === 'CINEMA' || id >= TMDB_MOVIE_OFFSET) {
+    return fetchCinemaDetail(id);
+  }
   const query = `
     query ($id: Int, $type: MediaType) {
       Media(id: $id, type: $type) {

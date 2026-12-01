@@ -13,7 +13,7 @@ import {
 import {useVault} from '../context/VaultContext';
 import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
 import {askRaphaelAi} from '../services/appMeta';
-import {AnimeMedia} from '../types/anime';
+import {AnimeMedia, MediaType} from '../types/anime';
 
 interface RaphaelAssistantModalProps {
   open: boolean;
@@ -25,7 +25,7 @@ interface EnrichedSuggestion {
   title: string;
   reason: string;
   matchScore: number;
-  mediaType: 'ANIME' | 'MANGA';
+  mediaType: MediaType;
   media: AnimeMedia | null;
 }
 

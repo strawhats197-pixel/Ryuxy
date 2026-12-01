@@ -171,6 +171,22 @@
         "malId": {
           "type": "number"
         },
+        "tmdbId": {
+          "type": "number"
+        },
+        "imdbId": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "imdbRating": {
+          "type": "number"
+        },
+        "seasonsCount": {
+          "type": "number"
+        },
+        "runtimeMinutes": {
+          "type": "number"
+        },
         "title": {
           "type": "string",
           "minLength": 1,
@@ -186,7 +202,7 @@
         },
         "mediaType": {
           "type": "string",
-          "enum": ["ANIME", "MANGA"]
+          "enum": ["ANIME", "MANGA", "CINEMA"]
         },
         "countryOfOrigin": {
           "type": "string",
@@ -258,6 +274,12 @@
         "anilistId": {
           "type": "number"
         },
+        "tmdbId": {
+          "type": "number"
+        },
+        "imdbRating": {
+          "type": "number"
+        },
         "title": {
           "type": "string",
           "minLength": 1,
@@ -273,7 +295,7 @@
         },
         "mediaType": {
           "type": "string",
-          "enum": ["ANIME", "MANGA"]
+          "enum": ["ANIME", "MANGA", "CINEMA"]
         },
         "countryOfOrigin": {
           "type": "string",
@@ -995,6 +1017,65 @@
         }
       },
       "required": ["actorUid", "actorName", "actorRole", "action", "createdAt"]
+    },
+    "ArenaScore": {
+      "title": "ArenaScore",
+      "description": "Daily Squad Trivia Arena score record per user for leaderboard tracking.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 150000
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["all", "ANIME", "CINEMA"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "xpEarned": {
+          "type": "number"
+        },
+        "correctCount": {
+          "type": "number"
+        },
+        "totalQuestions": {
+          "type": "number"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["friends"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "displayName", "dateKey", "category", "score", "xpEarned", "correctCount", "totalQuestions", "visibility", "updatedAt"]
     }
   },
   "firestore": {
@@ -1077,6 +1158,10 @@
     "/staff_logs/{logId}": {
       "schema": { "$ref": "#/entities/StaffLog" },
       "description": "Immutable staff moderation audit trail."
+    },
+    "/arena_scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/ArenaScore" },
+      "description": "Daily Trivia Arena squad high scores keyed by dateKey_uid."
     }
   }
 }

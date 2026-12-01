@@ -148,14 +148,19 @@ service cloud.firestore {
     // Validation blueprint: WatchlistEntry
     function isValidWatchlistEntry(data, userId) {
       return data.keys().hasAll(['uid', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'anilistId', 'malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.anilistId is number && data.anilistId > 0
         && (!('malId' in data) || data.malId == null || (data.malId is number && data.malId > 0))
+        && (!('tmdbId' in data) || data.tmdbId == null || (data.tmdbId is number && data.tmdbId > 0))
+        && (!('imdbId' in data) || data.imdbId == null || (data.imdbId is string && data.imdbId.size() <= 24))
+        && (!('imdbRating' in data) || data.imdbRating == null || (data.imdbRating is number && data.imdbRating >= 0 && data.imdbRating <= 10))
+        && (!('seasonsCount' in data) || data.seasonsCount == null || (data.seasonsCount is number && data.seasonsCount >= 0 && data.seasonsCount <= 200))
+        && (!('runtimeMinutes' in data) || data.runtimeMinutes == null || (data.runtimeMinutes is number && data.runtimeMinutes >= 0 && data.runtimeMinutes <= 2000))
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
         && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT']
-        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA'])
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA'])
         && (!('countryOfOrigin' in data) || data.countryOfOrigin in ['JP', 'KR', 'CN', 'TW'])
         && (!('totalEpisodes' in data) || data.totalEpisodes == null || (data.totalEpisodes is number && data.totalEpisodes >= 0 && data.totalEpisodes <= 5000))
         && data.status in ['watching', 'watch_later', 'completed', 'dropped']
@@ -187,14 +192,16 @@ service cloud.firestore {
     // Validation blueprint: GroupWatchlistEntry
     function isValidGroupWatchlistEntry(data) {
       return data.keys().hasAll(['uid', 'userName', 'anilistId', 'title', 'format', 'status', 'episodesWatched', 'mustWatch', 'genres', 'visibility', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'userName', 'anilistId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'userName', 'anilistId', 'tmdbId', 'imdbRating', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'visibility', 'updatedAt'])
         && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
         && data.anilistId is number && data.anilistId > 0
+        && (!('tmdbId' in data) || data.tmdbId == null || (data.tmdbId is number && data.tmdbId > 0))
+        && (!('imdbRating' in data) || data.imdbRating == null || (data.imdbRating is number && data.imdbRating >= 0 && data.imdbRating <= 10))
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
         && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT']
-        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA'])
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA'])
         && (!('countryOfOrigin' in data) || data.countryOfOrigin in ['JP', 'KR', 'CN', 'TW'])
         && data.status in ['watching', 'watch_later', 'completed', 'dropped']
         && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 5000
@@ -461,6 +468,24 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation blueprint: ArenaScore
+    function isValidArenaScore(data, scoreId) {
+      return data.keys().hasAll(['id', 'uid', 'displayName', 'dateKey', 'category', 'score', 'xpEarned', 'correctCount', 'totalQuestions', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'displayName', 'photoURL', 'dateKey', 'category', 'score', 'xpEarned', 'correctCount', 'totalQuestions', 'visibility', 'updatedAt'])
+        && data.id is string && data.id == scoreId && isValidId(data.id)
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 150000))
+        && data.dateKey is string && data.dateKey.size() == 10 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.category in ['all', 'ANIME', 'CINEMA']
+        && data.score is number && data.score >= 0 && data.score <= 10000
+        && data.xpEarned is number && data.xpEarned >= 0 && data.xpEarned <= 1000
+        && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 50
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 50
+        && data.visibility is string && data.visibility == 'friends'
+        && data.updatedAt is timestamp;
+    }
+
     // /users/{userId} - Owner-only PII document
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isSentinelOrMonarch());
@@ -488,7 +513,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().anilistId == existing().anilistId
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
       }
     }
@@ -516,7 +541,7 @@ service cloud.firestore {
         && incoming().anilistId == existing().anilistId
         && isOwner(existing().uid)
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['userName', 'tmdbId', 'imdbRating', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'rating', 'mustWatch', 'genres', 'updatedAt']);
       allow delete: if isValidId(entryId) && (isOwner(existing().uid) || isSentinelOrMonarch());
     }
 
@@ -797,6 +822,23 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    // /arena_scores/{scoreId} - Daily Trivia Arena squad high scores
+    match /arena_scores/{scoreId} {
+      allow get: if isValidId(scoreId) && isSignedIn() && (resource == null || existing().visibility == 'friends');
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(scoreId) && isVerifiedUser()
+        && isValidArenaScore(incoming(), scoreId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(scoreId) && isOwner(existing().uid)
+        && isValidArenaScore(incoming(), scoreId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().dateKey == existing().dateKey
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'category', 'score', 'xpEarned', 'correctCount', 'totalQuestions', 'updatedAt']);
+      allow delete: if isValidId(scoreId) && (isOwner(existing().uid) || isSentinelOrMonarch());
     }
   }
 }

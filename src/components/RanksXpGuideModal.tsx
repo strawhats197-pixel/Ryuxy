@@ -1,206 +1,204 @@
 import React from 'react';
-import {Award, Flame, Infinity as InfinityIcon, Sparkles, Trophy, X, Zap} from 'lucide-react';
+import {Award, Flame, Sparkles, Star, Trophy, X, Zap} from 'lucide-react';
 import {
+  computeLifetimeLevel,
+  computeSeasonalRank,
+  getNextStreakMilestone,
+  LIFETIME_LEVEL_STEPS_1_TO_15,
   LIFETIME_LEVEL_THRESHOLDS,
   SEASONAL_RANK_TIERS,
-  getCumulativeXpForLevel,
-  getStepXpForLevel,
 } from '../services/appMeta';
+import {XpStats} from '../types/anime';
+import {AstralRankBadge} from './AstralRankBadge';
 
 interface RanksXpGuideModalProps {
   open: boolean;
   onClose: () => void;
+  xpStats: XpStats;
 }
 
-const STREAK_MILESTONES = [5, 10, 15, 20, 25, 30];
-const ENDLESS_CHECKPOINTS = [16, 17, 18, 19, 20, 50];
+const XP_EARN_RULES = [
+  {label: 'Episode Watched (Anime / Cinema Series)', value: '+15 XP / ep'},
+  {label: 'Chapter Read (Manga / Manhwa / Manhua)', value: '+20 XP / ch'},
+  {label: 'Series Completion Bonus', value: '+100 XP (once)'},
+  {label: 'Movie Completion Bonus', value: '+40 XP (once)'},
+  {label: 'Community Link Submission Approved', value: '+150 XP'},
+  {label: 'Daily Squad Trivia Arena', value: '+10 to +50 XP / q'},
+  {label: '5-Day Streak Milestone Bonus', value: '50 × 2^((days/5)-1) XP'},
+];
 
-export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({open, onClose}) => {
+export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
+  open,
+  onClose,
+  xpStats,
+}) => {
   if (!open) return null;
+
+  const seasonal = computeSeasonalRank(xpStats?.seasonalXP ?? 0);
+  const lifetime = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0);
+  const nextStreak = getNextStreakMilestone(xpStats?.dailyStreak ?? 0);
 
   return (
     <div
-      className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label="Ranks, Levels and XP Guide"
+      aria-label="Astral Ranks, Streak Milestones and XP Curve"
     >
-      <div className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl p-5 space-y-5">
-        <div className="flex items-center justify-between gap-3 sticky top-0 bg-[var(--rx-surface)]/95 backdrop-blur-md pb-3 border-b border-white/10 z-10">
+      <div className="rx-glass-panel w-full max-w-2xl max-h-[90vh] rounded-3xl overflow-hidden flex flex-col">
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)]">
-              <Award className="w-5 h-5" />
-            </div>
+            <Award className="w-5 h-5 text-[var(--rx-accent-bright)]" />
             <div>
               <h2 className="font-display text-base sm:text-lg font-bold text-white">
-                Ranks, Levels &amp; XP Guide
+                Astral Ranks, Streaks &amp; Endless Leveling
               </h2>
-              <p className="text-[11px] text-slate-400">
-                Complete progression rules, streak milestones &amp; endless scaling
+              <p className="text-xs text-slate-400">
+                Complete breakdown of XP awards, seasonal rollovers &amp; level curve
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Ranks and XP guide"
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+            aria-label="Close guide"
+            className="min-h-[38px] min-w-[38px] rounded-full bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 1. How to Earn XP */}
-        <section className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-            <Zap className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <span>How You Earn XP (Lifetime &amp; Seasonal)</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            <div className="rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2.5 flex items-center justify-between">
-              <span className="text-slate-200">Episode Watched (forward)</span>
-              <span className="font-mono font-bold text-emerald-300">+15 XP</span>
-            </div>
-            <div className="rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2.5 flex items-center justify-between">
-              <span className="text-slate-200">Chapter Read (forward)</span>
-              <span className="font-mono font-bold text-emerald-300">+20 XP</span>
-            </div>
-            <div className="rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2.5 flex items-center justify-between">
-              <span className="text-slate-200">Series Completed (first time)</span>
-              <span className="font-mono font-bold text-amber-300">+100 XP</span>
-            </div>
-            <div className="rounded-xl bg-white/[0.04] border border-white/8 px-3 py-2.5 flex items-center justify-between">
-              <span className="text-slate-200">Community Link Approved</span>
-              <span className="font-mono font-bold text-sky-300">+150 XP</span>
-            </div>
-          </div>
-        </section>
-
-        {/* 2. Daily Login Streak (Strict 5th-Day Only) */}
-        <section className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-orange-200">
-            <Flame className="w-4 h-4 text-orange-400" />
-            <span>Strict Daily Login Streak (5th-Day Milestones Only)</span>
-          </div>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Your streak increments once per local calendar day when you open Ryuxy. Regular days grant{' '}
-            <strong className="text-white">0 XP</strong>. Missing even 1 calendar day resets your
-            streak back to <strong className="text-rose-300">Day 1</strong>. Milestone XP triggers
-            strictly on every <strong className="text-orange-200">5th consecutive day</strong> and
-            doubles each tier:
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {STREAK_MILESTONES.map((day) => {
-              const bonus = 50 * Math.pow(2, day / 5 - 1);
-              return (
-                <div
-                  key={day}
-                  className="rounded-xl bg-orange-500/10 border border-orange-400/25 px-3 py-2 flex items-center justify-between text-xs"
-                >
-                  <span className="font-semibold text-orange-100">Day {day}</span>
-                  <span className="font-mono font-bold text-orange-300">
-                    +{bonus.toLocaleString()} XP
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 3. Seasonal Astral Ranks */}
-        <section className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-            <Trophy className="w-4 h-4 text-amber-300" />
-            <span>Seasonal Astral Ranks (Resets Quarterly)</span>
-          </div>
-          <p className="text-xs text-slate-400">
-            Seasonal XP resets at the start of each anime quarter (saving a permanent Trophy badge on
-            your profile), while Lifetime XP never resets.
-          </p>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {SEASONAL_RANK_TIERS.map((tier) => (
-              <div
-                key={tier.name}
-                className="rounded-xl bg-white/[0.04] border border-white/10 px-3 py-2 space-y-0.5"
-              >
-                <div className="text-xs font-extrabold" style={{color: tier.color}}>
-                  {tier.name}
-                </div>
-                <div className="text-[11px] font-mono text-slate-300 tabular-nums">
-                  {tier.minXp.toLocaleString()} XP
-                </div>
+        <div className="p-5 overflow-y-auto space-y-5">
+          {/* Current Standing Summary */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-1">
+              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                <span>Seasonal Rank</span>
               </div>
-            ))}
-          </div>
-        </section>
-
-        {/* 4. Lifetime Levels 1–15 + Endless 16+ */}
-        <section className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-4 space-y-3">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-300">
-            <Sparkles className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <span>Lifetime Levels 1–15</span>
-          </div>
-
-          <div className="overflow-x-auto rounded-xl border border-white/10">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-white/[0.05] text-slate-400">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Level</th>
-                  <th className="px-3 py-2 font-semibold">XP From Prev Level</th>
-                  <th className="px-3 py-2 font-semibold">Total Cumulative XP</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/8">
-                {LIFETIME_LEVEL_THRESHOLDS.map((totalXp, idx) => {
-                  const lvl = idx + 1;
-                  const step = getStepXpForLevel(lvl);
-                  return (
-                    <tr key={lvl} className="hover:bg-white/[0.03]">
-                      <td className="px-3 py-1.5 font-bold text-white">Level {lvl}</td>
-                      <td className="px-3 py-1.5 font-mono text-slate-300 tabular-nums">
-                        {lvl === 1 ? 'Start' : `+${step.toLocaleString()} XP`}
-                      </td>
-                      <td className="px-3 py-1.5 font-mono text-[var(--rx-accent-text)] tabular-nums">
-                        {totalXp.toLocaleString()} XP
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="rounded-xl bg-white/[0.04] border border-white/10 p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-              <InfinityIcon className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-              <span>Endless Scaling After Level 15 (Level 16+)</span>
+              <div className="text-base font-extrabold" style={{color: seasonal.color}}>
+                {seasonal.rank}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400">
+                {(xpStats?.seasonalXP ?? 0).toLocaleString()} XP
+              </div>
             </div>
-            <p className="text-[11px] text-slate-300">
-              Each level after 15 increases step cost by +200 XP:{' '}
-              <code className="font-mono text-[var(--rx-accent-text)]">
-                Step XP = 1,500 + 200 × (Level − 15)
-              </code>
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-              {ENDLESS_CHECKPOINTS.map((lvl) => (
+
+            <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-1">
+              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Star className="w-3.5 h-3.5 text-amber-400" />
+                <span>Lifetime Level</span>
+              </div>
+              <div className="text-base font-extrabold text-white">Level {lifetime.level}</div>
+              <div className="text-[11px] font-mono text-slate-400">
+                {(xpStats?.lifetimeXP ?? 0).toLocaleString()} / {lifetime.nextLevelXp.toLocaleString()} XP
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-1">
+              <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                <Flame className="w-3.5 h-3.5 text-orange-400" />
+                <span>Daily Streak</span>
+              </div>
+              <div className="text-base font-extrabold text-orange-300">
+                {xpStats?.dailyStreak ?? 0} days
+              </div>
+              <div className="text-[11px] text-slate-400">
+                Day {nextStreak.nextMilestoneDay}: +{nextStreak.nextMilestoneXp.toLocaleString()} XP
+              </div>
+            </div>
+          </div>
+
+          {/* How XP is Earned */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <Zap className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+              <span>How You Earn XP</span>
+            </div>
+            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 divide-y divide-white/8">
+              {XP_EARN_RULES.map((rule) => (
                 <div
-                  key={lvl}
-                  className="rounded-lg bg-[var(--rx-bg)] border border-white/8 px-2.5 py-1.5 text-[11px]"
+                  key={rule.label}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
                 >
-                  <div className="font-bold text-white">
-                    Level {lvl}{' '}
-                    <span className="font-mono text-slate-400">
-                      (+{getStepXpForLevel(lvl).toLocaleString()})
-                    </span>
-                  </div>
-                  <div className="font-mono text-[var(--rx-accent-text)]">
-                    {getCumulativeXpForLevel(lvl).toLocaleString()} XP
-                  </div>
+                  <span className="text-slate-200">{rule.label}</span>
+                  <span className="font-mono font-bold text-[var(--rx-accent-text)] shrink-0">
+                    {rule.value}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
-        </section>
+
+          {/* 7 Seasonal Astral Ranks */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span>Quarterly Seasonal Astral Ranks</span>
+            </div>
+            <p className="text-xs text-slate-400">
+              Seasonal XP resets each anime quarter (Winter/Spring/Summer/Fall), banking your peak rank as a permanent Season Trophy while Lifetime XP never resets.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {SEASONAL_RANK_TIERS.map((tier) => {
+                const isCurrent = seasonal.rank === tier.name;
+                return (
+                  <div
+                    key={tier.name}
+                    className={`rounded-xl p-2.5 border ${
+                      isCurrent
+                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/60'
+                        : 'bg-[var(--rx-bg)]/65 border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold" style={{color: tier.color}}>
+                      <AstralRankBadge rank={tier.name} color={tier.color} size="xs" variant="icon" />
+                      <span>{tier.name}</span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                      {tier.minXp.toLocaleString()} XP
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Endless Level Curve 1-15+ */}
+          <div className="space-y-2.5">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              Endless Lifetime Level Curve (Lv 1 → Lv 15+)
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+              {LIFETIME_LEVEL_THRESHOLDS.map((totalXp, idx) => {
+                const lv = idx + 1;
+                const step = LIFETIME_LEVEL_STEPS_1_TO_15[idx];
+                const isCurrent = lifetime.level === lv;
+                return (
+                  <div
+                    key={lv}
+                    className={`rounded-xl p-2 border text-center ${
+                      isCurrent
+                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]'
+                        : 'bg-[var(--rx-bg)]/65 border-white/10'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-white">Lv {lv}</div>
+                    <div className="text-[10px] font-mono text-[var(--rx-accent-text)]">
+                      {totalXp.toLocaleString()} XP
+                    </div>
+                    {step > 0 && (
+                      <div className="text-[10px] text-slate-400">+{step} step</div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Level 16 &amp; beyond continues endlessly: each level step increases by +200 XP (Lv 16 = +1,700 XP, Lv 17 = +1,900 XP, Lv 18 = +2,100 XP...).
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

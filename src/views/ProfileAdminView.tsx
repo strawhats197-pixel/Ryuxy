@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Compass,
   Copy,
   Crown,
   Download,
@@ -16,19 +15,21 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  FileSpreadsheet,
   Flag,
   Flame,
   Globe,
   HardDriveDownload,
   Headphones,
   History,
-  Image as ImageIcon,
   KeyRound,
   Link2,
+  Loader2,
   LogOut,
   Mail,
   Megaphone,
   Moon,
+  PackageCheck,
   Palette,
   Pencil,
   Phone,
@@ -43,22 +44,25 @@ import {
   ShieldAlert,
   Smartphone,
   Sparkles,
+  Sun,
   Trash2,
   Trophy,
+  Type,
   Upload,
-  UserCheck,
   UserCircle2,
   Wifi,
   X,
   XCircle,
 } from 'lucide-react';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
-import {DirectLinkModal} from '../components/DirectLinkModal';
+import {AstralRankBadge} from '../components/AstralRankBadge';
+import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {PWAInstallButton} from '../components/PWAInstallButton';
+import {RanksXpGuideModal} from '../components/RanksXpGuideModal';
 import {RyuxyWrappedModal} from '../components/RyuxyWrappedModal';
-import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {WatchlistImporterModal} from '../components/WatchlistImporterModal';
+import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 import {
@@ -69,14 +73,15 @@ import {
 } from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
-  APP_VERSION,
   BUILD_DATE,
-  checkForSwUpdate,
   computeLifetimeLevel,
   computeSeasonalRank,
+  FONT_OPTIONS,
+  isNativeAndroidUpdaterAvailable,
   testAiApiKey,
   THEME_OPTIONS,
 } from '../services/appMeta';
+import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {
   DEFAULT_SEARCH_TEMPLATES,
   LANGUAGE_CATEGORY_LABEL,
@@ -95,39 +100,58 @@ type ProfileSection = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates'
 
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
-  onUpdateAvailabilityChange?: (hasUpdate: boolean) => void;
 }
 
 const APP_GUIDE_ITEMS = [
   {
-    id: 'raphael',
-    title: 'Raphael AI & Catch Me Up',
-    body: 'Tap the glowing Raphael button in the top bar anytime to ask questions, upload an anime screenshot for identification, or search by mood. Inside any show page, tap "✨ Catch Me Up" for a strictly spoiler-free recap capped to your exact watched episode.',
+    id: 'cinema',
+    title: 'Anime, Manga & TMDB Cinema Tracking',
+    body: 'Track Anime, Manga/Manhwa/Manhua, and live-action Cinema (Movies, TV Shows, Web Series, and K-Dramas) in one vault with season pills, runtimes, and IMDb ratings.',
   },
   {
-    id: 'widgets',
-    title: 'Offline Sync & 3 Android Widgets',
-    body: 'Track episodes or chapters even offline — mutations queue locally and flush automatically to Cloud Firestore when you reconnect. On Android, add all 3 Ryuxy home widgets (Continue Watching, Upcoming Radar, and Astral Rank) and tap Raphael deep links directly.',
-  },
-  {
-    id: 'importer',
-    title: 'Watchlist Importer (AniList, MAL, Text & Screenshot)',
-    body: 'Import your full anime/manga history in seconds using your AniList or MyAnimeList username, pasted list text, or a screenshot parsed via Gemini Vision.',
-  },
-  {
-    id: 'ranks',
-    title: 'Astral Ranks, Streaks & Ryuxy Wrapped',
-    body: 'Earn XP from every episode, chapter, and completion to climb seasonal Astral Tiers (Spark → Transcendent) and Lifetime Levels, earn quarterly rollover trophies, and export a 9:16 PNG Ryuxy Wrapped card.',
+    id: 'imdb',
+    title: 'IMDb Sync, Public List URL & CSV Export',
+    body: 'Import an IMDb CSV file or paste any public IMDb list URL directly inside Watchlist Importer without losing progress. Export your whole Ryuxy list back to IMDb-compatible CSV from Updates & Backup.',
   },
   {
     id: 'manga',
-    title: 'Manga Reader, Chapter Bridge & Canon Filters',
-    body: 'Switch seamlessly between Anime and its source Manga/Light Novel via the Adaptation button. Filter episodes with Hide Fillers + Canon Eps Remaining, browse 50-chapter chunks, and read in-app.',
+    title: 'Built-In Manga & Manhwa Reader + Source Switcher',
+    body: 'Tap Read Now to launch chapters natively in Longstrip/Webtoon, Vertical Paged, RTL, or LTR modes. Japanese manga strictly prioritizes verified manga sources and filters out incompatible manhwa-only feeds.',
+  },
+  {
+    id: 'arena',
+    title: 'Daily Squad Trivia Arena (5 Questions + 15s Boss)',
+    body: 'Head to Social → Arena every day for 5 fresh Anime & Cinema trivia questions synced across your squad, capped by a timed 15-second Boss Question (+50 XP) and a daily squad leaderboard.',
+  },
+  {
+    id: 'ranks',
+    title: 'Astral Ranks, Streaks & Endless Level Curve',
+    body: 'Earn +15 XP/episode, +20 XP/chapter, +100 XP series completion, +40 XP movie completion, and exponential 5-day streak milestones (50 × 2^((days/5)-1)). Open Ranks & XP Guide above for the full level table.',
+  },
+  {
+    id: 'raphael',
+    title: 'Raphael AI, Recommender & Catch Me Up',
+    body: 'Tap the glowing Raphael pill in the header to identify screenshots or ask for hidden gems across Anime, Manga, or Cinema. Inside any title sheet, use "Catch Me Up" for strictly spoiler-capped recaps.',
+  },
+  {
+    id: 'community_links',
+    title: 'Community Link Submissions (+150 XP)',
+    body: 'Any member can submit a missing stream or Telegram link from Social → Requests or a title sheet. Once Sentinel or Monarch approves it, the contributor automatically receives +150 XP.',
+  },
+  {
+    id: 'themes',
+    title: '3-Mode Themes, 6 Fonts & Shareable Lists',
+    body: 'Switch between Default Dark, AMOLED Pure Black, and crisp Light/White modes in Themes & Playback, choose from 6 curated fonts, and share any title or list using instant ?share= deep links.',
+  },
+  {
+    id: 'widgets',
+    title: 'Offline Sync Queue & 3 Android Widgets',
+    body: 'Episode and chapter updates queue offline and flush automatically to Cloud Firestore when back online. On Android, pin Continue Watching, Upcoming Radar, and Astral Rank widgets.',
   },
   {
     id: 'staff',
-    title: 'Community Tiers (Monarch > Sentinel > Scout)',
-    body: 'Monarch holds exclusive ownership to appoint 1 Sentinel Admin and Scout Moderators. Scouts can submit Direct/Telegram links to the pending review queue for Sentinel or Monarch approval.',
+    title: '2-Tier Governance (Monarch > Sentinel)',
+    body: 'Monarch holds sovereign workspace ownership and can appoint 1 Sentinel Admin to help moderate broken link reports, approve community submissions (+150 XP), and broadcast announcements.',
   },
 ];
 
@@ -186,7 +210,6 @@ async function compressImageToDataUrl(file: File): Promise<string> {
 
 export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   onSelectMedia,
-  onUpdateAvailabilityChange,
 }) => {
   const {
     user,
@@ -201,7 +224,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     searchTemplates,
     announcement,
     directLinks,
-    pendingDirectLinks,
+    pendingLinkSubmissions,
     staffSettings,
     adminRecords,
     staffLogs,
@@ -220,22 +243,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     importBackupJson,
     addDirectLink,
     updateDirectLink,
-    approveDirectLink,
-    rejectDirectLink,
+    approveCommunityLink,
+    rejectCommunityLink,
     deleteDirectLink,
     saveAdminSettings,
     saveAnnouncement,
     assignSentinel,
-    grantScoutUid,
     revokeStaffRole,
     toggleBanUid,
   } = useVault();
 
   const {isInstalled} = usePWAInstall();
   const [section, setSection] = useState<ProfileSection>('account');
-  const [aiTab, setAiTab] = useState<'wallpapers' | 'recommend'>('wallpapers');
   const [importerOpen, setImporterOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [ranksGuideOpen, setRanksGuideOpen] = useState(false);
   const [openGuideIds, setOpenGuideIds] = useState<Record<string, boolean>>({});
 
   // Profile editor state
@@ -245,7 +267,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [avatarDraft, setAvatarDraft] = useState(currentUserProfile.photoURL);
   const [moodDraft, setMoodDraft] = useState(currentUserProfile.mood);
   const [favCharDraft, setFavCharDraft] = useState(currentUserProfile.favoriteCharacter);
-  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(currentUserProfile.topFavorites);
+  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(
+    Array.isArray(currentUserProfile?.topFavorites) ? currentUserProfile.topFavorites : []
+  );
   const [favSearch, setFavSearch] = useState('');
   const [favMatches, setFavMatches] = useState<AnimeMedia[]>([]);
   const [usernameStatus, setUsernameStatus] = useState<{
@@ -282,12 +306,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [testingAi, setTestingAi] = useState(false);
   const [aiStatusMsg, setAiStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
 
-  // PWA Service Worker update check
-  const [checkingSw, setCheckingSw] = useState(false);
-  const [swUpdateState, setSwUpdateState] = useState<'idle' | 'available' | 'latest' | 'error'>(
-    'idle'
-  );
-  const [swStatusMessage, setSwStatusMessage] = useState('');
+  // Unified app & APK update state
+  const {
+    installedVersion,
+    isNativeAndroid,
+    checking: checkingUpdates,
+    lastCheckedAt,
+    checkError: updateCheckError,
+    release: latestRelease,
+    swUpdateAvailable,
+    swStatusMessage,
+    hasUpdate,
+    downloadPhase,
+    downloadPercent,
+    bytesDownloaded,
+    totalBytes,
+    downloadError,
+    openModal: openUpdateModal,
+    checkForUpdates,
+    startDownloadUpdate,
+    installDownloadedApk,
+    grantInstallPermissionAndInstall,
+    applySwUpdate,
+  } = useAppUpdater();
 
   // Backup / Restore
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -298,6 +339,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [linkLangFilter, setLinkLangFilter] = useState<'all' | LanguageCategory>('all');
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<DirectLink | null>(null);
+  const [approvingSubmission, setApprovingSubmission] =
+    useState<DirectLinkSubmissionPreset | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -313,8 +356,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   // Staff role & ban state
   const [sentinelUidDraft, setSentinelUidDraft] = useState(staffSettings.sentinelUid ?? '');
   const [sentinelLabelDraft, setSentinelLabelDraft] = useState('');
-  const [scoutUidDraft, setScoutUidDraft] = useState('');
-  const [scoutLabelDraft, setScoutLabelDraft] = useState('');
   const [banUidDraft, setBanUidDraft] = useState('');
   const [staffActionMsg, setStaffActionMsg] = useState<{ok: boolean; text: string} | null>(null);
 
@@ -344,7 +385,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setAvatarDraft(currentUserProfile.photoURL);
     setMoodDraft(currentUserProfile.mood);
     setFavCharDraft(currentUserProfile.favoriteCharacter);
-    setTopFavsDraft(currentUserProfile.topFavorites);
+    setTopFavsDraft(
+      Array.isArray(currentUserProfile?.topFavorites) ? currentUserProfile.topFavorites : []
+    );
   }, [currentUserProfile]);
 
   useEffect(() => {
@@ -373,15 +416,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         .getRegistrations()
         .then((regs) => {
           setSwActive(regs.length > 0);
-          if (regs.some((r) => Boolean(r.waiting))) {
-            setSwUpdateState('available');
-            setSwStatusMessage('Update available! Tap to reload');
-            onUpdateAvailabilityChange?.(true);
-          }
         })
         .catch(() => setSwActive(false));
     }
-  }, [onUpdateAvailabilityChange]);
+  }, []);
 
   useEffect(() => {
     const clean = usernameDraft.trim().toLowerCase().replace(/^@+/, '');
@@ -584,35 +622,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const handleCheckSwUpdates = async () => {
-    setCheckingSw(true);
-    setSwStatusMessage('');
-    try {
-      const result = await checkForSwUpdate();
-      setSwUpdateState(
-        result.status === 'update_available'
-          ? 'available'
-          : result.status === 'error'
-          ? 'error'
-          : 'latest'
-      );
-      setSwStatusMessage(result.message);
-      onUpdateAvailabilityChange?.(result.status === 'update_available');
-    } finally {
-      setCheckingSw(false);
-    }
-  };
-
-  const handleApplySwUpdate = async () => {
-    try {
-      const reg = await navigator.serviceWorker?.getRegistration();
-      if (reg?.waiting) {
-        reg.waiting.postMessage({type: 'SKIP_WAITING'});
-      }
-    } catch {
-      // ignore
-    }
-    window.location.reload();
+  const handleCheckAllUpdates = async () => {
+    await checkForUpdates({manual: true});
   };
 
   const handleExportJson = () => {
@@ -627,6 +638,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} tracked entries.`});
+  };
+
+  const handleExportImdbCsv = () => {
+    const csv = exportWatchlistToImdbCsv(watchlistArray);
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ryuxy-imdb-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setBackupMsg({ok: true, text: `Exported ${watchlistArray.length} titles as IMDb CSV.`});
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -761,22 +786,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const handleGrantScout = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStaffActionMsg(null);
-    try {
-      await grantScoutUid(scoutUidDraft, scoutLabelDraft || 'Scout Moderator');
-      setScoutUidDraft('');
-      setScoutLabelDraft('');
-      setStaffActionMsg({ok: true, text: 'Scout Moderator access granted.'});
-    } catch (err) {
-      setStaffActionMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Unable to grant Scout.',
-      });
-    }
-  };
-
   const handleBanUid = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!banUidDraft.trim()) return;
@@ -793,7 +802,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const openReportsCount = brokenLinkReports.filter((r) => r.status === 'Open').length;
+  const safeBrokenReports = Array.isArray(brokenLinkReports) ? brokenLinkReports : [];
+  const safePendingSubmissions = Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : [];
+  const safeAdminRecords = Array.isArray(adminRecords) ? adminRecords : [];
+  const safeBannedUids = Array.isArray(staffSettings?.bannedUids) ? staffSettings.bannedUids : [];
+  const safeStaffLogs = Array.isArray(staffLogs) ? staffLogs : [];
+  const safeTrophies = Array.isArray(xpStats?.pastSeasonTrophies)
+    ? xpStats.pastSeasonTrophies
+    : [];
+
+  const openReportsCount = safeBrokenReports.filter((r) => r.status === 'Open').length;
 
   const sectionTabs: {
     key: ProfileSection;
@@ -809,7 +827,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       key: 'updates',
       label: 'Updates & Backup',
       icon: RefreshCw,
-      badge: swUpdateState === 'available',
+      badge: hasUpdate,
     },
   ];
 
@@ -819,7 +837,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       key: 'admin',
       label: 'Staff Command Center',
       icon: Shield,
-      badge: openReportsCount > 0 || pendingDirectLinks.length > 0,
+      badge: openReportsCount > 0 || safePendingSubmissions.length > 0,
     });
   }
 
@@ -894,12 +912,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         Sentinel
                       </span>
                     )}
-                    {userRole === 'moderator' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">
-                        <Compass className="w-3 h-3" />
-                        Scout
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-xs font-mono font-bold text-[var(--rx-accent-text)]">
+                      <Sparkles className="w-3 h-3" />
+                      {seasonalInfo.rank} · {xpStats.seasonalXP} XP
+                    </span>
                   </div>
                   <p className="text-xs text-slate-400 truncate">
                     {user
@@ -927,17 +943,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     >
                       <Pencil className="w-3 h-3" />
                       <span>{editingProfile ? 'Close Editor' : 'Edit Profile'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSection('ai');
-                        setAiTab('wallpapers');
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--rx-accent-text)] hover:underline"
-                    >
-                      <ImageIcon className="w-3 h-3" />
-                      <span>Find Anime PFP</span>
                     </button>
                     {preferences.customAvatarUrl && (
                       <button
@@ -981,7 +986,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </p>
             )}
 
-            {/* Quick Launches: Importer & Wrapped */}
+            {/* Quick Launches: Importer, Wrapped & Ranks Guide */}
             <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
@@ -998,6 +1003,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               >
                 <Sparkles className="w-4 h-4" />
                 <span>Ryuxy Wrapped</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRanksGuideOpen(true)}
+                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-2"
+              >
+                <Award className="w-4 h-4 text-amber-400" />
+                <span>Ranks &amp; XP Guide</span>
               </button>
             </div>
 
@@ -1288,10 +1301,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   {xpStats.dailyStreak}d streak
                 </span>
                 <span
-                  className="px-3 py-1 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold"
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold"
                   style={{color: seasonalInfo.color}}
                 >
-                  {seasonalInfo.rank} Tier
+                  <AstralRankBadge
+                    rank={seasonalInfo.rank}
+                    color={seasonalInfo.color}
+                    size="xs"
+                    variant="icon"
+                  />
+                  <span>{seasonalInfo.rank} Tier</span>
                 </span>
               </div>
             </div>
@@ -1348,14 +1367,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {xpStats.pastSeasonTrophies.length > 0 && (
+            {safeTrophies.length > 0 && (
               <div className="space-y-1.5 pt-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
                   Past Season Trophies
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {xpStats.pastSeasonTrophies.map((t) => (
+                  {safeTrophies.map((t) => (
                     <span
                       key={t.seasonKey}
                       className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs font-semibold text-amber-200"
@@ -1590,16 +1609,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <Palette className="w-5 h-5 text-[var(--rx-accent-bright)]" />
                 <div>
                   <h2 className="font-display text-base font-semibold text-white">
-                    App Theme &amp; AMOLED Display
+                    App Theme, Mode &amp; Typography
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Switch Dark Slate vs Pure Black AMOLED, 7 anime presets, or custom hex accents
+                    Switch Default Dark, AMOLED Black, or Light mode, 7 anime presets, or custom accents
                   </p>
                 </div>
               </div>
 
-              {/* Background Mode: Dark Slate vs AMOLED Pure Black */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10">
+              {/* 3-Mode Background Switcher: Default Dark vs AMOLED Black vs Light / White */}
+              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10">
                 <button
                   type="button"
                   onClick={() => updatePreferences({bgMode: 'slate'})}
@@ -1609,19 +1628,31 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Dark Slate (#0F1115)
+                  Default Dark
                 </button>
                 <button
                   type="button"
                   onClick={() => updatePreferences({bgMode: 'amoled'})}
                   className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
                     preferences.bgMode === 'amoled'
-                      ? 'bg-black text-white border border-white/25'
+                      ? 'bg-black text-white rx-keep-white border border-white/25'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <Moon className="w-3.5 h-3.5" />
-                  <span>AMOLED Black (#000000)</span>
+                  <span>AMOLED Black</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updatePreferences({bgMode: 'light'})}
+                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    preferences.bgMode === 'light'
+                      ? 'bg-[var(--rx-accent)] text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Sun className="w-3.5 h-3.5" />
+                  <span>Light / White</span>
                 </button>
               </div>
             </div>
@@ -1652,20 +1683,49 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <div className="flex items-center -space-x-1.5 shrink-0">
                       <span
                         className="w-5 h-5 rounded-full border border-white/20"
-                        style={{backgroundColor: t.bgHex}}
+                        style={{backgroundColor: t.swatchHexes?.[0] ?? t.bgHex}}
                       />
                       <span
                         className="w-5 h-5 rounded-full border border-white/20"
-                        style={{backgroundColor: t.accentHex}}
+                        style={{backgroundColor: t.swatchHexes?.[1] ?? t.accentHex}}
                       />
                       <span
                         className="w-5 h-5 rounded-full border border-white/20"
-                        style={{backgroundColor: t.secondaryHex}}
+                        style={{backgroundColor: t.swatchHexes?.[2] ?? t.secondaryHex}}
                       />
                     </div>
                   </button>
                 );
               })}
+            </div>
+
+            {/* 6-Font Typography Picker */}
+            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <Type className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                <span>App Font Family (6 Presets)</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {FONT_OPTIONS.map((f) => {
+                  const active = (preferences.fontFamily || 'montserrat') === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => updatePreferences({fontFamily: f.id})}
+                      style={{fontFamily: f.stack}}
+                      className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold border transition-all flex items-center justify-between gap-2 ${
+                        active
+                          ? 'rx-pill-cta text-white'
+                          : 'bg-[var(--rx-surface)] border-white/10 text-slate-200 hover:border-white/25'
+                      }`}
+                    >
+                      <span className="truncate">{f.label}</span>
+                      {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Custom Hex Theme Pickers */}
@@ -1730,23 +1790,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </span>
                 </label>
               </div>
-            </div>
-
-            <div className="pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-slate-400">
-                Match your wallpaper &amp; PFP colors to your active Ryuxy theme.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSection('ai');
-                  setAiTab('wallpapers');
-                }}
-                className="min-h-[40px] px-4 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>AI Wallpaper &amp; PFP Finder</span>
-              </button>
             </div>
           </section>
 
@@ -1849,7 +1892,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 3: MANGA EXTENSIONS */}
       {section === 'extensions' && <MangaExtensionsManager />}
 
-      {/* SECTION 4: AI API KEY, WALLPAPERS & RECOMMENDER */}
+      {/* SECTION 4: AI API KEY & RECOMMENDER */}
       {section === 'ai' && (
         <div className="space-y-6">
           <section className="rx-glass-card rounded-2xl p-5 space-y-4">
@@ -1861,7 +1904,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     Gemini AI API Key
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Use your own Gemini API key for AI recommendations (falls back to server config if set)
+                    Use your own Gemini API key for fast AI recommendations (falls back to server config if set)
                   </p>
                 </div>
               </div>
@@ -1933,38 +1976,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             )}
           </section>
 
-          <div className="flex items-center gap-2 p-1 rounded-xl bg-[var(--rx-surface)] border border-white/10 w-fit">
-            <button
-              type="button"
-              onClick={() => setAiTab('wallpapers')}
-              className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                aiTab === 'wallpapers'
-                  ? 'rx-pill-cta text-white'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Wallpaper &amp; PFP Finder</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setAiTab('recommend')}
-              className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                aiTab === 'recommend'
-                  ? 'bg-[var(--rx-secondary)] text-white'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>AI Recommender</span>
-            </button>
-          </div>
-
-          {aiTab === 'wallpapers' ? (
-            <WallpaperFinderPanel />
-          ) : (
-            <AIRecommenderPanel onSelectMedia={onSelectMedia} />
-          )}
+          <AIRecommenderPanel onSelectMedia={onSelectMedia} />
         </div>
       )}
 
@@ -1980,25 +1992,27 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     Version &amp; App Updates
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Check the installed PWA Service Worker cache for a newer version
+                    Checks GitHub Releases for new Android APKs and PWA updates
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => void handleCheckSwUpdates()}
-                disabled={checkingSw}
+                onClick={() => void handleCheckAllUpdates()}
+                disabled={checkingUpdates}
                 className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-60"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${checkingSw ? 'animate-spin' : ''}`} />
-                <span>{checkingSw ? 'Checking...' : 'Check Updates'}</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdates ? 'animate-spin' : ''}`} />
+                <span>{checkingUpdates ? 'Checking...' : 'Check Updates'}</span>
               </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
-                <div className="text-xs text-slate-400">App Version</div>
-                <div className="font-mono text-base font-bold text-white mt-1">{APP_VERSION}</div>
+                <div className="text-xs text-slate-400">Installed Version</div>
+                <div className="font-mono text-base font-bold text-white mt-1">
+                  {installedVersion}
+                </div>
               </div>
               <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
                 <div className="text-xs text-slate-400">Build Date</div>
@@ -2007,9 +2021,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               </div>
               <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
-                <div className="text-xs text-slate-400">PWA Runtime</div>
+                <div className="text-xs text-slate-400">Runtime</div>
                 <div className="text-sm font-semibold text-[var(--rx-accent-text)] mt-1">
-                  {isInstalled
+                  {isNativeAndroid
+                    ? 'Android APK'
+                    : isInstalled
                     ? 'Installed Standalone'
                     : swActive
                     ? 'Offline Cache Ready'
@@ -2018,26 +2034,146 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {swStatusMessage && (
-              <div
-                className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
-                  swUpdateState === 'available'
-                    ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-white'
-                    : swUpdateState === 'error'
-                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
-                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
-                }`}
-              >
-                <span className="text-xs font-medium">{swStatusMessage}</span>
-                {swUpdateState === 'available' && (
+            {updateCheckError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex items-center justify-between gap-3">
+                <span>{updateCheckError}</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCheckAllUpdates()}
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-xs font-semibold whitespace-nowrap"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {latestRelease?.hasUpdate && (
+              <div className="rounded-2xl border border-[var(--rx-accent)]/50 bg-[var(--rx-accent-soft)] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-white">
+                      Update Available: {latestRelease.tagName}
+                    </div>
+                    <div className="text-xs text-slate-300">
+                      {latestRelease.apkAsset
+                        ? `${latestRelease.apkAsset.name} (${(
+                            latestRelease.apkAsset.sizeBytes /
+                            (1024 * 1024)
+                          ).toFixed(1)} MB)`
+                        : 'Latest GitHub Release'}
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => void handleApplySwUpdate()}
-                    className="rx-pill-cta min-h-[36px] px-3.5 rounded-lg text-white text-xs font-semibold"
+                    onClick={openUpdateModal}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white whitespace-nowrap"
                   >
-                    Tap to Reload
+                    Release Notes
                   </button>
+                </div>
+
+                {downloadPhase === 'downloading' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-slate-200 font-mono tabular-nums">
+                      <span>Downloading APK...</span>
+                      <span>
+                        {downloadPercent}% (
+                        {(bytesDownloaded / (1024 * 1024)).toFixed(1)}
+                        {totalBytes > 0
+                          ? ` / ${(totalBytes / (1024 * 1024)).toFixed(1)}`
+                          : ''}{' '}
+                        MB)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-black/30 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[var(--rx-accent-bright)] transition-[width] duration-200"
+                        style={{width: `${Math.max(4, downloadPercent)}%`}}
+                      />
+                    </div>
+                  </div>
                 )}
+
+                {downloadError && (
+                  <p className="text-xs text-rose-200">{downloadError}</p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {downloadPhase === 'downloaded' && isNativeAndroidUpdaterAvailable() ? (
+                    <button
+                      type="button"
+                      onClick={() => void installDownloadedApk()}
+                      className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <PackageCheck className="w-4 h-4" />
+                      <span>Install Update</span>
+                    </button>
+                  ) : downloadPhase === 'needs_permission' && isNativeAndroidUpdaterAvailable() ? (
+                    <button
+                      type="button"
+                      onClick={() => void grantInstallPermissionAndInstall()}
+                      className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <ShieldAlert className="w-4 h-4" />
+                      <span>Allow Unknown Apps &amp; Install</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={downloadPhase === 'downloading'}
+                      onClick={() => void startDownloadUpdate()}
+                      className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-65"
+                    >
+                      {downloadPhase === 'downloading' ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Downloading...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3.5 h-3.5" />
+                          <span>
+                            {downloadPhase === 'error'
+                              ? 'Retry Download'
+                              : latestRelease.apkAsset
+                              ? 'Download Update'
+                              : 'Open Release'}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!updateCheckError && latestRelease && !latestRelease.hasUpdate && !swUpdateAvailable && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {latestRelease.noPublishedRelease
+                    ? `You are on ${installedVersion}. No newer published release found on GitHub.`
+                    : `You are up to date (${installedVersion} · Latest GitHub release ${latestRelease.tagName}).`}
+                </span>
+                {lastCheckedAt && (
+                  <span className="text-[11px] font-mono text-emerald-300/80">
+                    Checked {new Date(lastCheckedAt).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {swUpdateAvailable && !isNativeAndroid && (
+              <div className="rounded-xl border bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-white p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-medium">
+                  {swStatusMessage || 'Web app update available! Tap to reload'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void applySwUpdate()}
+                  className="rx-pill-cta min-h-[36px] px-3.5 rounded-lg text-white text-xs font-semibold"
+                >
+                  Tap to Reload
+                </button>
               </div>
             )}
           </section>
@@ -2064,6 +2200,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               >
                 <Download className="w-4 h-4" />
                 <span>Download Backup (.json)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportImdbCsv}
+                className="min-h-[44px] px-4 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-amber-400" />
+                <span>Export IMDb (.csv)</span>
               </button>
 
               <button
@@ -2097,7 +2242,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         </div>
       )}
 
-      {/* SECTION 6: ROLE-GATED STAFF COMMAND CENTER (Monarch > Sentinel > Scout) */}
+      {/* SECTION 6: ROLE-GATED STAFF COMMAND CENTER (Monarch > Sentinel) */}
       {section === 'admin' && isStaff && (
         <div className="space-y-6">
           <section className="rx-glass-card rounded-2xl p-5 space-y-6">
@@ -2106,64 +2251,68 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <Shield className="w-5 h-5 text-[var(--rx-secondary)]" />
                 <div>
                   <h2 className="font-display text-base font-semibold text-white">
-                    Staff Command Center ({userRole === 'owner' ? 'Monarch' : userRole === 'admin' ? 'Sentinel' : 'Scout'})
+                    Staff Command Center ({userRole === 'owner' ? 'Monarch' : 'Sentinel'})
                   </h2>
                   <p className="text-xs text-slate-400">
-                    {isAdmin
-                      ? 'Approve pending Scout submissions, manage direct links, broadcast announcements, and moderate accounts.'
-                      : 'Submit direct stream or Telegram links to the pending review queue for Sentinel/Monarch approval.'}
+                    Approve pending community link submissions (+150 XP), manage direct links, broadcast announcements, and moderate accounts.
                   </p>
                 </div>
               </div>
 
               <div className="text-xs text-slate-400 font-mono tabular-nums">
-                {directLinks.length} published · {pendingDirectLinks.length} pending
+                {directLinks.length} published · {safePendingSubmissions.length} pending
               </div>
             </div>
 
-            {/* Pending Direct Links Review Queue */}
-            {pendingDirectLinks.length > 0 && (
+            {/* Pending Community Link Submissions Queue */}
+            {safePendingSubmissions.length > 0 && (
               <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
-                    Pending Link Approval Queue ({pendingDirectLinks.length})
+                    Pending Link Approval Queue ({safePendingSubmissions.length})
                   </span>
                 </div>
                 <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {pendingDirectLinks.map((link) => (
+                  {safePendingSubmissions.map((sub) => (
                     <div
-                      key={link.id}
+                      key={sub.id}
                       className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="text-xs font-bold text-white truncate">
-                          {link.animeTitle} · {link.buttonLabel}
+                          {sub.animeTitle} · by {sub.userName}
                         </div>
                         <div className="text-[11px] font-mono text-slate-400 truncate">
-                          {link.url}
+                          {sub.url}
                         </div>
                       </div>
-                      {isAdmin ? (
+                      {isAdmin && (
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => void approveDirectLink(link.id)}
+                            onClick={() => {
+                              setEditingLink(null);
+                              setApprovingSubmission({
+                                submissionId: sub.id,
+                                animeTitle: sub.animeTitle,
+                                url: sub.url,
+                                anilistId: sub.anilistId,
+                                coverImage: sub.coverImage,
+                              });
+                              setLinkModalOpen(true);
+                            }}
                             className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
                           >
-                            Approve
+                            Review &amp; Approve (+150 XP)
                           </button>
                           <button
                             type="button"
-                            onClick={() => void rejectDirectLink(link.id)}
+                            onClick={() => void rejectCommunityLink(sub.id)}
                             className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold"
                           >
                             Reject
                           </button>
                         </div>
-                      ) : (
-                        <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200 text-[11px] font-semibold shrink-0">
-                          Awaiting Sentinel / Monarch Review
-                        </span>
                       )}
                     </div>
                   ))}
@@ -2418,12 +2567,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </form>
             )}
 
-            {/* 3-Tier Staff Role Manager (Monarch Only) */}
+            {/* 2-Tier Staff Role Manager (Monarch Only) */}
             {isOwner && (
               <div className="pt-4 border-t border-white/8 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
                   <Crown className="w-4 h-4 text-amber-400" />
-                  <span>Monarch Hierarchy Controls (Max 1 Sentinel · Unlimited Scouts)</span>
+                  <span>Monarch Hierarchy Controls (Max 1 Active Sentinel Admin)</span>
                 </div>
 
                 <form
@@ -2453,33 +2602,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </button>
                 </form>
 
-                <form
-                  onSubmit={(e) => void handleGrantScout(e)}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2"
-                >
-                  <input
-                    type="text"
-                    value={scoutUidDraft}
-                    onChange={(e) => setScoutUidDraft(e.target.value)}
-                    placeholder="Scout Moderator Firebase UID"
-                    required
-                    className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-emerald-400/25 px-3 text-xs font-mono text-white"
-                  />
-                  <input
-                    type="text"
-                    value={scoutLabelDraft}
-                    onChange={(e) => setScoutLabelDraft(e.target.value)}
-                    placeholder="Scout Name / Label"
-                    className="sm:col-span-4 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                  />
-                  <button
-                    type="submit"
-                    className="sm:col-span-3 min-h-[42px] rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/45 text-xs font-semibold text-emerald-100"
-                  >
-                    Grant Scout
-                  </button>
-                </form>
-
                 {staffActionMsg && (
                   <p
                     className={`text-xs ${
@@ -2490,49 +2612,39 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </p>
                 )}
 
-                {adminRecords.length > 0 && (
+                {safeAdminRecords.length > 0 && (
                   <div className="space-y-1.5">
                     <div className="text-[11px] font-semibold text-slate-400">
-                      Active Staff Roster
+                      Active Sentinel Roster
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {adminRecords.map((rec) => {
-                        const isSentinel =
-                          staffSettings.sentinelUid === rec.uid || rec.role === 'admin';
-                        return (
-                          <div
-                            key={rec.uid}
-                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                    isSentinel
-                                      ? 'bg-cyan-500/20 text-cyan-200'
-                                      : 'bg-emerald-500/20 text-emerald-200'
-                                  }`}
-                                >
-                                  {isSentinel ? 'Sentinel' : 'Scout'}
-                                </span>
-                                <span className="text-xs font-semibold text-white truncate">
-                                  {rec.label || rec.uid}
-                                </span>
-                              </div>
-                              <div className="text-[10px] font-mono text-slate-500 truncate">
-                                {rec.uid}
-                              </div>
+                      {safeAdminRecords.map((rec) => (
+                        <div
+                          key={rec.uid}
+                          className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-200">
+                                Sentinel
+                              </span>
+                              <span className="text-xs font-semibold text-white truncate">
+                                {rec.label || rec.uid}
+                              </span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => void revokeStaffRole(rec.uid)}
-                              className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold shrink-0"
-                            >
-                              Revoke
-                            </button>
+                            <div className="text-[10px] font-mono text-slate-500 truncate">
+                              {rec.uid}
+                            </div>
                           </div>
-                        );
-                      })}
+                          <button
+                            type="button"
+                            onClick={() => void revokeStaffRole(rec.uid)}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold shrink-0"
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -2544,7 +2656,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <div className="pt-4 border-t border-white/8 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
                   <Ban className="w-4 h-4 text-rose-400" />
-                  <span>Account Ban Controls ({staffSettings.bannedUids.length} banned)</span>
+                  <span>Account Ban Controls ({safeBannedUids.length} banned)</span>
                 </div>
                 <form
                   onSubmit={(e) => void handleBanUid(e)}
@@ -2564,9 +2676,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     Ban UID
                   </button>
                 </form>
-                {staffSettings.bannedUids.length > 0 && (
+                {safeBannedUids.length > 0 && (
                   <div className="flex flex-wrap gap-2">
-                    {staffSettings.bannedUids.map((uid) => (
+                    {safeBannedUids.map((uid) => (
                       <span
                         key={uid}
                         className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
@@ -2726,13 +2838,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <span>Broken Link Reports ({openReportsCount} open)</span>
               </div>
 
-              {brokenLinkReports.length === 0 ? (
+              {safeBrokenReports.length === 0 ? (
                 <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
                   No dead or broken link reports have been submitted.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {brokenLinkReports.map((report) => {
+                  {safeBrokenReports.map((report) => {
                     const isOpen = report.status === 'Open';
                     return (
                       <div
@@ -2791,15 +2903,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="pt-4 border-t border-white/8 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
                 <History className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <span>Immutable Staff Audit Log ({staffLogs.length})</span>
+                <span>Immutable Staff Audit Log ({safeStaffLogs.length})</span>
               </div>
-              {staffLogs.length === 0 ? (
+              {safeStaffLogs.length === 0 ? (
                 <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
                   No staff moderation actions logged yet.
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                  {staffLogs.map((log) => (
+                  {safeStaffLogs.map((log) => (
                     <div
                       key={log.id}
                       className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
@@ -2838,12 +2950,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         <DirectLinkModal
           open={linkModalOpen}
           editingLink={editingLink}
+          presetSubmission={approvingSubmission}
           onClose={() => {
             setLinkModalOpen(false);
             setEditingLink(null);
+            setApprovingSubmission(null);
           }}
           onSave={async (input: DirectLinkInput, editingId?: string) => {
-            if (editingId && isAdmin) {
+            if (approvingSubmission) {
+              await approveCommunityLink(approvingSubmission.submissionId, input);
+              setApprovingSubmission(null);
+            } else if (editingId && isAdmin) {
               await updateDirectLink(editingId, input);
             } else {
               await addDirectLink(input);
@@ -2854,6 +2971,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
       <WatchlistImporterModal open={importerOpen} onClose={() => setImporterOpen(false)} />
       <RyuxyWrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+      <RanksXpGuideModal
+        open={ranksGuideOpen}
+        onClose={() => setRanksGuideOpen(false)}
+        xpStats={xpStats}
+      />
     </div>
   );
 };

@@ -1,17 +1,22 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {
   Calendar,
-  Image as ImageIcon,
+  Clapperboard,
+  EyeOff,
+  Filter,
   Layers,
+  LayoutGrid,
   RotateCcw,
   Search,
   SlidersHorizontal,
   Sparkles,
+  Tv,
   X,
 } from 'lucide-react';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
-import {AnimeCard} from '../components/AnimeCard';
+import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
+import {useVault} from '../context/VaultContext';
 import {
   ANILIST_GENRES,
   fetchSeasonalAnime,
@@ -19,12 +24,42 @@ import {
   groupUnifiedFranchises,
   searchAnime,
 } from '../services/anilist';
+import {TMDB_GENRES, searchCinema} from '../services/tmdb';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
 
 interface ExploreViewProps {
   onSelectAnime: (anime: AnimeMedia) => void;
   initialStatusFilter?: MediaStatus | '';
   initialPanel?: 'picks' | 'wallpapers' | null;
+}
+
+type ExploreMode = 'anime' | 'cinema';
+type CinemaKindFilter = 'all' | 'movie' | 'tv' | 'kdrama';
+type CardDensity = '2col' | '3col' | 'detailed';
+
+interface ExploreDisplayPrefs extends CardBadgePrefs {
+  density: CardDensity;
+  hideSaved: boolean;
+}
+
+const EXPLORE_PREFS_KEY = 'ryuxy_explore_display_prefs_v1';
+
+const DEFAULT_DISPLAY_PREFS: ExploreDisplayPrefs = {
+  density: '2col',
+  showImdb: true,
+  showSeasons: true,
+  showAudio: true,
+  hideSaved: false,
+};
+
+function loadDisplayPrefs(): ExploreDisplayPrefs {
+  try {
+    const raw = localStorage.getItem(EXPLORE_PREFS_KEY);
+    if (!raw) return DEFAULT_DISPLAY_PREFS;
+    return {...DEFAULT_DISPLAY_PREFS, ...(JSON.parse(raw) as Partial<ExploreDisplayPrefs>)};
+  } catch {
+    return DEFAULT_DISPLAY_PREFS;
+  }
 }
 
 const FORMAT_OPTIONS: {value: MediaFormat | ''; label: string}[] = [
@@ -42,7 +77,7 @@ const STATUS_OPTIONS: {value: MediaStatus | ''; label: string}[] = [
   {value: 'FINISHED', label: 'Finished'},
 ];
 
-const SORT_OPTIONS: {
+const ANIME_SORT_OPTIONS: {
   value: 'POPULARITY_DESC' | 'TRENDING_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
   label: string;
 }[] = [
@@ -52,25 +87,58 @@ const SORT_OPTIONS: {
   {value: 'START_DATE_DESC', label: 'Newest'},
 ];
 
+const CINEMA_SORT_OPTIONS: {
+  value: 'trending' | 'popular' | 'top_rated' | 'newest';
+  label: string;
+}[] = [
+  {value: 'trending', label: 'Trending'},
+  {value: 'popular', label: 'Most Popular'},
+  {value: 'top_rated', label: 'Top IMDb Rated'},
+  {value: 'newest', label: 'Newest'},
+];
+
+const CINEMA_KIND_OPTIONS: {value: CinemaKindFilter; label: string}[] = [
+  {value: 'all', label: 'All Cinema'},
+  {value: 'movie', label: 'Movies'},
+  {value: 'tv', label: 'TV & Web Series'},
+  {value: 'kdrama', label: 'K-Dramas'},
+];
+
 export const ExploreView: React.FC<ExploreViewProps> = ({
   onSelectAnime,
   initialStatusFilter = '',
   initialPanel = null,
 }) => {
+  const {watchlist} = useVault();
+  const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+
+  // Anime filters
   const [genre, setGenre] = useState('');
   const [format, setFormat] = useState<MediaFormat | ''>('');
   const [status, setStatus] = useState<MediaStatus | ''>(initialStatusFilter);
-  const [sort, setSort] = useState<
+  const [animeSort, setAnimeSort] = useState<
     'POPULARITY_DESC' | 'TRENDING_DESC' | 'SCORE_DESC' | 'START_DATE_DESC'
   >('TRENDING_DESC');
+
+  // Cinema filters
+  const [cinemaKind, setCinemaKind] = useState<CinemaKindFilter>('all');
+  const [cinemaGenreId, setCinemaGenreId] = useState<number | ''>('');
+  const [cinemaSort, setCinemaSort] = useState<'trending' | 'popular' | 'top_rated' | 'newest'>(
+    'trending'
+  );
+
+  // Shared pagination & panels
   const [page, setPage] = useState(1);
   const [showAi, setShowAi] = useState(initialPanel === 'picks');
   const [showWallpapers, setShowWallpapers] = useState(initialPanel === 'wallpapers');
   const [showSeasonal, setShowSeasonal] = useState(false);
   const [combineSeasons, setCombineSeasons] = useState(false);
   const [seasonMode, setSeasonMode] = useState<'current' | 'next'>('current');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [displayPrefs, setDisplayPrefs] = useState<ExploreDisplayPrefs>(loadDisplayPrefs);
 
   const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
 
@@ -78,6 +146,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+
+  const updateDisplayPrefs = (patch: Partial<ExploreDisplayPrefs>) => {
+    setDisplayPrefs((prev) => {
+      const next = {...prev, ...patch};
+      try {
+        localStorage.setItem(EXPLORE_PREFS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setStatus(initialStatusFilter);
@@ -105,7 +185,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     setPage(1);
-  }, [genre, format, status, sort, showSeasonal, seasonMode]);
+  }, [
+    exploreMode,
+    genre,
+    format,
+    status,
+    animeSort,
+    cinemaKind,
+    cinemaGenreId,
+    cinemaSort,
+    showSeasonal,
+    seasonMode,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -116,50 +207,101 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     }
     setError('');
 
-    const loader = showSeasonal
-      ? fetchSeasonalAnime(
-          seasonMode === 'current' ? seasonInfo.current.season : seasonInfo.next.season,
-          seasonMode === 'current' ? seasonInfo.current.year : seasonInfo.next.year,
-          page,
-          24
-        )
-      : searchAnime({
-          search: debouncedQuery,
-          genre,
-          format,
-          status,
-          sort,
-          page,
-          perPage: 24,
+    if (exploreMode === 'cinema') {
+      searchCinema({
+        query: debouncedQuery,
+        kind: cinemaKind,
+        genreId: cinemaGenreId,
+        sort: cinemaSort,
+        page,
+      })
+        .then((res) => {
+          if (!active) return;
+          if (res.error) setError(res.error);
+          if (page === 1) {
+            setResults(res.items);
+          } else {
+            setResults((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              return [...prev, ...res.items.filter((m) => !seen.has(m.id))];
+            });
+          }
+        })
+        .catch((err) => {
+          if (!active) return;
+          setError(err instanceof Error ? err.message : 'Unable to load Cinema.');
+        })
+        .finally(() => {
+          if (active) {
+            setLoading(false);
+            setLoadingMore(false);
+          }
         });
-
-    loader
-      .then((items) => {
-        if (!active) return;
-        if (page === 1) {
-          setResults(items);
-        } else {
-          setResults((prev) => {
-            const existingIds = new Set(prev.map((m) => m.id));
-            return [...prev, ...items.filter((m) => !existingIds.has(m.id))];
+    } else {
+      const loader = showSeasonal
+        ? fetchSeasonalAnime(
+            seasonMode === 'current' ? seasonInfo.current.season : seasonInfo.next.season,
+            seasonMode === 'current' ? seasonInfo.current.year : seasonInfo.next.year,
+            page,
+            24
+          )
+        : searchAnime({
+            search: debouncedQuery,
+            genre,
+            format,
+            status,
+            sort: animeSort,
+            page,
+            perPage: 24,
           });
-        }
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Search failed.');
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      });
+
+      loader
+        .then((items) => {
+          if (!active) return;
+          if (page === 1) {
+            setResults(items);
+          } else {
+            setResults((prev) => {
+              const existingIds = new Set(prev.map((m) => m.id));
+              return [...prev, ...items.filter((m) => !existingIds.has(m.id))];
+            });
+          }
+        })
+        .catch((err) => {
+          if (!active) return;
+          setError(err instanceof Error ? err.message : 'Search failed.');
+        })
+        .finally(() => {
+          if (active) {
+            setLoading(false);
+            setLoadingMore(false);
+          }
+        });
+    }
 
     return () => {
       active = false;
     };
-  }, [debouncedQuery, genre, format, status, sort, page, showSeasonal, seasonMode, seasonInfo]);
+  }, [
+    exploreMode,
+    debouncedQuery,
+    genre,
+    format,
+    status,
+    animeSort,
+    cinemaKind,
+    cinemaGenreId,
+    cinemaSort,
+    page,
+    showSeasonal,
+    seasonMode,
+    seasonInfo,
+  ]);
+
+  const activeFilterCount =
+    exploreMode === 'anime'
+      ? [genre, format, status].filter(Boolean).length
+      : [cinemaKind !== 'all' ? cinemaKind : '', cinemaGenreId].filter(Boolean).length;
 
   const clearFilters = () => {
     setQuery('');
@@ -167,155 +309,334 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setGenre('');
     setFormat('');
     setStatus('');
-    setSort('TRENDING_DESC');
+    setAnimeSort('TRENDING_DESC');
+    setCinemaKind('all');
+    setCinemaGenreId('');
+    setCinemaSort('trending');
     setShowSeasonal(false);
+    setCombineSeasons(false);
     setPage(1);
   };
 
-  return (
-    <div className="space-y-5 pt-1 pb-8">
-      {/* Search + Quick Mode Buttons */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (showSeasonal) setShowSeasonal(false);
-              }}
-              placeholder="Search anime, movies, studios..."
-              className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-white/10 pl-10 pr-10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-            />
-            {query && (
-              <button
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-slate-400 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+  const visibleResults = useMemo(() => {
+    if (!displayPrefs.hideSaved) return results;
+    return results.filter((m) => !watchlist[m.id]);
+  }, [results, displayPrefs.hideSaved, watchlist]);
 
-          <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-white/10 px-3.5 min-h-[46px] shrink-0">
-            <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as typeof sort)}
-              disabled={showSeasonal}
-              aria-label="Sort anime"
-              className="bg-transparent text-sm text-white focus:outline-none disabled:opacity-50"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)]">
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+  const gridClass =
+    displayPrefs.density === 'detailed'
+      ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+      : displayPrefs.density === '3col'
+      ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3.5'
+      : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4';
+
+  return (
+    <div className="space-y-4 pt-1 pb-8">
+      {/* Top Mode Switcher: Anime | Cinema + Customize Popover */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              setExploreMode('anime');
+              setShowWallpapers(false);
+            }}
+            className={`min-h-[38px] px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              exploreMode === 'anime'
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+            }`}
+          >
+            <Tv className="w-4 h-4" />
+            <span>Anime</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setExploreMode('cinema');
+              setShowSeasonal(false);
+              setShowWallpapers(false);
+            }}
+            className={`min-h-[38px] px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              exploreMode === 'cinema'
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+            }`}
+          >
+            <Clapperboard className="w-4 h-4" />
+            <span>Cinema</span>
+          </button>
         </div>
 
-        {/* Clean Wrapping Sub-Tab Bar with Adequate Vertical Spacing */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Customize Grid / Badges Popover Trigger */}
+        <div className="relative">
           <button
             type="button"
-            onClick={() => {
-              setShowWallpapers((v) => !v);
-              setShowAi(false);
+            onClick={() => setCustomizeOpen((v) => !v)}
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              customizeOpen || displayPrefs.hideSaved
+                ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
+                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Customize</span>
+          </button>
+
+          {customizeOpen && (
+            <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl p-3.5 space-y-3 z-40">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-[var(--rx-text)]">Display &amp; Badges</span>
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(false)}
+                  className="text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-[var(--rx-text-muted)]">Layout</div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      {id: '2col', label: '2-Col'},
+                      {id: '3col', label: '3-Col'},
+                      {id: 'detailed', label: 'Detail'},
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateDisplayPrefs({density: opt.id})}
+                      className={`min-h-[32px] rounded-lg text-[11px] font-semibold border ${
+                        displayPrefs.density === opt.id
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                {(
+                  [
+                    {key: 'showImdb', label: 'IMDb Rating Badges'},
+                    {key: 'showSeasons', label: 'Seasons Count Pill'},
+                    {key: 'showAudio', label: 'Audio (Sub / Eng / Hindi)'},
+                    {key: 'hideSaved', label: 'Hide Titles Already in My List'},
+                  ] as const
+                ).map((item) => {
+                  const checked = Boolean(displayPrefs[item.key]);
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => updateDisplayPrefs({[item.key]: !checked})}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-left"
+                    >
+                      <span className="text-[11px] font-medium text-[var(--rx-text)] flex items-center gap-1.5">
+                        {item.key === 'hideSaved' && <EyeOff className="w-3 h-3 text-[var(--rx-accent-text)]" />}
+                        {item.label}
+                      </span>
+                      <span
+                        className={`w-8 h-4 rounded-full p-0.5 transition-colors shrink-0 ${
+                          checked ? 'bg-[var(--rx-accent)]' : 'bg-slate-600'
+                        }`}
+                      >
+                        <span
+                          className={`block w-3 h-3 rounded-full bg-white transition-transform ${
+                            checked ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Unified Search + Sort + Filter Button */}
+      <div className="flex flex-col sm:flex-row gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              if (showSeasonal) setShowSeasonal(false);
             }}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              showWallpapers
-                ? 'bg-[var(--rx-secondary)] border-[var(--rx-secondary)] text-white'
-                : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-secondary)]/60 text-white'
-            }`}
-          >
-            <ImageIcon className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <span>Wallpapers &amp; PFP</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowAi((v) => !v);
-              setShowWallpapers(false);
-            }}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              showAi
-                ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
-            }`}
-          >
-            <Sparkles className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <span>AI Picks</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowSeasonal((v) => !v);
-              setShowAi(false);
-              setShowWallpapers(false);
-            }}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              showSeasonal
-                ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
-            }`}
-          >
-            <Calendar className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <span>Seasonal Chart</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCombineSeasons((v) => !v)}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-              combineSeasons
-                ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                : 'bg-[var(--rx-surface)] border-white/10 hover:border-[var(--rx-accent)]/60 text-white'
-            }`}
-          >
-            <Layers className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <span>Combine Seasons</span>
-          </button>
-
-          {(query || genre || format || status || showSeasonal || combineSeasons) && (
+            placeholder={
+              exploreMode === 'cinema'
+                ? 'Search movies, TV series, K-dramas...'
+                : 'Search anime, movies, studios...'
+            }
+            className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+          />
+          {query && (
             <button
-              onClick={() => {
-                clearFilters();
-                setCombineSeasons(false);
-              }}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] border border-white/10 hover:border-white/25 text-xs font-medium text-slate-300 flex items-center gap-1.5 whitespace-nowrap"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
+              <X className="w-4 h-4" />
             </button>
           )}
         </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3.5 min-h-[46px]">
+            <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+            {exploreMode === 'anime' ? (
+              <select
+                value={animeSort}
+                onChange={(e) => setAnimeSort(e.target.value as typeof animeSort)}
+                disabled={showSeasonal}
+                aria-label="Sort anime"
+                className="bg-transparent text-sm text-[var(--rx-text)] focus:outline-none disabled:opacity-50"
+              >
+                {ANIME_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={cinemaSort}
+                onChange={(e) => setCinemaSort(e.target.value as typeof cinemaSort)}
+                aria-label="Sort cinema"
+                className="bg-transparent text-sm text-[var(--rx-text)] focus:outline-none"
+              >
+                {CINEMA_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setFiltersOpen(true)}
+            className={`min-h-[46px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
+              activeFilterCount > 0
+                ? 'rx-pill-cta border-transparent text-white'
+                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Mode Quick Action Chips (No duplicate Wallpapers button) */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setShowAi((v) => !v);
+            setShowWallpapers(false);
+          }}
+          className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            showAi
+              ? 'rx-pill-cta border-transparent text-white'
+              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+          <span>AI Picks</span>
+        </button>
+
+        {exploreMode === 'anime' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setShowSeasonal((v) => !v);
+                setShowAi(false);
+                setShowWallpapers(false);
+              }}
+              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                showSeasonal
+                  ? 'rx-pill-cta border-transparent text-white'
+                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+              <span>Seasonal Chart</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCombineSeasons((v) => !v)}
+              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                combineSeasons
+                  ? 'rx-pill-cta border-transparent text-white'
+                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+              <span>Combine Seasons</span>
+            </button>
+          </>
+        ) : (
+          CINEMA_KIND_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setCinemaKind(opt.value)}
+              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
+                cinemaKind === opt.value
+                  ? 'rx-pill-cta border-transparent text-white'
+                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))
+        )}
+
+        {(query || activeFilterCount > 0 || showSeasonal || combineSeasons) && (
+          <button
+            onClick={clearFilters}
+            className="min-h-[38px] px-3 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/50 text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+        )}
       </div>
 
       {showWallpapers && <WallpaperFinderPanel />}
       {showAi && <AIRecommenderPanel onSelectMedia={onSelectAnime} />}
 
-      {showSeasonal && (
-        <div className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+      {exploreMode === 'anime' && showSeasonal && (
+        <div className="rx-glass-card rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Calendar className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <span className="font-display text-sm font-semibold text-white">
+            <span className="font-display text-sm font-semibold text-[var(--rx-text)]">
               Seasonal Anime Chart
             </span>
           </div>
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)]">
             <button
               type="button"
               onClick={() => setSeasonMode('current')}
               className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 seasonMode === 'current'
-                  ? 'bg-[var(--rx-accent)] text-white'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'rx-pill-cta text-white'
+                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
               }`}
             >
               This Season · {seasonInfo.current.label}
@@ -326,7 +647,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 seasonMode === 'next'
                   ? 'bg-[var(--rx-secondary)] text-white'
-                  : 'text-slate-300 hover:text-white'
+                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
               }`}
             >
               Next Season · {seasonInfo.next.label}
@@ -335,69 +656,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
       )}
 
-      {/* Format & Status Filter Controls */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {FORMAT_OPTIONS.map((opt) => (
-            <button
-              key={opt.label}
-              onClick={() => setFormat(opt.value)}
-              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                format === opt.value
-                  ? 'bg-[var(--rx-accent)] text-white'
-                  : 'bg-[var(--rx-surface)] text-slate-300 border border-white/8 hover:border-white/20'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-          <span className="text-white/15 hidden sm:inline">|</span>
-          {STATUS_OPTIONS.map((opt) => (
-            <button
-              key={opt.label}
-              onClick={() => setStatus(opt.value)}
-              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                status === opt.value
-                  ? 'bg-[var(--rx-secondary)] text-white'
-                  : 'bg-[var(--rx-surface)] text-slate-300 border border-white/8 hover:border-white/20'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Genre Chips */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-          <button
-            onClick={() => setGenre('')}
-            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
-              genre === ''
-                ? 'bg-white text-slate-950'
-                : 'bg-[var(--rx-surface)]/80 text-slate-300 border border-white/8 hover:border-white/20'
-            }`}
-          >
-            All Genres
-          </button>
-          {ANILIST_GENRES.map((g) => (
-            <button
-              key={g}
-              onClick={() => setGenre(genre === g ? '' : g)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
-                genre === g
-                  ? 'bg-white text-slate-950'
-                  : 'bg-[var(--rx-surface)]/80 text-slate-300 border border-white/8 hover:border-white/20'
-              }`}
-            >
-              {g}
-            </button>
-          ))}
-        </div>
-      </div>
-
       {/* Results Grid */}
       {loading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+        <div className={gridClass}>
           {Array.from({length: 12}).map((_, idx) => (
             <div key={idx} className="space-y-2">
               <div className="aspect-[3/4] rounded-2xl bg-white/5 animate-pulse" />
@@ -406,53 +667,234 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           ))}
         </div>
       ) : error ? (
-        <div className="rounded-2xl bg-[var(--rx-surface)] border border-white/10 p-6 text-center space-y-3">
-          <p className="text-sm text-slate-300">{error}</p>
+        <div className="rx-glass-card rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm text-[var(--rx-text-muted)]">{error}</p>
           <button
             onClick={() => setPage(1)}
-            className="min-h-[44px] px-5 rounded-xl bg-[var(--rx-accent)] text-sm font-medium text-white"
+            className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-sm font-medium text-white"
           >
             Retry Search
           </button>
         </div>
-      ) : results.length === 0 ? (
-        <div className="rounded-2xl bg-[var(--rx-surface)]/70 border border-white/8 p-10 text-center space-y-2">
-          <h3 className="font-display text-base font-semibold text-white">No matching anime found</h3>
-          <p className="text-xs text-slate-400">
-            Try clearing a genre or status filter to broaden your search.
+      ) : visibleResults.length === 0 ? (
+        <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2">
+          <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
+            No matching {exploreMode === 'cinema' ? 'cinema titles' : 'anime'} found
+          </h3>
+          <p className="text-xs text-[var(--rx-text-muted)]">
+            Try clearing filters or turning off “Hide Titles Already in My List”.
           </p>
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {combineSeasons
-              ? groupUnifiedFranchises(results).map((group) => (
-                  <div key={group.primaryMedia.id} className="relative">
-                    {group.seasonCount > 1 && (
-                      <span className="pointer-events-none absolute top-2.5 right-2.5 z-20 px-2 py-0.5 rounded-full bg-black/80 border border-[var(--rx-accent)]/60 text-[10px] font-bold text-white shadow">
-                        {group.seasonCount} Seasons
-                      </span>
-                    )}
-                    <AnimeCard anime={group.primaryMedia} onSelect={onSelectAnime} />
-                  </div>
+          <div className={gridClass}>
+            {exploreMode === 'anime' && combineSeasons
+              ? groupUnifiedFranchises(visibleResults).map((group) => (
+                  <AnimeCard
+                    key={group.primaryMedia.id}
+                    anime={group.primaryMedia}
+                    onSelect={onSelectAnime}
+                    density={displayPrefs.density}
+                    badgePrefs={displayPrefs}
+                    seasonsCount={group.seasonCount}
+                  />
                 ))
-              : results.map((anime) => (
-                  <AnimeCard key={anime.id} anime={anime} onSelect={onSelectAnime} />
+              : visibleResults.map((media) => (
+                  <AnimeCard
+                    key={media.id}
+                    anime={media}
+                    onSelect={onSelectAnime}
+                    density={displayPrefs.density}
+                    badgePrefs={displayPrefs}
+                  />
                 ))}
           </div>
 
-          {results.length >= 24 && (
+          {results.length >= 20 && (
             <div className="flex justify-center pt-2">
               <button
                 onClick={() => setPage((p) => p + 1)}
                 disabled={loadingMore}
-                className="min-h-[44px] px-6 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-white/12 text-sm font-medium text-white transition-colors disabled:opacity-50"
+                className="min-h-[44px] px-6 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-sm font-medium text-[var(--rx-text)] transition-colors disabled:opacity-50"
               >
-                {loadingMore ? 'Loading more...' : 'Load More Anime'}
+                {loadingMore ? 'Loading more...' : 'Load More'}
               </button>
             </div>
           )}
         </>
+      )}
+
+      {/* Filters Bottom Sheet / Modal */}
+      {filtersOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Explore filters"
+        >
+          <div className="w-full sm:max-w-lg max-h-[85vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
+                  {exploreMode === 'cinema' ? 'Cinema Filters' : 'Anime Filters'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(false)}
+                className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {exploreMode === 'anime' ? (
+              <>
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Format</div>
+                  <div className="flex flex-wrap gap-2">
+                    {FORMAT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setFormat(opt.value)}
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                          format === opt.value
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Status</div>
+                  <div className="flex flex-wrap gap-2">
+                    {STATUS_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setStatus(opt.value)}
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                          status === opt.value
+                            ? 'bg-[var(--rx-secondary)] border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setGenre('')}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                        genre === ''
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
+                    >
+                      All Genres
+                    </button>
+                    {ANILIST_GENRES.map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setGenre(genre === g ? '' : g)}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                          genre === g
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Category</div>
+                  <div className="flex flex-wrap gap-2">
+                    {CINEMA_KIND_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setCinemaKind(opt.value)}
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                          cinemaKind === opt.value
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCinemaGenreId('')}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                        cinemaGenreId === ''
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
+                    >
+                      All Genres
+                    </button>
+                    {TMDB_GENRES.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setCinemaGenreId(cinemaGenreId === g.id ? '' : g.id)}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                          cinemaGenreId === g.id
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {g.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--rx-border)]">
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="min-h-[42px] px-4 rounded-xl border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text-muted)]"
+              >
+                Clear All
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(false)}
+                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white"
+              >
+                Apply Filters
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

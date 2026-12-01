@@ -13,7 +13,16 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const GEMINI_MODEL = 'gemini-4-hydrogen';
+const GEMINI_MODEL = 'gemini-2.5-flash';
+
+function withAiTimeout<T>(promise: Promise<T>, ms = 15000): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) =>
+      setTimeout(() => reject(new Error('Gemini AI request timed out after 15s. Try again.')), ms)
+    ),
+  ]);
+}
 
 function loadFirebaseProjectId(): string {
   try {
@@ -208,7 +217,12 @@ async function startServer() {
     }
 
     const mood = typeof req.body?.mood === 'string' ? req.body.mood.trim().slice(0, 300) : '';
-    const mediaType = req.body?.mediaType === 'MANGA' ? 'MANGA' : 'ANIME';
+    const mediaType =
+      req.body?.mediaType === 'MANGA'
+        ? 'MANGA'
+        : req.body?.mediaType === 'CINEMA'
+        ? 'CINEMA'
+        : 'ANIME';
     const watchlistSummary = Array.isArray(req.body?.watchlistSummary)
       ? req.body.watchlistSummary.slice(0, 25)
       : [];
@@ -225,9 +239,16 @@ async function startServer() {
             .join('\n')
         : 'No tracked titles yet.';
 
+    const categoryNoun =
+      mediaType === 'MANGA'
+        ? 'manga, manhwa, and manhua'
+        : mediaType === 'CINEMA'
+        ? 'movies, TV series, web series, and K-dramas'
+        : 'anime series or movies';
+
     const prompt = [
-      `You are a knowledgeable ${mediaType === 'MANGA' ? 'manga, manhwa, and manhua' : 'anime'} curator for Ryuxy.`,
-      `Recommend 5 ${mediaType === 'MANGA' ? 'manga / manhwa / manhua titles' : 'anime series or movies'} that match the user's request and taste.`,
+      `You are a knowledgeable ${categoryNoun} curator for Ryuxy.`,
+      `Recommend 5 ${categoryNoun} titles that match the user's request and taste.`,
       `Do NOT recommend titles already in their list if avoidable.`,
       `User preference / mood: ${mood || 'Hidden gems with strong pacing and unforgettable characters'}`,
       `User's current list:\n${historyText}`,
@@ -235,32 +256,35 @@ async function startServer() {
 
     try {
       const ai = createGenAIClient(apiKey);
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              recommendations: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: {type: Type.STRING},
-                    originOrFormat: {type: Type.STRING},
-                    matchScore: {type: Type.INTEGER},
-                    reason: {type: Type.STRING},
+      const response = await withAiTimeout(
+        ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                recommendations: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: {type: Type.STRING},
+                      originOrFormat: {type: Type.STRING},
+                      matchScore: {type: Type.INTEGER},
+                      reason: {type: Type.STRING},
+                    },
+                    required: ['title', 'originOrFormat', 'matchScore', 'reason'],
                   },
-                  required: ['title', 'originOrFormat', 'matchScore', 'reason'],
                 },
               },
+              required: ['recommendations'],
             },
-            required: ['recommendations'],
           },
-        },
-      });
+        }),
+        15000
+      );
 
       const rawText = (response.text || '{}').trim();
       const parsed = JSON.parse(rawText) as {
@@ -1084,43 +1108,87 @@ async function startServer() {
     }
   });
 
-  // IMDb Rating Lookup (safe public suggestion + JSON-LD fetch, graceful fallback)
+  const imdbCache = new Map<string, {ts: number; imdb: {imdbId: string; rating: number | null; votes: number | null; url: string} | null}>();
+
+  // IMDb Rating Lookup (supports imdbId / OMDb + public suggestion + JSON-LD fetch, cached)
   app.get('/api/media/imdb', async (req, res) => {
+    const imdbIdParam = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
     const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 160) : '';
     const year = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
-    if (!title) {
-      res.status(400).json({ok: false, error: 'Title is required.'});
+
+    if (!title && !/^tt\d{5,12}$/.test(imdbIdParam)) {
+      res.status(400).json({ok: false, error: 'Title or valid imdbId is required.'});
+      return;
+    }
+
+    const cacheKey = imdbIdParam || `${title.toLowerCase()}__${year}`;
+    const hit = imdbCache.get(cacheKey);
+    if (hit && Date.now() - hit.ts < 6 * 3600 * 1000) {
+      res.json({ok: true, imdb: hit.imdb});
       return;
     }
 
     try {
-      const cleanQuery = `${title}${year ? ` ${year}` : ''}`.trim();
-      const firstChar = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '').charAt(0) || 'a';
-      const sgResp = await fetch(
-        `https://v3.sg.media-imdb.com/suggestion/${encodeURIComponent(firstChar)}/${encodeURIComponent(
-          cleanQuery
-        )}.json`,
-        {
-          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-          signal: AbortSignal.timeout(4500),
+      const omdbKey = (process.env.OMDB_API_KEY || '').trim();
+      if (omdbKey) {
+        const omdbUrl = /^tt\d{5,12}$/.test(imdbIdParam)
+          ? `https://www.omdbapi.com/?i=${encodeURIComponent(imdbIdParam)}&apikey=${encodeURIComponent(omdbKey)}`
+          : `https://www.omdbapi.com/?t=${encodeURIComponent(title)}${year ? `&y=${encodeURIComponent(year)}` : ''}&apikey=${encodeURIComponent(omdbKey)}`;
+        const oResp = await fetch(omdbUrl, {signal: AbortSignal.timeout(4500)});
+        if (oResp.ok) {
+          const oJson = (await oResp.json()) as {
+            Response?: string;
+            imdbID?: string;
+            imdbRating?: string;
+            imdbVotes?: string;
+          };
+          if (oJson.Response === 'True' && oJson.imdbID) {
+            const ratingNum = Number(oJson.imdbRating);
+            const votesNum = Number(String(oJson.imdbVotes || '').replace(/,/g, ''));
+            const result = {
+              imdbId: oJson.imdbID,
+              rating: Number.isFinite(ratingNum) && ratingNum > 0 ? Math.round(ratingNum * 10) / 10 : null,
+              votes: Number.isFinite(votesNum) && votesNum > 0 ? votesNum : null,
+              url: `https://www.imdb.com/title/${encodeURIComponent(oJson.imdbID)}/`,
+            };
+            imdbCache.set(cacheKey, {ts: Date.now(), imdb: result});
+            res.json({ok: true, imdb: result});
+            return;
+          }
         }
-      );
-      if (!sgResp.ok) {
-        res.json({ok: true, imdb: null});
-        return;
       }
-      const sgJson = (await sgResp.json()) as {
-        d?: {id?: string; l?: string; qid?: string; y?: number}[];
-      };
-      const candidates = (sgJson.d ?? []).filter((d) => d.id && /^tt\d+$/.test(d.id));
-      const match =
-        candidates.find((c) => year && String(c.y || '') === year) || candidates[0];
-      if (!match?.id) {
+
+      let resolvedId = /^tt\d{5,12}$/.test(imdbIdParam) ? imdbIdParam : '';
+      if (!resolvedId) {
+        const cleanQuery = `${title}${year ? ` ${year}` : ''}`.trim();
+        const firstChar = cleanQuery.toLowerCase().replace(/[^a-z0-9]/g, '').charAt(0) || 'a';
+        const sgResp = await fetch(
+          `https://v3.sg.media-imdb.com/suggestion/${encodeURIComponent(firstChar)}/${encodeURIComponent(
+            cleanQuery
+          )}.json`,
+          {
+            headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+            signal: AbortSignal.timeout(4500),
+          }
+        );
+        if (sgResp.ok) {
+          const sgJson = (await sgResp.json()) as {
+            d?: {id?: string; l?: string; qid?: string; y?: number}[];
+          };
+          const candidates = (sgJson.d ?? []).filter((d) => d.id && /^tt\d+$/.test(d.id));
+          const match =
+            candidates.find((c) => year && String(c.y || '') === year) || candidates[0];
+          resolvedId = match?.id || '';
+        }
+      }
+
+      if (!resolvedId) {
+        imdbCache.set(cacheKey, {ts: Date.now(), imdb: null});
         res.json({ok: true, imdb: null});
         return;
       }
 
-      const titleUrl = `https://www.imdb.com/title/${encodeURIComponent(match.id)}/`;
+      const titleUrl = `https://www.imdb.com/title/${encodeURIComponent(resolvedId)}/`;
       const pageResp = await fetch(titleUrl, {
         headers: {
           'User-Agent':
@@ -1131,16 +1199,12 @@ async function startServer() {
         signal: AbortSignal.timeout(5000),
       });
       if (!pageResp.ok) {
-        res.json({
-          ok: true,
-          imdb: {imdbId: match.id, rating: null, votes: null, url: titleUrl},
-        });
+        const fallback = {imdbId: resolvedId, rating: null, votes: null, url: titleUrl};
+        res.json({ok: true, imdb: fallback});
         return;
       }
       const html = await pageResp.text();
-      const ldMatch = html.match(
-        /<script type="application\/ld\+json">([\s\S]*?)<\/script>/i
-      );
+      const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/i);
       if (ldMatch?.[1]) {
         try {
           const ld = JSON.parse(ldMatch[1]) as {
@@ -1149,27 +1213,885 @@ async function startServer() {
           const rating = Number(ld.aggregateRating?.ratingValue);
           const votes = Number(ld.aggregateRating?.ratingCount);
           if (Number.isFinite(rating) && rating > 0) {
-            res.json({
-              ok: true,
-              imdb: {
-                imdbId: match.id,
-                rating: Math.round(rating * 10) / 10,
-                votes: Number.isFinite(votes) ? votes : null,
-                url: titleUrl,
-              },
-            });
+            const result = {
+              imdbId: resolvedId,
+              rating: Math.round(rating * 10) / 10,
+              votes: Number.isFinite(votes) ? votes : null,
+              url: titleUrl,
+            };
+            imdbCache.set(cacheKey, {ts: Date.now(), imdb: result});
+            res.json({ok: true, imdb: result});
             return;
           }
         } catch {
           // ignore JSON-LD parse failure
         }
       }
-      res.json({
-        ok: true,
-        imdb: {imdbId: match.id, rating: null, votes: null, url: titleUrl},
-      });
+      const fallback = {imdbId: resolvedId, rating: null, votes: null, url: titleUrl};
+      imdbCache.set(cacheKey, {ts: Date.now(), imdb: fallback});
+      res.json({ok: true, imdb: fallback});
     } catch {
       res.json({ok: true, imdb: null});
+    }
+  });
+
+  // TMDB Cinema Proxy Routes + Keyless Public Cinema Fallback (TVmaze + IMDb + iTunes)
+  const TMDB_GENRE_NAMES_BY_ID: Record<string, string> = {
+    '28': 'Action',
+    '12': 'Adventure',
+    '16': 'Animation',
+    '35': 'Comedy',
+    '80': 'Crime',
+    '18': 'Drama',
+    '14': 'Fantasy',
+    '27': 'Horror',
+    '9648': 'Mystery',
+    '10749': 'Romance',
+    '878': 'Sci-Fi',
+    '53': 'Thriller',
+  };
+
+  const KEYLESS_POPULAR_MOVIES: {
+    imdbId: string;
+    title: string;
+    year: number;
+    rating: number;
+    genres: string[];
+    runtime: number;
+    overview: string;
+  }[] = [
+    {imdbId: 'tt15398776', title: 'Oppenheimer', year: 2023, rating: 8.3, genres: ['Drama', 'History'], runtime: 180, overview: 'The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb.'},
+    {imdbId: 'tt15239678', title: 'Dune: Part Two', year: 2024, rating: 8.5, genres: ['Sci-Fi', 'Adventure', 'Action'], runtime: 166, overview: 'Paul Atreides unites with Chani and the Fremen while on a warpath of revenge against the conspirators who destroyed his family.'},
+    {imdbId: 'tt9362722', title: 'Spider-Man: Across the Spider-Verse', year: 2023, rating: 8.5, genres: ['Animation', 'Action', 'Adventure'], runtime: 140, overview: 'Miles Morales catapults across the Multiverse, where he encounters a team of Spider-People charged with protecting its very existence.'},
+    {imdbId: 'tt6751668', title: 'Parasite', year: 2019, rating: 8.5, genres: ['Thriller', 'Drama', 'Comedy'], runtime: 132, overview: 'Greed and class discrimination threaten the newly formed symbiotic relationship between the wealthy Park family and the destitute Kim clan.'},
+    {imdbId: 'tt0816692', title: 'Interstellar', year: 2014, rating: 8.7, genres: ['Sci-Fi', 'Drama', 'Adventure'], runtime: 169, overview: 'A team of explorers travel through a wormhole in space in an attempt to ensure humanity survival.'},
+    {imdbId: 'tt1375666', title: 'Inception', year: 2010, rating: 8.8, genres: ['Action', 'Sci-Fi', 'Thriller'], runtime: 148, overview: 'A thief who steals corporate secrets through the use of dream-sharing technology is given the inverse task of planting an idea.'},
+    {imdbId: 'tt0468569', title: 'The Dark Knight', year: 2008, rating: 9.0, genres: ['Action', 'Crime', 'Drama'], runtime: 152, overview: 'When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological tests.'},
+    {imdbId: 'tt4154796', title: 'Avengers: Endgame', year: 2019, rating: 8.4, genres: ['Action', 'Adventure', 'Sci-Fi'], runtime: 181, overview: 'Adrift in space with no food or water, Tony Stark and the remaining Avengers assemble once more in order to reverse Thanos actions.'},
+    {imdbId: 'tt1745960', title: 'Top Gun: Maverick', year: 2022, rating: 8.2, genres: ['Action', 'Drama'], runtime: 130, overview: 'After thirty years, Maverick is still pushing the envelope as a top naval aviator, facing ghosts of his past.'},
+    {imdbId: 'tt6710474', title: 'Everything Everywhere All at Once', year: 2022, rating: 7.8, genres: ['Action', 'Adventure', 'Comedy', 'Sci-Fi'], runtime: 139, overview: 'A middle-aged Chinese immigrant is swept up into an insane adventure in which she alone can save existence by exploring other universes.'},
+    {imdbId: 'tt1877830', title: 'The Batman', year: 2022, rating: 7.8, genres: ['Action', 'Crime', 'Drama', 'Mystery'], runtime: 176, overview: 'When a sadistic serial killer begins murdering key political figures in Gotham, Batman is forced to investigate the city hidden corruption.'},
+    {imdbId: 'tt14539740', title: 'Godzilla Minus One', year: 2023, rating: 7.7, genres: ['Action', 'Adventure', 'Drama', 'Sci-Fi'], runtime: 124, overview: 'Post-war Japan is at its lowest point when a new crisis emerges in the form of a giant monster, baptized in the horrific power of the atomic bomb.'},
+    {imdbId: 'tt7286456', title: 'Joker', year: 2019, rating: 8.4, genres: ['Crime', 'Drama', 'Thriller'], runtime: 122, overview: 'During the 1980s, a failed stand-up comedian is driven insane and turns to a life of crime and chaos in Gotham City.'},
+    {imdbId: 'tt6263850', title: 'Deadpool & Wolverine', year: 2024, rating: 7.6, genres: ['Action', 'Adventure', 'Comedy', 'Sci-Fi'], runtime: 128, overview: 'Deadpool is offered a place in the Marvel Cinematic Universe by the Time Variance Authority, but instead recruits a variant of Wolverine.'},
+    {imdbId: 'tt29623480', title: 'The Wild Robot', year: 2024, rating: 8.2, genres: ['Animation', 'Adventure', 'Sci-Fi'], runtime: 102, overview: 'After a shipwreck, an intelligent robot called Roz is stranded on an uninhabited island and becomes the adoptive mother of an orphaned gosling.'},
+    {imdbId: 'tt22022452', title: 'Inside Out 2', year: 2024, rating: 7.6, genres: ['Animation', 'Adventure', 'Comedy'], runtime: 96, overview: 'Teenager Riley mind headquarters is undergoing a sudden demolition to make room for something entirely unexpected: new Emotions.'},
+    {imdbId: 'tt0111161', title: 'The Shawshank Redemption', year: 1994, rating: 9.3, genres: ['Drama'], runtime: 142, overview: 'Over the course of several years, two convicts form a friendship, seeking consolation and eventual redemption through basic compassion.'},
+    {imdbId: 'tt0133093', title: 'The Matrix', year: 1999, rating: 8.7, genres: ['Action', 'Sci-Fi'], runtime: 136, overview: 'When a beautiful stranger leads computer hacker Neo to a forbidding underworld, he discovers the shocking truth about reality.'},
+    {imdbId: 'tt11315808', title: 'Mickey 17', year: 2025, rating: 7.0, genres: ['Sci-Fi', 'Adventure', 'Comedy'], runtime: 137, overview: 'During a human expedition to colonize space, Mickey 17, a so-called expendable employee, is sent to explore an ice planet.'},
+    {imdbId: 'tt28607951', title: 'Anora', year: 2024, rating: 7.6, genres: ['Comedy', 'Drama', 'Romance'], runtime: 139, overview: 'A young sex worker from Brooklyn gets her chance at a Cinderella story when she meets and impulsively marries the son of an oligarch.'},
+    {imdbId: 'tt17526714', title: 'The Substance', year: 2024, rating: 7.3, genres: ['Horror', 'Drama', 'Sci-Fi'], runtime: 141, overview: 'A fading celebrity takes a black-market drug: a cell-replicating substance that temporarily creates a younger, better version of herself.'},
+    {imdbId: 'tt10366206', title: 'John Wick: Chapter 4', year: 2023, rating: 7.7, genres: ['Action', 'Crime', 'Thriller'], runtime: 169, overview: 'John Wick uncovers a path to defeating The High Table, facing off against a new enemy with powerful alliances across the globe.'},
+  ];
+
+  const KEYLESS_KDRAMA_SEEDS = [
+    'Squid Game',
+    'All of Us Are Dead',
+    'Crash Landing on You',
+    'Vincenzo',
+    'The Glory',
+    'Kingdom',
+    'Moving',
+    'Sweet Home',
+    'Alchemy of Souls',
+    'Queen of Tears',
+    'My Name',
+    'Business Proposal',
+    'Weak Hero Class',
+    'Extraordinary Attorney Woo',
+    'Itaewon Class',
+    'Goblin',
+  ];
+
+  const keylessPosterCache = new Map<string, string>();
+  const keylessCinemaCache = new Map<string, {ts: number; results: Record<string, unknown>[]}>();
+
+  async function lookupImdbSuggestion(query: string): Promise<{
+    id: string;
+    l?: string;
+    qid?: string;
+    y?: number;
+    s?: string;
+    i?: {imageUrl?: string};
+  }[]> {
+    const clean = query.trim();
+    if (!clean) return [];
+    const firstChar = clean.toLowerCase().replace(/[^a-z0-9]/g, '').charAt(0) || 'a';
+    try {
+      const resp = await fetch(
+        `https://v3.sg.media-imdb.com/suggestion/${encodeURIComponent(firstChar)}/${encodeURIComponent(
+          clean
+        )}.json`,
+        {
+          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (!resp.ok) return [];
+      const json = (await resp.json()) as {
+        d?: {id?: string; l?: string; qid?: string; y?: number; s?: string; i?: {imageUrl?: string}}[];
+      };
+      return (json.d ?? []).filter((d): d is typeof d & {id: string} => Boolean(d.id && /^tt\d+$/.test(d.id)));
+    } catch {
+      return [];
+    }
+  }
+
+  async function resolveImdbPosterCached(imdbId: string, titleQuery: string): Promise<string | null> {
+    if (keylessPosterCache.has(imdbId)) return keylessPosterCache.get(imdbId) || null;
+    const rows = await lookupImdbSuggestion(titleQuery);
+    const match = rows.find((r) => r.id === imdbId) || rows[0];
+    const url = match?.i?.imageUrl || '';
+    if (url) {
+      const resized = url.replace(/_V1_\..*$/, '_V1_SX500.jpg');
+      keylessPosterCache.set(imdbId, resized);
+      return resized;
+    }
+    return null;
+  }
+
+  type TvMazeRawShow = {
+    id: number;
+    name?: string;
+    summary?: string | null;
+    language?: string | null;
+    genres?: string[];
+    status?: string | null;
+    runtime?: number | null;
+    averageRuntime?: number | null;
+    premiered?: string | null;
+    weight?: number;
+    rating?: {average?: number | null};
+    network?: {country?: {code?: string | null} | null} | null;
+    webChannel?: {country?: {code?: string | null} | null} | null;
+    externals?: {imdb?: string | null} | null;
+    image?: {medium?: string | null; original?: string | null} | null;
+    _embedded?: {
+      seasons?: {
+        number?: number;
+        name?: string;
+        episodeOrder?: number | null;
+        premiereDate?: string | null;
+        image?: {medium?: string | null} | null;
+      }[];
+      episodes?: {season?: number}[];
+    };
+  };
+
+  function tvMazeToNormalized(show: TvMazeRawShow): Record<string, unknown> {
+    const cleanSummary = (show.summary || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const countryCode =
+      show.network?.country?.code ||
+      show.webChannel?.country?.code ||
+      (show.language === 'Korean' ? 'KR' : show.language === 'Japanese' ? 'JP' : '');
+    const langCode =
+      show.language === 'Korean' ? 'ko' : show.language === 'Japanese' ? 'ja' : 'en';
+
+    const seasons = show._embedded?.seasons ?? [];
+    const episodes = show._embedded?.episodes ?? [];
+    const normalizedSeasons = seasons
+      .filter((s) => (s.number ?? 0) >= 1)
+      .map((s) => {
+        const epCount =
+          typeof s.episodeOrder === 'number' && s.episodeOrder > 0
+            ? s.episodeOrder
+            : episodes.filter((e) => e.season === s.number).length;
+        return {
+          season_number: s.number ?? 1,
+          name: s.name || `Season ${s.number ?? 1}`,
+          episode_count: epCount,
+          air_date: s.premiereDate || null,
+          poster_path: s.image?.medium || null,
+        };
+      });
+
+    return {
+      id: show.id,
+      internal_source: 'tvmaze',
+      media_type: 'tv',
+      name: show.name || 'Untitled',
+      original_name: show.name || 'Untitled',
+      overview: cleanSummary,
+      poster_path: show.image?.medium || show.image?.original || null,
+      backdrop_path: show.image?.original || show.image?.medium || null,
+      vote_average: typeof show.rating?.average === 'number' ? show.rating.average : 0,
+      popularity: typeof show.weight === 'number' ? show.weight : 50,
+      first_air_date: show.premiered || '',
+      origin_country: countryCode ? [countryCode] : [],
+      original_language: langCode,
+      genres: (show.genres ?? []).map((g, i) => ({id: i + 1, name: g})),
+      episode_run_time: show.averageRuntime || show.runtime ? [show.averageRuntime || show.runtime] : [],
+      number_of_episodes: episodes.length > 0 ? episodes.length : null,
+      number_of_seasons: normalizedSeasons.length > 0 ? normalizedSeasons.length : null,
+      status:
+        show.status === 'Running'
+          ? 'Returning Series'
+          : show.status === 'To Be Determined'
+          ? 'Planned'
+          : 'Ended',
+      imdb_id: show.externals?.imdb || null,
+      seasons: normalizedSeasons,
+    };
+  }
+
+  async function buildKeylessMoviesList(
+    sort: string,
+    genreName: string,
+    page: number
+  ): Promise<Record<string, unknown>[]> {
+    const cacheKey = `movies_${sort}_${genreName}_${page}`;
+    const cached = keylessCinemaCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 1000 * 60 * 15) return cached.results;
+
+    const liveItunes: Record<string, unknown>[] = [];
+    if (page === 1) {
+      try {
+        const itResp = await fetch('https://itunes.apple.com/us/rss/topmovies/limit=25/json', {
+          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(4500),
+        });
+        if (itResp.ok) {
+          const itJson = (await itResp.json()) as {
+            feed?: {
+              entry?: {
+                'im:name'?: {label?: string};
+                'im:image'?: {label?: string}[];
+                'im:releaseDate'?: {label?: string};
+                summary?: {label?: string};
+                category?: {attributes?: {label?: string}};
+              }[];
+            };
+          };
+          const entries = (itJson.feed?.entry ?? []).slice(0, 14);
+          const resolved = await Promise.all(
+            entries.map(async (entry) => {
+              const title = entry['im:name']?.label?.trim() || '';
+              if (!title) return null;
+              const releaseStr = entry['im:releaseDate']?.label?.slice(0, 10) || '';
+              const relYear = releaseStr ? Number(releaseStr.slice(0, 4)) : 0;
+              const sug = await lookupImdbSuggestion(title);
+              const match =
+                sug.find((s) => s.qid === 'movie' && (!relYear || Math.abs((s.y || 0) - relYear) <= 2)) ||
+                sug.find((s) => s.qid === 'movie');
+              if (!match?.id) return null;
+              const rawPoster =
+                match.i?.imageUrl?.replace(/_V1_\..*$/, '_V1_SX500.jpg') ||
+                entry['im:image']?.[entry['im:image'].length - 1]?.label?.replace(/170x170/, '500x750') ||
+                null;
+              const genreLabel = entry.category?.attributes?.label || 'Movie';
+              return {
+                id: parseInt(match.id.replace(/^tt/i, ''), 10) || 1,
+                internal_source: 'imdb',
+                media_type: 'movie',
+                title: match.l || title,
+                overview: entry.summary?.label || '',
+                poster_path: rawPoster,
+                backdrop_path: rawPoster,
+                vote_average: 7.4,
+                popularity: 92,
+                release_date: releaseStr || (match.y ? `${match.y}-01-01` : ''),
+                genres: [{id: 1, name: genreLabel}],
+                imdb_id: match.id,
+              } as Record<string, unknown>;
+            })
+          );
+          for (const item of resolved) {
+            if (item) liveItunes.push(item);
+          }
+        }
+      } catch {
+        // continue with seeded popular films
+      }
+    }
+
+    let pool = [...KEYLESS_POPULAR_MOVIES];
+    if (genreName) {
+      const target = genreName.toLowerCase();
+      pool = pool.filter((m) => m.genres.some((g) => g.toLowerCase().includes(target)));
+    }
+    if (sort === 'top_rated') {
+      pool.sort((a, b) => b.rating - a.rating);
+    } else if (sort === 'newest') {
+      pool.sort((a, b) => b.year - a.year);
+    }
+
+    const seededNormalized = await Promise.all(
+      pool.map(async (m) => {
+        const poster = await resolveImdbPosterCached(m.imdbId, `${m.title} ${m.year}`);
+        return {
+          id: parseInt(m.imdbId.replace(/^tt/i, ''), 10) || 1,
+          internal_source: 'imdb',
+          media_type: 'movie',
+          title: m.title,
+          overview: m.overview,
+          poster_path: poster,
+          backdrop_path: poster,
+          vote_average: m.rating,
+          popularity: 95,
+          release_date: `${m.year}-01-01`,
+          runtime: m.runtime,
+          genres: m.genres.map((g, idx) => ({id: idx + 1, name: g})),
+          imdb_id: m.imdbId,
+        } as Record<string, unknown>;
+      })
+    );
+
+    const seenImdb = new Set<string>();
+    const combined: Record<string, unknown>[] = [];
+    const preferLive = sort === 'trending' || sort === 'newest';
+    for (const item of preferLive ? [...liveItunes, ...seededNormalized] : [...seededNormalized, ...liveItunes]) {
+      const id = String(item.imdb_id || '');
+      if (!id || seenImdb.has(id)) continue;
+      if (genreName) {
+        const gList = (item.genres as {name?: string}[] | undefined) ?? [];
+        const hasGenre = gList.some((g) => (g.name || '').toLowerCase().includes(genreName.toLowerCase()));
+        if (!hasGenre) continue;
+      }
+      seenImdb.add(id);
+      combined.push(item);
+    }
+
+    const start = (page - 1) * 20;
+    const sliced = combined.slice(start, start + 24);
+    keylessCinemaCache.set(cacheKey, {ts: Date.now(), results: sliced});
+    return sliced;
+  }
+
+  async function buildKeylessTvList(
+    kind: 'tv' | 'kdrama',
+    sort: string,
+    genreName: string,
+    page: number
+  ): Promise<Record<string, unknown>[]> {
+    const cacheKey = `tv_${kind}_${sort}_${genreName}_${page}`;
+    const cached = keylessCinemaCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 1000 * 60 * 15) return cached.results;
+
+    let shows: TvMazeRawShow[] = [];
+    if (kind === 'kdrama') {
+      const settled = await Promise.allSettled(
+        KEYLESS_KDRAMA_SEEDS.slice(0, 14).map(async (q) => {
+          const r = await fetch(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(q)}`, {
+            headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+            signal: AbortSignal.timeout(4500),
+          });
+          if (!r.ok) return null;
+          return (await r.json()) as TvMazeRawShow;
+        })
+      );
+      shows = settled
+        .map((s) => (s.status === 'fulfilled' ? s.value : null))
+        .filter((s): s is TvMazeRawShow => Boolean(s && s.id));
+    } else {
+      const pageIdx = Math.max(0, page - 1);
+      const r = await fetch(`https://api.tvmaze.com/shows?page=${pageIdx}`, {
+        headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+        signal: AbortSignal.timeout(6000),
+      });
+      if (r.ok) {
+        const raw = (await r.json()) as TvMazeRawShow[];
+        shows = Array.isArray(raw) ? raw : [];
+      }
+    }
+
+    let filtered = shows.filter((s) => Boolean(s.image?.medium || s.image?.original));
+    if (genreName) {
+      const gTarget = genreName.toLowerCase();
+      filtered = filtered.filter((s) =>
+        (s.genres ?? []).some((g) => g.toLowerCase().includes(gTarget))
+      );
+    }
+
+    if (sort === 'top_rated') {
+      filtered.sort((a, b) => (b.rating?.average ?? 0) - (a.rating?.average ?? 0));
+    } else if (sort === 'newest') {
+      filtered.sort((a, b) => (b.premiered || '').localeCompare(a.premiered || ''));
+    } else {
+      filtered.sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0));
+    }
+
+    const out = filtered.slice(0, 24).map(tvMazeToNormalized);
+    keylessCinemaCache.set(cacheKey, {ts: Date.now(), results: out});
+    return out;
+  }
+
+  async function fetchTmdbJson(tmdbPath: string): Promise<{ok: true; data: unknown} | {ok: false; missingKey?: boolean; status: number; error: string}> {
+    const apiKey = (process.env.TMDB_API_KEY || '').trim();
+    if (!apiKey) {
+      return {
+        ok: false,
+        missingKey: true,
+        status: 503,
+        error: 'TMDB_API_KEY is not configured on the server.',
+      };
+    }
+    const sep = tmdbPath.includes('?') ? '&' : '?';
+    const url = `https://api.themoviedb.org/3${tmdbPath}${sep}api_key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url, {
+      headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!resp.ok) {
+      return {ok: false, status: resp.status, error: `TMDB returned ${resp.status}`};
+    }
+    return {ok: true, data: await resp.json()};
+  }
+
+  app.get('/api/tmdb/trending', async (req, res) => {
+    const kind = req.query.kind === 'movie' || req.query.kind === 'tv' ? req.query.kind : 'all';
+    const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    try {
+      const r = await fetchTmdbJson(`/trending/${kind}/week?page=${page}`);
+      if (r.ok) {
+        const data = r.data as {results?: Record<string, unknown>[]};
+        const results = (data.results ?? []).filter((item) => item.media_type !== 'person');
+        res.json({ok: true, results});
+        return;
+      }
+      if (!r.missingKey) {
+        res.status(r.status).json(r);
+        return;
+      }
+
+      // Keyless fallback
+      if (kind === 'movie') {
+        const movies = await buildKeylessMoviesList('trending', '', page);
+        res.json({ok: true, results: movies});
+        return;
+      }
+      if (kind === 'tv') {
+        const tv = await buildKeylessTvList('tv', 'trending', '', page);
+        res.json({ok: true, results: tv});
+        return;
+      }
+      const [movies, tv] = await Promise.all([
+        buildKeylessMoviesList('trending', '', page),
+        buildKeylessTvList('tv', 'trending', '', page),
+      ]);
+      const mixed: Record<string, unknown>[] = [];
+      const maxLen = Math.max(movies.length, tv.length);
+      for (let i = 0; i < maxLen && mixed.length < 24; i += 1) {
+        if (movies[i]) mixed.push(movies[i]);
+        if (tv[i] && mixed.length < 24) mixed.push(tv[i]);
+      }
+      res.json({ok: true, results: mixed});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema trending error'});
+    }
+  });
+
+  app.get('/api/tmdb/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+    const kind = req.query.kind === 'movie' || req.query.kind === 'tv' ? req.query.kind : 'multi';
+    const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    if (!q) {
+      res.json({ok: true, results: []});
+      return;
+    }
+    try {
+      const r = await fetchTmdbJson(
+        `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&page=${page}`
+      );
+      if (r.ok) {
+        const data = r.data as {results?: Record<string, unknown>[]};
+        const results = (data.results ?? []).filter((item) => item.media_type !== 'person');
+        res.json({ok: true, results});
+        return;
+      }
+      if (!r.missingKey) {
+        res.status(r.status).json(r);
+        return;
+      }
+
+      // Keyless search via TVmaze + IMDb suggestion API
+      if (page > 1) {
+        res.json({ok: true, results: []});
+        return;
+      }
+      const [imdbRows, tvRows] = await Promise.all([
+        kind === 'tv' ? Promise.resolve([]) : lookupImdbSuggestion(q),
+        kind === 'movie'
+          ? Promise.resolve([])
+          : fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`, {
+              headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+              signal: AbortSignal.timeout(5000),
+            })
+              .then((resp) => (resp.ok ? (resp.json() as Promise<{show: TvMazeRawShow}[]>) : []))
+              .catch(() => []),
+      ]);
+
+      const normalizedImdb = imdbRows
+        .filter((row) => {
+          const qid = (row.qid || '').toLowerCase();
+          if (kind === 'movie') return qid === 'movie' || qid === 'tvmovie';
+          if (kind === 'tv') return qid === 'tvseries' || qid === 'tvminiseries';
+          return qid === 'movie' || qid === 'tvmovie' || qid === 'tvseries' || qid === 'tvminiseries';
+        })
+        .map((row) => {
+          const isTv = row.qid === 'tvseries' || row.qid === 'tvminiseries';
+          const poster = row.i?.imageUrl ? row.i.imageUrl.replace(/_V1_\..*$/, '_V1_SX500.jpg') : null;
+          return {
+            id: parseInt(row.id.replace(/^tt/i, ''), 10) || 1,
+            internal_source: 'imdb',
+            media_type: isTv ? 'tv' : 'movie',
+            title: isTv ? undefined : row.l || 'Untitled',
+            name: isTv ? row.l || 'Untitled' : undefined,
+            overview: row.s || '',
+            poster_path: poster,
+            backdrop_path: poster,
+            release_date: !isTv && row.y ? `${row.y}-01-01` : '',
+            first_air_date: isTv && row.y ? `${row.y}-01-01` : '',
+            imdb_id: row.id,
+          } as Record<string, unknown>;
+        });
+
+      const normalizedTv = tvRows.map((entry) => tvMazeToNormalized(entry.show));
+      const tvImdbIds = new Set(normalizedTv.map((t) => String(t.imdb_id || '')).filter(Boolean));
+      const merged = [
+        ...normalizedTv,
+        ...normalizedImdb.filter((m) => !tvImdbIds.has(String(m.imdb_id || ''))),
+      ];
+      res.json({ok: true, results: merged.slice(0, 24)});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema search failed'});
+    }
+  });
+
+  app.get('/api/tmdb/discover', async (req, res) => {
+    const kind = typeof req.query.kind === 'string' ? req.query.kind : 'all';
+    const genreId = typeof req.query.genreId === 'string' && /^\d+$/.test(req.query.genreId) ? req.query.genreId : '';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'popular';
+    const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    const sortParam =
+      sort === 'top_rated'
+        ? 'vote_average.desc&vote_count.gte=200'
+        : sort === 'newest'
+        ? kind === 'movie'
+          ? 'primary_release_date.desc&vote_count.gte=20'
+          : 'first_air_date.desc&vote_count.gte=15'
+        : 'popularity.desc';
+
+    try {
+      const targetKind = kind === 'movie' ? 'movie' : 'tv';
+      const extraCountry = kind === 'kdrama' ? '&with_original_language=ko' : '';
+      const extraGenre = genreId ? `&with_genres=${genreId}` : '';
+
+      if (kind === 'all') {
+        const [movies, tv] = await Promise.all([
+          fetchTmdbJson(`/discover/movie?sort_by=${sortParam}${extraGenre}&include_adult=false&page=${page}`),
+          fetchTmdbJson(`/discover/tv?sort_by=${sortParam.replace('primary_release_date', 'first_air_date')}${extraGenre}&include_adult=false&page=${page}`),
+        ]);
+        if (movies.ok || tv.ok) {
+          const mList = movies.ok
+            ? ((movies.data as {results?: Record<string, unknown>[]}).results ?? []).map((x) => ({
+                ...x,
+                media_type: 'movie',
+              }))
+            : [];
+          const tList = tv.ok
+            ? ((tv.data as {results?: Record<string, unknown>[]}).results ?? []).map((x) => ({
+                ...x,
+                media_type: 'tv',
+              }))
+            : [];
+          const merged = [...mList, ...tList].sort(
+            (a, b) =>
+              Number((b as Record<string, unknown>).popularity || 0) -
+              Number((a as Record<string, unknown>).popularity || 0)
+          );
+          res.json({ok: true, results: merged.slice(0, 24)});
+          return;
+        }
+        if (!movies.missingKey) {
+          res.status(movies.status).json(movies);
+          return;
+        }
+      } else {
+        const r = await fetchTmdbJson(
+          `/discover/${targetKind}?sort_by=${sortParam}${extraCountry}${extraGenre}&include_adult=false&page=${page}`
+        );
+        if (r.ok) {
+          const data = r.data as {results?: Record<string, unknown>[]};
+          res.json({
+            ok: true,
+            results: (data.results ?? []).map((x) => ({...x, media_type: targetKind})),
+          });
+          return;
+        }
+        if (!r.missingKey) {
+          res.status(r.status).json(r);
+          return;
+        }
+      }
+
+      // Keyless discover fallback
+      const genreName = genreId ? TMDB_GENRE_NAMES_BY_ID[genreId] || '' : '';
+      if (kind === 'movie') {
+        const movies = await buildKeylessMoviesList(sort, genreName, page);
+        res.json({ok: true, results: movies});
+        return;
+      }
+      if (kind === 'tv' || kind === 'kdrama') {
+        const tv = await buildKeylessTvList(kind, sort, genreName, page);
+        res.json({ok: true, results: tv});
+        return;
+      }
+      const [movies, tv] = await Promise.all([
+        buildKeylessMoviesList(sort, genreName, page),
+        buildKeylessTvList('tv', sort, genreName, page),
+      ]);
+      const mixed: Record<string, unknown>[] = [];
+      const maxLen = Math.max(movies.length, tv.length);
+      for (let i = 0; i < maxLen && mixed.length < 24; i += 1) {
+        if (movies[i]) mixed.push(movies[i]);
+        if (tv[i] && mixed.length < 24) mixed.push(tv[i]);
+      }
+      res.json({ok: true, results: mixed});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema discover error'});
+    }
+  });
+
+  app.get('/api/tmdb/detail/:mediaKind/:tmdbId', async (req, res) => {
+    const mediaKind = req.params.mediaKind === 'tv' ? 'tv' : 'movie';
+    const rawId = Number(req.params.tmdbId);
+    const source = typeof req.query.source === 'string' ? req.query.source : 'tmdb';
+    const imdbParam = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
+
+    if (!Number.isFinite(rawId) || rawId <= 0) {
+      res.status(400).json({ok: false, error: 'Invalid Cinema ID'});
+      return;
+    }
+
+    try {
+      if (source === 'tvmaze') {
+        const r = await fetch(
+          `https://api.tvmaze.com/shows/${Math.round(rawId)}?embed[]=seasons&embed[]=episodes`,
+          {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
+        );
+        if (!r.ok) {
+          res.status(r.status).json({ok: false, error: 'Unable to load TVMaze details.'});
+          return;
+        }
+        const show = (await r.json()) as TvMazeRawShow;
+        res.json({ok: true, detail: tvMazeToNormalized(show)});
+        return;
+      }
+
+      if (source === 'imdb') {
+        const ttId = /^tt\d{5,12}$/i.test(imdbParam)
+          ? imdbParam
+          : `tt${String(Math.round(rawId)).padStart(7, '0')}`;
+
+        // Try TVmaze lookup first if it's a series so we get full seasons & episodes
+        if (mediaKind === 'tv') {
+          try {
+            const tvLookup = await fetch(
+              `https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(ttId)}`,
+              {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4500)}
+            );
+            if (tvLookup.ok) {
+              const showBase = (await tvLookup.json()) as TvMazeRawShow;
+              if (showBase?.id) {
+                const fullResp = await fetch(
+                  `https://api.tvmaze.com/shows/${showBase.id}?embed[]=seasons&embed[]=episodes`,
+                  {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(5500)}
+                );
+                if (fullResp.ok) {
+                  const fullShow = (await fullResp.json()) as TvMazeRawShow;
+                  res.json({ok: true, detail: tvMazeToNormalized(fullShow)});
+                  return;
+                }
+              }
+            }
+          } catch {
+            // continue to IMDb page parse
+          }
+        }
+
+        const seeded = KEYLESS_POPULAR_MOVIES.find((m) => m.imdbId === ttId);
+        let title = seeded?.title || 'Untitled';
+        let overview = seeded?.overview || '';
+        let poster: string | null = await resolveImdbPosterCached(ttId, title);
+        let rating: number | null = seeded?.rating ?? null;
+        let genres: string[] = seeded?.genres ?? [];
+        let releaseDate = seeded ? `${seeded.year}-01-01` : '';
+        let runtime: number | null = seeded?.runtime ?? null;
+
+        try {
+          const pageResp = await fetch(`https://www.imdb.com/title/${encodeURIComponent(ttId)}/`, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              Accept: 'text/html,application/xhtml+xml',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            signal: AbortSignal.timeout(5500),
+          });
+          if (pageResp.ok) {
+            const html = await pageResp.text();
+            const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/i);
+            if (ldMatch?.[1]) {
+              const ld = JSON.parse(ldMatch[1]) as {
+                name?: string;
+                description?: string;
+                image?: string;
+                genre?: string[] | string;
+                datePublished?: string;
+                duration?: string;
+                aggregateRating?: {ratingValue?: number | string};
+              };
+              if (ld.name) title = decodeHtmlEntities(ld.name);
+              if (ld.description) overview = decodeHtmlEntities(ld.description);
+              if (ld.image) poster = ld.image.replace(/_V1_\..*$/, '_V1_SX500.jpg');
+              if (Array.isArray(ld.genre)) genres = ld.genre;
+              else if (typeof ld.genre === 'string') genres = [ld.genre];
+              if (ld.datePublished) releaseDate = ld.datePublished;
+              if (ld.duration) {
+                const hm = ld.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?/i);
+                if (hm) {
+                  runtime = (Number(hm[1] || 0) * 60) + Number(hm[2] || 0) || runtime;
+                }
+              }
+              const rNum = Number(ld.aggregateRating?.ratingValue);
+              if (Number.isFinite(rNum) && rNum > 0) rating = Math.round(rNum * 10) / 10;
+            }
+          }
+        } catch {
+          // keep seeded/suggestion data
+        }
+
+        res.json({
+          ok: true,
+          detail: {
+            id: Math.round(rawId),
+            internal_source: 'imdb',
+            media_type: mediaKind,
+            title: mediaKind === 'movie' ? title : undefined,
+            name: mediaKind === 'tv' ? title : undefined,
+            overview,
+            poster_path: poster,
+            backdrop_path: poster,
+            vote_average: rating ?? 0,
+            release_date: mediaKind === 'movie' ? releaseDate : '',
+            first_air_date: mediaKind === 'tv' ? releaseDate : '',
+            runtime,
+            genres: genres.map((g, i) => ({id: i + 1, name: g})),
+            imdb_id: ttId,
+          },
+        });
+        return;
+      }
+
+      const r = await fetchTmdbJson(
+        `/${mediaKind}/${Math.round(rawId)}?append_to_response=external_ids,videos`
+      );
+      if (!r.ok) {
+        res.status(r.missingKey ? 503 : r.status).json(r);
+        return;
+      }
+      res.json({ok: true, detail: {...(r.data as Record<string, unknown>), media_type: mediaKind}});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema detail error'});
+    }
+  });
+
+  // Public IMDb List / Watchlist Importer
+  app.post('/api/import/imdb-list', async (req, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const parsed = isPublicHttpUrl(rawUrl);
+    if (!parsed || !/(^|\.)imdb\.com$/i.test(parsed.hostname)) {
+      res.status(400).json({ok: false, error: 'Enter a valid public imdb.com list or watchlist URL.'});
+      return;
+    }
+    try {
+      const resp = await fetch(parsed.toString(), {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!resp.ok) {
+        res.status(400).json({
+          ok: false,
+          error: 'Could not read that IMDb URL (ensure the list is Public, or upload the IMDb CSV export).',
+        });
+        return;
+      }
+      const html = await resp.text();
+      const items: {
+        imdbId?: string;
+        title: string;
+        year?: number | null;
+        imdbRating?: number | null;
+        status: 'watch_later';
+        mediaKind: 'movie' | 'tv';
+      }[] = [];
+      const seen = new Set<string>();
+
+      const nextMatch = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/i);
+      if (nextMatch?.[1]) {
+        try {
+          const walk = (node: unknown) => {
+            if (!node || typeof node !== 'object' || items.length >= 150) return;
+            if (Array.isArray(node)) {
+              for (const child of node) walk(child);
+              return;
+            }
+            const obj = node as Record<string, unknown>;
+            const id = typeof obj.id === 'string' && /^tt\d{5,12}$/.test(obj.id) ? obj.id : '';
+            const titleObj = obj.titleText as {text?: string} | undefined;
+            const titleStr = titleObj?.text || (typeof obj.title === 'string' ? obj.title : '');
+            if (id && titleStr && !seen.has(id)) {
+              seen.add(id);
+              const titleTypeObj = obj.titleType as {id?: string} | undefined;
+              const isTv = Boolean(titleTypeObj?.id && /series|tv/i.test(titleTypeObj.id));
+              const relYear = obj.releaseYear as {year?: number} | undefined;
+              const ratObj = obj.ratingsSummary as {aggregateRating?: number} | undefined;
+              items.push({
+                imdbId: id,
+                title: decodeHtmlEntities(titleStr),
+                year: typeof relYear?.year === 'number' ? relYear.year : null,
+                imdbRating: typeof ratObj?.aggregateRating === 'number' ? ratObj.aggregateRating : null,
+                status: 'watch_later',
+                mediaKind: isTv ? 'tv' : 'movie',
+              });
+            }
+            for (const v of Object.values(obj)) walk(v);
+          };
+          walk(JSON.parse(nextMatch[1]));
+        } catch {
+          // fall back to regex below
+        }
+      }
+
+      if (items.length === 0) {
+        const anchorRegex = /<a[^>]+href=["']\/title\/(tt\d{5,12})\/[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi;
+        let m: RegExpExecArray | null;
+        while ((m = anchorRegex.exec(html)) !== null && items.length < 150) {
+          const id = m[1];
+          const text = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+            .replace(/^\d+\.\s*/, '');
+          if (!text || text.length < 2 || seen.has(id)) continue;
+          seen.add(id);
+          items.push({
+            imdbId: id,
+            title: text,
+            status: 'watch_later',
+            mediaKind: 'movie',
+          });
+        }
+      }
+
+      res.json({ok: true, items});
+    } catch {
+      res.status(502).json({
+        ok: false,
+        error: 'Unable to fetch that IMDb list right now. Try exporting the IMDb CSV instead.',
+      });
     }
   });
 
@@ -2036,7 +2958,17 @@ async function startServer() {
         }
       }
 
-      // If custom extension had no verified matching series/chapters, cascade cleanly across valid manga sources
+      if (sourceMode === 'extension') {
+        res.json({
+          ok: true,
+          source: 'extension',
+          chapters: [],
+          fallbackExternalUrl: parsedSearchUrl.toString(),
+        });
+        return;
+      }
+
+      // If auto mode had no verified matching series/chapters, cascade cleanly across valid manga sources
       const cascade = await runMultiMangaCascade(parsedSearchUrl.toString());
       res.json({
         ok: true,
@@ -2045,6 +2977,15 @@ async function startServer() {
         fallbackExternalUrl: cascade.fallbackExternalUrl,
       });
     } catch {
+      if (sourceMode === 'extension') {
+        res.json({
+          ok: true,
+          source: 'extension',
+          chapters: [],
+          fallbackExternalUrl: parsedSearchUrl.toString(),
+        });
+        return;
+      }
       const cascade = await runMultiMangaCascade(parsedSearchUrl.toString());
       res.json({
         ok: true,
@@ -2053,6 +2994,168 @@ async function startServer() {
         fallbackExternalUrl: cascade.fallbackExternalUrl,
       });
     }
+  });
+
+  app.post('/api/manga/sources-check', async (req, res) => {
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
+    const candidateTitles = buildSearchCandidateTitles(title, req.body?.altTitles);
+    const countryOfOrigin =
+      typeof req.body?.countryOfOrigin === 'string' ? req.body.countryOfOrigin.trim().toUpperCase() : '';
+    const mediaFormat =
+      typeof req.body?.mediaFormat === 'string' ? req.body.mediaFormat.trim().toUpperCase() : '';
+    const rawExtensions: {id?: string; name?: string; urlTemplate?: string}[] = Array.isArray(
+      req.body?.extensions
+    )
+      ? req.body.extensions.slice(0, 15)
+      : [];
+
+    if (!title) {
+      res.status(400).json({ok: false, error: 'Manga title is required.'});
+      return;
+    }
+
+    const isJapaneseManga = countryOfOrigin === 'JP' || mediaFormat === 'ONE_SHOT';
+
+    const probeMangaDex = async (): Promise<boolean> => {
+      for (const qTitle of candidateTitles.slice(0, 2)) {
+        try {
+          const sResp = await fetch(
+            `https://api.mangadex.org/manga?title=${encodeURIComponent(
+              qTitle
+            )}&limit=6&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc`,
+            {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4000)}
+          );
+          if (!sResp.ok) continue;
+          const sJson = (await sResp.json()) as {
+            data?: {id: string; attributes?: {title?: Record<string, string>; altTitles?: Record<string, string>[]}}[];
+          };
+          const matched = (sJson.data ?? []).filter((m) => {
+            const names = [
+              ...Object.values(m.attributes?.title ?? {}),
+              ...(m.attributes?.altTitles ?? []).flatMap((a) => Object.values(a ?? {})),
+            ];
+            return getBestTitleMatchScore(candidateTitles, names) >= STRICT_TITLE_MATCH_THRESHOLD;
+          });
+          for (const entry of matched.slice(0, 2)) {
+            const fResp = await fetch(
+              `https://api.mangadex.org/manga/${encodeURIComponent(entry.id)}/feed?translatedLanguage[]=en&limit=1`,
+              {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(3500)}
+            );
+            if (!fResp.ok) continue;
+            const fJson = (await fResp.json()) as {data?: {attributes?: {pages?: number; externalUrl?: string | null}}[]};
+            if ((fJson.data ?? []).some((c) => (c.attributes?.pages ?? 0) > 0 && !c.attributes?.externalUrl)) {
+              return true;
+            }
+          }
+        } catch {
+          // continue
+        }
+      }
+      return false;
+    };
+
+    const probeComicK = async (): Promise<boolean> => {
+      for (const qTitle of candidateTitles.slice(0, 2)) {
+        for (const host of ['https://api.comick.fun', 'https://api.comick.io']) {
+          try {
+            const sResp = await fetch(
+              `${host}/v1.0/search?q=${encodeURIComponent(qTitle)}&limit=5&t=false`,
+              {
+                headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA, Referer: 'https://comick.io/'},
+                signal: AbortSignal.timeout(3800),
+              }
+            );
+            if (!sResp.ok) continue;
+            const rows = (await sResp.json()) as {hid?: string; title?: string; md_titles?: {title?: string}[]}[];
+            const matched = (Array.isArray(rows) ? rows : []).filter((r) => {
+              const names = [r.title || '', ...(r.md_titles ?? []).map((t) => t.title || '')];
+              return r.hid && getBestTitleMatchScore(candidateTitles, names) >= STRICT_TITLE_MATCH_THRESHOLD;
+            });
+            if (matched.length > 0 && matched[0].hid) {
+              const cResp = await fetch(
+                `${host}/comic/${encodeURIComponent(matched[0].hid)}/chapters?lang=en&limit=1`,
+                {
+                  headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA, Referer: 'https://comick.io/'},
+                  signal: AbortSignal.timeout(3500),
+                }
+              );
+              if (cResp.ok) {
+                const cJson = (await cResp.json()) as {chapters?: {hid?: string}[]};
+                if ((cJson.chapters ?? []).length > 0) return true;
+              }
+            }
+          } catch {
+            // continue
+          }
+        }
+      }
+      return false;
+    };
+
+    const probeExt = async (ext: {id?: string; name?: string; urlTemplate?: string}): Promise<[string, boolean]> => {
+      const id = String(ext.id || '');
+      const name = String(ext.name || '').toLowerCase();
+      const tmpl = String(ext.urlTemplate || '');
+      if (!id) return ['', false];
+      const isManhwaOnly = /(asura|reaper|flame|luminous|voidscans|rizzfables)/i.test(`${id} ${name} ${tmpl}`);
+      if (isJapaneseManga && isManhwaOnly) return [id, false];
+
+      if (id === 'mangadex' || name.includes('mangadex') || tmpl.includes('mangadex.org')) {
+        return [id, await probeMangaDex()];
+      }
+      if (id === 'comick' || name.includes('comick') || tmpl.includes('comick.')) {
+        return [id, await probeComicK()];
+      }
+      if (tmpl.includes('weebcentral.com')) {
+        const resWc = await tryWeebCentralChapters(candidateTitles.slice(0, 1));
+        return [id, resWc.chapters.length > 0];
+      }
+      if (tmpl.includes('mangapill.com')) {
+        const resMp = await tryMangaPillChapters(candidateTitles.slice(0, 1));
+        return [id, resMp.chapters.length > 0];
+      }
+
+      const targetUrl = tmpl.includes('{query}')
+        ? tmpl.replace(/\{query\}/g, encodeURIComponent(title))
+        : `${tmpl}${tmpl.includes('?') ? '&' : '?'}q=${encodeURIComponent(title)}`;
+      const parsed = isPublicHttpUrl(targetUrl);
+      if (!parsed) return [id, false];
+
+      try {
+        const resp = await fetch(parsed.toString(), {
+          headers: {'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml', Referer: parsed.origin},
+          signal: AbortSignal.timeout(4200),
+        });
+        if (!resp.ok) return [id, false];
+        const html = await resp.text();
+        const anchorRegex = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        let m: RegExpExecArray | null;
+        while ((m = anchorRegex.exec(html)) !== null) {
+          const href = decodeHtmlEntities(m[1]);
+          const text = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+          if (!/(manga|series|title|comic|manhwa|read)/i.test(href)) continue;
+          const slug = href.split('/').filter(Boolean).pop()?.replace(/[-_]+/g, ' ') || '';
+          if (getBestTitleMatchScore(candidateTitles, [text, slug]) >= STRICT_TITLE_MATCH_THRESHOLD) {
+            return [id, true];
+          }
+        }
+        return [id, false];
+      } catch {
+        return [id, false];
+      }
+    };
+
+    const [mdAvail, extResults] = await Promise.all([
+      probeMangaDex(),
+      Promise.all(rawExtensions.map((ext) => probeExt(ext))),
+    ]);
+
+    const availability: Record<string, boolean> = {mangadex: mdAvail};
+    for (const [id, ok] of extResults) {
+      if (id) availability[id] = ok;
+    }
+
+    res.json({ok: true, availability});
   });
 
   app.post('/api/manga/pages', async (req, res) => {
