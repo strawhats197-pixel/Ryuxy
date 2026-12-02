@@ -31,59 +31,64 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
+      - name: Compute Dynamic Build Version
+        id: ver
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RAW_VER="${GITHUB_REF_NAME#v}"
+          else
+            RAW_VER="2.0.${{ github.run_number }}"
+          fi
+          echo "version=$RAW_VER" >> $GITHUB_OUTPUT
+          echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
+          echo "build_date=$(date +%Y-%m-%d)" >> $GITHUB_OUTPUT
+
+      - name: Install dependencies & Capacitor Firebase Auth plugin
+        run: |
+          npm install --legacy-peer-deps
+          CAP_MAJOR=$(node -p "require('./package.json').dependencies['@capacitor/core'].replace(/[^0-9]/g, '').charAt(0)")
+          npm install @capacitor-firebase/authentication@^${CAP_MAJOR}.0.0 --legacy-peer-deps
 
       - name: Build web assets for Capacitor
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ryuxy.onrender.com' }}
-          VITE_APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
+          VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
+          VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project
+        env:
+          BUILD_VER: ${{ steps.ver.outputs.version }}
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
-          fi
-          if [ -f "google-services.json" ]; then
-            cp google-services.json android/app/google-services.json
-          fi
+          [ ! -d "android" ] && npx cap add android
+          [ -f "google-services.json" ] && cp google-services.json android/app/google-services.json
           npx cap update android
           npx cap sync android
-          python3 - <<'PY'
+          python3 -c '
           import os, re
           from pathlib import Path
-          ref_name = os.environ.get("GITHUB_REF_NAME", "")
-          raw_ver = ref_name if ref_name.startswith("v") else ""
-          if not raw_ver:
-              meta = Path("src/services/appMeta.ts").read_text()
-              m = re.search(r"APP_VERSION\s*=.*?['\"](v?[\d.]+)['\"]", meta)
-              raw_ver = m.group(1) if m else "1.0.0"
-          clean_ver = raw_ver.lstrip("vV").split("-")[0]
+          clean_ver = os.environ.get("BUILD_VER", "2.0.1").lstrip("vV").split("-")[0]
           parts = [int(p) if p.isdigit() else 0 for p in clean_ver.split(".")]
-          while len(parts) < 3:
-              parts.append(0)
+          while len(parts) < 3: parts.append(0)
           ver_code = max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
-          gradle_path = Path("android/app/build.gradle")
-          gradle_txt = gradle_path.read_text()
-          gradle_txt = re.sub(r'versionCode\s+\d+', f'versionCode {ver_code}', gradle_txt, count=1)
-          gradle_txt = re.sub(r'versionName\s+"[^"]+"', f'versionName "{clean_ver}"', gradle_txt, count=1)
-          gradle_path.write_text(gradle_txt)
-          print(f"Configured Android versionName={clean_ver} versionCode={ver_code}")
-          PY
-          cat android/app/src/main/assets/capacitor.plugins.json || true
+          gp = Path("android/app/build.gradle")
+          gt = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", gp.read_text(), count=1)
+          gt = re.sub(r"versionName\s+\"[^\"]+\"", f"versionName \"{clean_ver}\"", gt, count=1)
+          gp.write_text(gt)
+          for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
+              t = ma.read_text()
+              if "FirebaseAuthenticationPlugin" not in t:
+                  t = t.replace("import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;")
+                  t = t.replace("public class MainActivity extends BridgeActivity {}", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}")
+                  ma.write_text(t)
+          '
 
       - name: Configure Google Services Gradle plugin
         run: |
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
-            if ! grep -q "com.google.gms:google-services" android/build.gradle; then
-              sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
-            fi
-            if ! grep -q "com.google.gms.google-services" android/app/build.gradle; then
-              echo "" >> android/app/build.gradle
-              echo "apply plugin: 'com.google.gms.google-services'" >> android/app/build.gradle
-            fi
+            grep -q "com.google.gms:google-services" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
+            grep -q "com.google.gms.google-services" android/app/build.gradle || printf "\napply plugin: 'com.google.gms.google-services'\n" >> android/app/build.gradle
           fi
       - name: Restore signing key from GitHub secret
         env:
@@ -92,128 +97,58 @@ jobs:
           test -n "$ANDROID_KEYSTORE_BASE64" || exit 1
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > debug.keystore
           chmod 600 debug.keystore
-          
+
       - name: Configure debug.keystore & signingConfigs
         run: |
           mkdir -p ~/.android release-apk android/app
-          if [ -f "debug.keystore" ]; then
-            cp debug.keystore ~/.android/debug.keystore
-            cp debug.keystore android/app/debug.keystore
-            cp debug.keystore release-apk/debug.keystore
-            python3 - <<'PY'
+          cp debug.keystore ~/.android/debug.keystore
+          cp debug.keystore android/app/debug.keystore
+          cp debug.keystore release-apk/debug.keystore
+          python3 -c '
           from pathlib import Path
           p = Path("android/app/build.gradle")
           txt = p.read_text()
           if "signingConfigs" not in txt:
-              block = """    signingConfigs {
-                  debug {
-                      storeFile file('debug.keystore')
-                      storePassword 'android'
-                      keyAlias 'androiddebugkey'
-                      keyPassword 'android'
-                  }
-              }
-          """
+              block = "    signingConfigs {\n        debug {\n            storeFile file(\x27debug.keystore\x27)\n            storePassword \x27android\x27\n            keyAlias \x27androiddebugkey\x27\n            keyPassword \x27android\x27\n        }\n    }\n"
               txt = txt.replace("    buildTypes {", block + "\n    buildTypes {", 1)
               txt = txt.replace("buildTypes {\n        release {", "buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }\n        release {", 1)
               p.write_text(txt)
-          PY
-          else
-            keytool -genkey -v -keystore release-apk/debug.keystore -alias androiddebugkey -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            cp release-apk/debug.keystore ~/.android/debug.keystore
-            cp release-apk/debug.keystore android/app/debug.keystore
-          fi
-          keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          '
 
       - name: Install Ryuxy Android Home Screen Widgets & Deep Links
         run: |
           if [ -d "android-widget-src" ]; then
             mkdir -p android/app/src/main
             cp -r android-widget-src/* android/app/src/main/
-            python3 - <<'PY'
+            python3 -c '
           from pathlib import Path
-          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
-          if manifest_path.exists():
-              xml = manifest_path.read_text()
-              if 'REQUEST_INSTALL_PACKAGES' not in xml:
-                  xml = xml.replace(
-                      '<uses-permission android:name="android.permission.INTERNET" />',
-                      '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
-                      1
-                  )
-              if 'android:scheme="ryuxy"' not in xml:
-                  deep_link = """            <intent-filter>
-                          <action android:name="android.intent.action.VIEW" />
-                          <category android:name="android.intent.category.DEFAULT" />
-                          <category android:name="android.intent.category.BROWSABLE" />
-                          <data android:scheme="ryuxy" />
-                      </intent-filter>
-          """
-                  xml = xml.replace("</activity>", deep_link + "        </activity>", 1)
-
-              receivers = ""
+          mp = Path("android/app/src/main/AndroidManifest.xml")
+          if mp.exists():
+              xml = mp.read_text()
+              if "REQUEST_INSTALL_PACKAGES" not in xml:
+                  xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />", 1)
+              if "android:scheme=\"ryuxy\"" not in xml:
+                  xml = xml.replace("</activity>", "            <intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"ryuxy\" /></intent-filter>\n        </activity>", 1)
+              rec = ""
               if "RyuxyWidgetProvider" not in xml:
-                  receivers += """        <receiver
-                      android:name="com.ryuxy.app.RyuxyWidgetProvider"
-                      android:label="Ryuxy Now Watching"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                          <action android:name="com.ryuxy.app.ACTION_REFRESH_WIDGET" />
-                          <action android:name="com.ryuxy.app.ACTION_INCREMENT_EPISODE" />
-                          <action android:name="com.ryuxy.app.ACTION_PREV_ITEM" />
-                          <action android:name="com.ryuxy.app.ACTION_NEXT_ITEM" />
-                      </intent-filter>
-                      <meta-data
-                          android:name="android.appwidget.provider"
-                          android:resource="@xml/ryuxy_widget_info" />
-                  </receiver>
-          """
+                  rec += "        <receiver android:name=\"com.ryuxy.app.RyuxyWidgetProvider\" android:label=\"Ryuxy Now Watching\" android:exported=\"true\"><intent-filter><action android:name=\"android.appwidget.action.APPWIDGET_UPDATE\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_WIDGET\" /><action android:name=\"com.ryuxy.app.ACTION_INCREMENT_EPISODE\" /><action android:name=\"com.ryuxy.app.ACTION_PREV_ITEM\" /><action android:name=\"com.ryuxy.app.ACTION_NEXT_ITEM\" /></intent-filter><meta-data android:name=\"android.appwidget.provider\" android:resource=\"@xml/ryuxy_widget_info\" /></receiver>\n"
               if "RyuxyRadarWidgetProvider" not in xml:
-                  receivers += """        <receiver
-                      android:name="com.ryuxy.app.RyuxyRadarWidgetProvider"
-                      android:label="Ryuxy Airing Radar"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                          <action android:name="com.ryuxy.app.ACTION_REFRESH_WIDGET" />
-                          <action android:name="com.ryuxy.app.ACTION_REFRESH_RADAR_WIDGET" />
-                      </intent-filter>
-                      <meta-data
-                          android:name="android.appwidget.provider"
-                          android:resource="@xml/ryuxy_radar_widget_info" />
-                  </receiver>
-          """
+                  rec += "        <receiver android:name=\"com.ryuxy.app.RyuxyRadarWidgetProvider\" android:label=\"Ryuxy Airing Radar\" android:exported=\"true\"><intent-filter><action android:name=\"android.appwidget.action.APPWIDGET_UPDATE\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_WIDGET\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_RADAR_WIDGET\" /></intent-filter><meta-data android:name=\"android.appwidget.provider\" android:resource=\"@xml/ryuxy_radar_widget_info\" /></receiver>\n"
               if "RyuxyRankRaphaelWidgetProvider" not in xml:
-                  receivers += """        <receiver
-                      android:name="com.ryuxy.app.RyuxyRankRaphaelWidgetProvider"
-                      android:label="Ryuxy Rank &amp; Raphael"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                          <action android:name="com.ryuxy.app.ACTION_REFRESH_WIDGET" />
-                          <action android:name="com.ryuxy.app.ACTION_REFRESH_RANK_WIDGET" />
-                      </intent-filter>
-                      <meta-data
-                          android:name="android.appwidget.provider"
-                          android:resource="@xml/ryuxy_rank_widget_info" />
-                  </receiver>
-          """
-              if receivers:
-                  xml = xml.replace("</application>", receivers + "    </application>", 1)
-              manifest_path.write_text(xml)
-          PY
+                  rec += "        <receiver android:name=\"com.ryuxy.app.RyuxyRankRaphaelWidgetProvider\" android:label=\"Ryuxy Rank &amp; Raphael\" android:exported=\"true\"><intent-filter><action android:name=\"android.appwidget.action.APPWIDGET_UPDATE\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_WIDGET\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_RANK_WIDGET\" /></intent-filter><meta-data android:name=\"android.appwidget.provider\" android:resource=\"@xml/ryuxy_rank_widget_info\" /></receiver>\n"
+              if rec:
+                  xml = xml.replace("</application>", rec + "    </application>", 1)
+              mp.write_text(xml)
+          '
           fi
 
       - name: Apply Ryuxy Android launcher icons
         run: |
           if [ -f "public/pwa-512x512.png" ]; then
             for dir in android/app/src/main/res/mipmap-*; do
-              if [ -d "$dir" ]; then
-                [ -f "$dir/ic_launcher.png" ] && cp public/pwa-192x192.png "$dir/ic_launcher.png" || true
-                [ -f "$dir/ic_launcher_round.png" ] && cp public/pwa-192x192.png "$dir/ic_launcher_round.png" || true
-                [ -f "$dir/ic_launcher_foreground.png" ] && cp public/pwa-512x512.png "$dir/ic_launcher_foreground.png" || true
-              fi
+              [ -f "$dir/ic_launcher.png" ] && cp public/pwa-192x192.png "$dir/ic_launcher.png" || true
+              [ -f "$dir/ic_launcher_round.png" ] && cp public/pwa-192x192.png "$dir/ic_launcher_round.png" || true
+              [ -f "$dir/ic_launcher_foreground.png" ] && cp public/pwa-512x512.png "$dir/ic_launcher_foreground.png" || true
             done
           fi
 
@@ -223,9 +158,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Verify APK SHA-1 & Prepare artifact
+      - name: Prepare artifact
         run: |
-          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/apksigner verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep "SHA-1" || true
           mkdir -p release-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/Ryuxy-debug.apk
 
@@ -238,8 +172,10 @@ jobs:
             release-apk/debug.keystore
           retention-days: 30
 
-      - name: Attach APK to GitHub Release (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Auto-Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Ryuxy ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
           files: release-apk/Ryuxy-debug.apk
