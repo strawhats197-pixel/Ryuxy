@@ -45,6 +45,7 @@ jobs:
 
       - name: Install dependencies & Capacitor Firebase Auth plugin
         run: |
+        rm -f package-lock.json
           npm install --legacy-peer-deps
           CAP_MAJOR=$(node -p "require('./package.json').dependencies['@capacitor/core'].replace(/[^0-9]/g, '').charAt(0)")
           npm install @capacitor-firebase/authentication@^${CAP_MAJOR}.0.0 --legacy-peer-deps
