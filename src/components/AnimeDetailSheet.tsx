@@ -61,12 +61,18 @@ import {
 import {fetchAnimeEpisodes, fetchAnimeThemes} from '../services/jikan';
 import {
   MangaChapterSource,
+  MangaFetchSourceMode,
   fetchMangaChapters,
   fetchMangaPages,
   openExternalReaderUrl,
   probeMangaSourcesAvailability,
 } from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
+import {
+  SuwayomiSourceInfo,
+  fetchSuwayomiChaptersForSource,
+  fetchSuwayomiSources,
+} from '../services/suwayomi';
 import {fetchCinemaDetail, isCinemaMedia} from '../services/tmdb';
 import {
   CINEMA_SEARCH_TEMPLATES,
@@ -203,6 +209,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     cinemaSearchTemplates,
     directLinks: allDirectLinks,
     mangaExtensions,
+    installedExtPkgs,
     preferences,
     hiddenStreamSites,
     toggleHiddenStreamSite,
@@ -226,6 +233,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [revealSpoiler, setRevealSpoiler] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
   const [showCombinedChain, setShowCombinedChain] = useState(false);
+  const [seasonDropdownOpen, setSeasonDropdownOpen] = useState(false);
 
   const [episodes, setEpisodes] = useState<JikanEpisode[]>([]);
   const [richEpisodes, setRichEpisodes] = useState<AnimeEpisodeInfo[]>([]);
@@ -285,6 +293,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [loadingChapters, setLoadingChapters] = useState(false);
   const [chapterTimedOut, setChapterTimedOut] = useState(false);
   const [sourceAvailability, setSourceAvailability] = useState<Record<string, boolean> | null>(null);
+  const [suwayomiSources, setSuwayomiSources] = useState<SuwayomiSourceInfo[]>([]);
   const [activeReaderIdx, setActiveReaderIdx] = useState<number | null>(null);
   const [offlineChapterIds, setOfflineChapterIds] = useState<Set<string>>(() => new Set());
   const [downloadingChapterIds, setDownloadingChapterIds] = useState<Record<string, boolean>>({});
@@ -300,6 +309,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     const snap = initialMedia && initialMedia.id === animeId ? initialMedia : null;
     setDetail(snap);
     setShowCombinedChain(false);
+    setSeasonDropdownOpen(false);
     setEpisodes([]);
     setRichEpisodes([]);
     setStoryArcs([]);
@@ -416,6 +426,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         title,
         totalEpisodes: resolvedTotalCount,
         apiKey: preferences.aiApiKey,
+        aiProvider: preferences.aiProvider,
+        aiModel: preferences.aiModel,
+        aiBaseUrl: preferences.aiBaseUrl,
       })
         .then((ranges) => {
           if (active) setFillerRanges(ranges);
@@ -426,7 +439,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [detail, title, isManga, isCinema, resolvedTotalCount, preferences.aiApiKey]);
+  }, [
+    detail,
+    title,
+    isManga,
+    isCinema,
+    resolvedTotalCount,
+    preferences.aiApiKey,
+    preferences.aiProvider,
+    preferences.aiModel,
+    preferences.aiBaseUrl,
+  ]);
 
   const fallbackEpisodeTotal = useMemo(() => {
     if (resolvedTotalCount && resolvedTotalCount > 0) return resolvedTotalCount;
@@ -555,13 +578,38 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     [mangaExtensions, detail?.countryOfOrigin, detail?.format, sourceAvailability]
   );
 
+  // Fetch installed Suwayomi sources when reading Manga/Manhwa
+  useEffect(() => {
+    if (!detail || !isManga || installedExtPkgs.length === 0) {
+      setSuwayomiSources([]);
+      return;
+    }
+    let active = true;
+    void fetchSuwayomiSources(installedExtPkgs, {
+      countryOfOrigin: detail.countryOfOrigin,
+      mediaFormat: detail.format,
+    })
+      .then((rows) => {
+        if (active) setSuwayomiSources(rows);
+      })
+      .catch(() => {
+        if (active) setSuwayomiSources([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [detail, isManga, installedExtPkgs]);
+
   // Probe available manga extensions dynamically so broken/empty sources are hidden cleanly
   useEffect(() => {
     if (!detail || !isManga || !title || title === 'Loading...') return;
     let active = true;
-    const altTitles = [detail.title.english, detail.title.romaji, detail.title.native].filter(
-      (t): t is string => Boolean(t && t.trim())
-    );
+    const altTitles = [
+      detail.title.english,
+      detail.title.romaji,
+      detail.title.native,
+      ...(detail.synonyms ?? []),
+    ].filter((t): t is string => Boolean(t && t.trim()));
     const enabledCandidates = mangaExtensions.filter(
       (e) => e.enabled && isExtensionCompatibleWithMedia(e, detail.countryOfOrigin, detail.format)
     );
@@ -581,14 +629,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   // Auto-reset incompatible or unavailable source selection
   useEffect(() => {
+    const isSuwayomiValid =
+      selectedSourceId.startsWith('suwayomi:') &&
+      suwayomiSources.some((s) => `suwayomi:${s.id}` === selectedSourceId);
     if (
       selectedSourceId !== 'auto_multi' &&
       !(selectedSourceId === 'mangadex_only' && sourceAvailability?.mangadex !== false) &&
+      !(selectedSourceId === 'comick_only' && sourceAvailability?.comick !== false) &&
+      !(selectedSourceId === 'weebcentral_only' && sourceAvailability?.weebcentral !== false) &&
+      !isSuwayomiValid &&
       !compatibleMangaExtensions.some((e) => e.id === selectedSourceId)
     ) {
       setSelectedSourceId('auto_multi');
     }
-  }, [selectedSourceId, compatibleMangaExtensions, sourceAvailability]);
+  }, [selectedSourceId, compatibleMangaExtensions, suwayomiSources, sourceAvailability]);
 
   // Fetch built-in manga chapters when detail is manga (strict 8s safety timeout)
   useEffect(() => {
@@ -596,30 +650,58 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     let active = true;
     setLoadingChapters(true);
     setChapterTimedOut(false);
-    const isAuto = selectedSourceId === 'auto_multi';
-    const isMdOnly = selectedSourceId === 'mangadex_only';
-    const chosenExt =
-      isAuto || isMdOnly
-        ? null
-        : compatibleMangaExtensions.find((e) => e.id === selectedSourceId) ?? null;
 
-    const altTitles = [detail.title.english, detail.title.romaji, detail.title.native].filter(
-      (t): t is string => Boolean(t && t.trim())
-    );
+    const altTitles = [
+      detail.title.english,
+      detail.title.romaji,
+      detail.title.native,
+      ...(detail.synonyms ?? []),
+    ].filter((t): t is string => Boolean(t && t.trim()));
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('CHAPTER_FETCH_TIMEOUT')), 8000)
+      setTimeout(() => reject(new Error('CHAPTER_FETCH_TIMEOUT')), 12000)
     );
 
-    Promise.race([
-      fetchMangaChapters(title, chosenExt, {
+    const loadTask = async () => {
+      if (selectedSourceId.startsWith('suwayomi:')) {
+        const srcId = selectedSourceId.slice('suwayomi:'.length);
+        const srcObj = suwayomiSources.find((s) => s.id === srcId);
+        const list = await fetchSuwayomiChaptersForSource(
+          srcId,
+          srcObj?.displayName || 'Suwayomi',
+          [title, ...altTitles]
+        );
+        return {
+          chapters: list,
+          source: 'suwayomi' as MangaChapterSource,
+          fallbackExternalUrl: `https://comick.io/search?q=${encodeURIComponent(title)}`,
+        };
+      }
+
+      const sourceMode: MangaFetchSourceMode =
+        selectedSourceId === 'auto_multi'
+          ? 'auto'
+          : selectedSourceId === 'mangadex_only'
+          ? 'mangadex_only'
+          : selectedSourceId === 'comick_only'
+          ? 'comick_only'
+          : selectedSourceId === 'weebcentral_only'
+          ? 'weebcentral_only'
+          : 'extension';
+      const chosenExt =
+        sourceMode === 'extension'
+          ? compatibleMangaExtensions.find((e) => e.id === selectedSourceId) ?? null
+          : null;
+
+      return fetchMangaChapters(title, chosenExt, {
         altTitles,
-        sourceMode: isAuto ? 'auto' : isMdOnly ? 'mangadex_only' : 'extension',
+        sourceMode,
         countryOfOrigin: detail.countryOfOrigin,
         mediaFormat: detail.format,
-      }),
-      timeoutPromise,
-    ])
+      });
+    };
+
+    Promise.race([loadTask(), timeoutPromise])
       .then((res) => {
         if (!active) return;
         setChapters(res.chapters);
@@ -640,7 +722,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [detail, isManga, title, selectedSourceId, compatibleMangaExtensions]);
+  }, [detail, isManga, title, selectedSourceId, compatibleMangaExtensions, suwayomiSources]);
 
   const directLinks = useMemo(() => {
     if (!detail || isManga) return [];
@@ -909,7 +991,24 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleStatusChange = async (status: WatchStatus) => {
     if (!detail) return;
-    await upsertWatchlist(detail, {status}, status === 'watching' || status === 'completed');
+    if (status === 'completed' && detail.status === 'RELEASING') {
+      return;
+    }
+    const maxChap = isManga
+      ? chapters.reduce((m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)), 0)
+      : 0;
+    const autoFillCount =
+      status === 'completed'
+        ? resolvedTotalCount || maxChap || (detail.format === 'MOVIE' ? 1 : 0)
+        : undefined;
+    await upsertWatchlist(
+      detail,
+      {
+        status,
+        ...(autoFillCount && autoFillCount > 0 ? {episodesWatched: autoFillCount} : {}),
+      },
+      status === 'watching' || status === 'completed'
+    );
   };
 
   const handleProgressDelta = async (delta: number) => {
@@ -919,15 +1018,43 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       return;
     }
     const current = entry?.episodesWatched ?? 0;
+    const isMovie = !isManga && detail.format === 'MOVIE';
     const totalLimit = isManga
-      ? resolvedTotalCount ?? 5000
-      : resolvedTotalCount ?? (detail.format === 'MOVIE' ? 1 : 5000);
+      ? totalCount ?? 5000
+      : totalCount ?? (isMovie ? 1 : 5000);
     const next = Math.max(0, Math.min(totalLimit, current + delta));
-    const maxKnown = resolvedTotalCount;
+    const maxKnown = totalCount;
     const isReleasing = detail.status === 'RELEASING';
     const nextStatus: WatchStatus =
-      !isReleasing && maxKnown && next >= maxKnown ? 'completed' : entry?.status ?? 'watching';
-    await upsertWatchlist(detail, {episodesWatched: next, status: nextStatus});
+      isMovie
+        ? next >= 1
+          ? 'completed'
+          : 'watching'
+        : !isReleasing && maxKnown && next >= maxKnown
+        ? 'completed'
+        : entry?.status === 'watch_later' && next > 0
+        ? 'watching'
+        : entry?.status ?? 'watching';
+
+    const watchedSet = new Set(entry?.watchedEpisodeNumbers ?? []);
+    if (delta > 0 && next > 0) {
+      watchedSet.add(next);
+    } else if (delta < 0 && current > 0) {
+      watchedSet.delete(current);
+    }
+    const watchedEpisodeNumbers = Array.from(watchedSet)
+      .sort((a, b) => a - b)
+      .slice(0, 2000);
+
+    await upsertWatchlist(
+      detail,
+      {
+        episodesWatched: next,
+        watchedEpisodeNumbers,
+        status: nextStatus,
+      },
+      !entry && next > 0
+    );
   };
 
   const handleSetWatchedUpTo = async (targetCount: number) => {
@@ -959,6 +1086,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         episodeLimit: currentProgress,
         mediaType: isManga ? 'MANGA' : 'ANIME',
         apiKey: preferences.aiApiKey,
+        aiProvider: preferences.aiProvider,
+        aiModel: preferences.aiModel,
+        aiBaseUrl: preferences.aiBaseUrl,
       });
       setCatchUpResult(recap);
     } catch (err) {
@@ -1033,9 +1163,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     : detail?.studios?.nodes?.[0]?.name || null;
 
   const watchedSet = new Set(entry?.watchedEpisodeNumbers ?? []);
+  const fetchedMaxChapter = isManga
+    ? chapters.reduce((m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)), 0)
+    : 0;
+  const fetchedEpisodeMax =
+    !isManga && !isCinema && episodes.length > 0
+      ? episodes.reduce((m, ep) => Math.max(m, ep.number || 0), 0)
+      : 0;
   const totalCount = isManga
-    ? resolvedTotalCount
-    : resolvedTotalCount ?? (detail?.format === 'MOVIE' ? 1 : null);
+    ? resolvedTotalCount ?? (fetchedMaxChapter > 0 ? fetchedMaxChapter : null)
+    : resolvedTotalCount ??
+      (detail?.format === 'MOVIE' ? 1 : fetchedEpisodeMax > 0 ? fetchedEpisodeMax : null);
   const currentProgress = entry?.episodesWatched ?? 0;
   const canonRemaining =
     totalCount !== null
@@ -1200,13 +1338,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] bg-[var(--rx-bg)]/95 backdrop-blur-md overflow-y-auto"
+      className="fixed inset-0 z-[100] w-full max-w-full overflow-x-hidden overflow-y-auto bg-[var(--rx-bg)]/95 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       {/* Top Floating Bar with Android Safe Area Inset */}
-      <div className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-[var(--rx-bg)]/85 backdrop-blur-md border-b border-[var(--rx-border)]">
+      <div className="sticky top-0 z-30 pt-[max(env(safe-area-inset-top),2.25rem)] bg-[var(--rx-bg)]/85 backdrop-blur-md border-b border-[var(--rx-border)]">
         <div className="flex items-center justify-between px-4 sm:px-6 h-14 gap-2">
           <button
             type="button"
@@ -1359,6 +1497,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       {isManga
                         ? detail?.chapters
                           ? `${detail.chapters} Chapters`
+                          : fetchedMaxChapter > 0
+                          ? `${fetchedMaxChapter}+ Chapters`
                           : detail?.volumes
                           ? `${detail.volumes} Volumes`
                           : 'Ongoing'
@@ -1366,6 +1506,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         ? '1 Movie'
                         : detail?.episodes
                         ? `${detail.episodes} Episodes`
+                        : totalCount && totalCount > 0
+                        ? `${totalCount}+ Episodes`
+                        : detail?.status === 'RELEASING'
+                        ? 'Ongoing'
                         : 'Episodes TBA'}
                     </span>
                     {detail?.seasonsCount && detail.seasonsCount > 1 && (
@@ -1535,17 +1679,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   )}
 
-                  {/* In-Page Season Selector Strip (AniList Sequels + Cinema TV Seasons) */}
+                  {/* Compact Season / Related Entry Dropdown Selector */}
                   {detail?.cinemaSeasons && detail.cinemaSeasons.length > 0 ? (
                     <div className="pt-2 space-y-1.5">
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
                         Seasons ({detail.cinemaSeasons.length})
                       </div>
-                      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                      <div className="flex flex-wrap gap-2 pb-1">
                         {detail.cinemaSeasons.map((cs) => (
                           <div
                             key={cs.seasonNumber}
-                            className="px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border border-[var(--rx-border)] bg-[var(--rx-surface)] text-[var(--rx-text)]"
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--rx-border)] bg-[var(--rx-surface)] text-[var(--rx-text)]"
                           >
                             S{cs.seasonNumber}: {cs.episodeCount} Eps
                             {cs.airDate ? ` · ${cs.airDate.slice(0, 4)}` : ''}
@@ -1555,7 +1699,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   ) : (
                     seasonPills.length > 1 && (
-                      <div className="pt-2 space-y-1.5">
+                      <div className="pt-2 space-y-2 relative">
                         <div className="flex items-center justify-between gap-2">
                           <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
                             Seasons, Movies &amp; Specials
@@ -1566,37 +1710,81 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+
+                        <div className="relative">
                           <button
                             type="button"
-                            onClick={() => setShowCombinedChain((v) => !v)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition ${
-                              showCombinedChain
-                                ? 'bg-[var(--rx-secondary)] border-[var(--rx-secondary)] text-white'
-                                : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
-                            }`}
+                            onClick={() => setSeasonDropdownOpen((v) => !v)}
+                            className="w-full min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] flex items-center justify-between gap-2"
                           >
-                            All Seasons (Combined)
+                            <span className="truncate">
+                              {showCombinedChain
+                                ? `All Seasons (Combined · ${seasonPills.length} entries)`
+                                : (() => {
+                                    const activeSeason = seasonPills.find((s) => s.isCurrent);
+                                    return activeSeason
+                                      ? `${activeSeason.prefix}: ${activeSeason.label}${
+                                          activeSeason.year ? ` (${activeSeason.year})` : ''
+                                        }`
+                                      : 'Select Season / Entry';
+                                  })()}
+                            </span>
+                            {seasonDropdownOpen ? (
+                              <ChevronUp className="w-4 h-4 shrink-0 text-[var(--rx-text-muted)]" />
+                            ) : (
+                              <ChevronDown className="w-4 h-4 shrink-0 text-[var(--rx-text-muted)]" />
+                            )}
                           </button>
-                          {seasonPills.map((sp) => (
-                            <button
-                              key={sp.id}
-                              type="button"
-                              onClick={() => {
-                                setShowCombinedChain(false);
-                                if (!sp.isCurrent) onNavigateAnime(sp.id);
-                              }}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition ${
-                                !showCombinedChain && sp.isCurrent
-                                  ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                  : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
-                              }`}
-                            >
-                              {sp.prefix}: {sp.label.slice(0, 26)}
-                              {sp.year ? ` (${sp.year})` : ''}
-                            </button>
-                          ))}
+
+                          {seasonDropdownOpen && (
+                            <div className="mt-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl max-h-60 overflow-y-auto divide-y divide-white/8 z-20">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowCombinedChain((v) => !v);
+                                  setSeasonDropdownOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between gap-2 ${
+                                  showCombinedChain
+                                    ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary-text)]'
+                                    : 'text-[var(--rx-text)] hover:bg-white/[0.04]'
+                                }`}
+                              >
+                                <span>All Seasons (Combined)</span>
+                                {combinedSeasonEpisodes > 0 && (
+                                  <span className="font-mono text-[10px]">
+                                    {combinedSeasonEpisodes} eps
+                                  </span>
+                                )}
+                              </button>
+                              {seasonPills.map((sp) => (
+                                <button
+                                  key={sp.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setShowCombinedChain(false);
+                                    setSeasonDropdownOpen(false);
+                                    if (!sp.isCurrent) onNavigateAnime(sp.id);
+                                  }}
+                                  className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 ${
+                                    !showCombinedChain && sp.isCurrent
+                                      ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-semibold'
+                                      : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/[0.04]'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    {sp.prefix}: {sp.label}
+                                    {sp.year ? ` (${sp.year})` : ''}
+                                  </span>
+                                  <span className="font-mono text-[10px] shrink-0">
+                                    {sp.episodes ? `${sp.episodes} ep` : ''}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
+
                         {showCombinedChain && (
                           <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3 space-y-1.5">
                             <div className="text-xs font-semibold text-[var(--rx-text)]">
@@ -1658,13 +1846,24 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {statusOptions.map((opt) => {
                   const active = entry?.status === opt.value;
+                  const lockedReleasing =
+                    opt.value === 'completed' && detail.status === 'RELEASING';
                   return (
                     <button
                       key={opt.value}
+                      type="button"
+                      disabled={lockedReleasing}
+                      title={
+                        lockedReleasing
+                          ? 'Ongoing titles cannot be marked Completed until finished'
+                          : undefined
+                      }
                       onClick={() => void handleStatusChange(opt.value)}
                       className={`min-h-[44px] px-3 rounded-xl text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                         active
                           ? 'bg-[var(--rx-accent)] text-white'
+                          : lockedReleasing
+                          ? 'bg-[var(--rx-bg)]/40 text-slate-500 border border-white/5 opacity-50 cursor-not-allowed'
                           : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/20'
                       }`}
                     >
@@ -1673,6 +1872,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   );
                 })}
               </div>
+
+              {detail.status === 'RELEASING' && (
+                <p className="text-[11px] text-amber-300/90">
+                  Ongoing title — Completed stays locked until it finishes airing/publishing.
+                </p>
+              )}
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
                 <div className="flex-1 space-y-1.5">
@@ -1685,11 +1890,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         : 'Episodes Watched'}
                     </span>
                     <span className="font-mono text-white font-semibold">
-                      {currentProgress} /{' '}
-                      {detail.status === 'RELEASING' && totalCount
-                        ? `${totalCount}+`
-                        : totalCount ?? '?'}{' '}
-                      {unitLabel}
+                      {totalCount ? (
+                        <>
+                          {currentProgress} /{' '}
+                          {detail.status === 'RELEASING' ? `${totalCount}+` : totalCount} {unitLabel}
+                        </>
+                      ) : detail.status === 'RELEASING' ? (
+                        <>
+                          {currentProgress} {unitLabel} · Ongoing
+                        </>
+                      ) : (
+                        <>
+                          {currentProgress} {unitLabel}
+                        </>
+                      )}
                     </span>
                   </div>
                   <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
@@ -1728,41 +1942,56 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               </div>
 
-              {/* Control #3: Watched Up To Quick Slider & Exact Jump + Catch Me Up AI */}
-              {detail.format !== 'MOVIE' && (
-                <div className="pt-2 border-t border-white/8 space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <div className="flex-1 flex items-center gap-3">
-                      <span className="text-xs text-slate-400 shrink-0">
-                        {isManga ? 'Read Up To:' : 'Watched Up To:'}
-                      </span>
-                      {totalCount && totalCount > 1 && totalCount <= 1500 && (
-                        <input
-                          type="range"
-                          min={0}
-                          max={totalCount}
-                          value={watchedUpToDraft}
-                          onChange={(e) => setWatchedUpToDraft(Number(e.target.value))}
-                          className="flex-1 accent-[var(--rx-accent)]"
-                        />
-                      )}
-                      <input
-                        type="number"
-                        min={0}
-                        max={totalCount ?? 5000}
-                        value={watchedUpToDraft}
-                        onChange={(e) => setWatchedUpToDraft(Math.max(0, Number(e.target.value)))}
-                        className="w-20 min-h-[36px] rounded-lg bg-[var(--rx-bg)] border border-white/15 px-2 text-xs font-mono text-white text-center"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => void handleSetWatchedUpTo(watchedUpToDraft)}
-                        className="min-h-[36px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white"
-                      >
-                        Set {unitLabel}
-                      </button>
+              {/* Control #3: Watched / Read Up To Interactive Slider & Exact Jump + Catch Me Up AI */}
+              {detail.format !== 'MOVIE' &&
+                (() => {
+                  const maxChapterNum = isManga
+                    ? chapters.reduce(
+                        (m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)),
+                        0
+                      )
+                    : 0;
+                  const sliderMax = isManga
+                    ? Math.min(5000, Math.max(totalCount ?? 0, maxChapterNum, currentProgress))
+                    : Math.min(5000, totalCount ?? 0);
+                  return (
+                    <div className="pt-2 border-t border-white/8 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                        <div className="flex-1 flex items-center gap-3 min-w-0">
+                          <span className="text-xs text-slate-400 shrink-0">
+                            {isManga ? 'Read Up To:' : 'Watched Up To:'}
+                          </span>
+                          {sliderMax > 1 && (
+                            <input
+                              type="range"
+                              min={0}
+                              max={sliderMax}
+                              value={Math.min(watchedUpToDraft, sliderMax)}
+                              onChange={(e) => setWatchedUpToDraft(Number(e.target.value))}
+                              onMouseUp={() => void handleSetWatchedUpTo(watchedUpToDraft)}
+                              onTouchEnd={() => void handleSetWatchedUpTo(watchedUpToDraft)}
+                              onKeyUp={() => void handleSetWatchedUpTo(watchedUpToDraft)}
+                              aria-label={isManga ? 'Chapter progress slider' : 'Episode progress slider'}
+                              className="flex-1 min-w-0 accent-[var(--rx-accent)]"
+                            />
+                          )}
+                          <input
+                            type="number"
+                            min={0}
+                            max={Math.max(sliderMax, 5000)}
+                            value={watchedUpToDraft}
+                            onChange={(e) => setWatchedUpToDraft(Math.max(0, Number(e.target.value)))}
+                            className="w-20 min-h-[36px] rounded-lg bg-[var(--rx-bg)] border border-white/15 px-2 text-xs font-mono text-white text-center shrink-0"
+                          />
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleSetWatchedUpTo(watchedUpToDraft)}
+                            className="min-h-[36px] px-3.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white"
+                          >
+                            Set {unitLabel}
+                          </button>
                       {currentProgress > 0 && (
                         <button
                           type="button"
@@ -1778,47 +2007,48 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           <span>Catch Me Up</span>
                         </button>
                       )}
-                    </div>
-                  </div>
-
-                  {catchUpError && (
-                    <p className="text-xs text-rose-300">{catchUpError}</p>
-                  )}
-
-                  {catchUpResult && (
-                    <div className="rx-glass-card rounded-2xl p-4 space-y-2 border-[var(--rx-accent)]/35">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[var(--rx-accent-text)]">
-                          ✨ Spoiler-Free Recap (Up to {isManga ? 'Ch' : 'Ep'}{' '}
-                          {catchUpResult.episodeLimit})
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setCatchUpResult(null)}
-                          className="text-xs text-slate-400 hover:text-white"
-                        >
-                          Close
-                        </button>
                       </div>
-                      <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                        {catchUpResult.summary}
-                      </p>
-                      {catchUpResult.keyPoints.length > 0 && (
-                        <ul className="list-disc pl-4 space-y-1 text-xs text-slate-300">
-                          {catchUpResult.keyPoints.map((kp, i) => (
-                            <li key={i}>{kp}</li>
-                          ))}
-                        </ul>
-                      )}
-                      {catchUpResult.whereWeLeftOff && (
-                        <div className="text-xs font-medium text-emerald-300 pt-1">
-                          Where you left off: {catchUpResult.whereWeLeftOff}
-                        </div>
-                      )}
                     </div>
-                  )}
-                </div>
-              )}
+
+                    {catchUpError && (
+                      <p className="text-xs text-rose-300">{catchUpError}</p>
+                    )}
+
+                    {catchUpResult && (
+                      <div className="rx-glass-card rounded-2xl p-4 space-y-2 border-[var(--rx-accent)]/35">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[var(--rx-accent-text)]">
+                            ✨ Spoiler-Free Recap (Up to {isManga ? 'Ch' : 'Ep'}{' '}
+                            {catchUpResult.episodeLimit})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setCatchUpResult(null)}
+                            className="text-xs text-slate-400 hover:text-white"
+                          >
+                            Close
+                          </button>
+                        </div>
+                        <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                          {catchUpResult.summary}
+                        </p>
+                        {catchUpResult.keyPoints.length > 0 && (
+                          <ul className="list-disc pl-4 space-y-1 text-xs text-slate-300">
+                            {catchUpResult.keyPoints.map((kp, i) => (
+                              <li key={i}>{kp}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {catchUpResult.whereWeLeftOff && (
+                          <div className="text-xs font-medium text-emerald-300 pt-1">
+                            Where you left off: {catchUpResult.whereWeLeftOff}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  );
+                })()}
 
               {/* Collapsible Rating, Must Watch, Note & Tags */}
               <div className="pt-3 border-t border-[var(--rx-border)] space-y-3">
@@ -1998,23 +2228,92 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       Multi-source In-App reader with offline download &amp; chapter sync
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      value={selectedSourceId}
-                      onChange={(e) => setSelectedSourceId(e.target.value)}
-                      aria-label="Manga chapter source"
-                      className="min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/15 px-3 text-xs font-medium text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    >
-                      <option value="auto_multi">Auto (All In-App Sources)</option>
+                  <div className="w-full overflow-x-auto no-scrollbar pb-0.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSourceId('auto_multi')}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border transition-colors ${
+                          selectedSourceId === 'auto_multi'
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-white/12 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        Auto
+                      </button>
                       {sourceAvailability?.mangadex !== false && (
-                        <option value="mangadex_only">MangaDex</option>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSourceId('mangadex_only')}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border transition-colors ${
+                            selectedSourceId === 'mangadex_only'
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-white/12 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          MangaDex
+                        </button>
                       )}
-                      {compatibleMangaExtensions.map((ext) => (
-                        <option key={ext.id} value={ext.id}>
-                          {ext.name}
-                        </option>
-                      ))}
-                    </select>
+                      {sourceAvailability?.comick !== false && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSourceId('comick_only')}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border transition-colors ${
+                            selectedSourceId === 'comick_only'
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-white/12 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          ComicK
+                        </button>
+                      )}
+                      {sourceAvailability?.weebcentral !== false && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSourceId('weebcentral_only')}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border transition-colors ${
+                            selectedSourceId === 'weebcentral_only'
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-white/12 text-slate-300 hover:border-white/25'
+                          }`}
+                        >
+                          WeebCentral
+                        </button>
+                      )}
+                      {suwayomiSources.map((src) => {
+                        const suwId = `suwayomi:${src.id}`;
+                        return (
+                          <button
+                            key={suwId}
+                            type="button"
+                            onClick={() => setSelectedSourceId(suwId)}
+                            className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border transition-colors ${
+                              selectedSourceId === suwId
+                                ? 'rx-pill-cta border-transparent text-white'
+                                : 'bg-[var(--rx-bg)] border-white/12 text-slate-300 hover:border-white/25'
+                            }`}
+                          >
+                            {src.displayName}
+                          </button>
+                        );
+                      })}
+                      {compatibleMangaExtensions
+                        .filter((e) => e.id !== 'comick' && e.id !== 'weebcentral')
+                        .map((ext) => (
+                          <button
+                            key={ext.id}
+                            type="button"
+                            onClick={() => setSelectedSourceId(ext.id)}
+                            className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border transition-colors ${
+                              selectedSourceId === ext.id
+                                ? 'rx-pill-cta border-transparent text-white'
+                                : 'bg-[var(--rx-bg)] border-white/12 text-slate-300 hover:border-white/25'
+                            }`}
+                          >
+                            {ext.name}
+                          </button>
+                        ))}
+                    </div>
                   </div>
                 </div>
 
@@ -2093,7 +2392,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-slate-400">
                       {chapterTimedOut
-                        ? 'Source lookup timed out after 8s. Try another source above or open in WebView.'
+                        ? 'Source lookup timed out after 12s. Try another source above or open in WebView.'
                         : 'No readable English chapters matched automatically for this title. Try switching source above or browse externally.'}
                     </p>
                     {chaptersFallbackUrl && (
@@ -3261,15 +3560,27 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           dataSaver={preferences.dataSaver}
           origin={detail.countryOfOrigin ?? null}
           availableExtensions={compatibleMangaExtensions}
+          availableSuwayomiSources={suwayomiSources}
           sourceAvailability={sourceAvailability}
           activeSourceLabel={
             selectedSourceId === 'mangadex_only'
               ? 'MangaDex'
+              : selectedSourceId === 'comick_only'
+              ? 'ComicK'
+              : selectedSourceId === 'weebcentral_only'
+              ? 'WeebCentral'
+              : selectedSourceId.startsWith('suwayomi:')
+              ? suwayomiSources.find((s) => `suwayomi:${s.id}` === selectedSourceId)?.displayName ||
+                'Suwayomi'
               : compatibleMangaExtensions.find((e) => e.id === selectedSourceId)?.name || 'Auto'
           }
-          onSwitchSource={(mode, ext) => {
+          onSwitchSource={(mode, ext, suwayomiSourceId) => {
             if (mode === 'auto') setSelectedSourceId('auto_multi');
             else if (mode === 'mangadex_only') setSelectedSourceId('mangadex_only');
+            else if (mode === 'comick_only') setSelectedSourceId('comick_only');
+            else if (mode === 'weebcentral_only') setSelectedSourceId('weebcentral_only');
+            else if (mode === 'suwayomi' && suwayomiSourceId)
+              setSelectedSourceId(`suwayomi:${suwayomiSourceId}`);
             else if (ext) setSelectedSourceId(ext.id);
           }}
           onClose={() => setActiveReaderIdx(null)}

@@ -6,10 +6,12 @@ import {
   Check,
   Clapperboard,
   Copy,
+  Download,
   Film,
   Flame,
   FolderHeart,
   Globe,
+  Loader2,
   Lock,
   Minus,
   MoreVertical,
@@ -26,6 +28,8 @@ import {
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
+import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
+import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, WatchStatus, WatchlistEntry} from '../types/anime';
 
@@ -84,7 +88,7 @@ function entryToMedia(entry: WatchlistEntry): AnimeMedia {
     chapters: isManga ? entry.totalEpisodes ?? null : null,
     volumes: null,
     duration: null,
-    status: null,
+    status: entry.mediaStatus ?? null,
     startDate: null,
     endDate: null,
     season: null,
@@ -109,6 +113,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     currentUserProfile,
     watchlistArray,
     customLists,
+    preferences,
     incrementEpisode,
     upsertWatchlist,
     removeFromWatchlist,
@@ -143,6 +148,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [newListColor, setNewListColor] = useState('#E11D48');
   const [newListVisibility, setNewListVisibility] = useState<'private' | 'friends'>('private');
   const [creatingList, setCreatingList] = useState(false);
+  const [downloadingMangaId, setDownloadingMangaId] = useState<number | null>(null);
+  const [offlineDownloadedMap, setOfflineDownloadedMap] = useState<Record<number, string>>({});
 
   const selectedCustomList = useMemo(
     () => customLists.find((l) => l.id === selectedCustomListId) ?? null,
@@ -388,8 +395,58 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     setEditingProgressId(null);
   };
 
+  const handleQuickOfflineDownload = async (entry: WatchlistEntry) => {
+    if (downloadingMangaId === entry.anilistId) return;
+    setDownloadingMangaId(entry.anilistId);
+    try {
+      const existing = await getOfflineChaptersForManga(entry.anilistId);
+      const cachedIds = new Set(existing.map((r) => r.chapterId));
+      const res = await fetchMangaChapters(entry.title, null, {
+        sourceMode: 'auto',
+        countryOfOrigin: entry.countryOfOrigin ?? null,
+        mediaFormat: entry.format ?? null,
+      });
+      const ascending = [...(res.chapters ?? [])].sort(
+        (a, b) => (a.numericChapter ?? 0) - (b.numericChapter ?? 0)
+      );
+      const nextTarget =
+        ascending.find(
+          (ch) => (ch.numericChapter ?? 0) > entry.episodesWatched && !cachedIds.has(ch.id)
+        ) || ascending.find((ch) => !cachedIds.has(ch.id));
+      if (!nextTarget) {
+        setOfflineDownloadedMap((prev) => ({
+          ...prev,
+          [entry.anilistId]: existing.length > 0 ? `${existing.length} saved` : 'No feed',
+        }));
+        if (existing.length === 0) onSelectAnimeId(entry.anilistId);
+        return;
+      }
+      const pageRes = await fetchMangaPages(nextTarget, preferences.dataSaver, entry.anilistId);
+      if (pageRes.pages.length > 0) {
+        await saveOfflineChapter({
+          anilistId: entry.anilistId,
+          mangaTitle: entry.title,
+          coverImage: entry.coverImage ?? undefined,
+          chapter: nextTarget,
+          pages: pageRes.pages,
+        });
+        pageRes.cleanup?.();
+        setOfflineDownloadedMap((prev) => ({
+          ...prev,
+          [entry.anilistId]: `Ch ${nextTarget.chapterNumber}`,
+        }));
+      } else {
+        onSelectAnimeId(entry.anilistId);
+      }
+    } catch {
+      onSelectAnimeId(entry.anilistId);
+    } finally {
+      setDownloadingMangaId(null);
+    }
+  };
+
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 pb-28 lg:pb-8">
       {!user && (
         <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -715,7 +772,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                           title="Tap to edit progress"
                           className="font-mono text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] underline decoration-dotted underline-offset-2"
                         >
-                          {entry.episodesWatched} / {total ?? '?'} {unit}
+                          {total
+                            ? `${entry.episodesWatched} / ${total}${
+                                entry.mediaStatus === 'RELEASING' ? '+' : ''
+                              } ${unit}`
+                            : `${entry.episodesWatched} ${unit} · Ongoing`}
                         </button>
                       )}
 
@@ -793,6 +854,33 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
+                    {isManga && (
+                      <button
+                        type="button"
+                        disabled={downloadingMangaId === entry.anilistId}
+                        onClick={() => void handleQuickOfflineDownload(entry)}
+                        title={
+                          offlineDownloadedMap[entry.anilistId]
+                            ? `Saved ${offlineDownloadedMap[entry.anilistId]} offline`
+                            : `Download next chapter of ${entry.title} offline`
+                        }
+                        aria-label={`Download next chapter for ${entry.title}`}
+                        className={`min-h-[38px] min-w-[34px] px-2 rounded-xl border flex items-center justify-center transition-colors ${
+                          offlineDownloadedMap[entry.anilistId]
+                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                            : 'bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {downloadingMangaId === entry.anilistId ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : offlineDownloadedMap[entry.anilistId] ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+
                     {!isMovie && entry.episodesWatched > 0 && (
                       <button
                         type="button"
@@ -977,17 +1065,39 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 <div className="grid grid-cols-2 gap-2">
                   {listTabs.map((tab) => {
                     const active = menuEntry.status === tab.value;
+                    const lockedReleasing =
+                      tab.value === 'completed' && menuEntry.mediaStatus === 'RELEASING';
                     return (
                       <button
                         key={tab.value}
                         type="button"
+                        disabled={lockedReleasing}
+                        title={
+                          lockedReleasing
+                            ? 'Ongoing titles cannot be marked Completed until finished'
+                            : undefined
+                        }
                         onClick={() => {
-                          void upsertWatchlist(entryToMedia(menuEntry), {status: tab.value});
+                          if (lockedReleasing) return;
+                          const fillCount =
+                            tab.value === 'completed' &&
+                            menuEntry.totalEpisodes &&
+                            menuEntry.totalEpisodes > 0
+                              ? menuEntry.totalEpisodes
+                              : menuEntry.format === 'MOVIE' && tab.value === 'completed'
+                              ? 1
+                              : undefined;
+                          void upsertWatchlist(entryToMedia(menuEntry), {
+                            status: tab.value,
+                            ...(fillCount !== undefined ? {episodesWatched: fillCount} : {}),
+                          });
                           setMenuEntry(null);
                         }}
                         className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 ${
                           active
                             ? 'rx-pill-cta border-transparent text-white'
+                            : lockedReleasing
+                            ? 'bg-[var(--rx-bg)]/40 border-[var(--rx-border)] text-[var(--rx-text-muted)] opacity-50 cursor-not-allowed'
                             : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
                         }`}
                       >
@@ -997,6 +1107,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     );
                   })}
                 </div>
+                {menuEntry.mediaStatus === 'RELEASING' && (
+                  <p className="text-[11px] text-amber-300/90">
+                    Ongoing title — Completed stays locked until it finishes airing/publishing.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col gap-2 pt-2 border-t border-[var(--rx-border)]">

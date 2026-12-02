@@ -656,8 +656,14 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
+      {/* Fixed Safe-Area Status Bar Shield prevents scrolled cards bleeding into Android status bar */}
+      <div
+        aria-hidden="true"
+        className="lg:hidden fixed top-0 inset-x-0 h-[max(env(safe-area-inset-top),2.25rem)] bg-[var(--rx-bg)]/95 backdrop-blur-md z-50 pointer-events-none"
+      />
+
       {/* Mobile Compact App Header with Safe Area Inset + Conditional Search + Raphael Rank Pill */}
-      <header className="lg:hidden sticky top-0 z-30 pt-[max(env(safe-area-inset-top),0.75rem)] rx-glass-panel border-b border-[var(--rx-border)]">
+      <header className="lg:hidden sticky top-0 z-30 pt-[max(env(safe-area-inset-top),2.5rem)] rx-glass-panel border-b border-[var(--rx-border)]">
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('anime')}

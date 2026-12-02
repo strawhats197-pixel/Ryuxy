@@ -2,10 +2,13 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   BookmarkCheck,
   BookOpen,
+  Captions,
   Check,
   ChevronDown,
   Clapperboard,
   Film,
+  Languages,
+  Mic,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -15,6 +18,7 @@ import {
   getOriginLabel,
   getPreferredTitle,
   isMangaMedia,
+  resolveKnownEpisodeCount,
 } from '../services/anilist';
 import {useAnimeAudioCounts} from '../services/dubMetadata';
 import {isCinemaMedia} from '../services/tmdb';
@@ -123,8 +127,11 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     }
   };
 
+  const isReleasing = anime.status === 'RELEASING';
+
   const handleSelectShelf = async (e: React.MouseEvent, nextStatus: WatchStatus) => {
     e.stopPropagation();
+    if (nextStatus === 'completed' && isReleasing) return;
     setStatusMenuOpen(false);
     if (quickBusy) return;
     setQuickBusy(true);
@@ -160,6 +167,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     : anime.format?.replace('_', ' ') || 'ANIME';
 
   const yearNum = anime.seasonYear ?? anime.startDate?.year ?? null;
+  const knownAnimeEpisodes = !isManga && !isCinema ? resolveKnownEpisodeCount(anime) : null;
   const countText = isManga
     ? anime.chapters
       ? `${anime.chapters} Ch`
@@ -186,6 +194,8 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     ? `${effectiveSeasons} Seasons`
     : anime.episodes
     ? `${anime.episodes} Eps`
+    : knownAnimeEpisodes
+    ? `${knownAnimeEpisodes}+ Eps`
     : anime.status === 'NOT_YET_RELEASED'
     ? formatAniListDate(anime.startDate, anime.season, anime.seasonYear)
     : 'Ongoing';
@@ -280,18 +290,26 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 >
                   {STATUS_ORDER.map((st) => {
                     const active = tracked.status === st;
+                    const lockedOngoing = st === 'completed' && isReleasing;
                     return (
                       <button
                         key={st}
                         type="button"
+                        disabled={lockedOngoing}
+                        title={lockedOngoing ? 'Ongoing titles cannot be marked Completed' : undefined}
                         onClick={(e) => void handleSelectShelf(e, st)}
                         className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                          active
+                          lockedOngoing
+                            ? 'text-slate-500 opacity-50 cursor-not-allowed'
+                            : active
                             ? 'bg-[var(--rx-accent)] text-white'
                             : 'text-slate-200 hover:bg-white/10'
                         }`}
                       >
-                        <span className="truncate">{statusLabels[st]}</span>
+                        <span className="truncate">
+                          {statusLabels[st]}
+                          {lockedOngoing ? ' (Ongoing)' : ''}
+                        </span>
                         {active && <Check className="w-3 h-3 shrink-0" />}
                       </button>
                     );
@@ -334,18 +352,21 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           {(audioCounts.sub > 0 || audioCounts.eng > 0 || audioCounts.hindi > 0) && (
             <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold font-mono tabular-nums">
               {audioCounts.sub > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-emerald-300">
-                  SUB · {audioCounts.sub}
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-emerald-300">
+                  <Captions className="w-2.5 h-2.5 shrink-0" />
+                  <span>{audioCounts.sub}</span>
                 </span>
               )}
               {audioCounts.eng > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-sky-300">
-                  DUB · {audioCounts.eng}
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-sky-300">
+                  <Mic className="w-2.5 h-2.5 shrink-0" />
+                  <span>{audioCounts.eng}</span>
                 </span>
               )}
               {audioCounts.hindi > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300">
-                  HI · {audioCounts.hindi}
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300">
+                  <Languages className="w-2.5 h-2.5 shrink-0" />
+                  <span>HI {audioCounts.hindi}</span>
                 </span>
               )}
             </div>
@@ -441,18 +462,26 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             >
               {STATUS_ORDER.map((st) => {
                 const active = tracked.status === st;
+                const lockedOngoing = st === 'completed' && isReleasing;
                 return (
                   <button
                     key={st}
                     type="button"
+                    disabled={lockedOngoing}
+                    title={lockedOngoing ? 'Ongoing titles cannot be marked Completed' : undefined}
                     onClick={(e) => void handleSelectShelf(e, st)}
                     className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
-                      active
+                      lockedOngoing
+                        ? 'text-slate-500 opacity-50 cursor-not-allowed'
+                        : active
                         ? 'bg-[var(--rx-accent)] text-white'
                         : 'text-slate-200 hover:bg-white/10'
                     }`}
                   >
-                    <span className="truncate">{statusLabels[st]}</span>
+                    <span className="truncate">
+                      {statusLabels[st]}
+                      {lockedOngoing ? ' (Ongoing)' : ''}
+                    </span>
                     {active && <Check className="w-3 h-3 shrink-0" />}
                   </button>
                 );
@@ -469,22 +498,25 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           )}
         </div>
 
-        {/* Bottom-Left Frosted Audio Pills (SUB / DUB / HI) */}
+        {/* Bottom-Left Frosted Audio Micro-Badges */}
         {(audioCounts.sub > 0 || audioCounts.eng > 0 || audioCounts.hindi > 0) && (
-          <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1 text-[9px] font-bold font-mono tabular-nums max-w-[75%]">
+          <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1 text-[10px] font-bold font-mono tabular-nums max-w-[70%]">
             {audioCounts.sub > 0 && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/25 backdrop-blur-md border border-emerald-400/40 text-emerald-200 shadow-sm">
-                SUB · {audioCounts.sub}
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-emerald-400/40 text-emerald-200 shadow-sm">
+                <Captions className="w-2.5 h-2.5 shrink-0" />
+                <span>{audioCounts.sub}</span>
               </span>
             )}
             {audioCounts.eng > 0 && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/25 backdrop-blur-md border border-sky-400/40 text-sky-200 shadow-sm">
-                DUB · {audioCounts.eng}
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-sky-400/40 text-sky-200 shadow-sm">
+                <Mic className="w-2.5 h-2.5 shrink-0" />
+                <span>{audioCounts.eng}</span>
               </span>
             )}
             {audioCounts.hindi > 0 && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/30 backdrop-blur-md border border-amber-400/45 text-amber-200 shadow-sm">
-                HI · {audioCounts.hindi}
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-amber-400/45 text-amber-200 shadow-sm">
+                <Languages className="w-2.5 h-2.5 shrink-0" />
+                <span>HI</span>
               </span>
             )}
           </div>

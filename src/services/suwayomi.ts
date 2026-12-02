@@ -17,12 +17,20 @@ export const DEFAULT_KEIYOUSHI_REPO: SuwayomiExtensionRepo = {
 
 interface RawKeiyoushiEntry {
   name?: string;
+  n?: string;
   pkg?: string;
+  p?: string;
   apk?: string;
+  a?: string;
   lang?: string;
+  l?: string;
   version?: string;
+  v?: string;
   nsfw?: number;
-  sources?: {id?: string; name?: string; lang?: string; baseUrl?: string}[];
+  obs?: number | boolean;
+  obsolete?: number | boolean;
+  sources?: {id?: string; i?: string; name?: string; n?: string; lang?: string; baseUrl?: string}[];
+  s?: {id?: string; i?: string; name?: string; n?: string; lang?: string; baseUrl?: string}[];
 }
 
 const SUWAYOMI_MANHWA_ONLY_KEYWORDS = [
@@ -49,7 +57,10 @@ function isJapaneseMangaContext(
 
 function normTitle(s: string): string {
   return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/&/g, ' and ')
     .replace(/['’`]/g, '')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -173,21 +184,24 @@ export async function fetchExtensionRepoCatalog(
         const raw = (await res.json()) as RawKeiyoushiEntry[];
         if (!Array.isArray(raw)) return;
         for (const item of raw) {
-          const pkgName = (item.pkg || '').trim();
-          const name = (item.name || '').trim();
+          if (item.obs || item.obsolete) continue;
+          const pkgName = (item.pkg || item.p || '').trim();
+          const name = (item.name || item.n || '').trim();
           if (!pkgName || !name) continue;
+          if (/^(outdated app|update to mihon)/i.test(name)) continue;
           const cleanName = name.replace(/^Tachiyomi:\s*/i, '');
+          const srcList = item.sources ?? item.s ?? [];
           merged.set(pkgName, {
             pkgName,
             name: cleanName,
-            lang: (item.lang || 'en').toLowerCase(),
-            versionName: item.version || '',
-            apkName: item.apk || '',
+            lang: (item.lang || item.l || 'en').toLowerCase(),
+            versionName: item.version || item.v || '',
+            apkName: item.apk || item.a || '',
             iconUrl: repoBaseIconUrl(repo.url, pkgName),
             repoUrl: repo.url,
             isNsfw: Boolean(item.nsfw && item.nsfw > 0),
-            sourceIds: (item.sources ?? [])
-              .map((s) => (s.id ? String(s.id) : ''))
+            sourceIds: srcList
+              .map((s) => (s.id || s.i ? String(s.id || s.i) : ''))
               .filter(Boolean),
           });
         }
@@ -261,7 +275,33 @@ export async function fetchInstalledSuwayomiExtensions(
 }
 
 export async function ensureSuwayomiRepoAdded(repoUrl: string): Promise<void> {
+  const cleanUrl = repoUrl.trim();
+  if (!cleanUrl) return;
   try {
+    let existing: string[] = [];
+    try {
+      const current = await querySuwayomiGraphQL<{
+        settings?: {extensionRepos?: string[]};
+      }>(
+        `
+        query GetExtensionRepos {
+          settings {
+            extensionRepos
+          }
+        }
+        `,
+        {},
+        {timeoutMs: 6000}
+      );
+      existing = (current?.settings?.extensionRepos ?? []).filter(Boolean);
+    } catch {
+      existing = [];
+    }
+
+    const nextRepos = Array.from(
+      new Set([DEFAULT_KEIYOUSHI_REPO.url, ...existing, cleanUrl])
+    );
+
     await querySuwayomiGraphQL(
       `
       mutation SetRepos($repos: [String!]) {
@@ -270,7 +310,7 @@ export async function ensureSuwayomiRepoAdded(repoUrl: string): Promise<void> {
         }
       }
       `,
-      {repos: [repoUrl]},
+      {repos: nextRepos},
       {timeoutMs: 7000}
     );
   } catch {
@@ -283,9 +323,13 @@ export async function installSuwayomiExtension(
   repoUrl?: string,
   onStatus?: (msg: string) => void
 ): Promise<boolean> {
-  if (repoUrl && repoUrl !== DEFAULT_KEIYOUSHI_REPO.url) {
-    await ensureSuwayomiRepoAdded(repoUrl);
+  const awake = await pingSuwayomiServer();
+  if (!awake) {
+    onStatus?.('Waking up extension server...');
+    await new Promise((r) => setTimeout(r, 1500));
+    await pingSuwayomiServer();
   }
+  await ensureSuwayomiRepoAdded(repoUrl || DEFAULT_KEIYOUSHI_REPO.url);
   const data = await querySuwayomiGraphQL<{
     updateExtension?: {extension?: {pkgName: string; isInstalled: boolean}};
   }>(
@@ -300,7 +344,7 @@ export async function installSuwayomiExtension(
     }
     `,
     {pkgName},
-    {timeoutMs: 12000, onStatus}
+    {timeoutMs: 14000, onStatus}
   );
   return Boolean(data?.updateExtension?.extension?.isInstalled);
 }
@@ -308,8 +352,10 @@ export async function installSuwayomiExtension(
 export async function uninstallSuwayomiExtension(
   pkgName: string,
   onStatus?: (msg: string) => void
-): Promise<void> {
-  await querySuwayomiGraphQL(
+): Promise<boolean> {
+  const data = await querySuwayomiGraphQL<{
+    updateExtension?: {extension?: {pkgName: string; isInstalled?: boolean}};
+  }>(
     `
     mutation UninstallExtension($pkgName: String!) {
       updateExtension(input: { id: $pkgName, patch: { uninstall: true } }) {
@@ -321,8 +367,10 @@ export async function uninstallSuwayomiExtension(
     }
     `,
     {pkgName},
-    {timeoutMs: 9000, onStatus}
+    {timeoutMs: 10000, onStatus}
   );
+  const ext = data?.updateExtension?.extension;
+  return ext ? ext.isInstalled === false : true;
 }
 
 export async function syncSavedExtensionsOnBoot(

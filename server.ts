@@ -130,11 +130,106 @@ function isAllowedCorsOrigin(origin: string | undefined): string | null {
   }
 }
 
-function resolveApiKey(req: express.Request): string {
-  const headerKey = req.header('x-gemini-api-key');
+function isPublicHttpUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '::' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^0\./.test(host) ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+      /^fc00:/i.test(host) ||
+      /^fd/i.test(host) ||
+      /^fe80:/i.test(host)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+type ServerAiProvider = 'gemini' | 'openrouter' | 'custom';
+
+interface ResolvedAiConfig {
+  apiKey: string;
+  provider: ServerAiProvider;
+  model: string;
+  baseUrl?: string;
+}
+
+function detectServerAiProvider(key: string): ServerAiProvider {
+  const k = key.trim();
+  if (k.startsWith('sk-or-')) return 'openrouter';
+  if (k.startsWith('AIza')) return 'gemini';
+  if (k.startsWith('sk-')) return 'custom';
+  return 'gemini';
+}
+
+function resolveAiConfig(req: express.Request): ResolvedAiConfig | null {
+  const headerKey = req.header('x-ai-key') || req.header('x-gemini-api-key') || '';
   const bodyKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : '';
-  const candidate = (headerKey || bodyKey || process.env.GEMINI_API_KEY || '').trim();
-  return candidate;
+  const apiKey = (headerKey || bodyKey || process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return null;
+
+  const rawProvider = String(
+    req.header('x-ai-provider') ||
+      (typeof req.body?.provider === 'string' ? req.body.provider : '') ||
+      'auto'
+  )
+    .trim()
+    .toLowerCase();
+
+  let provider: ServerAiProvider;
+  if (rawProvider === 'gemini' || rawProvider === 'openrouter' || rawProvider === 'custom') {
+    provider = rawProvider;
+  } else {
+    provider = detectServerAiProvider(apiKey);
+  }
+
+  const rawModel = String(
+    req.header('x-ai-model') || (typeof req.body?.model === 'string' ? req.body.model : '') || ''
+  ).trim();
+  const model =
+    rawModel ||
+    (provider === 'openrouter'
+      ? 'google/gemini-2.5-flash'
+      : provider === 'custom'
+      ? 'gpt-4o-mini'
+      : GEMINI_MODEL);
+
+  const rawBaseUrl = String(
+    req.header('x-ai-base-url') ||
+      (typeof req.body?.baseUrl === 'string' ? req.body.baseUrl : '') ||
+      ''
+  ).trim();
+
+  let baseUrl: string | undefined;
+  if (provider === 'openrouter') {
+    baseUrl = 'https://openrouter.ai/api/v1';
+  } else if (provider === 'custom') {
+    const clean = rawBaseUrl || 'https://api.openai.com/v1';
+    const parsed = isPublicHttpUrl(clean);
+    if (!parsed) {
+      throw new Error('Custom AI Base URL must be a valid public http(s) URL.');
+    }
+    baseUrl = parsed.toString().replace(/\/+$/, '');
+  }
+
+  return {apiKey, provider, model, baseUrl};
 }
 
 function createGenAIClient(apiKey: string) {
@@ -146,6 +241,174 @@ function createGenAIClient(apiKey: string) {
       },
     },
   });
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> {
+  const cleaned = raw
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const first = cleaned.indexOf('{');
+    const last = cleaned.lastIndexOf('}');
+    if (first >= 0 && last > first) {
+      return JSON.parse(cleaned.slice(first, last + 1)) as Record<string, unknown>;
+    }
+    throw new Error('AI returned malformed JSON output.');
+  }
+}
+
+async function runOpenAICompatibleChat(
+  cfg: ResolvedAiConfig,
+  prompt: string,
+  options?: {
+    expectJson?: boolean;
+    imageBase64?: string;
+    imageMimeType?: string;
+    timeoutMs?: number;
+  }
+): Promise<string> {
+  const base = (
+    cfg.baseUrl ||
+    (cfg.provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1')
+  ).replace(/\/+$/, '');
+  const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${cfg.apiKey}`,
+  };
+  if (cfg.provider === 'openrouter') {
+    headers['HTTP-Referer'] = 'https://ryuxy.app';
+    headers['X-Title'] = 'Ryuxy';
+  }
+
+  const userContent = options?.imageBase64
+    ? [
+        {type: 'text', text: prompt},
+        {
+          type: 'image_url',
+          image_url: {
+            url: `data:${options.imageMimeType || 'image/jpeg'};base64,${options.imageBase64.replace(
+              /^data:image\/[a-zA-Z+]+;base64,/,
+              ''
+            )}`,
+          },
+        },
+      ]
+    : prompt;
+
+  const messages = options?.expectJson
+    ? [
+        {
+          role: 'system',
+          content: 'You must reply with a single valid JSON object only. Do not output markdown fences or commentary.',
+        },
+        {role: 'user', content: userContent},
+      ]
+    : [{role: 'user', content: userContent}];
+
+  const body: Record<string, unknown> = {
+    model: cfg.model,
+    messages,
+    temperature: 0.4,
+  };
+  if (options?.expectJson) {
+    body.response_format = {type: 'json_object'};
+  }
+
+  const resp = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(options?.timeoutMs ?? 20000),
+  });
+
+  const data = (await resp.json().catch(() => ({}))) as {
+    error?: {message?: string} | string;
+    choices?: {message?: {content?: string | Array<{text?: string}>}}[];
+  };
+  if (!resp.ok) {
+    const errMsg =
+      typeof data.error === 'string'
+        ? data.error
+        : data.error?.message || `AI provider returned HTTP ${resp.status}`;
+    throw new Error(errMsg);
+  }
+  const msgContent = data.choices?.[0]?.message?.content;
+  if (Array.isArray(msgContent)) {
+    return msgContent.map((p) => p.text || '').join('').trim();
+  }
+  return String(msgContent || '').trim();
+}
+
+async function runUnifiedAiText(cfg: ResolvedAiConfig, prompt: string): Promise<string> {
+  if (cfg.provider === 'gemini') {
+    const ai = createGenAIClient(cfg.apiKey);
+    const response = await withAiTimeout(
+      ai.models.generateContent({
+        model: cfg.model || GEMINI_MODEL,
+        contents: prompt,
+      }),
+      15000
+    );
+    return (response.text || '').trim();
+  }
+  return runOpenAICompatibleChat(cfg, prompt, {expectJson: false, timeoutMs: 15000});
+}
+
+async function runUnifiedAiJson<T = Record<string, unknown>>(
+  cfg: ResolvedAiConfig,
+  prompt: string,
+  options?: {
+    geminiSchema?: unknown;
+    imageBase64?: string;
+    imageMimeType?: string;
+    jsonShapeHint?: string;
+    timeoutMs?: number;
+  }
+): Promise<T> {
+  if (cfg.provider === 'gemini') {
+    const ai = createGenAIClient(cfg.apiKey);
+    const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
+      {text: prompt},
+    ];
+    if (options?.imageBase64) {
+      parts.push({
+        inlineData: {
+          data: options.imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
+          mimeType: options.imageMimeType || 'image/jpeg',
+        },
+      });
+    }
+    const response = await withAiTimeout(
+      ai.models.generateContent({
+        model: cfg.model || GEMINI_MODEL,
+        contents: [{role: 'user', parts}],
+        config: {
+          responseMimeType: 'application/json',
+          ...(options?.geminiSchema ? {responseSchema: options.geminiSchema as never} : {}),
+        },
+      }),
+      options?.timeoutMs ?? 20000
+    );
+    return extractJsonObject(response.text || '{}') as T;
+  }
+
+  const augmentedPrompt = options?.jsonShapeHint
+    ? `${prompt}\n\nRespond strictly with JSON matching this structure:\n${options.jsonShapeHint}`
+    : prompt;
+  const text = await runOpenAICompatibleChat(cfg, augmentedPrompt, {
+    expectJson: true,
+    imageBase64: options?.imageBase64,
+    imageMimeType: options?.imageMimeType,
+    timeoutMs: options?.timeoutMs ?? 20000,
+  });
+  return extractJsonObject(text) as T;
 }
 
 async function startServer() {
@@ -161,7 +424,7 @@ async function startServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, x-gemini-api-key, x-tmdb-api-key, x-omdb-api-key'
+      'Content-Type, Authorization, x-gemini-api-key, x-ai-key, x-ai-provider, x-ai-model, x-ai-base-url, x-tmdb-api-key, x-omdb-api-key'
     );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -190,7 +453,7 @@ async function startServer() {
     } catch {
       // fallback below
     }
-    return '1.4.2';
+    return '2.0.0';
   }
 
   app.get('/api/health', (_req, res) => {
@@ -211,38 +474,47 @@ async function startServer() {
   });
 
   app.post('/api/ai/test', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI settings.'});
+      return;
+    }
+    if (!cfg) {
       res.status(400).json({
         ok: false,
-        error: 'No Gemini API key configured. Enter your key or configure GEMINI_API_KEY on the server.',
+        error: 'No AI API key configured. Enter your Gemini, OpenRouter, or OpenAI-compatible key.',
       });
       return;
     }
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: 'Reply with OK in 1 word.',
-      });
+      const reply = await runUnifiedAiText(cfg, 'Reply with OK in 1 word.');
       res.json({
         ok: true,
-        model: GEMINI_MODEL,
-        reply: (response.text || 'OK').trim(),
+        provider: cfg.provider,
+        model: cfg.model,
+        reply: reply || 'OK',
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gemini API test failed.';
+      const msg = err instanceof Error ? err.message : 'AI API test failed.';
       res.status(400).json({ok: false, error: msg});
     }
   });
 
   app.post('/api/ai/recommend', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
       res.status(400).json({
         ok: false,
-        error: 'No Gemini API key configured. Add your key in Profile → AI & Key.',
+        error: 'No AI API key configured. Add your key in Profile → AI & Key.',
       });
       return;
     }
@@ -286,41 +558,31 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const response = await withAiTimeout(
-        ai.models.generateContent({
-          model: GEMINI_MODEL,
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                recommendations: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      title: {type: Type.STRING},
-                      originOrFormat: {type: Type.STRING},
-                      matchScore: {type: Type.INTEGER},
-                      reason: {type: Type.STRING},
-                    },
-                    required: ['title', 'originOrFormat', 'matchScore', 'reason'],
-                  },
+      const parsed = await runUnifiedAiJson<{
+        recommendations?: {title: string; originOrFormat: string; matchScore: number; reason: string}[];
+      }>(cfg, prompt, {
+        timeoutMs: 18000,
+        jsonShapeHint: '{"recommendations":[{"title":"string","originOrFormat":"string","matchScore":90,"reason":"string"}]}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            recommendations: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: {type: Type.STRING},
+                  originOrFormat: {type: Type.STRING},
+                  matchScore: {type: Type.INTEGER},
+                  reason: {type: Type.STRING},
                 },
+                required: ['title', 'originOrFormat', 'matchScore', 'reason'],
               },
-              required: ['recommendations'],
             },
           },
-        }),
-        15000
-      );
-
-      const rawText = (response.text || '{}').trim();
-      const parsed = JSON.parse(rawText) as {
-        recommendations?: {title: string; originOrFormat: string; matchScore: number; reason: string}[];
-      };
+          required: ['recommendations'],
+        },
+      });
       res.json({
         ok: true,
         recommendations: parsed.recommendations ?? [],
@@ -429,11 +691,17 @@ async function startServer() {
   }
 
   app.post('/api/ai/wallpapers', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
       res.status(400).json({
         ok: false,
-        error: 'No Gemini API key configured. Add your key in Profile → AI & Key.',
+        error: 'No AI API key configured. Add your key in Profile → AI & Key.',
       });
       return;
     }
@@ -507,56 +775,7 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    animeTitle: {type: Type.STRING},
-                    conceptTitle: {type: Type.STRING},
-                    characterOrScene: {type: Type.STRING},
-                    format: {type: Type.STRING},
-                    aspectRatio: {type: Type.STRING},
-                    vibeTags: {
-                      type: Type.ARRAY,
-                      items: {type: Type.STRING},
-                    },
-                    colorMood: {type: Type.STRING},
-                    pinterestQuery: {type: Type.STRING},
-                    wallhavenQuery: {type: Type.STRING},
-                    reason: {type: Type.STRING},
-                  },
-                  required: [
-                    'animeTitle',
-                    'conceptTitle',
-                    'characterOrScene',
-                    'format',
-                    'aspectRatio',
-                    'vibeTags',
-                    'colorMood',
-                    'pinterestQuery',
-                    'wallhavenQuery',
-                    'reason',
-                  ],
-                },
-              },
-            },
-            required: ['suggestions'],
-          },
-        },
-      });
-
-      const rawText = (response.text || '{}').trim();
-      const parsed = JSON.parse(rawText) as {
+      const parsed = await runUnifiedAiJson<{
         suggestions?: {
           animeTitle: string;
           conceptTitle: string;
@@ -569,7 +788,49 @@ async function startServer() {
           wallhavenQuery: string;
           reason: string;
         }[];
-      };
+      }>(cfg, prompt, {
+        jsonShapeHint:
+          '{"suggestions":[{"animeTitle":"string","conceptTitle":"string","characterOrScene":"string","format":"phone","aspectRatio":"9:16","vibeTags":["Dark"],"colorMood":"string","pinterestQuery":"string","wallhavenQuery":"string","reason":"string"}]}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            suggestions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  animeTitle: {type: Type.STRING},
+                  conceptTitle: {type: Type.STRING},
+                  characterOrScene: {type: Type.STRING},
+                  format: {type: Type.STRING},
+                  aspectRatio: {type: Type.STRING},
+                  vibeTags: {
+                    type: Type.ARRAY,
+                    items: {type: Type.STRING},
+                  },
+                  colorMood: {type: Type.STRING},
+                  pinterestQuery: {type: Type.STRING},
+                  wallhavenQuery: {type: Type.STRING},
+                  reason: {type: Type.STRING},
+                },
+                required: [
+                  'animeTitle',
+                  'conceptTitle',
+                  'characterOrScene',
+                  'format',
+                  'aspectRatio',
+                  'vibeTags',
+                  'colorMood',
+                  'pinterestQuery',
+                  'wallhavenQuery',
+                  'reason',
+                ],
+              },
+            },
+          },
+          required: ['suggestions'],
+        },
+      });
 
       const rawList = (parsed.suggestions ?? []).slice(0, 8);
       const uniqueTitles = Array.from(new Set(rawList.map((s) => s.animeTitle).filter(Boolean)));
@@ -673,11 +934,17 @@ async function startServer() {
 
   // Raphael AI Assistant (Discovery, Moods & Vision Screenshot Recognition)
   app.post('/api/ai/raphael', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
       res.status(400).json({
         ok: false,
-        error: 'No Gemini API key configured. Add your key in Profile → AI & Key.',
+        error: 'No AI API key configured. Add your key in Profile → AI & Key.',
       });
       return;
     }
@@ -723,54 +990,37 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
-        {text: promptText},
-      ];
-      if (imageBase64) {
-        const cleanBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
-        parts.push({
-          inlineData: {
-            data: cleanBase64,
-            mimeType: imageMimeType,
-          },
-        });
-      }
-
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: [{role: 'user', parts}],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              reply: {type: Type.STRING},
-              detectedTitle: {type: Type.STRING},
-              suggestions: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: {type: Type.STRING},
-                    mediaType: {type: Type.STRING},
-                    reason: {type: Type.STRING},
-                    matchScore: {type: Type.INTEGER},
-                  },
-                  required: ['title', 'mediaType', 'reason', 'matchScore'],
-                },
-              },
-            },
-            required: ['reply', 'detectedTitle', 'suggestions'],
-          },
-        },
-      });
-
-      const parsed = JSON.parse((response.text || '{}').trim()) as {
+      const parsed = await runUnifiedAiJson<{
         reply?: string;
         detectedTitle?: string;
         suggestions?: {title: string; mediaType: string; reason: string; matchScore: number}[];
-      };
+      }>(cfg, promptText, {
+        imageBase64: imageBase64 || undefined,
+        imageMimeType,
+        jsonShapeHint:
+          '{"reply":"string","detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME","reason":"string","matchScore":92}]}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            reply: {type: Type.STRING},
+            detectedTitle: {type: Type.STRING},
+            suggestions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: {type: Type.STRING},
+                  mediaType: {type: Type.STRING},
+                  reason: {type: Type.STRING},
+                  matchScore: {type: Type.INTEGER},
+                },
+                required: ['title', 'mediaType', 'reason', 'matchScore'],
+              },
+            },
+          },
+          required: ['reply', 'detectedTitle', 'suggestions'],
+        },
+      });
       res.json({
         ok: true,
         reply: parsed.reply || 'Here is what I found for you.',
@@ -790,9 +1040,15 @@ async function startServer() {
 
   // Spoiler-Free "Catch Me Up" Episode Recap
   app.post('/api/ai/catch-me-up', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
-      res.status(400).json({ok: false, error: 'No Gemini API key configured.'});
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
+      res.status(400).json({ok: false, error: 'No AI API key configured.'});
       return;
     }
 
@@ -814,31 +1070,25 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              summary: {type: Type.STRING},
-              keyPoints: {
-                type: Type.ARRAY,
-                items: {type: Type.STRING},
-              },
-              whereWeLeftOff: {type: Type.STRING},
-            },
-            required: ['summary', 'keyPoints', 'whereWeLeftOff'],
-          },
-        },
-      });
-      const parsed = JSON.parse((response.text || '{}').trim()) as {
+      const parsed = await runUnifiedAiJson<{
         summary?: string;
         keyPoints?: string[];
         whereWeLeftOff?: string;
-      };
+      }>(cfg, prompt, {
+        jsonShapeHint: '{"summary":"string","keyPoints":["string"],"whereWeLeftOff":"string"}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: {type: Type.STRING},
+            keyPoints: {
+              type: Type.ARRAY,
+              items: {type: Type.STRING},
+            },
+            whereWeLeftOff: {type: Type.STRING},
+          },
+          required: ['summary', 'keyPoints', 'whereWeLeftOff'],
+        },
+      });
       res.json({
         ok: true,
         episodeLimit,
@@ -854,9 +1104,15 @@ async function startServer() {
 
   // AI Watchlist Import Normalization (Text / XML / JSON / Screenshot)
   app.post('/api/ai/import-normalize', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
-      res.status(400).json({ok: false, error: 'No Gemini API key configured.'});
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
+      res.status(400).json({ok: false, error: 'No AI API key configured.'});
       return;
     }
 
@@ -883,47 +1139,7 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
-        {text: prompt},
-      ];
-      if (imageBase64) {
-        parts.push({
-          inlineData: {
-            data: imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
-            mimeType: imageMimeType,
-          },
-        });
-      }
-
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: [{role: 'user', parts}],
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              items: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: {type: Type.STRING},
-                    status: {type: Type.STRING},
-                    progress: {type: Type.INTEGER},
-                    rating: {type: Type.INTEGER, nullable: true},
-                    mediaType: {type: Type.STRING},
-                  },
-                  required: ['title', 'status', 'progress', 'mediaType'],
-                },
-              },
-            },
-            required: ['items'],
-          },
-        },
-      });
-      const parsed = JSON.parse((response.text || '{}').trim()) as {
+      const parsed = await runUnifiedAiJson<{
         items?: {
           title: string;
           status: string;
@@ -931,7 +1147,32 @@ async function startServer() {
           rating?: number | null;
           mediaType: string;
         }[];
-      };
+      }>(cfg, prompt, {
+        imageBase64: imageBase64 || undefined,
+        imageMimeType,
+        jsonShapeHint:
+          '{"items":[{"title":"string","status":"watching","progress":0,"rating":null,"mediaType":"ANIME"}]}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            items: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: {type: Type.STRING},
+                  status: {type: Type.STRING},
+                  progress: {type: Type.INTEGER},
+                  rating: {type: Type.INTEGER, nullable: true},
+                  mediaType: {type: Type.STRING},
+                },
+                required: ['title', 'status', 'progress', 'mediaType'],
+              },
+            },
+          },
+          required: ['items'],
+        },
+      });
       const items = (parsed.items ?? []).slice(0, 150).map((it) => ({
         title: String(it.title || '').trim(),
         status: ['watching', 'watch_later', 'completed', 'dropped'].includes(it.status)
@@ -953,9 +1194,15 @@ async function startServer() {
 
   // AI Filler Episode Ranges Fallback (for long-running series)
   app.post('/api/ai/filler-ranges', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
-      res.status(400).json({ok: false, error: 'No Gemini API key configured.'});
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
+      res.status(400).json({ok: false, error: 'No AI API key configured.'});
       return;
     }
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
@@ -972,35 +1219,29 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              ranges: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    start: {type: Type.INTEGER},
-                    end: {type: Type.INTEGER},
-                    type: {type: Type.STRING},
-                  },
-                  required: ['start', 'end', 'type'],
+      const parsed = await runUnifiedAiJson<{
+        ranges?: {start: number; end: number; type: string}[];
+      }>(cfg, prompt, {
+        jsonShapeHint: '{"ranges":[{"start":1,"end":24,"type":"canon"}]}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            ranges: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  start: {type: Type.INTEGER},
+                  end: {type: Type.INTEGER},
+                  type: {type: Type.STRING},
                 },
+                required: ['start', 'end', 'type'],
               },
             },
-            required: ['ranges'],
           },
+          required: ['ranges'],
         },
       });
-      const parsed = JSON.parse((response.text || '{}').trim()) as {
-        ranges?: {start: number; end: number; type: string}[];
-      };
       const ranges = (parsed.ranges ?? []).map((r) => ({
         start: Math.max(1, Math.round(r.start)),
         end: Math.max(1, Math.round(r.end)),
@@ -1015,9 +1256,15 @@ async function startServer() {
 
   // AI Otaku Persona Title for Ryuxy Wrapped
   app.post('/api/ai/wrapped-persona', async (req, res) => {
-    const apiKey = resolveApiKey(req);
-    if (!apiKey) {
-      res.status(400).json({ok: false, error: 'No Gemini API key configured.'});
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
+      res.status(400).json({ok: false, error: 'No AI API key configured.'});
       return;
     }
     const stats = req.body?.stats ?? {};
@@ -1027,26 +1274,20 @@ async function startServer() {
     ].join('\n\n');
 
     try {
-      const ai = createGenAIClient(apiKey);
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              personaTitle: {type: Type.STRING},
-              tagline: {type: Type.STRING},
-            },
-            required: ['personaTitle', 'tagline'],
-          },
-        },
-      });
-      const parsed = JSON.parse((response.text || '{}').trim()) as {
+      const parsed = await runUnifiedAiJson<{
         personaTitle?: string;
         tagline?: string;
-      };
+      }>(cfg, prompt, {
+        jsonShapeHint: '{"personaTitle":"string","tagline":"string"}',
+        geminiSchema: {
+          type: Type.OBJECT,
+          properties: {
+            personaTitle: {type: Type.STRING},
+            tagline: {type: Type.STRING},
+          },
+          required: ['personaTitle', 'tagline'],
+        },
+      });
       res.json({
         ok: true,
         personaTitle: parsed.personaTitle || 'Astral Anime Tactician',
@@ -1679,8 +1920,14 @@ async function startServer() {
     tmdbPath: string,
     overrideKey?: string
   ): Promise<{ok: true; data: unknown} | {ok: false; missingKey?: boolean; status: number; error: string}> {
-    const apiKey = (overrideKey || process.env.TMDB_API_KEY || '').trim();
-    if (!apiKey) {
+    const cleanOverride = (overrideKey || '').trim();
+    const envApiKey = (process.env.TMDB_API_KEY || '').trim();
+    const envReadToken = (process.env.TMDB_READ_TOKEN || '').trim();
+    const isJwtToken = cleanOverride.startsWith('eyJ') || (!cleanOverride && Boolean(envReadToken));
+    const bearerToken = cleanOverride.startsWith('eyJ') ? cleanOverride : !cleanOverride ? envReadToken : '';
+    const apiKey = cleanOverride && !cleanOverride.startsWith('eyJ') ? cleanOverride : envApiKey;
+
+    if (!bearerToken && !apiKey) {
       return {
         ok: false,
         missingKey: true,
@@ -1688,10 +1935,21 @@ async function startServer() {
         error: 'TMDB_API_KEY is not configured on the server.',
       };
     }
+
     const sep = tmdbPath.includes('?') ? '&' : '?';
-    const url = `https://api.themoviedb.org/3${tmdbPath}${sep}api_key=${encodeURIComponent(apiKey)}`;
+    const url = isJwtToken && bearerToken
+      ? `https://api.themoviedb.org/3${tmdbPath}`
+      : `https://api.themoviedb.org/3${tmdbPath}${sep}api_key=${encodeURIComponent(apiKey)}`;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': 'Ryuxy/1.0',
+    };
+    if (isJwtToken && bearerToken) {
+      headers.Authorization = `Bearer ${bearerToken}`;
+    }
+
     const resp = await fetch(url, {
-      headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+      headers,
       signal: AbortSignal.timeout(8000),
     });
     if (!resp.ok) {
@@ -2160,6 +2418,122 @@ async function startServer() {
     }
   });
 
+  app.get('/api/tmdb/tv/:tvId/season/:seasonNumber', async (req, res) => {
+    const tvId = Number(req.params.tvId);
+    const seasonNumber = Number(req.params.seasonNumber);
+    const source = typeof req.query.source === 'string' ? req.query.source : 'tmdb';
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
+
+    if (!Number.isFinite(tvId) || tvId <= 0 || !Number.isFinite(seasonNumber) || seasonNumber < 0) {
+      res.status(400).json({ok: false, error: 'Invalid TV or season number.'});
+      return;
+    }
+
+    try {
+      if (source === 'tvmaze') {
+        const r = await fetch(
+          `https://api.tvmaze.com/shows/${Math.round(tvId)}/episodes`,
+          {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
+        );
+        if (!r.ok) {
+          res.status(r.status).json({ok: false, error: 'Unable to fetch TVMaze season episodes.'});
+          return;
+        }
+        const eps = (await r.json()) as {
+          id: number;
+          season?: number;
+          number?: number;
+          name?: string;
+          summary?: string;
+          airdate?: string;
+          runtime?: number;
+        }[];
+        const seasonEps = eps
+          .filter((ep) => ep.season === Math.round(seasonNumber))
+          .map((ep) => ({
+            id: ep.id,
+            episode_number: ep.number ?? 0,
+            season_number: ep.season ?? Math.round(seasonNumber),
+            name: ep.name || `Episode ${ep.number ?? ''}`,
+            overview: (ep.summary || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+            air_date: ep.airdate || '',
+            runtime: ep.runtime ?? null,
+          }));
+        res.json({ok: true, season_number: Math.round(seasonNumber), episodes: seasonEps});
+        return;
+      }
+
+      const r = await fetchTmdbJson(
+        `/tv/${Math.round(tvId)}/season/${Math.round(seasonNumber)}`,
+        userTmdbKey
+      );
+      if (!r.ok) {
+        res.status(r.missingKey ? 503 : r.status).json(r);
+        return;
+      }
+      const data = r.data as Record<string, unknown>;
+      res.json({ok: true, ...data});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Season fetch error'});
+    }
+  });
+
+  app.get('/api/omdb/search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+    const type = req.query.type === 'movie' || req.query.type === 'series' ? req.query.type : '';
+    const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    const omdbKey = (req.header('x-omdb-api-key') || process.env.OMDB_API_KEY || '').trim();
+    if (!q) {
+      res.json({ok: true, results: []});
+      return;
+    }
+    if (!omdbKey) {
+      res.status(503).json({ok: false, missingKey: true, error: 'OMDB_API_KEY is not configured on the server.'});
+      return;
+    }
+    try {
+      const url = `https://www.omdbapi.com/?s=${encodeURIComponent(q)}${
+        type ? `&type=${encodeURIComponent(type)}` : ''
+      }&page=${page}&apikey=${encodeURIComponent(omdbKey)}`;
+      const upstream = await fetch(url, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(6500)});
+      const json = (await upstream.json()) as {Response?: string; Search?: unknown[]; Error?: string};
+      if (json.Response !== 'True') {
+        res.json({ok: true, results: []});
+        return;
+      }
+      res.json({ok: true, results: json.Search ?? []});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'OMDb search failed'});
+    }
+  });
+
+  app.get('/api/omdb/detail', async (req, res) => {
+    const imdbId = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
+    const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 160) : '';
+    const year = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
+    const omdbKey = (req.header('x-omdb-api-key') || process.env.OMDB_API_KEY || '').trim();
+    if (!title && !/^tt\d{5,12}$/.test(imdbId)) {
+      res.status(400).json({ok: false, error: 'Valid imdbId or title is required.'});
+      return;
+    }
+    if (!omdbKey) {
+      res.status(503).json({ok: false, missingKey: true, error: 'OMDB_API_KEY is not configured on the server.'});
+      return;
+    }
+    try {
+      const url = /^tt\d{5,12}$/.test(imdbId)
+        ? `https://www.omdbapi.com/?i=${encodeURIComponent(imdbId)}&apikey=${encodeURIComponent(omdbKey)}`
+        : `https://www.omdbapi.com/?t=${encodeURIComponent(title)}${
+            year ? `&y=${encodeURIComponent(year)}` : ''
+          }&apikey=${encodeURIComponent(omdbKey)}`;
+      const upstream = await fetch(url, {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(6500)});
+      const json = (await upstream.json()) as Record<string, unknown>;
+      res.json({ok: json.Response === 'True', detail: json});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'OMDb detail failed'});
+    }
+  });
+
   // Public IMDb List / Watchlist Importer
   app.post('/api/import/imdb-list', async (req, res) => {
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
@@ -2259,38 +2633,6 @@ async function startServer() {
     }
   });
 
-  function isPublicHttpUrl(rawUrl: string): URL | null {
-    try {
-      const parsed = new URL(rawUrl);
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-      const host = parsed.hostname.toLowerCase();
-      if (
-        !host ||
-        host === 'localhost' ||
-        host === '0.0.0.0' ||
-        host === '::1' ||
-        host === '::' ||
-        host.endsWith('.local') ||
-        host.endsWith('.internal') ||
-        /^0\./.test(host) ||
-        /^127\./.test(host) ||
-        /^10\./.test(host) ||
-        /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
-        /^192\.168\./.test(host) ||
-        /^169\.254\./.test(host) ||
-        /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
-        /^fc00:/i.test(host) ||
-        /^fd/i.test(host) ||
-        /^fe80:/i.test(host)
-      ) {
-        return null;
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
-
   function decodeHtmlEntities(input: string): string {
     return input
       .replace(/&amp;/g, '&')
@@ -2339,14 +2681,18 @@ async function startServer() {
       }
     };
     add(primaryTitle);
+    const stripped = primaryTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    add(stripped);
+    const baseSubtitleSplit = stripped.split(/\s*(?::|—| - )\s*/)[0]?.trim();
+    if (baseSubtitleSplit && baseSubtitleSplit.length >= 4) {
+      add(baseSubtitleSplit);
+    }
     if (Array.isArray(rawAlts)) {
-      for (const alt of rawAlts.slice(0, 6)) {
+      for (const alt of rawAlts.slice(0, 8)) {
         add(alt);
       }
     }
-    const stripped = primaryTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
-    add(stripped);
-    return out.slice(0, 4);
+    return out.slice(0, 6);
   }
 
   const TITLE_STOPWORDS = new Set([
@@ -2355,7 +2701,10 @@ async function startServer() {
 
   function normalizeMatchText(raw: string): string {
     return raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
+      .replace(/&/g, ' and ')
       .replace(/['’`]/g, '')
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -2476,7 +2825,7 @@ async function startServer() {
           const pageLimit = 100;
           let total = 100;
 
-          while (offset < total && offset < 2500) {
+          while (offset < total && offset < 5000) {
             const feedResp = await fetch(
               `https://api.mangadex.org/manga/${encodeURIComponent(
                 manga.id
@@ -2581,7 +2930,7 @@ async function startServer() {
             if (!comic?.hid) continue;
             const collected: NormalizedServerChapter[] = [];
             const seenChap = new Set<string>();
-            for (let page = 1; page <= 4; page += 1) {
+            for (let page = 1; page <= 10; page += 1) {
               const cResp = await fetch(
                 `${host}/comic/${encodeURIComponent(comic.hid)}/chapters?lang=en&limit=300&page=${page}`,
                 {
@@ -2899,56 +3248,107 @@ async function startServer() {
     );
 
     const runMultiMangaCascade = async (fallbackUrl?: string) => {
-      const mdResult = await tryMangaDexChapters(candidateTitles);
-      if (mdResult.chapters.length > 0) {
-        return {
-          source: 'mangadex' as const,
-          chapters: mdResult.chapters,
-          fallbackExternalUrl:
-            mdResult.fallbackExternalUrl ||
-            fallbackUrl ||
-            `https://mangadex.org/titles?q=${encodeURIComponent(title)}`,
-        };
+      const settled = await Promise.allSettled([
+        tryComicKChapters(candidateTitles).then((r) => ({source: 'comick' as const, priority: 4, ...r})),
+        tryMangaPillChapters(candidateTitles).then((r) => ({source: 'mangapill' as const, priority: 2, ...r})),
+        tryWeebCentralChapters(candidateTitles).then((r) => ({source: 'weebcentral' as const, priority: 3, ...r})),
+        tryMangaDexChapters(candidateTitles).then((r) => ({source: 'mangadex' as const, priority: 4, ...r})),
+      ]);
+
+      type CascadeCandidate = {
+        source: 'mangadex' | 'comick' | 'weebcentral' | 'mangapill';
+        priority: number;
+        chapters: NormalizedServerChapter[];
+        fallbackExternalUrl?: string;
+      };
+
+      const validResults: CascadeCandidate[] = [];
+      let anyFallbackUrl = '';
+      for (const item of settled) {
+        if (item.status !== 'fulfilled') continue;
+        if (!anyFallbackUrl && item.value.fallbackExternalUrl) {
+          anyFallbackUrl = item.value.fallbackExternalUrl;
+        }
+        if (item.value.chapters.length > 0) {
+          validResults.push(item.value);
+        }
       }
 
-      if (sourceMode === 'auto' || !extensionName.includes('mangadex_only')) {
-        const comickResult = await tryComicKChapters(candidateTitles);
-        if (comickResult.chapters.length > 0) {
-          return {
-            source: 'comick' as const,
-            chapters: comickResult.chapters,
-            fallbackExternalUrl: comickResult.fallbackExternalUrl || fallbackUrl || '',
-          };
-        }
-
-        const wcResult = await tryWeebCentralChapters(candidateTitles);
-        if (wcResult.chapters.length > 0) {
-          return {
-            source: 'weebcentral' as const,
-            chapters: wcResult.chapters,
-            fallbackExternalUrl: wcResult.fallbackExternalUrl || fallbackUrl || '',
-          };
-        }
-
-        const mpResult = await tryMangaPillChapters(candidateTitles);
-        if (mpResult.chapters.length > 0) {
-          return {
-            source: 'mangapill' as const,
-            chapters: mpResult.chapters,
-            fallbackExternalUrl: mpResult.fallbackExternalUrl || fallbackUrl || '',
-          };
-        }
+      if (validResults.length > 0) {
+        validResults.sort((a, b) => {
+          const diff = b.chapters.length - a.chapters.length;
+          if (diff !== 0) return diff;
+          return b.priority - a.priority;
+        });
+        const winner = validResults[0];
+        return {
+          source: winner.source,
+          chapters: winner.chapters,
+          fallbackExternalUrl:
+            winner.fallbackExternalUrl ||
+            fallbackUrl ||
+            `https://comick.io/search?q=${encodeURIComponent(title)}`,
+        };
       }
 
       return {
         source: 'mangadex' as const,
         chapters: [] as NormalizedServerChapter[],
         fallbackExternalUrl:
-          mdResult.fallbackExternalUrl ||
+          anyFallbackUrl ||
           fallbackUrl ||
           `https://mangadex.org/titles?q=${encodeURIComponent(title)}`,
       };
     };
+
+    if (sourceMode === 'mangadex_only') {
+      const mdResult = await tryMangaDexChapters(candidateTitles);
+      res.json({
+        ok: true,
+        source: 'mangadex',
+        chapters: mdResult.chapters,
+        fallbackExternalUrl:
+          mdResult.fallbackExternalUrl || `https://mangadex.org/titles?q=${encodeURIComponent(title)}`,
+      });
+      return;
+    }
+
+    if (sourceMode === 'comick_only') {
+      const ckResult = await tryComicKChapters(candidateTitles);
+      res.json({
+        ok: true,
+        source: 'comick',
+        chapters: ckResult.chapters,
+        fallbackExternalUrl:
+          ckResult.fallbackExternalUrl || `https://comick.io/search?q=${encodeURIComponent(title)}`,
+      });
+      return;
+    }
+
+    if (sourceMode === 'weebcentral_only') {
+      const wcResult = await tryWeebCentralChapters(candidateTitles);
+      res.json({
+        ok: true,
+        source: 'weebcentral',
+        chapters: wcResult.chapters,
+        fallbackExternalUrl:
+          wcResult.fallbackExternalUrl ||
+          `https://weebcentral.com/search?text=${encodeURIComponent(title)}`,
+      });
+      return;
+    }
+
+    if (sourceMode === 'mangapill_only') {
+      const mpResult = await tryMangaPillChapters(candidateTitles);
+      res.json({
+        ok: true,
+        source: 'mangapill',
+        chapters: mpResult.chapters,
+        fallbackExternalUrl:
+          mpResult.fallbackExternalUrl || `https://mangapill.com/search?q=${encodeURIComponent(title)}`,
+      });
+      return;
+    }
 
     const isAutoOrMangaDex =
       sourceMode === 'auto' ||
@@ -3108,7 +3508,7 @@ async function startServer() {
 
           const deduped = sortChaptersAsc(
             Array.from(new Map(chapters.map((c) => [c.url, c])).values())
-          ).slice(0, 300);
+          ).slice(0, 5000);
 
           if (deduped.length > 0) {
             res.json({
@@ -3309,12 +3709,20 @@ async function startServer() {
       }
     };
 
-    const [mdAvail, extResults] = await Promise.all([
+    const [mdAvail, ckAvail, wcAvail, extResults] = await Promise.all([
       probeMangaDex(),
+      probeComicK(),
+      tryWeebCentralChapters(candidateTitles.slice(0, 1))
+        .then((r) => r.chapters.length > 0)
+        .catch(() => false),
       Promise.all(rawExtensions.map((ext) => probeExt(ext))),
     ]);
 
-    const availability: Record<string, boolean> = {mangadex: mdAvail};
+    const availability: Record<string, boolean> = {
+      mangadex: mdAvail,
+      comick: ckAvail,
+      weebcentral: wcAvail,
+    };
     for (const [id, ok] of extResults) {
       if (id) availability[id] = ok;
     }

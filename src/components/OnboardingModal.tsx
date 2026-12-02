@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {AI_PROVIDER_CONFIGS, detectAiProviderFromKey} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
 
 const STEPS = [
@@ -31,9 +32,9 @@ const STEPS = [
   },
   {
     icon: KeyRound,
-    title: 'Power Up Raphael AI with Your Free Gemini Key',
+    title: 'Power Up Raphael AI with Your API Key',
     description:
-      'Add a free Gemini API key below to unlock Raphael AI screenshot identification, vibe recommendations, and spoiler-capped Catch Me Up recaps. (Explore Cinema already works with zero API keys!)',
+      'Add a Gemini, OpenRouter, or OpenAI-compatible API key below to unlock Raphael AI screenshot identification, vibe recommendations, and spoiler-capped Catch Me Up recaps. (Explore Cinema already works with zero API keys!)',
     accent: 'from-amber-500/25 to-emerald-500/15',
     hasGeminiSetup: true,
   },
@@ -121,9 +122,16 @@ export const OnboardingModal: React.FC = () => {
           {step.hasGeminiSetup && (
             <div className="rounded-2xl bg-[var(--rx-bg)]/85 border border-white/12 p-3.5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-white">
-                  Gemini API Key (Optional)
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-white">
+                    AI API Key (Optional)
+                  </span>
+                  {geminiDraft.trim() && (
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-semibold text-[var(--rx-accent-text)]">
+                      {AI_PROVIDER_CONFIGS[detectAiProviderFromKey(geminiDraft)].label}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => void openExternalReaderUrl('https://aistudio.google.com/apikey')}
@@ -138,7 +146,7 @@ export const OnboardingModal: React.FC = () => {
                   type="password"
                   value={geminiDraft}
                   onChange={(e) => setGeminiDraft(e.target.value)}
-                  placeholder="Paste AIza... Gemini key"
+                  placeholder="Paste AIza... (Gemini), sk-or-... (OpenRouter), or sk-..."
                   autoComplete="off"
                   className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
                 />
@@ -152,7 +160,7 @@ export const OnboardingModal: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-400">
-                Cinema, Movies, TV &amp; K-Dramas work out-of-the-box with zero API keys required.
+                Supports Gemini, OpenRouter &amp; OpenAI-compatible keys. Cinema works with zero API keys required.
               </p>
             </div>
           )}

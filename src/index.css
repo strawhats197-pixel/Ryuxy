@@ -120,84 +120,85 @@
 [data-theme="zoro_enma"],
 [data-theme="jade_pulse"],
 [data-theme="arctic_harbor"] {
-  --bg-primary: #0B1D17;
-  --rx-bg: #0B1D17;
-  --rx-sidebar: #0D261E;
-  --rx-surface: #0F3D36;
-  --rx-surface-hover: #155148;
-  --rx-border: rgba(127, 224, 199, 0.16);
-  --rx-text: #F0FDF9;
-  --rx-text-muted: #9FD9CA;
-  --rx-dock-bg: rgba(15, 61, 54, 0.88);
-  --accent-color: #1CA88A;
-  --accent-rgb: 28, 168, 138;
-  --accent-glow: #7FE0C7;
-  --rx-accent: #1CA88A;
-  --rx-accent-hover: #158970;
-  --rx-accent-soft: rgba(28, 168, 138, 0.2);
-  --rx-accent-text: #7FE0C7;
-  --rx-accent-bright: #7FE0C7;
-  --rx-accent-glow: rgba(28, 168, 138, 0.44);
-  --rx-secondary: #7FE0C7;
-  --rx-secondary-hover: #5ED0B3;
-  --rx-secondary-soft: rgba(127, 224, 199, 0.18);
-  --rx-secondary-text: #F0FDF9;
-  --rx-glow: rgba(28, 168, 138, 0.42);
+  --bg-primary: #070D0B;
+  --rx-bg: #070D0B;
+  --rx-sidebar: #0A1310;
+  --rx-surface: #0D1814;
+  --rx-surface-hover: #13241E;
+  --rx-border: rgba(16, 185, 129, 0.2);
+  --rx-text: #ECFDF5;
+  --rx-text-muted: #A7F3D0;
+  --rx-dock-bg: rgba(7, 13, 11, 0.9);
+  --accent-color: #10B981;
+  --accent-rgb: 16, 185, 129;
+  --accent-glow: #34D399;
+  --rx-accent: #10B981;
+  --rx-accent-hover: #059669;
+  --rx-accent-soft: rgba(16, 185, 129, 0.18);
+  --rx-accent-text: #34D399;
+  --rx-accent-bright: #34D399;
+  --rx-accent-glow: rgba(16, 185, 129, 0.44);
+  --rx-secondary: #34D399;
+  --rx-secondary-hover: #10B981;
+  --rx-secondary-soft: rgba(52, 211, 153, 0.18);
+  --rx-secondary-text: #ECFDF5;
+  --rx-glow: rgba(16, 185, 129, 0.42);
 }
 
 [data-theme="gear_5_dawn"],
 [data-theme="midnight_fern"] {
-  --bg-primary: #0A121E;
-  --rx-bg: #0A121E;
-  --rx-sidebar: #0E192A;
-  --rx-surface: #121F33;
-  --rx-surface-hover: #1A2D4A;
-  --rx-border: rgba(56, 189, 248, 0.16);
-  --rx-text: #F0F9FF;
-  --rx-text-muted: #93C5FD;
-  --rx-dock-bg: rgba(18, 31, 51, 0.88);
-  --accent-color: #38BDF8;
-  --accent-rgb: 56, 189, 248;
-  --accent-glow: #FDE047;
-  --rx-accent: #38BDF8;
-  --rx-accent-hover: #0284C7;
-  --rx-accent-soft: rgba(56, 189, 248, 0.2);
-  --rx-accent-text: #FDE047;
-  --rx-accent-bright: #7DD3FC;
-  --rx-accent-glow: rgba(56, 189, 248, 0.44);
-  --rx-secondary: #FDE047;
-  --rx-secondary-hover: #FACC15;
-  --rx-secondary-soft: rgba(253, 224, 71, 0.18);
-  --rx-secondary-text: #FEF9C3;
-  --rx-glow: rgba(56, 189, 248, 0.42);
+  --bg-primary: #080C16;
+  --rx-bg: #080C16;
+  --rx-sidebar: #0C1221;
+  --rx-surface: #0F172A;
+  --rx-surface-hover: #17223B;
+  --rx-border: rgba(241, 245, 249, 0.16);
+  --rx-text: #F8FAFC;
+  --rx-text-muted: #CBD5E1;
+  --rx-dock-bg: rgba(8, 12, 22, 0.9);
+  --accent-color: #F1F5F9;
+  --accent-rgb: 241, 245, 249;
+  --accent-glow: #FBBF24;
+  --rx-accent: #F1F5F9;
+  --rx-accent-hover: #CBD5E1;
+  --rx-accent-soft: rgba(241, 245, 249, 0.16);
+  --rx-accent-text: #FBBF24;
+  --rx-accent-bright: #F1F5F9;
+  --rx-accent-glow: rgba(251, 191, 36, 0.4);
+  --rx-secondary: #FBBF24;
+  --rx-secondary-hover: #F59E0B;
+  --rx-secondary-soft: rgba(251, 191, 36, 0.18);
+  --rx-secondary-text: #FEF3C7;
+  --rx-glow: rgba(251, 191, 36, 0.38);
 }
 
+[data-theme="sukuna_shrine"],
 [data-theme="aizen_eclipse"],
 [data-theme="astral_lavender"],
 [data-theme="lavender_fog"] {
-  --bg-primary: #120C24;
-  --rx-bg: #120C24;
-  --rx-sidebar: #17102E;
-  --rx-surface: #1E1538;
-  --rx-surface-hover: #2A1E4D;
-  --rx-border: rgba(232, 121, 249, 0.18);
-  --rx-text: #FAF5FF;
-  --rx-text-muted: #C4B5FD;
-  --rx-dock-bg: rgba(30, 21, 56, 0.88);
-  --accent-color: #A855F7;
-  --accent-rgb: 168, 85, 247;
-  --accent-glow: #E879F9;
-  --rx-accent: #A855F7;
-  --rx-accent-hover: #9333EA;
-  --rx-accent-soft: rgba(168, 85, 247, 0.22);
-  --rx-accent-text: #E879F9;
-  --rx-accent-bright: #E879F9;
-  --rx-accent-glow: rgba(168, 85, 247, 0.48);
-  --rx-secondary: #E879F9;
-  --rx-secondary-hover: #D946EF;
-  --rx-secondary-soft: rgba(232, 121, 249, 0.2);
-  --rx-secondary-text: #FAF5FF;
-  --rx-glow: rgba(168, 85, 247, 0.46);
+  --bg-primary: #090608;
+  --rx-bg: #090608;
+  --rx-sidebar: #10090C;
+  --rx-surface: #140B0E;
+  --rx-surface-hover: #201016;
+  --rx-border: rgba(220, 38, 38, 0.22);
+  --rx-text: #FEF2F2;
+  --rx-text-muted: #FCA5A5;
+  --rx-dock-bg: rgba(9, 6, 8, 0.9);
+  --accent-color: #DC2626;
+  --accent-rgb: 220, 38, 38;
+  --accent-glow: #F59E0B;
+  --rx-accent: #DC2626;
+  --rx-accent-hover: #B91C1C;
+  --rx-accent-soft: rgba(220, 38, 38, 0.2);
+  --rx-accent-text: #F59E0B;
+  --rx-accent-bright: #EF4444;
+  --rx-accent-glow: rgba(220, 38, 38, 0.48);
+  --rx-secondary: #F59E0B;
+  --rx-secondary-hover: #D97706;
+  --rx-secondary-soft: rgba(245, 158, 11, 0.2);
+  --rx-secondary-text: #FEF3C7;
+  --rx-glow: rgba(220, 38, 38, 0.46);
 }
 
 [data-bg-mode="slate"] {
@@ -374,6 +375,14 @@
 
 .rx-pill-cta:active {
   transform: translateY(1px) scale(0.98);
+}
+
+/* High-contrast dark ink on Gear 5 Dawn platinum/white accents */
+[data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .rx-pill-cta,
+[data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .rx-pill-cta .text-white,
+[data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\],
+[data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\] .text-white {
+  color: #080C16;
 }
 
 /* Softly blurred floating ambient light orbs */

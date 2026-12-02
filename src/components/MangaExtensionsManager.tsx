@@ -40,6 +40,7 @@ export const MangaExtensionsManager: React.FC = () => {
   const [extSearch, setExtSearch] = useState('');
   const [langFilter, setLangFilter] = useState<string>('en');
   const [busyPkg, setBusyPkg] = useState<string | null>(null);
+  const [extActionMsg, setExtActionMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [showWebFallback, setShowWebFallback] = useState(false);
 
   const [name, setName] = useState('');
@@ -85,7 +86,7 @@ export const MangaExtensionsManager: React.FC = () => {
 
   const filteredExtensions = useMemo(() => {
     const q = extSearch.trim().toLowerCase();
-    return catalog
+    const matches = catalog
       .filter((e) => !e.isObsolete && !e.isNsfw)
       .filter((e) => (langFilter === 'all' ? true : e.lang === langFilter || e.lang === 'all'))
       .filter((e) =>
@@ -96,31 +97,56 @@ export const MangaExtensionsManager: React.FC = () => {
         const bi = installedSet.has(b.pkgName) ? 0 : 1;
         if (ai !== bi) return ai - bi;
         return a.name.localeCompare(b.name);
-      })
-      .slice(0, 80);
+      });
+    return matches.slice(0, 80);
   }, [catalog, extSearch, langFilter, installedSet]);
 
   const handleAddRepo = async (e: React.FormEvent) => {
     e.preventDefault();
     setRepoErr('');
+    setExtActionMsg(null);
     const cleanUrl = repoUrl.trim();
     if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
       setRepoErr('Repository URL must end with index.min.json and start with https://');
       return;
     }
-    await addExtensionRepo(cleanUrl, repoName.trim() || undefined);
-    setRepoName('');
-    setRepoUrl('');
+    try {
+      await addExtensionRepo(cleanUrl, repoName.trim() || undefined);
+      setRepoName('');
+      setRepoUrl('');
+      setExtActionMsg({ok: true, text: 'Extension repository added.'});
+    } catch (err) {
+      setRepoErr(err instanceof Error ? err.message : 'Unable to add repository.');
+    }
   };
 
   const handleToggleInstall = async (ext: SuwayomiExtension) => {
     setBusyPkg(ext.pkgName);
+    setExtActionMsg(null);
     try {
       if (installedSet.has(ext.pkgName)) {
-        await uninstallUserExtension(ext.pkgName);
+        const removed = await uninstallUserExtension(ext.pkgName);
+        setExtActionMsg({
+          ok: removed,
+          text: removed
+            ? `Uninstalled ${ext.name}.`
+            : `Could not uninstall ${ext.name} on server.`,
+        });
       } else {
-        await installUserExtension(ext.pkgName, ext.repoUrl);
+        const installed = await installUserExtension(ext.pkgName, ext.repoUrl);
+        if (installed) setServerOnline(true);
+        setExtActionMsg({
+          ok: installed,
+          text: installed
+            ? `Installed ${ext.name} — ready to read!`
+            : `Server acknowledged ${ext.name} but did not confirm installation.`,
+        });
       }
+    } catch (err) {
+      setExtActionMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : `Failed updating ${ext.name}.`,
+      });
     } finally {
       setBusyPkg(null);
     }
@@ -260,6 +286,18 @@ export const MangaExtensionsManager: React.FC = () => {
             ))}
           </div>
         </div>
+
+        {extActionMsg && (
+          <div
+            className={`rounded-xl px-3 py-2 text-xs border ${
+              extActionMsg.ok
+                ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                : 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+            }`}
+          >
+            {extActionMsg.text}
+          </div>
+        )}
 
         {loadingCatalog ? (
           <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">

@@ -79,11 +79,14 @@ import {
 } from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
+  AI_PROVIDER_CONFIGS,
   BUILD_DATE,
   computeLifetimeLevel,
   computeSeasonalRank,
+  detectAiProviderFromKey,
   FONT_OPTIONS,
   isNativeAndroidUpdaterAvailable,
+  resolveAiModelName,
   testAiApiKey,
   testCinemaApiKeys,
   THEME_OPTIONS,
@@ -98,6 +101,7 @@ import {
 } from '../services/sheets';
 import {TMDB_MOVIE_OFFSET} from '../services/tmdb';
 import {
+  AIProviderId,
   AnimeMedia,
   CommunityLinks,
   DirectLink,
@@ -343,6 +347,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
   // AI & Optional Cinema keys management
   const [apiKeyDraft, setApiKeyDraft] = useState(preferences.aiApiKey);
+  const [aiProviderDraft, setAiProviderDraft] = useState<AIProviderId>(
+    preferences.aiProvider || 'auto'
+  );
+  const [aiModelDraft, setAiModelDraft] = useState(preferences.aiModel || '');
+  const [customModelSlug, setCustomModelSlug] = useState('');
+  const [aiBaseUrlDraft, setAiBaseUrlDraft] = useState(preferences.aiBaseUrl || '');
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiStatusMsg, setAiStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
@@ -380,7 +390,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupMsg, setBackupMsg] = useState<{ok: boolean; text: string} | null>(null);
 
-  // Direct links manager & Staff Command Center state
+  // Direct links manager & System Console state
   const [staffTab, setStaffTab] = useState<StaffTab>('links');
   const [linkMediaTab, setLinkMediaTab] = useState<'ANIME' | 'CINEMA'>('ANIME');
   const [linkFilter, setLinkFilter] = useState('');
@@ -426,7 +436,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
   useEffect(() => {
     setApiKeyDraft(preferences.aiApiKey);
-  }, [preferences.aiApiKey]);
+    const prov = preferences.aiProvider || 'auto';
+    setAiProviderDraft(prov);
+    const savedModel = preferences.aiModel || '';
+    const resolvedProv = detectAiProviderFromKey(preferences.aiApiKey, prov);
+    const isPreset = AI_PROVIDER_CONFIGS[resolvedProv].models.some((m) => m.id === savedModel);
+    if (savedModel && !isPreset) {
+      setAiModelDraft('__custom__');
+      setCustomModelSlug(savedModel);
+    } else {
+      setAiModelDraft(savedModel);
+      setCustomModelSlug('');
+    }
+    setAiBaseUrlDraft(preferences.aiBaseUrl || '');
+  }, [preferences.aiApiKey, preferences.aiProvider, preferences.aiModel, preferences.aiBaseUrl]);
 
   useEffect(() => {
     setTmdbKeyDraft(optionalTmdbKey);
@@ -567,27 +590,67 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
+  const resolvedAiProviderDraft = detectAiProviderFromKey(apiKeyDraft, aiProviderDraft);
+  const effectiveModelDraft =
+    aiModelDraft === '__custom__' ? customModelSlug.trim() : aiModelDraft.trim();
+
   const handleSaveApiKey = () => {
-    updatePreferences({aiApiKey: apiKeyDraft.trim()});
+    const trimmedKey = apiKeyDraft.trim();
+    const resolvedModel =
+      effectiveModelDraft || AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].defaultModel;
+    updatePreferences({
+      aiApiKey: trimmedKey,
+      aiProvider: aiProviderDraft,
+      aiModel: effectiveModelDraft,
+      aiBaseUrl: aiBaseUrlDraft.trim(),
+    });
     setAiStatusMsg({
       ok: true,
-      text: apiKeyDraft.trim() ? 'Gemini API key saved locally.' : 'Custom key cleared.',
+      text: trimmedKey
+        ? `${AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].label} key saved (${resolvedModel}).`
+        : 'Custom key cleared; saved provider & model selection.',
     });
   };
 
   const handleClearApiKey = () => {
     setApiKeyDraft('');
-    updatePreferences({aiApiKey: ''});
-    setAiStatusMsg({ok: true, text: 'Custom API key cleared.'});
+    setAiProviderDraft('auto');
+    setAiModelDraft('');
+    setCustomModelSlug('');
+    setAiBaseUrlDraft('');
+    updatePreferences({
+      aiApiKey: '',
+      aiProvider: 'auto',
+      aiModel: '',
+      aiBaseUrl: '',
+    });
+    setAiStatusMsg({ok: true, text: 'Custom AI key and overrides cleared.'});
   };
 
   const handleTestApiKey = async () => {
     setTestingAi(true);
     setAiStatusMsg(null);
     try {
-      const res = await testAiApiKey(apiKeyDraft.trim());
+      const modelToTest = resolveAiModelName({
+        apiKey: apiKeyDraft.trim(),
+        provider: aiProviderDraft,
+        model: effectiveModelDraft,
+        baseUrl: aiBaseUrlDraft.trim(),
+      });
+      const res = await testAiApiKey({
+        apiKey: apiKeyDraft.trim(),
+        provider: aiProviderDraft,
+        model: modelToTest,
+        baseUrl: aiBaseUrlDraft.trim(),
+      });
       if (res.ok) {
-        setAiStatusMsg({ok: true, text: `Connected cleanly (${res.reply || 'OK'}).`});
+        const label = res.provider
+          ? AI_PROVIDER_CONFIGS[res.provider].label
+          : AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].label;
+        setAiStatusMsg({
+          ok: true,
+          text: `${label} (${modelToTest}) connected cleanly (${res.reply || 'OK'}).`,
+        });
       } else {
         setAiStatusMsg({ok: false, text: res.error || 'Connection test failed.'});
       }
@@ -1086,11 +1149,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     },
   ];
 
-  // Role-gated Staff Command Center tab: strictly hidden from standard members
+  // Role-gated System Console tab: strictly hidden from standard members
   if (isStaff) {
     sectionTabs.push({
       key: 'admin',
-      label: 'Staff Command Center',
+      label: 'System Console',
       icon: Shield,
       badge: openReportsCount > 0 || safePendingSubmissions.length > 0,
     });
@@ -1099,7 +1162,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
   return (
-    <div className="space-y-6 pb-10 max-w-4xl">
+    <div className="space-y-5 px-1 sm:px-0 pb-28 lg:pb-10 max-w-4xl">
       {/* Profile Header & Internal Settings Tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         {sectionTabs.map((tab) => {
@@ -1129,7 +1192,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 1: ACCOUNT, ASTRAL RANKS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-5 space-y-5">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
                 {activeAvatarUrl ? (
@@ -1212,7 +1275,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <Pencil className="w-3 h-3" />
                       <span>{editingProfile ? 'Close Editor' : 'Edit Profile'}</span>
                     </button>
-                    {preferences.customAvatarUrl && (
+                    {Boolean(activeAvatarUrl && activeAvatarUrl !== user?.photoURL) && (
                       <button
                         type="button"
                         onClick={() => void setCustomAvatar('')}
@@ -1553,7 +1616,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Astral Rank & Lifetime XP Card */}
-          <section className="rx-glass-card rounded-2xl p-5 space-y-4">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Award className="w-5 h-5" style={{color: seasonalInfo.color}} />
@@ -1657,90 +1720,87 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             )}
 
-            {contentMix.totalTracked > 0 && (
-              <div className="space-y-2 pt-2 border-t border-white/8">
-                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  <span>Content Mix Breakdown</span>
-                  <span className="font-mono text-slate-300 tabular-nums">
-                    {contentMix.totalTracked} titles
-                  </span>
-                </div>
-                <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden flex">
-                  {contentMix.animePct > 0 && (
-                    <div
-                      style={{width: `${contentMix.animePct}%`}}
-                      className="h-full bg-rose-500"
-                      title={`Anime ${contentMix.animePct}%`}
-                    />
-                  )}
-                  {contentMix.mangaPct > 0 && (
-                    <div
-                      style={{width: `${contentMix.mangaPct}%`}}
-                      className="h-full bg-indigo-400"
-                      title={`Manga ${contentMix.mangaPct}%`}
-                    />
-                  )}
-                  {contentMix.moviePct > 0 && (
-                    <div
-                      style={{width: `${contentMix.moviePct}%`}}
-                      className="h-full bg-amber-400"
-                      title={`Movies ${contentMix.moviePct}%`}
-                    />
-                  )}
-                  {contentMix.seriesPct > 0 && (
-                    <div
-                      style={{width: `${contentMix.seriesPct}%`}}
-                      className="h-full bg-sky-400"
-                      title={`Series ${contentMix.seriesPct}%`}
-                    />
-                  )}
-                  {contentMix.kdramaPct > 0 && (
-                    <div
-                      style={{width: `${contentMix.kdramaPct}%`}}
-                      className="h-full bg-emerald-400"
-                      title={`K-Dramas ${contentMix.kdramaPct}%`}
-                    />
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300 tabular-nums">
-                  {contentMix.animePct > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-rose-500" />
-                      Anime {contentMix.animePct}%
-                    </span>
-                  )}
-                  {contentMix.mangaPct > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-indigo-400" />
-                      Manga {contentMix.mangaPct}%
-                    </span>
-                  )}
-                  {contentMix.moviePct > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-amber-400" />
-                      Movies {contentMix.moviePct}%
-                    </span>
-                  )}
-                  {contentMix.seriesPct > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-sky-400" />
-                      Series {contentMix.seriesPct}%
-                    </span>
-                  )}
-                  {contentMix.kdramaPct > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                      K-Drama {contentMix.kdramaPct}%
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
+            {contentMix.totalTracked > 0 &&
+              (() => {
+                const total = contentMix.totalTracked;
+                const cinemaPct =
+                  typeof contentMix.cinemaPct === 'number'
+                    ? contentMix.cinemaPct
+                    : Math.min(
+                        100,
+                        (contentMix.moviePct ?? 0) +
+                          (contentMix.seriesPct ?? 0) +
+                          (contentMix.kdramaPct ?? 0)
+                      );
+                const animeCount =
+                  contentMix.animeCount ?? Math.round((contentMix.animePct / 100) * total);
+                const mangaCount =
+                  contentMix.mangaCount ?? Math.round((contentMix.mangaPct / 100) * total);
+                const cinemaCount =
+                  contentMix.cinemaCount ?? Math.round((cinemaPct / 100) * total);
+                const segments = [
+                  {
+                    key: 'anime',
+                    label: 'Anime',
+                    pct: contentMix.animePct,
+                    count: animeCount,
+                    colorClass: 'bg-rose-500',
+                  },
+                  {
+                    key: 'manga',
+                    label: 'Manga',
+                    pct: contentMix.mangaPct,
+                    count: mangaCount,
+                    colorClass: 'bg-violet-500',
+                  },
+                  {
+                    key: 'cinema',
+                    label: 'Cinema',
+                    pct: cinemaPct,
+                    count: cinemaCount,
+                    colorClass: 'bg-cyan-400',
+                  },
+                ].filter((s) => s.pct > 0 || s.count > 0);
+
+                return (
+                  <div className="space-y-2.5 pt-2 border-t border-white/8">
+                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      <span>Content Mix Breakdown</span>
+                      <span className="font-mono text-slate-300 tabular-nums">
+                        {contentMix.totalTracked} titles
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 h-2.5 w-full">
+                      {segments.map((seg) => (
+                        <div
+                          key={seg.key}
+                          style={{width: `${Math.max(seg.pct, 4)}%`}}
+                          className={`h-full rounded-full transition-all duration-300 ${seg.colorClass}`}
+                          title={`${seg.label} ${seg.pct}% (${seg.count})`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-200 tabular-nums">
+                      {segments.map((seg) => (
+                        <span
+                          key={seg.key}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10"
+                        >
+                          <span className={`w-2 h-2 rounded-full ${seg.colorClass}`} />
+                          <span>
+                            {seg.label} {seg.pct}% • {seg.count}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
           </section>
 
           {/* Account Linking Card (Google + Email & Password + Mobile + PIN) */}
           {user && (
-            <section className="rx-glass-card rounded-2xl p-5 space-y-4">
+            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <Link2 className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -1959,7 +2019,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           )}
 
           {/* Native App Card */}
-          <section className="rx-glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
               <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
                 <Smartphone className="w-5 h-5" />
@@ -1980,7 +2040,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
           {/* Community & Support Links Card */}
           {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
-            <section className="rx-glass-card rounded-2xl p-5 space-y-3.5">
+            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center gap-2.5">
                 <Users className="w-5 h-5 text-[var(--rx-accent-bright)]" />
                 <div>
@@ -2055,7 +2115,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           )}
 
           {/* Expandable App Guide */}
-          <section className="rx-glass-card rounded-2xl p-5 space-y-3">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex items-center gap-2.5">
               <BookOpenCheck className="w-5 h-5 text-[var(--rx-accent-bright)]" />
               <div>
@@ -2131,7 +2191,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 2: THEMES, AMOLED MODE, CUSTOM HEX & PLAYBACK PREFERENCES */}
       {section === 'appearance' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-5 space-y-5">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Palette className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -2322,7 +2382,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Default Audio, Spoiler Protection, Data Saver */}
-          <section className="rx-glass-card rounded-2xl p-5 space-y-5">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
             <div className="space-y-2.5">
               <div className="flex items-center gap-2">
                 <Headphones className="w-4 h-4 text-[var(--rx-secondary)]" />
@@ -2423,27 +2483,66 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 4: AI API KEY & RECOMMENDER */}
       {section === 'ai' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-5 space-y-4">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <KeyRound className="w-5 h-5 text-[var(--rx-accent-bright)]" />
                 <div>
                   <h2 className="font-display text-base font-semibold text-white">
-                    Gemini AI API Key
+                    Multi-Provider AI Engine &amp; Model
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Use your own Gemini API key for fast AI recommendations (falls back to server config if set)
+                    Connect Google Gemini, OpenRouter, or any OpenAI-compatible API key (auto-detected on paste)
                   </p>
                 </div>
               </div>
 
               <span className="text-xs font-mono text-[var(--rx-accent-text)]">
                 {preferences.aiApiKey.trim()
-                  ? 'Custom Key Active'
+                  ? `${AI_PROVIDER_CONFIGS[detectAiProviderFromKey(preferences.aiApiKey, preferences.aiProvider)].label} Active`
                   : hasServerAiKey
                   ? 'Server Default Key'
                   : 'Not Configured'}
               </span>
+            </div>
+
+            {/* Provider Selector Pills */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(
+                [
+                  {id: 'auto', label: 'Auto-Detect'},
+                  {id: 'gemini', label: 'Gemini'},
+                  {id: 'openrouter', label: 'OpenRouter'},
+                  {id: 'custom', label: 'OpenAI-Compat'},
+                ] as {id: AIProviderId; label: string}[]
+              ).map((opt) => {
+                const active = aiProviderDraft === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setAiProviderDraft(opt.id);
+                      const nextProv = detectAiProviderFromKey(apiKeyDraft, opt.id);
+                      const presets = AI_PROVIDER_CONFIGS[nextProv].models;
+                      if (
+                        aiModelDraft &&
+                        aiModelDraft !== '__custom__' &&
+                        !presets.some((m) => m.id === aiModelDraft)
+                      ) {
+                        setAiModelDraft('');
+                      }
+                    }}
+                    className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                      active
+                        ? 'rx-pill-cta border-transparent text-white'
+                        : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">
@@ -2452,7 +2551,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   type={showApiKey ? 'text' : 'password'}
                   value={apiKeyDraft}
                   onChange={(e) => setApiKeyDraft(e.target.value)}
-                  placeholder="AIza..."
+                  placeholder={AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].placeholder}
                   autoComplete="off"
                   className="w-full min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-3.5 pr-11 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
                 />
@@ -2492,6 +2591,64 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
+            {apiKeyDraft.trim() && (
+              <div className="text-[11px] font-mono text-[var(--rx-accent-text)]">
+                Detected Provider: {AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].label}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  Model ({AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].label})
+                </label>
+                <select
+                  value={aiModelDraft}
+                  onChange={(e) => setAiModelDraft(e.target.value)}
+                  aria-label="AI model preset"
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                >
+                  <option value="">
+                    Default ({AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].defaultModel})
+                  </option>
+                  {AI_PROVIDER_CONFIGS[resolvedAiProviderDraft].models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                  <option value="__custom__">Custom Model Slug...</option>
+                </select>
+              </div>
+
+              {aiModelDraft === '__custom__' && (
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Custom Model ID</label>
+                  <input
+                    type="text"
+                    value={customModelSlug}
+                    onChange={(e) => setCustomModelSlug(e.target.value)}
+                    placeholder="e.g., openai/gpt-4o or qwen-2.5-72b"
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                </div>
+              )}
+
+              {(aiProviderDraft === 'custom' || resolvedAiProviderDraft === 'custom') && (
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-xs font-medium text-slate-300">
+                    Custom OpenAI-Compatible Base URL (optional, defaults to api.openai.com/v1)
+                  </label>
+                  <input
+                    type="url"
+                    value={aiBaseUrlDraft}
+                    onChange={(e) => setAiBaseUrlDraft(e.target.value)}
+                    placeholder="https://api.groq.com/openai/v1 or https://api.deepseek.com/v1"
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                </div>
+              )}
+            </div>
+
             {aiStatusMsg && (
               <p
                 className={`text-xs flex items-center gap-1.5 ${
@@ -2505,16 +2662,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Optional Cinema API Keys (TMDB & OMDb) */}
-          <section className="rx-glass-card rounded-2xl p-5 space-y-4">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Globe className="w-5 h-5 text-[var(--rx-secondary)]" />
                 <div>
                   <h2 className="font-display text-base font-semibold text-white">
-                    Optional Cinema API Keys (TMDB &amp; OMDb)
+                    Optional Cinema Key Override (TMDB &amp; OMDb)
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Explore Cinema works out-of-the-box for free via TVmaze &amp; IMDb. Optionally add TMDB / OMDb keys for extra metadata.
+                    Cinema runs out-of-the-box via Ryuxy&apos;s server-side TMDB &amp; OMDb proxy. Only enter keys below if you want a personal override.
                   </p>
                 </div>
               </div>
@@ -2605,7 +2762,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 5: VERSION DETAILS, PWA UPDATES & BACKUP */}
       {section === 'updates' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-5 space-y-5">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <RefreshCw className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -2801,7 +2958,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Backup & Restore JSON */}
-          <section className="rx-glass-card rounded-2xl p-5 space-y-4">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2.5">
               <HardDriveDownload className="w-5 h-5 text-[var(--rx-secondary)]" />
               <div>
@@ -2864,16 +3021,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         </div>
       )}
 
-      {/* SECTION 6: ROLE-GATED STAFF COMMAND CENTER (Monarch > Sentinel) */}
+      {/* SECTION 6: ROLE-GATED SYSTEM CONSOLE (Monarch > Sentinel) */}
       {section === 'admin' && isStaff && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-5 space-y-5">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Shield className="w-5 h-5 text-[var(--rx-secondary)]" />
                 <div>
                   <h2 className="font-display text-base font-semibold text-white">
-                    Staff Command Center ({userRole === 'owner' ? 'Monarch' : 'Sentinel'})
+                    System Console ({userRole === 'owner' ? 'Monarch' : 'Sentinel'})
                   </h2>
                   <p className="text-xs text-slate-400">
                     Manage Anime &amp; Cinema streams, broadcast alerts, community socials, and moderation.
@@ -3253,6 +3410,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     )}
                   </div>
 
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="sm:col-span-3">Site Name</span>
+                    <span className="sm:col-span-5">Search URL Template</span>
+                    <span className="sm:col-span-3">Audio Type</span>
+                    <span className="sm:col-span-1" aria-hidden="true" />
+                  </div>
+
                   <div className="space-y-2">
                     {activeTemplateList.map((site) => (
                       <div
@@ -3417,7 +3581,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <button
                         type="submit"
                         disabled={savingAnnounce}
-                        className="rx-pill-cta sm:col-span-3 min-h-[42px] rounded-xl text-xs font-semibold text-white disabled:opacity-60"
+                        className="rx-pill-cta w-full sm:w-auto sm:col-span-3 min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
                       >
                         {savingAnnounce ? 'Saving...' : 'Broadcast Banner'}
                       </button>
@@ -3512,7 +3676,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <button
                         type="submit"
                         disabled={savingCommunityLinks}
-                        className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                        className="rx-pill-cta w-full sm:w-auto min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                       >
                         <Save className="w-3.5 h-3.5" />
                         <span>{savingCommunityLinks ? 'Saving...' : 'Save Community Links'}</span>

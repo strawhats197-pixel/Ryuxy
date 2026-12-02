@@ -100,6 +100,7 @@ const MEDIA_CARD_FRAGMENT = `
     english
     native
   }
+  synonyms
   coverImage {
     large
     extraLarge

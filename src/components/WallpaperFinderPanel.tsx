@@ -148,6 +148,9 @@ export const WallpaperFinderPanel: React.FC = () => {
           focusTitle: opts?.focusTitle ?? selectedAnimeTitle,
           formatFilter: opts?.format ?? formatFilter,
           apiKey: preferences.aiApiKey,
+          aiProvider: preferences.aiProvider,
+          aiModel: preferences.aiModel,
+          aiBaseUrl: preferences.aiBaseUrl,
           onStatusChange: (msg) => setLoadingStatus(msg),
         });
         setSuggestions(list);
@@ -158,7 +161,16 @@ export const WallpaperFinderPanel: React.FC = () => {
         setLoading(false);
       }
     },
-    [preferences.theme, preferences.aiApiKey, watchlistArray, selectedAnimeTitle, formatFilter]
+    [
+      preferences.theme,
+      preferences.aiApiKey,
+      preferences.aiProvider,
+      preferences.aiModel,
+      preferences.aiBaseUrl,
+      watchlistArray,
+      selectedAnimeTitle,
+      formatFilter,
+    ]
   );
 
   useEffect(() => {

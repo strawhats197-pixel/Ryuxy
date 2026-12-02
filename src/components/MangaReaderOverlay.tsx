@@ -24,6 +24,7 @@ import {
   saveReaderSettings,
 } from '../services/mangaReader';
 import {getOfflineChapter, saveOfflineChapter} from '../services/offlineManga';
+import {SuwayomiSourceInfo} from '../services/suwayomi';
 import {
   CountryCode,
   MangaChapter,
@@ -44,9 +45,20 @@ interface MangaReaderOverlayProps {
   dataSaver: boolean;
   origin?: CountryCode | null;
   availableExtensions?: MangaExtension[];
+  availableSuwayomiSources?: SuwayomiSourceInfo[];
   sourceAvailability?: Record<string, boolean> | null;
   activeSourceLabel?: string;
-  onSwitchSource?: (sourceMode: 'auto' | 'mangadex_only' | 'extension', ext?: MangaExtension) => void;
+  onSwitchSource?: (
+    sourceMode:
+      | 'auto'
+      | 'mangadex_only'
+      | 'comick_only'
+      | 'weebcentral_only'
+      | 'extension'
+      | 'suwayomi',
+    ext?: MangaExtension,
+    suwayomiSourceId?: string
+  ) => void;
   onClose: () => void;
   onAutoTrackChapter: (chapterNumber: number) => void;
 }
@@ -80,6 +92,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   dataSaver,
   origin,
   availableExtensions,
+  availableSuwayomiSources,
   sourceAvailability,
   activeSourceLabel,
   onSwitchSource,
@@ -364,7 +377,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       aria-label={`Reading ${mangaTitle}`}
     >
       {showHud && (
-        <header className="fixed top-0 left-0 right-0 z-20 pt-[env(safe-area-inset-top)] bg-black/75 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
+        <header className="fixed top-0 left-0 right-0 z-20 pt-[max(env(safe-area-inset-top),2.25rem)] bg-black/75 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -703,11 +716,50 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
                 MangaDex
               </button>
             )}
+            {sourceAvailability?.comick !== false && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchSource('comick_only');
+                  setShowSourceDrawer(false);
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+              >
+                ComicK
+              </button>
+            )}
+            {sourceAvailability?.weebcentral !== false && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSwitchSource('weebcentral_only');
+                  setShowSourceDrawer(false);
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+              >
+                WeebCentral
+              </button>
+            )}
+            {(availableSuwayomiSources ?? []).map((src) => (
+              <button
+                key={`suw-${src.id}`}
+                type="button"
+                onClick={() => {
+                  onSwitchSource('suwayomi', undefined, src.id);
+                  setShowSourceDrawer(false);
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left text-xs font-semibold"
+              >
+                {src.displayName} (Ext)
+              </button>
+            ))}
             {(availableExtensions ?? [])
               .filter(
                 (e) =>
                   e.enabled &&
                   e.id !== 'mangadex' &&
+                  e.id !== 'comick' &&
+                  e.id !== 'weebcentral' &&
                   !e.name.toLowerCase().includes('mangadex') &&
                   (!sourceAvailability || sourceAvailability[e.id] !== false)
               )

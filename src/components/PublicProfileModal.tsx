@@ -70,7 +70,18 @@ function computeTasteMatchScore(
 function deriveContentMixFromGroup(entries: GroupWatchlistEntry[]): ContentMix {
   const total = entries.length;
   if (total === 0) {
-    return {animePct: 0, mangaPct: 0, moviePct: 0, seriesPct: 0, kdramaPct: 0, totalTracked: 0};
+    return {
+      animePct: 0,
+      mangaPct: 0,
+      cinemaPct: 0,
+      animeCount: 0,
+      mangaCount: 0,
+      cinemaCount: 0,
+      moviePct: 0,
+      seriesPct: 0,
+      kdramaPct: 0,
+      totalTracked: 0,
+    };
   }
   let anime = 0;
   let manga = 0;
@@ -95,9 +106,14 @@ function deriveContentMixFromGroup(entries: GroupWatchlistEntry[]): ContentMix {
       anime += 1;
     }
   }
+  const cinema = movie + series + kdrama;
   return {
     animePct: Math.round((anime / total) * 100),
     mangaPct: Math.round((manga / total) * 100),
+    cinemaPct: Math.round((cinema / total) * 100),
+    animeCount: anime,
+    mangaCount: manga,
+    cinemaCount: cinema,
     moviePct: Math.round((movie / total) * 100),
     seriesPct: Math.round((series / total) * 100),
     kdramaPct: Math.round((kdrama / total) * 100),
@@ -388,40 +404,84 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           )}
 
           {/* Content Mix Breakdown */}
-          {contentMix.totalTracked > 0 && (
-            <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3 space-y-2">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold uppercase tracking-wider text-slate-400">
-                  Content Mix Breakdown
-                </span>
-                <span className="font-mono text-slate-400">{contentMix.totalTracked} tracked</span>
-              </div>
-              <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-white/10">
-                {contentMix.animePct > 0 && (
-                  <div style={{width: `${contentMix.animePct}%`}} className="bg-rose-500" title={`Anime ${contentMix.animePct}%`} />
-                )}
-                {contentMix.mangaPct > 0 && (
-                  <div style={{width: `${contentMix.mangaPct}%`}} className="bg-sky-400" title={`Manga ${contentMix.mangaPct}%`} />
-                )}
-                {contentMix.moviePct > 0 && (
-                  <div style={{width: `${contentMix.moviePct}%`}} className="bg-amber-400" title={`Movies ${contentMix.moviePct}%`} />
-                )}
-                {contentMix.seriesPct > 0 && (
-                  <div style={{width: `${contentMix.seriesPct}%`}} className="bg-violet-400" title={`Series ${contentMix.seriesPct}%`} />
-                )}
-                {contentMix.kdramaPct > 0 && (
-                  <div style={{width: `${contentMix.kdramaPct}%`}} className="bg-emerald-400" title={`K-Drama ${contentMix.kdramaPct}%`} />
-                )}
-              </div>
-              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-300">
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" />Anime {contentMix.animePct}%</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-sky-400" />Manga {contentMix.mangaPct}%</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400" />Movies {contentMix.moviePct}%</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-violet-400" />Series {contentMix.seriesPct}%</span>
-                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-400" />K-Drama {contentMix.kdramaPct}%</span>
-              </div>
-            </div>
-          )}
+          {contentMix.totalTracked > 0 &&
+            (() => {
+              const total = contentMix.totalTracked;
+              const cinemaPct =
+                typeof contentMix.cinemaPct === 'number'
+                  ? contentMix.cinemaPct
+                  : Math.min(
+                      100,
+                      (contentMix.moviePct ?? 0) +
+                        (contentMix.seriesPct ?? 0) +
+                        (contentMix.kdramaPct ?? 0)
+                    );
+              const animeCount =
+                contentMix.animeCount ?? Math.round((contentMix.animePct / 100) * total);
+              const mangaCount =
+                contentMix.mangaCount ?? Math.round((contentMix.mangaPct / 100) * total);
+              const cinemaCount =
+                contentMix.cinemaCount ?? Math.round((cinemaPct / 100) * total);
+              const segments = [
+                {
+                  key: 'anime',
+                  label: 'Anime',
+                  pct: contentMix.animePct,
+                  count: animeCount,
+                  colorClass: 'bg-rose-500',
+                },
+                {
+                  key: 'manga',
+                  label: 'Manga',
+                  pct: contentMix.mangaPct,
+                  count: mangaCount,
+                  colorClass: 'bg-violet-500',
+                },
+                {
+                  key: 'cinema',
+                  label: 'Cinema',
+                  pct: cinemaPct,
+                  count: cinemaCount,
+                  colorClass: 'bg-cyan-400',
+                },
+              ].filter((s) => s.pct > 0 || s.count > 0);
+
+              return (
+                <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold uppercase tracking-wider text-slate-400">
+                      Content Mix Breakdown
+                    </span>
+                    <span className="font-mono text-slate-400 tabular-nums">
+                      {contentMix.totalTracked} tracked
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 h-2.5 w-full">
+                    {segments.map((seg) => (
+                      <div
+                        key={seg.key}
+                        style={{width: `${Math.max(seg.pct, 4)}%`}}
+                        className={`h-full rounded-full transition-all duration-300 ${seg.colorClass}`}
+                        title={`${seg.label} ${seg.pct}% (${seg.count})`}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[10px] font-medium text-slate-200 tabular-nums">
+                    {segments.map((seg) => (
+                      <span
+                        key={seg.key}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10"
+                      >
+                        <span className={`w-2 h-2 rounded-full ${seg.colorClass}`} />
+                        <span>
+                          {seg.label} {seg.pct}% • {seg.count}
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
           {/* Top Favorites 3x3 */}
           {topFavs.length > 0 && (

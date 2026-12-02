@@ -59,6 +59,9 @@ export const AIRecommenderPanel: React.FC<AIRecommenderPanelProps> = ({
         mediaType: targetType,
         watchlist: watchlistArray,
         apiKey: preferences.aiApiKey,
+        aiProvider: preferences.aiProvider,
+        aiModel: preferences.aiModel,
+        aiBaseUrl: preferences.aiBaseUrl,
         onStatusChange: setStatusNote,
       });
       setItems(list);

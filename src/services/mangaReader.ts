@@ -80,7 +80,10 @@ const CLIENT_TITLE_STOPWORDS = new Set([
 function matchesStrictMangaTitle(queries: string[], candidates: string[]): boolean {
   const norm = (s: string) =>
     s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
+      .replace(/&/g, ' and ')
       .replace(/['’`]/g, '')
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\s+/g, ' ')
@@ -168,7 +171,7 @@ async function tryClientMangaDexChapters(
         const pageLimit = 100;
         let total = 100;
 
-        while (offset < total && offset < 2500) {
+        while (offset < total && offset < 5000) {
           const fResp = await fetch(
             `https://api.mangadex.org/manga/${firstId}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=${offset}`,
             {signal: AbortSignal.timeout(8000)}
@@ -255,7 +258,7 @@ async function tryClientComicKChapters(
           if (!comic.hid) continue;
           const collected: MangaChapter[] = [];
           const seenChap = new Set<string>();
-          for (let page = 1; page <= 4; page += 1) {
+          for (let page = 1; page <= 10; page += 1) {
             const cResp = await fetch(
               `${host}/comic/${encodeURIComponent(comic.hid)}/chapters?lang=en&limit=300&page=${page}`,
               {signal: AbortSignal.timeout(7000)}
@@ -370,6 +373,8 @@ export async function probeMangaSourcesAvailability(
 
   const fallbackMap: Record<string, boolean> = {
     mangadex: mdRes.chapters.length > 0,
+    comick: ckRes.chapters.length > 0,
+    weebcentral: true,
   };
   for (const ext of extensions) {
     const idLower = `${ext.id} ${ext.name} ${ext.urlTemplate}`.toLowerCase();
@@ -381,12 +386,20 @@ export async function probeMangaSourcesAvailability(
   return fallbackMap;
 }
 
+export type MangaFetchSourceMode =
+  | 'auto'
+  | 'mangadex_only'
+  | 'comick_only'
+  | 'weebcentral_only'
+  | 'mangapill_only'
+  | 'extension';
+
 export async function fetchMangaChapters(
   title: string,
   extension?: MangaExtension | null,
   options?: {
     altTitles?: string[];
-    sourceMode?: 'auto' | 'mangadex_only' | 'extension';
+    sourceMode?: MangaFetchSourceMode;
     countryOfOrigin?: CountryCode | null;
     mediaFormat?: MediaFormat | null;
   }
@@ -414,7 +427,7 @@ export async function fetchMangaChapters(
         countryOfOrigin: options?.countryOfOrigin ?? '',
         mediaFormat: options?.mediaFormat ?? '',
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(12000),
     });
 
     if (res.ok) {
@@ -464,14 +477,37 @@ export async function fetchMangaChapters(
   ).slice(0, 3);
 
   const isMangaDex =
-    !extension ||
+    sourceMode === 'mangadex_only' ||
+    (!extension && sourceMode === 'auto') ||
     extName.toLowerCase().includes('mangadex') ||
     searchUrl.toLowerCase().includes('mangadex.org');
   const isComicK =
-    Boolean(extension) &&
-    (extName.toLowerCase().includes('comick') || searchUrl.toLowerCase().includes('comick.'));
+    sourceMode === 'comick_only' ||
+    (Boolean(extension) &&
+      (extName.toLowerCase().includes('comick') || searchUrl.toLowerCase().includes('comick.')));
 
-  if (sourceMode === 'auto' || isMangaDex) {
+  if (sourceMode === 'auto') {
+    const [mdRes, ckRes] = await Promise.allSettled([
+      tryClientMangaDexChapters(candidates),
+      tryClientComicKChapters(candidates),
+    ]);
+    const valid: {source: 'mangadex' | 'comick'; chapters: MangaChapter[]; fallbackExternalUrl: string}[] = [];
+    if (mdRes.status === 'fulfilled' && mdRes.value.chapters.length > 0) {
+      valid.push({source: 'mangadex', ...mdRes.value});
+    }
+    if (ckRes.status === 'fulfilled' && ckRes.value.chapters.length > 0) {
+      valid.push({source: 'comick', ...ckRes.value});
+    }
+    if (valid.length > 0) {
+      valid.sort((a, b) => b.chapters.length - a.chapters.length);
+      const winner = valid[0];
+      return {
+        chapters: winner.chapters,
+        fallbackExternalUrl: winner.fallbackExternalUrl || searchUrl,
+        source: winner.source,
+      };
+    }
+  } else if (isMangaDex) {
     const md = await tryClientMangaDexChapters(candidates);
     if (md.chapters.length > 0) {
       return {
@@ -480,9 +516,7 @@ export async function fetchMangaChapters(
         source: 'mangadex',
       };
     }
-  }
-
-  if (sourceMode === 'auto' || isComicK) {
+  } else if (isComicK) {
     const ck = await tryClientComicKChapters(candidates);
     if (ck.chapters.length > 0) {
       return {
@@ -495,7 +529,14 @@ export async function fetchMangaChapters(
 
   return {
     chapters: [],
-    fallbackExternalUrl: searchUrl,
+    fallbackExternalUrl:
+      sourceMode === 'comick_only'
+        ? `https://comick.io/search?q=${encodeURIComponent(title)}`
+        : sourceMode === 'weebcentral_only'
+        ? `https://weebcentral.com/search?text=${encodeURIComponent(title)}`
+        : sourceMode === 'mangapill_only'
+        ? `https://mangapill.com/search?q=${encodeURIComponent(title)}`
+        : searchUrl,
     source: isMangaDex ? 'mangadex' : isComicK ? 'comick' : 'extension',
   };
 }

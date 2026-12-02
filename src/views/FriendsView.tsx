@@ -3,7 +3,6 @@ import {createPortal} from 'react-dom';
 import {
   Award,
   BarChart3,
-  BookmarkCheck,
   Check,
   CheckCircle2,
   ChevronUp,
@@ -40,11 +39,9 @@ import {AstralRankBadge} from '../components/AstralRankBadge';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
 import {TriviaArenaPanel} from '../components/TriviaArenaPanel';
 import {useVault} from '../context/VaultContext';
-import {fetchMediaDetail, getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
+import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
 import {computeLifetimeLevel, computeSeasonalRank} from '../services/appMeta';
 import {
-  ActivityItem,
-  ActivityReactionEmoji,
   AnimeMedia,
   CommunityMessage,
   FriendProfile,
@@ -64,18 +61,7 @@ type FriendsSection =
   | 'leaderboard'
   | 'shared'
   | 'polls'
-  | 'requests'
-  | 'feed';
-
-const REACTION_EMOJIS: ActivityReactionEmoji[] = ['🔥', '❤️', '😱'];
-
-const ACTION_TEXT: Record<ActivityItem['actionType'], string> = {
-  started: 'started watching',
-  completed: 'completed',
-  rated: 'rated',
-  must_watch: 'tagged Must Watch',
-  updated: 'logged progress on',
-};
+  | 'requests';
 
 function formatRelativeTime(ts: unknown): string {
   if (!ts) return 'Just now';
@@ -206,8 +192,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     watchlistArray,
     groupWatchlist,
     friendProfiles,
-    activities,
-    activityReactions,
     requests,
     polls,
     pollVotes,
@@ -216,7 +200,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     hasMoreChatMessages,
     preferences,
     requestSignIn,
-    toggleActivityReaction,
     submitAnimeRequest,
     toggleRequestStatus,
     deleteAnimeRequest,
@@ -243,8 +226,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   } = useVault();
 
   const [section, setSection] = useState<FriendsSection>('friends');
-  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
-  const [addingActivityId, setAddingActivityId] = useState<number | null>(null);
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
 
   // My Friends tab state
@@ -539,41 +520,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const pendingReqCount = requests.filter((r) => r.status === 'Pending').length;
 
-  const handleAddActivityTitleToList = async (item: ActivityItem) => {
-    if (watchlist[item.anilistId] || addingActivityId === item.anilistId) return;
-    setAddingActivityId(item.anilistId);
-    try {
-      const fallback: AnimeMedia = {
-        id: item.anilistId,
-        idMal: null,
-        title: {english: item.animeTitle, romaji: item.animeTitle, native: null},
-        coverImage: {
-          large: item.coverImage ?? null,
-          extraLarge: item.coverImage ?? null,
-          color: null,
-        },
-        bannerImage: null,
-        description: null,
-        genres: [],
-        averageScore: null,
-        popularity: null,
-        format: null,
-        episodes: null,
-        duration: null,
-        status: null,
-        startDate: null,
-        endDate: null,
-        season: null,
-        seasonYear: null,
-        nextAiringEpisode: null,
-      };
-      const resolved = await fetchMediaDetail(item.anilistId).catch(() => fallback);
-      await upsertWatchlist(resolved, {status: 'watch_later'}, false);
-    } finally {
-      setAddingActivityId(null);
-    }
-  };
-
   const myFriendsList = useMemo(() => {
     const profileMap = new Map(friendProfiles.map((fp) => [fp.uid, fp]));
     return myFriendUids
@@ -634,7 +580,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const myFriendCode = friendCode || `RYX-${user.uid.slice(0, 4).toUpperCase()}`;
 
   return (
-    <div className={section === 'chat' ? 'space-y-4 pb-1' : 'space-y-6 pb-8'}>
+    <div className={section === 'chat' ? 'space-y-4 pb-20 lg:pb-4' : 'space-y-6 pb-28 lg:pb-8'}>
       {/* Sub-navigation tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
@@ -725,18 +671,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         >
           <MessageSquarePlus className="w-4 h-4 shrink-0" />
           <span>Requests ({pendingReqCount})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setSection('feed')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            section === 'feed'
-              ? 'rx-pill-cta text-white'
-              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
-          }`}
-        >
-          <Flame className="w-4 h-4 shrink-0" />
-          <span>Activity</span>
         </button>
       </div>
 
@@ -1189,200 +1123,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
       {/* Daily Trivia Arena */}
       {section === 'arena' && <TriviaArenaPanel />}
-
-      {/* Activity Feed + Emoji Reactions */}
-      {section === 'feed' && (
-        <div className="space-y-3">
-          {activities.length === 0 ? (
-            <div className="rx-glass-card rounded-2xl p-8 text-center space-y-2">
-              <h3 className="font-display text-base font-semibold text-white">No group activity yet</h3>
-              <p className="text-xs text-slate-400">
-                Open any anime or manga and click &ldquo;Save &amp; Share&rdquo; to post a rating or recommendation to your friends.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-              {activities.map((item) => {
-                const key = item.id || `${item.uid}-${item.anilistId}`;
-                const isProgressLabel = /^(Watched Ep|Read Ch)\s+\d+/i.test(item.note || '');
-                const blurNote =
-                  preferences.spoilerProtection && !isProgressLabel && !revealedIds[key];
-                const reactions = activityReactions[key] ?? [];
-                const inMyList = Boolean(watchlist[item.anilistId]);
-                const isAddingThis = addingActivityId === item.anilistId;
-
-                return (
-                  <div
-                    key={key}
-                    className="rx-glass-card rounded-2xl p-4 flex gap-3.5 items-start"
-                  >
-                    <button
-                      onClick={() => onSelectAnimeId(item.anilistId)}
-                      className="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
-                    >
-                      {item.coverImage && (
-                        <img
-                          src={item.coverImage}
-                          alt={item.animeTitle}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                    </button>
-
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <button
-                            type="button"
-                            onClick={() => openPublicProfile(item.uid)}
-                            className="flex items-center gap-2 min-w-0 hover:text-[var(--rx-accent-text)] text-left"
-                          >
-                            {item.userPhoto ? (
-                              <img
-                                src={item.userPhoto}
-                                alt={item.userName}
-                                referrerPolicy="no-referrer"
-                                className="w-6 h-6 rounded-full object-cover shrink-0"
-                              />
-                            ) : (
-                              <div className="w-6 h-6 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
-                                {item.userName.charAt(0).toUpperCase()}
-                              </div>
-                            )}
-                            <span className="text-xs font-semibold text-white truncate hover:underline">
-                              {item.userName}
-                            </span>
-                          </button>
-                          <span className="text-xs text-slate-400 truncate">
-                            {ACTION_TEXT[item.actionType]}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-500 shrink-0">
-                          {formatRelativeTime(item.createdAt)}
-                        </span>
-                      </div>
-
-                      <button
-                        onClick={() => onSelectAnimeId(item.anilistId)}
-                        className="text-left block w-full"
-                      >
-                        <h3 className="font-display text-sm sm:text-base font-semibold text-[var(--rx-accent-text)] hover:text-white truncate">
-                          {item.animeTitle}
-                        </h3>
-                      </button>
-
-                      {(item.rating || item.mustWatch || isProgressLabel) && (
-                        <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
-                          {isProgressLabel && item.note && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)]">
-                              {item.note}
-                            </span>
-                          )}
-                          {item.rating && (
-                            <span className="inline-flex items-center gap-1 text-amber-300 font-mono font-semibold">
-                              <Star className="w-3.5 h-3.5 fill-current" />
-                              {item.rating} / 10
-                            </span>
-                          )}
-                          {item.mustWatch && (
-                            <span className="inline-flex items-center gap-1 text-[var(--rx-secondary-text)] font-medium">
-                              <Flame className="w-3.5 h-3.5" />
-                              Must Watch
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {item.note && !isProgressLabel && (
-                        <div>
-                          <p
-                            onClick={() => {
-                              if (blurNote) setRevealedIds((p) => ({...p, [key]: true}));
-                            }}
-                            className={`text-xs sm:text-sm text-slate-300 leading-relaxed ${
-                              blurNote ? 'blur-sm select-none cursor-pointer' : ''
-                            }`}
-                          >
-                            &ldquo;{item.note}&rdquo;
-                          </p>
-                          {blurNote && (
-                            <button
-                              type="button"
-                              onClick={() => setRevealedIds((p) => ({...p, [key]: true}))}
-                              className="mt-1 inline-flex items-center gap-1 text-[11px] text-[var(--rx-secondary-text)] hover:underline"
-                            >
-                              <Eye className="w-3 h-3" />
-                              <span>Reveal note</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Activity Emoji Reactions + 1-Tap Add to My List */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        {item.id ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {REACTION_EMOJIS.map((emoji) => {
-                              const count = reactions.filter((r) => r.emoji === emoji).length;
-                              const isMine = reactions.some(
-                                (r) => r.uid === user.uid && r.emoji === emoji
-                              );
-                              return (
-                                <button
-                                  key={emoji}
-                                  type="button"
-                                  onClick={() => void toggleActivityReaction(item.id!, emoji)}
-                                  className={`min-h-[28px] px-2.5 rounded-lg border text-xs inline-flex items-center gap-1 transition-colors ${
-                                    isMine
-                                      ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-white'
-                                      : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
-                                  }`}
-                                >
-                                  <span>{emoji}</span>
-                                  {count > 0 && (
-                                    <span className="font-mono text-[11px] tabular-nums">{count}</span>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div />
-                        )}
-
-                        <button
-                          type="button"
-                          disabled={inMyList || isAddingThis}
-                          onClick={() => void handleAddActivityTitleToList(item)}
-                          className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
-                            inMyList
-                              ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                              : 'bg-[var(--rx-bg)]/80 hover:bg-[var(--rx-accent-soft)] border-white/15 hover:border-[var(--rx-accent)] text-slate-200'
-                          }`}
-                        >
-                          {inMyList ? (
-                            <>
-                              <BookmarkCheck className="w-3 h-3" />
-                              <span>In List ✓</span>
-                            </>
-                          ) : (
-                            <>
-                              <Plus className="w-3 h-3" />
-                              <span>{isAddingThis ? 'Adding...' : 'Add to My List'}</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Squad Leaderboard, Astral Ranks & Taste Match */}
       {section === 'leaderboard' && (

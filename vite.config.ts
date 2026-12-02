@@ -106,6 +106,35 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'fix-pwa-dev-sw-send-before-connect',
+        apply: 'serve',
+        transform(code, id) {
+          if (!id.includes('pwa-entry-point-loaded') || !code.includes('registerDevSW')) {
+            return null;
+          }
+          const patched = code.replace(
+            /function registerDevSW\(\)\s*\{[\s\S]*?\n\}/,
+            `function registerDevSW() {
+  if (!import.meta.hot) return;
+  let sent = false;
+  const sendReady = () => {
+    if (sent) return;
+    sent = true;
+    setTimeout(() => {
+      try {
+        import.meta.hot?.send('vite-plugin-pwa:dev-ready');
+      } catch {
+        // Ignore when HMR WebSocket is unavailable
+      }
+    }, 0);
+  };
+  import.meta.hot.on('vite:ws:connect', sendReady);
+}`
+          );
+          return patched === code ? null : {code: patched, map: null};
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

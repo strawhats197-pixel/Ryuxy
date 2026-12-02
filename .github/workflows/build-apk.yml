@@ -56,17 +56,48 @@ jobs:
           VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
         run: npm run build
 
-      - name: Initialize & sync Capacitor Android project
+      - name: Initialize & configure Capacitor Android project
         env:
           BUILD_VER: ${{ steps.ver.outputs.version }}
         run: |
           [ ! -d "android" ] && npx cap add android
           [ -f "google-services.json" ] && cp google-services.json android/app/google-services.json
-          npx cap update android
-          npx cap sync android
           python3 -c '
-          import os, re
+          import json, os, re
           from pathlib import Path
+
+          # 1) Enable Google Auth in @capacitor-firebase/authentication Gradle config
+          vg = Path("android/variables.gradle")
+          if vg.exists():
+              vt = vg.read_text()
+              if "rgcfaIncludeGoogle" not in vt:
+                  vt = re.sub(r"(ext\s*\{)", r"\1\n    rgcfaIncludeGoogle = true", vt, count=1)
+              else:
+                  vt = re.sub(r"rgcfaIncludeGoogle\s*=\s*false", "rgcfaIncludeGoogle = true", vt)
+              vg.write_text(vt)
+
+          # 2) Extract Web OAuth client_id (client_type == 3) into Android strings.xml
+          gs = Path("google-services.json")
+          sx = Path("android/app/src/main/res/values/strings.xml")
+          if gs.exists() and sx.exists():
+              gdata = json.loads(gs.read_text())
+              web_client_id = ""
+              for client in gdata.get("client", []):
+                  pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+                  for oc in client.get("oauth_client", []):
+                      if oc.get("client_type") == 3 and oc.get("client_id"):
+                          if pkg == "com.ryuxy.app" or not web_client_id:
+                              web_client_id = oc["client_id"]
+              if web_client_id:
+                  stxt = sx.read_text()
+                  entry = f"    <string name=\"default_web_client_id\" translatable=\"false\">{web_client_id}</string>"
+                  if "default_web_client_id" in stxt:
+                      stxt = re.sub(r"<string[^>]*name=\"default_web_client_id\"[^>]*>.*?</string>", entry.strip(), stxt)
+                  else:
+                      stxt = stxt.replace("</resources>", entry + "\n</resources>")
+                  sx.write_text(stxt)
+
+          # 3) Dynamic versionCode & versionName
           clean_ver = os.environ.get("BUILD_VER", "2.0.1").lstrip("vV").split("-")[0]
           parts = [int(p) if p.isdigit() else 0 for p in clean_ver.split(".")]
           while len(parts) < 3: parts.append(0)
@@ -75,12 +106,6 @@ jobs:
           gt = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", gp.read_text(), count=1)
           gt = re.sub(r"versionName\s+\"[^\"]+\"", f"versionName \"{clean_ver}\"", gt, count=1)
           gp.write_text(gt)
-          for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
-              t = ma.read_text()
-              if "FirebaseAuthenticationPlugin" not in t:
-                  t = t.replace("import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;")
-                  t = t.replace("public class MainActivity extends BridgeActivity {}", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}")
-                  ma.write_text(t)
           '
 
       - name: Configure Google Services Gradle plugin
@@ -90,6 +115,7 @@ jobs:
             grep -q "com.google.gms:google-services" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
             grep -q "com.google.gms.google-services" android/app/build.gradle || printf "\napply plugin: 'com.google.gms.google-services'\n" >> android/app/build.gradle
           fi
+
       - name: Restore signing key from GitHub secret
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -141,6 +167,21 @@ jobs:
               mp.write_text(xml)
           '
           fi
+
+      - name: Sync Capacitor Android plugins & register FirebaseAuthenticationPlugin
+        run: |
+          npx cap sync android
+          python3 -c '
+          from pathlib import Path
+          for ma in Path("android/app/src/main/java").rglob("MainActivity.java"):
+              t = ma.read_text()
+              if "FirebaseAuthenticationPlugin" not in t:
+                  t = t.replace("import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;")
+                  t = t.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n    private void _unusedPlaceholder() {", 1)
+                  if "_unusedPlaceholder" in t:
+                      t = t.replace("public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n    private void _unusedPlaceholder() {}", "public class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}")
+                  ma.write_text(t)
+          '
 
       - name: Apply Ryuxy Android launcher icons
         run: |

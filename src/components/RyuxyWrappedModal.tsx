@@ -87,6 +87,9 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({open, onClo
         level,
       },
       apiKey: preferences.aiApiKey,
+      aiProvider: preferences.aiProvider,
+      aiModel: preferences.aiModel,
+      aiBaseUrl: preferences.aiBaseUrl,
     })
       .then((res) => {
         if (!cancelled) setPersona(res);
@@ -98,7 +101,16 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({open, onClo
     return () => {
       cancelled = true;
     };
-  }, [open, stats, seasonal.rank, level, preferences.aiApiKey]);
+  }, [
+    open,
+    stats,
+    seasonal.rank,
+    level,
+    preferences.aiApiKey,
+    preferences.aiProvider,
+    preferences.aiModel,
+    preferences.aiBaseUrl,
+  ]);
 
   if (!open) return null;
 

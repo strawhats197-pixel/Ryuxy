@@ -331,10 +331,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3.5'
       : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4';
 
+  const hasAnyActiveFilter = Boolean(
+    query.trim() ||
+      activeFilterCount > 0 ||
+      showSeasonal ||
+      combineSeasons ||
+      (exploreMode === 'anime' ? animeSort !== 'TRENDING_DESC' : cinemaSort !== 'trending')
+  );
+
   return (
-    <div className="space-y-4 pt-1 pb-8">
+    <div className="space-y-4 pt-1 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize Popover */}
-      <div className="sticky top-[56px] sm:top-[64px] z-20 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)]/85 backdrop-blur-md rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
+      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top),2.25rem))] lg:top-[64px] z-20 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)]/85 backdrop-blur-md rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
@@ -459,6 +467,17 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <Filter className="w-3.5 h-3.5" />
             <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
           </button>
+
+          {hasAnyActiveFilter && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="min-h-[46px] px-3 rounded-2xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
+          )}
         </div>
       </div>
 

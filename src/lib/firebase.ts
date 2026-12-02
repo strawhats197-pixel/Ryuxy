@@ -267,8 +267,15 @@ export async function getFirebaseIdToken(forceRefresh = false): Promise<string |
   }
 }
 
-export function clearUserLocalCaches(): void {
+export function getUserAvatarStorageKey(uid: string): string {
+  return `ryuxy_avatar_${uid}`;
+}
+
+export function clearUserLocalCaches(options?: {deleteAvatarUid?: string}): void {
   try {
+    if (options?.deleteAvatarUid) {
+      localStorage.removeItem(getUserAvatarStorageKey(options.deleteAvatarUid));
+    }
     const exactKeys = new Set([
       'ryuxy_suwayomi_prefs_v1',
       'ryuxy_cinema_keys_v1',
@@ -277,6 +284,9 @@ export function clearUserLocalCaches(): void {
       'ryuxy_trivia_daily_v1',
       'ryuxy_onboarding_done_v1',
       'ryuxy_dismissed_update_tag',
+      'ryuxy_profile_meta_v1',
+      'ryuxy_xp_stats_v1',
+      'ryuxy_user_app_settings_v1',
     ]);
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -290,7 +300,6 @@ export function clearUserLocalCaches(): void {
         k.startsWith('ryuxy_filler_') ||
         k.startsWith('ryuxy_wrapped_') ||
         k.startsWith('ryuxy_prefs_v1') ||
-        k.startsWith('ryuxy_preferences_v1') ||
         k.startsWith('ryuxy_manga_extensions_v1') ||
         k.startsWith('ryuxy_user_cache') ||
         k.startsWith('ryuxy_xp_v1') ||
@@ -301,6 +310,19 @@ export function clearUserLocalCaches(): void {
       }
     }
     keysToRemove.forEach((k) => localStorage.removeItem(k));
+    // Strip legacy shared customAvatarUrl from preferences so it never leaks across accounts
+    try {
+      const rawPrefs = localStorage.getItem('ryuxy_preferences_v1');
+      if (rawPrefs) {
+        const parsed = JSON.parse(rawPrefs) as Record<string, unknown>;
+        if ('customAvatarUrl' in parsed && parsed.customAvatarUrl) {
+          parsed.customAvatarUrl = '';
+          localStorage.setItem('ryuxy_preferences_v1', JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      // ignore
+    }
   } catch {
     // ignore storage cleanup errors
   }

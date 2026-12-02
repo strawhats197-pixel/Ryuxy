@@ -252,23 +252,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
     touchDeltaX.current = 0;
   };
 
+  const showUpdateBanner = Boolean(hasUpdate && !dismissedUpdateBanner);
+  const showAnnouncementBanner = Boolean(
+    !showUpdateBanner &&
+      announcement?.active &&
+      announcement.message.trim() &&
+      dismissedAnnouncementMsg !== announcement.message
+  );
+
   return (
-    <div className="space-y-8 pb-8">
-      {/* APK / App Update Banner */}
-      {hasUpdate && !dismissedUpdateBanner && (
-        <div className="rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/40 bg-emerald-500/10">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Download className="w-4 h-4 shrink-0 text-emerald-400" />
-            <p className="text-xs sm:text-sm font-medium text-[var(--rx-text)] truncate">
+    <div className="space-y-6 pb-28 lg:pb-8">
+      {/* Unified Slim Top Banner (APK Update takes priority over Broadcast Announcement) */}
+      {showUpdateBanner && (
+        <div className="rx-glass-card rounded-xl px-3 py-2 my-1 flex items-center justify-between gap-2.5 border border-emerald-400/40 bg-emerald-500/10">
+          <div className="flex items-center gap-2 min-w-0">
+            <Download className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+            <p className="text-xs font-medium text-[var(--rx-text)] truncate">
               Ryuxy {release?.tagName || release?.name || serverVersion || 'update'} available
               {serverVersion && serverVersion !== APP_VERSION ? ` (Server ${serverVersion})` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={openUpdateModal}
-              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold whitespace-nowrap"
+              className="rx-pill-cta min-h-[28px] px-2.5 rounded-lg text-white text-[11px] font-semibold whitespace-nowrap"
             >
               Update
             </button>
@@ -276,41 +284,38 @@ export const HomeView: React.FC<HomeViewProps> = ({
               type="button"
               onClick={() => setDismissedUpdateBanner(true)}
               aria-label="Dismiss update banner"
-              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-[var(--rx-text-muted)]"
+              className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-[var(--rx-text-muted)]"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Global Staff Announcement Banner */}
-      {announcement?.active &&
-        announcement.message.trim() &&
-        dismissedAnnouncementMsg !== announcement.message && (
-          <div
-            className={`rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border ${
-              announcement.tone === 'amber'
-                ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
-                : announcement.tone === 'violet'
-                ? 'border-violet-400/40 bg-violet-500/10 text-violet-300'
-                : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
-            }`}
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Megaphone className="w-4 h-4 shrink-0 text-[var(--rx-accent-bright)]" />
-              <p className="text-xs sm:text-sm font-medium leading-snug">{announcement.message}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setDismissedAnnouncementMsg(announcement.message)}
-              aria-label="Dismiss announcement"
-              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-            >
-              <X className="w-4 h-4" />
-            </button>
+      {showAnnouncementBanner && announcement && (
+        <div
+          className={`rx-glass-card rounded-xl px-3 py-2 my-1 flex items-center justify-between gap-2.5 border ${
+            announcement.tone === 'amber'
+              ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
+              : announcement.tone === 'violet'
+              ? 'border-violet-400/40 bg-violet-500/10 text-violet-300'
+              : 'border-[var(--rx-accent)]/45 bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Megaphone className="w-3.5 h-3.5 shrink-0 text-[var(--rx-accent-bright)]" />
+            <p className="text-xs font-medium leading-snug line-clamp-2">{announcement.message}</p>
           </div>
-        )}
+          <button
+            type="button"
+            onClick={() => setDismissedAnnouncementMsg(announcement.message)}
+            aria-label="Dismiss announcement"
+            className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center shrink-0 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Continue Watching Quick-Resume Bar */}
       {continueWatching && (
@@ -344,7 +349,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </h2>
               </button>
               <div className="text-xs font-mono text-[var(--rx-text-muted)] tabular-nums">
-                Ep {continueWatching.episodesWatched} / {continueWatching.totalEpisodes ?? '?'}
+                {continueWatching.totalEpisodes
+                  ? `Ep ${continueWatching.episodesWatched} / ${continueWatching.totalEpisodes}${
+                      continueWatching.mediaStatus === 'RELEASING' ? '+' : ''
+                    }`
+                  : `Ep ${continueWatching.episodesWatched} · Ongoing`}
               </div>
             </div>
           </div>

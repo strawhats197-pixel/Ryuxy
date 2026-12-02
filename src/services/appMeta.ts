@@ -1,8 +1,9 @@
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
-import {GoogleGenAI, Type} from '@google/genai';
+import {GoogleGenAI} from '@google/genai';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {
+  AIProviderId,
   AnimeEpisodeInfo,
   BgMode,
   CatchMeUpResult,
@@ -24,9 +25,104 @@ import {
 } from '../types/anime';
 
 export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy';
-export const APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v1.0.0').trim();
-export const BUILD_DATE = '2026-12-01';
+export const APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v2.0.0').trim();
+export const BUILD_DATE = (import.meta.env.VITE_BUILD_DATE || '2026-12-02').trim();
 const GEMINI_MODEL = 'gemini-2.5-flash';
+
+export interface AIKeyConfig {
+  apiKey?: string;
+  provider?: AIProviderId;
+  model?: string;
+  baseUrl?: string;
+}
+
+export interface AIProviderMeta {
+  id: Exclude<AIProviderId, 'auto'>;
+  label: string;
+  placeholder: string;
+  defaultModel: string;
+  models: {id: string; label: string}[];
+}
+
+export const AI_PROVIDER_CONFIGS: Record<Exclude<AIProviderId, 'auto'>, AIProviderMeta> = {
+  gemini: {
+    id: 'gemini',
+    label: 'Google Gemini',
+    placeholder: 'AIza...',
+    defaultModel: 'gemini-2.5-flash',
+    models: [
+      {id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast)'},
+      {id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro'},
+      {id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash'},
+    ],
+  },
+  openrouter: {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    placeholder: 'sk-or-v1-...',
+    defaultModel: 'google/gemini-2.5-flash',
+    models: [
+      {id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash (OR)'},
+      {id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet'},
+      {id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini'},
+      {id: 'deepseek/deepseek-chat', label: 'DeepSeek V3'},
+      {id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)'},
+    ],
+  },
+  custom: {
+    id: 'custom',
+    label: 'OpenAI-Compatible',
+    placeholder: 'sk-...',
+    defaultModel: 'gpt-4o-mini',
+    models: [
+      {id: 'gpt-4o-mini', label: 'GPT-4o Mini'},
+      {id: 'gpt-4o', label: 'GPT-4o'},
+      {id: 'llama-3.3-70b-versatile', label: 'Groq Llama 3.3 70B'},
+      {id: 'deepseek-chat', label: 'DeepSeek Chat'},
+    ],
+  },
+};
+
+export function detectAiProviderFromKey(
+  apiKey?: string,
+  explicit?: AIProviderId
+): Exclude<AIProviderId, 'auto'> {
+  if (explicit && explicit !== 'auto') return explicit;
+  const trimmed = (apiKey || '').trim();
+  if (trimmed.startsWith('sk-or-')) return 'openrouter';
+  if (trimmed.startsWith('AIza')) return 'gemini';
+  if (trimmed.startsWith('sk-')) return 'custom';
+  return 'gemini';
+}
+
+export function resolveAiModelName(cfg?: AIKeyConfig): string {
+  const provider = detectAiProviderFromKey(cfg?.apiKey, cfg?.provider);
+  return cfg?.model?.trim() || AI_PROVIDER_CONFIGS[provider].defaultModel;
+}
+
+export function buildAiHeaders(cfg?: AIKeyConfig): Record<string, string> {
+  const key = cfg?.apiKey?.trim() || '';
+  const provider = detectAiProviderFromKey(key, cfg?.provider);
+  const model = cfg?.model?.trim() || '';
+  const baseUrl = cfg?.baseUrl?.trim() || '';
+  const headers: Record<string, string> = {};
+  if (key) {
+    headers['x-ai-key'] = key;
+    if (provider === 'gemini') {
+      headers['x-gemini-api-key'] = key;
+    }
+  }
+  if (cfg?.provider || key) {
+    headers['x-ai-provider'] = provider;
+  }
+  if (model) {
+    headers['x-ai-model'] = model;
+  }
+  if (baseUrl) {
+    headers['x-ai-base-url'] = baseUrl;
+  }
+  return headers;
+}
 
 export interface FontOption {
   id: FontPreset;
@@ -256,180 +352,180 @@ export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: 'zoro_enma',
     name: 'Zoro Enma',
-    subtitle: 'Deep emerald obsidian & fresh mint',
-    bgHex: '#0B1D17',
-    sidebarHex: '#0D261E',
-    surfaceHex: '#0F3D36',
-    surfaceHoverHex: '#155148',
-    accentHex: '#1CA88A',
-    accentHoverHex: '#158970',
-    secondaryHex: '#7FE0C7',
-    glowHex: '#7FE0C7',
-    textHex: '#F0FDF9',
-    swatchHexes: ['#0B1D17', '#1CA88A', '#7FE0C7'],
+    subtitle: 'Deep cursed obsidian, emerald aura & jade glow',
+    bgHex: '#070D0B',
+    sidebarHex: '#0A1310',
+    surfaceHex: '#0D1814',
+    surfaceHoverHex: '#13241E',
+    accentHex: '#10B981',
+    accentHoverHex: '#059669',
+    secondaryHex: '#34D399',
+    glowHex: '#34D399',
+    textHex: '#ECFDF5',
+    swatchHexes: ['#070D0B', '#10B981', '#34D399'],
     modePalettes: {
       slate: {
-        bgHex: '#0B1D17',
-        sidebarHex: '#0D261E',
-        surfaceHex: '#0F3D36',
-        surfaceHoverHex: '#155148',
-        borderHex: 'rgba(127, 224, 199, 0.16)',
-        accentHex: '#1CA88A',
-        accentHoverHex: '#158970',
-        secondaryHex: '#7FE0C7',
-        glowHex: '#7FE0C7',
-        textHex: '#F0FDF9',
-        mutedTextHex: '#9FD9CA',
-        dockBg: 'rgba(15, 61, 54, 0.88)',
+        bgHex: '#070D0B',
+        sidebarHex: '#0A1310',
+        surfaceHex: '#0D1814',
+        surfaceHoverHex: '#13241E',
+        borderHex: 'rgba(16, 185, 129, 0.20)',
+        accentHex: '#10B981',
+        accentHoverHex: '#059669',
+        secondaryHex: '#34D399',
+        glowHex: '#34D399',
+        textHex: '#ECFDF5',
+        mutedTextHex: '#A7F3D0',
+        dockBg: 'rgba(7, 13, 11, 0.90)',
       },
       amoled: {
         bgHex: '#000000',
-        sidebarHex: '#050E0B',
-        surfaceHex: '#0B1D17',
-        surfaceHoverHex: '#112D24',
-        borderHex: 'rgba(127, 224, 199, 0.14)',
-        accentHex: '#1CA88A',
-        accentHoverHex: '#158970',
-        secondaryHex: '#7FE0C7',
-        glowHex: '#7FE0C7',
-        textHex: '#F0FDF9',
-        mutedTextHex: '#93CEC0',
-        dockBg: 'rgba(11, 29, 23, 0.90)',
+        sidebarHex: '#040907',
+        surfaceHex: '#070D0B',
+        surfaceHoverHex: '#0F1C17',
+        borderHex: 'rgba(16, 185, 129, 0.18)',
+        accentHex: '#10B981',
+        accentHoverHex: '#059669',
+        secondaryHex: '#34D399',
+        glowHex: '#34D399',
+        textHex: '#ECFDF5',
+        mutedTextHex: '#A7F3D0',
+        dockBg: 'rgba(4, 9, 7, 0.92)',
       },
       light: {
-        bgHex: '#F3FCF9',
+        bgHex: '#ECFDF5',
         sidebarHex: '#FFFFFF',
         surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#E6F9F3',
-        borderHex: '#CFF5EA',
-        accentHex: '#0F6B5B',
-        accentHoverHex: '#0B5447',
-        secondaryHex: '#1CA88A',
-        glowHex: '#1CA88A',
-        textHex: '#0B1D17',
-        mutedTextHex: '#35665B',
+        surfaceHoverHex: '#D1FAE5',
+        borderHex: '#A7F3D0',
+        accentHex: '#059669',
+        accentHoverHex: '#047857',
+        secondaryHex: '#10B981',
+        glowHex: '#10B981',
+        textHex: '#064E3B',
+        mutedTextHex: '#047857',
         dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#CFF5EA',
+        softBgHex: '#D1FAE5',
       },
     },
   },
   {
     id: 'gear_5_dawn',
     name: 'Gear 5 Dawn',
-    subtitle: 'Celestial sky blue & liberation gold',
-    bgHex: '#0A121E',
-    sidebarHex: '#0E192A',
-    surfaceHex: '#121F33',
-    surfaceHoverHex: '#1A2D4A',
-    accentHex: '#38BDF8',
-    accentHoverHex: '#0284C7',
-    secondaryHex: '#FDE047',
-    glowHex: '#FDE047',
-    textHex: '#F0F9FF',
-    swatchHexes: ['#0A121E', '#38BDF8', '#FDE047'],
+    subtitle: 'Midnight storm navy, Nika platinum & solar gold',
+    bgHex: '#080C16',
+    sidebarHex: '#0C1221',
+    surfaceHex: '#0F172A',
+    surfaceHoverHex: '#17223B',
+    accentHex: '#F1F5F9',
+    accentHoverHex: '#CBD5E1',
+    secondaryHex: '#FBBF24',
+    glowHex: '#FBBF24',
+    textHex: '#F8FAFC',
+    swatchHexes: ['#080C16', '#F1F5F9', '#FBBF24'],
     modePalettes: {
       slate: {
-        bgHex: '#0A121E',
-        sidebarHex: '#0E192A',
-        surfaceHex: '#121F33',
-        surfaceHoverHex: '#1A2D4A',
-        borderHex: 'rgba(56, 189, 248, 0.16)',
-        accentHex: '#38BDF8',
-        accentHoverHex: '#0284C7',
-        secondaryHex: '#FDE047',
-        glowHex: '#FDE047',
-        textHex: '#F0F9FF',
-        mutedTextHex: '#93C5FD',
-        dockBg: 'rgba(18, 31, 51, 0.88)',
+        bgHex: '#080C16',
+        sidebarHex: '#0C1221',
+        surfaceHex: '#0F172A',
+        surfaceHoverHex: '#17223B',
+        borderHex: 'rgba(241, 245, 249, 0.16)',
+        accentHex: '#F1F5F9',
+        accentHoverHex: '#CBD5E1',
+        secondaryHex: '#FBBF24',
+        glowHex: '#FBBF24',
+        textHex: '#F8FAFC',
+        mutedTextHex: '#CBD5E1',
+        dockBg: 'rgba(8, 12, 22, 0.90)',
       },
       amoled: {
         bgHex: '#000000',
-        sidebarHex: '#050A12',
-        surfaceHex: '#0A121E',
-        surfaceHoverHex: '#122036',
-        borderHex: 'rgba(56, 189, 248, 0.16)',
-        accentHex: '#38BDF8',
-        accentHoverHex: '#0284C7',
-        secondaryHex: '#FDE047',
-        glowHex: '#FDE047',
-        textHex: '#F0F9FF',
-        mutedTextHex: '#93C5FD',
-        dockBg: 'rgba(10, 18, 30, 0.90)',
+        sidebarHex: '#050811',
+        surfaceHex: '#080C16',
+        surfaceHoverHex: '#11192D',
+        borderHex: 'rgba(241, 245, 249, 0.14)',
+        accentHex: '#F1F5F9',
+        accentHoverHex: '#CBD5E1',
+        secondaryHex: '#FBBF24',
+        glowHex: '#FBBF24',
+        textHex: '#F8FAFC',
+        mutedTextHex: '#CBD5E1',
+        dockBg: 'rgba(5, 8, 17, 0.92)',
       },
       light: {
-        bgHex: '#F0F9FF',
+        bgHex: '#F8FAFC',
         sidebarHex: '#FFFFFF',
         surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#E0F2FE',
-        borderHex: '#BAE6FD',
-        accentHex: '#0284C7',
-        accentHoverHex: '#0369A1',
-        secondaryHex: '#EAB308',
-        glowHex: '#38BDF8',
-        textHex: '#082F49',
-        mutedTextHex: '#075985',
+        surfaceHoverHex: '#FEF3C7',
+        borderHex: '#E2E8F0',
+        accentHex: '#0F172A',
+        accentHoverHex: '#1E293B',
+        secondaryHex: '#D97706',
+        glowHex: '#FBBF24',
+        textHex: '#080C16',
+        mutedTextHex: '#475569',
         dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#E0F2FE',
+        softBgHex: '#FEF3C7',
       },
     },
   },
   {
-    id: 'aizen_eclipse',
-    name: 'Aizen Eclipse',
-    subtitle: 'Luminous royal iris & electric orchid',
-    bgHex: '#120C24',
-    sidebarHex: '#17102E',
-    surfaceHex: '#1E1538',
-    surfaceHoverHex: '#2A1E4D',
-    accentHex: '#A855F7',
-    accentHoverHex: '#9333EA',
-    secondaryHex: '#E879F9',
-    glowHex: '#E879F9',
-    textHex: '#FAF5FF',
-    swatchHexes: ['#1E1538', '#A855F7', '#E879F9'],
+    id: 'sukuna_shrine',
+    name: 'Sukuna Shrine',
+    subtitle: 'Pitch-black abyss, malevolent scarlet & ember gold',
+    bgHex: '#090608',
+    sidebarHex: '#10090C',
+    surfaceHex: '#140B0E',
+    surfaceHoverHex: '#201016',
+    accentHex: '#DC2626',
+    accentHoverHex: '#B91C1C',
+    secondaryHex: '#F59E0B',
+    glowHex: '#F59E0B',
+    textHex: '#FEF2F2',
+    swatchHexes: ['#090608', '#DC2626', '#F59E0B'],
     modePalettes: {
       slate: {
-        bgHex: '#120C24',
-        sidebarHex: '#17102E',
-        surfaceHex: '#1E1538',
-        surfaceHoverHex: '#2A1E4D',
-        borderHex: 'rgba(232, 121, 249, 0.18)',
-        accentHex: '#A855F7',
-        accentHoverHex: '#9333EA',
-        secondaryHex: '#E879F9',
-        glowHex: '#E879F9',
-        textHex: '#FAF5FF',
-        mutedTextHex: '#C4B5FD',
-        dockBg: 'rgba(30, 21, 56, 0.88)',
+        bgHex: '#090608',
+        sidebarHex: '#10090C',
+        surfaceHex: '#140B0E',
+        surfaceHoverHex: '#201016',
+        borderHex: 'rgba(220, 38, 38, 0.22)',
+        accentHex: '#DC2626',
+        accentHoverHex: '#B91C1C',
+        secondaryHex: '#F59E0B',
+        glowHex: '#F59E0B',
+        textHex: '#FEF2F2',
+        mutedTextHex: '#FCA5A5',
+        dockBg: 'rgba(9, 6, 8, 0.90)',
       },
       amoled: {
         bgHex: '#000000',
-        sidebarHex: '#0A0614',
-        surfaceHex: '#140E26',
-        surfaceHoverHex: '#20173B',
-        borderHex: 'rgba(192, 132, 252, 0.16)',
-        accentHex: '#C084FC',
-        accentHoverHex: '#A855F7',
-        secondaryHex: '#E879F9',
-        glowHex: '#E879F9',
-        textHex: '#FAF5FF',
-        mutedTextHex: '#C4B5FD',
-        dockBg: 'rgba(20, 14, 38, 0.90)',
+        sidebarHex: '#070406',
+        surfaceHex: '#090608',
+        surfaceHoverHex: '#180B0F',
+        borderHex: 'rgba(220, 38, 38, 0.20)',
+        accentHex: '#DC2626',
+        accentHoverHex: '#B91C1C',
+        secondaryHex: '#F59E0B',
+        glowHex: '#F59E0B',
+        textHex: '#FEF2F2',
+        mutedTextHex: '#FCA5A5',
+        dockBg: 'rgba(7, 4, 6, 0.92)',
       },
       light: {
-        bgHex: '#FAF5FF',
+        bgHex: '#FEF2F2',
         sidebarHex: '#FFFFFF',
         surfaceHex: '#FFFFFF',
-        surfaceHoverHex: '#F3E8FF',
-        borderHex: '#F3E8FF',
-        accentHex: '#9333EA',
-        accentHoverHex: '#7E22CE',
-        secondaryHex: '#C084FC',
-        glowHex: '#C084FC',
-        textHex: '#1E1035',
-        mutedTextHex: '#5B3E80',
+        surfaceHoverHex: '#FEE2E2',
+        borderHex: '#FECACA',
+        accentHex: '#DC2626',
+        accentHoverHex: '#B91C1C',
+        secondaryHex: '#D97706',
+        glowHex: '#F59E0B',
+        textHex: '#450A0A',
+        mutedTextHex: '#991B1B',
         dockBg: 'rgba(255, 255, 255, 0.92)',
-        softBgHex: '#F3E8FF',
+        softBgHex: '#FEE2E2',
       },
     },
   },
@@ -443,8 +539,9 @@ const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   emerald: 'zoro_enma',
   jade_pulse: 'zoro_enma',
   arctic_harbor: 'zoro_enma',
-  astral_lavender: 'aizen_eclipse',
-  lavender_fog: 'aizen_eclipse',
+  aizen_eclipse: 'sukuna_shrine',
+  astral_lavender: 'sukuna_shrine',
+  lavender_fog: 'sukuna_shrine',
   gear_5: 'gear_5_dawn',
   gold: 'sun_breathing',
 };
@@ -1104,10 +1201,36 @@ export interface AIRecommendation {
   reason: string;
 }
 
-async function callDirectGeminiJson<T>(apiKey: string, prompt: string, timeoutMs = 15000): Promise<T> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-    apiKey.trim()
-  )}`;
+function parseJsonFromAiText<T>(rawText: string): T {
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+  return JSON.parse(cleaned || '{}') as T;
+}
+
+function resolveOpenAiEndpoint(provider: 'openrouter' | 'custom', baseUrl?: string): string {
+  if (provider === 'openrouter') {
+    return 'https://openrouter.ai/api/v1/chat/completions';
+  }
+  const clean = (baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(clean)) {
+    throw new Error('Custom AI Base URL must start with https:// or http://');
+  }
+  return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
+}
+
+async function callDirectGeminiJson<T>(
+  apiKey: string,
+  prompt: string,
+  timeoutMs = 15000,
+  model = GEMINI_MODEL
+): Promise<T> {
+  const cleanModel = (model || GEMINI_MODEL).replace(/^models\//, '');
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    cleanModel
+  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -1128,35 +1251,167 @@ async function callDirectGeminiJson<T>(apiKey: string, prompt: string, timeoutMs
     throw new Error(json.error?.message || `Gemini API returned ${res.status}`);
   }
   const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  return JSON.parse(rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim()) as T;
+  return parseJsonFromAiText<T>(rawText);
 }
 
-export async function testAiApiKey(apiKey: string): Promise<{ok: boolean; reply?: string; error?: string}> {
-  const trimmed = apiKey.trim();
+async function callDirectAiJson<T>(
+  cfg: AIKeyConfig,
+  prompt: string,
+  timeoutMs = 18000,
+  imageBase64?: string,
+  imageMimeType = 'image/jpeg'
+): Promise<T> {
+  const apiKey = (cfg.apiKey || '').trim();
+  const provider = detectAiProviderFromKey(apiKey, cfg.provider);
+  const model = resolveAiModelName(cfg);
+
+  if (provider === 'gemini' && !imageBase64) {
+    return callDirectGeminiJson<T>(apiKey, prompt, timeoutMs, model);
+  }
+
+  if (provider === 'gemini') {
+    const ai = new GoogleGenAI({apiKey});
+    const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
+      {text: prompt},
+      {
+        inlineData: {
+          data: (imageBase64 || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
+          mimeType: imageMimeType,
+        },
+      },
+    ];
+    const response = await ai.models.generateContent({
+      model: model.replace(/^models\//, '') || GEMINI_MODEL,
+      contents: [{role: 'user', parts}],
+      config: {responseMimeType: 'application/json'},
+    });
+    return parseJsonFromAiText<T>(response.text || '{}');
+  }
+
+  const endpoint = resolveOpenAiEndpoint(provider, cfg.baseUrl);
+  const userContent: unknown = imageBase64
+    ? [
+        {type: 'text', text: prompt},
+        {
+          type: 'image_url',
+          image_url: {
+            url: imageBase64.startsWith('data:')
+              ? imageBase64
+              : `data:${imageMimeType};base64,${imageBase64}`,
+          },
+        },
+      ]
+    : prompt;
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === 'openrouter') {
+    headers['HTTP-Referer'] = typeof window !== 'undefined' ? window.location.origin : 'https://ryuxy.app';
+    headers['X-Title'] = 'Ryuxy';
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model,
+      messages: [
+        {
+          role: 'system',
+          content: 'You always respond with valid strict JSON matching the requested schema. No markdown fences.',
+        },
+        {role: 'user', content: userContent},
+      ],
+      temperature: 0.65,
+      response_format: {type: 'json_object'},
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const json = (await res.json()) as {
+    choices?: {message?: {content?: string}}[];
+    error?: {message?: string};
+  };
+  if (!res.ok) {
+    throw new Error(json.error?.message || `${AI_PROVIDER_CONFIGS[provider].label} returned ${res.status}`);
+  }
+  const content = json.choices?.[0]?.message?.content || '{}';
+  return parseJsonFromAiText<T>(content);
+}
+
+export async function testAiApiKey(
+  input: string | AIKeyConfig
+): Promise<{ok: boolean; reply?: string; error?: string; provider?: Exclude<AIProviderId, 'auto'>}> {
+  const cfg: AIKeyConfig = typeof input === 'string' ? {apiKey: input} : input;
+  const trimmed = (cfg.apiKey || '').trim();
+  const provider = detectAiProviderFromKey(trimmed, cfg.provider);
+  const model = resolveAiModelName(cfg);
+
   if (trimmed) {
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-        trimmed
-      )}`;
+      if (provider === 'gemini') {
+        const cleanModel = model.replace(/^models\//, '');
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          cleanModel
+        )}:generateContent?key=${encodeURIComponent(trimmed)}`;
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({contents: [{parts: [{text: 'Reply with OK in 1 word.'}]}]}),
+          signal: AbortSignal.timeout(12000),
+        });
+        const json = (await res.json()) as {
+          candidates?: {content?: {parts?: {text?: string}[]}}[];
+          error?: {message?: string};
+        };
+        if (!res.ok) {
+          return {ok: false, error: json.error?.message || `Gemini returned ${res.status}`, provider};
+        }
+        const reply = (json.candidates?.[0]?.content?.parts?.[0]?.text || 'OK').trim();
+        return {ok: true, reply, provider};
+      }
+
+      const endpoint = resolveOpenAiEndpoint(provider, cfg.baseUrl);
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${trimmed}`,
+      };
+      if (provider === 'openrouter') {
+        headers['HTTP-Referer'] = typeof window !== 'undefined' ? window.location.origin : 'https://ryuxy.app';
+        headers['X-Title'] = 'Ryuxy';
+      }
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({contents: [{parts: [{text: 'Reply with OK in 1 word.'}]}]}),
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [{role: 'user', content: 'Reply with OK in 1 word.'}],
+          max_tokens: 16,
+        }),
         signal: AbortSignal.timeout(12000),
       });
       const json = (await res.json()) as {
-        candidates?: {content?: {parts?: {text?: string}[]}}[];
+        choices?: {message?: {content?: string}}[];
         error?: {message?: string};
       };
       if (!res.ok) {
-        return {ok: false, error: json.error?.message || `Gemini returned ${res.status}`};
+        return {
+          ok: false,
+          error: json.error?.message || `${AI_PROVIDER_CONFIGS[provider].label} returned ${res.status}`,
+          provider,
+        };
       }
-      const reply = (json.candidates?.[0]?.content?.parts?.[0]?.text || 'OK').trim();
-      return {ok: true, reply};
+      const reply = (json.choices?.[0]?.message?.content || 'OK').trim();
+      return {ok: true, reply, provider};
     } catch (err) {
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'Unable to reach Gemini API.',
+        provider,
+        error:
+          err instanceof Error
+            ? err.message
+            : `Unable to reach ${AI_PROVIDER_CONFIGS[provider].label}.`,
       };
     }
   }
@@ -1164,7 +1419,10 @@ export async function testAiApiKey(apiKey: string): Promise<{ok: boolean; reply?
   try {
     return await fetchJsonWithWakeRetry<{ok: boolean; reply?: string; error?: string}>('/api/ai/test', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAiHeaders(cfg),
+      },
       body: JSON.stringify({}),
     });
   } catch (err) {
@@ -1180,9 +1438,19 @@ export async function fetchAiRecommendations(params: {
   mediaType: MediaType;
   watchlist: WatchlistEntry[];
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
   onStatusChange?: (msg: string) => void;
 }): Promise<AIRecommendation[]> {
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
   const localKey = params.apiKey?.trim() || '';
+  const provider = detectAiProviderFromKey(localKey, params.aiProvider);
   const historyText = params.watchlist
     .slice(0, 15)
     .map((w) => `- ${w.title} (${w.format}, ${w.status}${w.rating ? `, ${w.rating}/10` : ''})`)
@@ -1195,9 +1463,9 @@ export async function fetchAiRecommendations(params: {
       ? 'movies, TV series, web series, and K-dramas'
       : 'anime series or movies';
 
-  // Fast direct client execution whenever user provides their own Gemini API key (bypasses cold-start waits)
+  // Fast direct client execution whenever user provides their own AI key
   if (localKey) {
-    params.onStatusChange?.('Generating tailored picks with Gemini 2.5 Flash...');
+    params.onStatusChange?.(`Generating tailored picks with ${AI_PROVIDER_CONFIGS[provider].label}...`);
     const prompt = [
       `Recommend 5 ${categoryLabel} titles as strict JSON.`,
       `Schema: { "recommendations": [{ "title": string, "originOrFormat": string, "matchScore": integer (70-99), "reason": string }] }`,
@@ -1206,11 +1474,7 @@ export async function fetchAiRecommendations(params: {
       `User list:\n${historyText || 'None yet'}`,
     ].join('\n\n');
 
-    const parsed = await callDirectGeminiJson<{recommendations?: AIRecommendation[]}>(
-      localKey,
-      prompt,
-      15000
-    );
+    const parsed = await callDirectAiJson<{recommendations?: AIRecommendation[]}>(aiCfg, prompt, 18000);
     return (parsed.recommendations ?? []).slice(0, 5);
   }
 
@@ -1220,6 +1484,7 @@ export async function fetchAiRecommendations(params: {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...buildAiHeaders(aiCfg),
       ...(idToken ? {Authorization: `Bearer ${idToken}`} : {}),
     },
     body: JSON.stringify({
@@ -1264,8 +1529,17 @@ export async function askRaphaelAi(params: {
   imageMimeType?: string;
   watchlist: WatchlistEntry[];
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
   onStatusChange?: (msg: string) => void;
 }): Promise<RaphaelResponse> {
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
   try {
     const data = await fetchJsonWithWakeRetry<{
       ok?: boolean;
@@ -1279,7 +1553,7 @@ export async function askRaphaelAi(params: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
+          ...buildAiHeaders(aiCfg),
         },
         body: JSON.stringify({
           query: params.query,
@@ -1303,58 +1577,28 @@ export async function askRaphaelAi(params: {
     };
   } catch (err) {
     if (!params.apiKey?.trim()) throw err;
-    params.onStatusChange?.('Using your direct Gemini key fallback...');
-    const ai = new GoogleGenAI({apiKey: params.apiKey.trim()});
-    const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
-      {
-        text: `You are Raphael, Ryuxy's concise anime & manga assistant. Request: "${
-          params.query || 'Identify the anime/manga from this screenshot and suggest similar ones'
-        }".`,
-      },
-    ];
-    if (params.imageBase64) {
-      parts.push({
-        inlineData: {
-          data: params.imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
-          mimeType: params.imageMimeType || 'image/jpeg',
-        },
-      });
-    }
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: [{role: 'user', parts}],
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            reply: {type: Type.STRING},
-            detectedTitle: {type: Type.STRING},
-            suggestions: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  title: {type: Type.STRING},
-                  mediaType: {type: Type.STRING},
-                  reason: {type: Type.STRING},
-                  matchScore: {type: Type.INTEGER},
-                },
-                required: ['title', 'mediaType', 'reason', 'matchScore'],
-              },
-            },
-          },
-          required: ['reply', 'detectedTitle', 'suggestions'],
-        },
-      },
-    });
-    const parsed = JSON.parse((response.text || '{}').trim()) as Partial<RaphaelResponse>;
+    const provider = detectAiProviderFromKey(params.apiKey, params.aiProvider);
+    params.onStatusChange?.(`Using your direct ${AI_PROVIDER_CONFIGS[provider].label} key...`);
+    const prompt = [
+      `You are Raphael, Ryuxy's concise anime, manga & cinema assistant.`,
+      `Request: "${
+        params.query || 'Identify the anime/manga from this screenshot and suggest similar ones'
+      }".`,
+      `Return strict JSON with schema: { "reply": string, "detectedTitle": string, "suggestions": [{ "title": string, "mediaType": "ANIME" | "MANGA" | "CINEMA", "reason": string, "matchScore": integer }] }`,
+    ].join('\n');
+    const parsed = await callDirectAiJson<Partial<RaphaelResponse>>(
+      aiCfg,
+      prompt,
+      20000,
+      params.imageBase64,
+      params.imageMimeType || 'image/jpeg'
+    );
     return {
       reply: parsed.reply || 'Here is what I found.',
       detectedTitle: parsed.detectedTitle || '',
       suggestions: (parsed.suggestions ?? []).map((s) => ({
         title: s.title,
-        mediaType: s.mediaType === 'MANGA' ? 'MANGA' : 'ANIME',
+        mediaType: s.mediaType === 'MANGA' ? 'MANGA' : s.mediaType === 'CINEMA' ? 'CINEMA' : 'ANIME',
         reason: s.reason,
         matchScore: Number(s.matchScore) || 88,
       })),
@@ -1368,6 +1612,9 @@ export async function fetchCatchMeUp(params: {
   episodeLimit: number;
   mediaType: MediaType;
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
 }): Promise<CatchMeUpResult> {
   const cacheKey = `ryuxy_catch_up_${params.anilistId}_${params.episodeLimit}`;
   try {
@@ -1380,6 +1627,13 @@ export async function fetchCatchMeUp(params: {
     // ignore cache miss
   }
 
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
+
   let result: CatchMeUpResult;
   try {
     const data = await fetchJsonWithWakeRetry<CatchMeUpResult & {ok?: boolean; error?: string}>(
@@ -1388,7 +1642,7 @@ export async function fetchCatchMeUp(params: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
+          ...buildAiHeaders(aiCfg),
         },
         body: JSON.stringify({
           title: params.title,
@@ -1407,25 +1661,12 @@ export async function fetchCatchMeUp(params: {
     };
   } catch (err) {
     if (!params.apiKey?.trim()) throw err;
-    const ai = new GoogleGenAI({apiKey: params.apiKey.trim()});
     const unit = params.mediaType === 'MANGA' ? 'chapter' : 'episode';
-    const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: `Summarize "${params.title}" strictly up to ${unit} ${params.episodeLimit} with ZERO spoilers beyond ${unit} ${params.episodeLimit}.`,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            summary: {type: Type.STRING},
-            keyPoints: {type: Type.ARRAY, items: {type: Type.STRING}},
-            whereWeLeftOff: {type: Type.STRING},
-          },
-          required: ['summary', 'keyPoints', 'whereWeLeftOff'],
-        },
-      },
-    });
-    const parsed = JSON.parse((response.text || '{}').trim()) as Partial<CatchMeUpResult>;
+    const prompt = [
+      `Summarize "${params.title}" strictly up to ${unit} ${params.episodeLimit} with ZERO spoilers beyond ${unit} ${params.episodeLimit}.`,
+      `Return strict JSON: { "summary": string, "keyPoints": string[], "whereWeLeftOff": string }`,
+    ].join('\n');
+    const parsed = await callDirectAiJson<Partial<CatchMeUpResult>>(aiCfg, prompt, 18000);
     result = {
       episodeLimit: params.episodeLimit,
       summary: parsed.summary || '',
@@ -1456,7 +1697,16 @@ export async function normalizeImportedWatchlist(params: {
   imageBase64?: string;
   imageMimeType?: string;
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
 }): Promise<NormalizedImportCandidate[]> {
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
   const data = await fetchJsonWithWakeRetry<{
     ok?: boolean;
     items?: NormalizedImportCandidate[];
@@ -1465,7 +1715,7 @@ export async function normalizeImportedWatchlist(params: {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
+      ...buildAiHeaders(aiCfg),
     },
     body: JSON.stringify({
       rawText: params.rawText || '',
@@ -1494,6 +1744,9 @@ export async function fetchFillerRanges(params: {
   title: string;
   totalEpisodes: number;
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
 }): Promise<FillerRange[]> {
   const cacheKey = `ryuxy_filler_${params.anilistId}_${params.totalEpisodes}`;
   try {
@@ -1505,6 +1758,12 @@ export async function fetchFillerRanges(params: {
   } catch {
     // ignore
   }
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
   try {
     const data = await fetchJsonWithWakeRetry<{ok?: boolean; ranges?: FillerRange[]}>(
       '/api/ai/filler-ranges',
@@ -1512,7 +1771,7 @@ export async function fetchFillerRanges(params: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
+          ...buildAiHeaders(aiCfg),
         },
         body: JSON.stringify({
           title: params.title,
@@ -1537,7 +1796,16 @@ export async function fetchFillerRanges(params: {
 export async function fetchWrappedPersona(params: {
   stats: Record<string, unknown>;
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
 }): Promise<{personaTitle: string; tagline: string}> {
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
   try {
     const data = await fetchJsonWithWakeRetry<{
       ok?: boolean;
@@ -1547,7 +1815,7 @@ export async function fetchWrappedPersona(params: {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
+        ...buildAiHeaders(aiCfg),
       },
       body: JSON.stringify({stats: params.stats}),
     });
@@ -1795,9 +2063,8 @@ async function generateWallpapersClientFallback(params: {
   favoriteAnime: {title: string; rating: number | null; mustWatch: boolean}[];
   focusTitle: string;
   formatFilter: 'all' | WallpaperFormat;
-  apiKey: string;
+  aiConfig: AIKeyConfig;
 }): Promise<WallpaperSuggestion[]> {
-  const ai = new GoogleGenAI({apiKey: params.apiKey.trim()});
   const recentText =
     params.recentAnime.length > 0
       ? params.recentAnime.map((a) => `- ${a.title} (${a.status})`).join('\n')
@@ -1816,55 +2083,12 @@ async function generateWallpapersClientFallback(params: {
     `Active Ryuxy Theme: "${params.theme.name}" (${params.theme.subtitle}).`,
     params.focusTitle ? `Focus strictly on: "${params.focusTitle}".` : 'Use the user anime lists below.',
     formatInstruction,
+    `Return strict JSON: { "suggestions": [{ "animeTitle": string, "conceptTitle": string, "characterOrScene": string, "format": "pfp"|"phone"|"desktop", "aspectRatio": "1:1"|"9:16"|"16:9", "vibeTags": string[], "colorMood": string, "pinterestQuery": string, "wallhavenQuery": string, "reason": string }] }`,
     `Recently Watched:\n${recentText}`,
     `Favorites:\n${favText}`,
   ].join('\n\n');
 
-  const response = await ai.models.generateContent({
-    model: GEMINI_MODEL,
-    contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          suggestions: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                animeTitle: {type: Type.STRING},
-                conceptTitle: {type: Type.STRING},
-                characterOrScene: {type: Type.STRING},
-                format: {type: Type.STRING},
-                aspectRatio: {type: Type.STRING},
-                vibeTags: {type: Type.ARRAY, items: {type: Type.STRING}},
-                colorMood: {type: Type.STRING},
-                pinterestQuery: {type: Type.STRING},
-                wallhavenQuery: {type: Type.STRING},
-                reason: {type: Type.STRING},
-              },
-              required: [
-                'animeTitle',
-                'conceptTitle',
-                'characterOrScene',
-                'format',
-                'aspectRatio',
-                'vibeTags',
-                'colorMood',
-                'pinterestQuery',
-                'wallhavenQuery',
-                'reason',
-              ],
-            },
-          },
-        },
-        required: ['suggestions'],
-      },
-    },
-  });
-
-  const parsed = JSON.parse((response.text || '{}').trim()) as {
+  const parsed = await callDirectAiJson<{
     suggestions?: {
       animeTitle: string;
       conceptTitle: string;
@@ -1877,7 +2101,7 @@ async function generateWallpapersClientFallback(params: {
       wallhavenQuery: string;
       reason: string;
     }[];
-  };
+  }>(params.aiConfig, prompt, 20000);
 
   const rawList = (parsed.suggestions ?? []).slice(0, 6);
   const titleCache = new Map<string, Awaited<ReturnType<typeof lookupClientAniListArt>>>();
@@ -1961,6 +2185,9 @@ export async function fetchAiWallpapers(params: {
   focusTitle?: string;
   formatFilter?: 'all' | WallpaperFormat;
   apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
   onStatusChange?: (msg: string) => void;
 }): Promise<WallpaperSuggestion[]> {
   const theme = getThemeMeta(params.themeId);
@@ -1981,6 +2208,13 @@ export async function fetchAiWallpapers(params: {
       mustWatch: Boolean(w.mustWatch),
     }));
 
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
+
   try {
     const data = await fetchJsonWithWakeRetry<{
       ok?: boolean;
@@ -1992,7 +2226,7 @@ export async function fetchAiWallpapers(params: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(params.apiKey?.trim() ? {'x-gemini-api-key': params.apiKey.trim()} : {}),
+          ...buildAiHeaders(aiCfg),
         },
         body: JSON.stringify({
           themeName: theme.name,
@@ -2012,19 +2246,22 @@ export async function fetchAiWallpapers(params: {
     return data.suggestions ?? [];
   } catch (err) {
     if (params.apiKey?.trim()) {
-      params.onStatusChange?.('Backend sleeping — generating directly with your Gemini key...');
+      const provider = detectAiProviderFromKey(params.apiKey, params.aiProvider);
+      params.onStatusChange?.(
+        `Backend sleeping — generating directly with your ${AI_PROVIDER_CONFIGS[provider].label} key...`
+      );
       return generateWallpapersClientFallback({
         theme,
         recentAnime,
         favoriteAnime,
         focusTitle: params.focusTitle?.trim() || '',
         formatFilter: params.formatFilter ?? 'all',
-        apiKey: params.apiKey,
+        aiConfig: aiCfg,
       });
     }
     throw new Error(
       err instanceof Error
-        ? `${err.message} (Tip: add your Gemini API key in Profile → AI & Key for instant offline/direct fallback.)`
+        ? `${err.message} (Tip: add your AI API key in Profile → AI & Key for instant direct fallback.)`
         : 'AI server unreachable right now.'
     );
   }

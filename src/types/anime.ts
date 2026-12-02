@@ -35,7 +35,7 @@ export type ThemeId =
   | 'sun_breathing'
   | 'gear_5_dawn'
   | 'zoro_enma'
-  | 'aizen_eclipse'
+  | 'sukuna_shrine'
   | 'custom';
 
 export interface CustomThemeHex {
@@ -82,9 +82,13 @@ export interface XpStats {
 export interface ContentMix {
   animePct: number;
   mangaPct: number;
-  moviePct: number;
-  seriesPct: number;
-  kdramaPct: number;
+  cinemaPct: number;
+  animeCount?: number;
+  mangaCount?: number;
+  cinemaCount?: number;
+  moviePct?: number;
+  seriesPct?: number;
+  kdramaPct?: number;
   totalTracked: number;
 }
 
@@ -156,6 +160,7 @@ export interface AnimeMedia {
   type?: MediaType;
   countryOfOrigin?: CountryCode | null;
   title: AnimeTitle;
+  synonyms?: string[] | null;
   coverImage: {
     large: string | null;
     extraLarge: string | null;
@@ -290,6 +295,7 @@ export interface WatchlistEntry {
   coverImage?: string;
   format: MediaFormat;
   mediaType?: MediaType;
+  mediaStatus?: MediaStatus | null;
   countryOfOrigin?: CountryCode;
   totalEpisodes?: number | null;
   status: WatchStatus;
@@ -631,6 +637,8 @@ export interface LinkSubmission {
   updatedAt?: unknown;
 }
 
+export type AIProviderId = 'auto' | 'gemini' | 'openrouter' | 'custom';
+
 export interface UserPreferences {
   theme: ThemeId;
   bgMode: BgMode;
@@ -640,6 +648,9 @@ export interface UserPreferences {
   spoilerProtection: boolean;
   dataSaver: boolean;
   aiApiKey: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
   githubRepo: string;
   customAvatarUrl?: string;
 }

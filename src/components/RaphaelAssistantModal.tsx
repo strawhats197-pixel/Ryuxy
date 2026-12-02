@@ -82,6 +82,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         imageMimeType: imageMime,
         watchlist: watchlistArray,
         apiKey: preferences.aiApiKey,
+        aiProvider: preferences.aiProvider,
+        aiModel: preferences.aiModel,
+        aiBaseUrl: preferences.aiBaseUrl,
         onStatusChange: (m) => setStatusMsg(m),
       });
 
@@ -125,11 +128,11 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm pb-24 px-3 pt-4 sm:pb-8 sm:items-center"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 sm:items-center"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[78dvh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border border-white/15"
+        className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[85dvh] pb-[max(env(safe-area-inset-bottom),0.75rem)] sm:pb-0 flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/15"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">

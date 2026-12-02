@@ -32,6 +32,7 @@ import {
   searchManga,
 } from '../services/anilist';
 import {
+  MangaFetchSourceMode,
   fetchMangaChapters,
   fetchMangaPages,
   formatExtensionSearchUrl,
@@ -46,6 +47,11 @@ import {
   offlineRecordToMangaChapter,
   saveOfflineChapter,
 } from '../services/offlineManga';
+import {
+  SuwayomiSourceInfo,
+  fetchSuwayomiChaptersForSource,
+  fetchSuwayomiSources,
+} from '../services/suwayomi';
 import {
   AnimeMedia,
   CountryCode,
@@ -174,7 +180,7 @@ function entryToAnimeMedia(entry: WatchlistEntry): AnimeMedia {
     chapters: entry.totalEpisodes ?? null,
     volumes: null,
     duration: null,
-    status: null,
+    status: entry.mediaStatus ?? null,
     startDate: null,
     endDate: null,
     season: null,
@@ -308,7 +314,9 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
               <span className="text-[var(--rx-text)] font-semibold flex items-center gap-1">
                 {isAtMax && <Check className="w-3 h-3 text-emerald-400" />}
                 <span>
-                  {chaptersRead} / {totalChapters ?? '?'} Ch
+                  {totalChapters
+                    ? `${chaptersRead} / ${totalChapters}${media.status === 'RELEASING' ? '+' : ''} Ch`
+                    : `${chaptersRead} Ch · Ongoing`}
                 </span>
               </span>
             </div>
@@ -503,17 +511,28 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
               <div className="grid grid-cols-2 gap-1 pt-1 border-t border-[var(--rx-border)]">
                 {MANGA_STATUS_BUTTONS.map((btn) => {
                   const isActive = tracked?.status === btn.value;
+                  const lockedReleasing =
+                    btn.value === 'completed' && media.status === 'RELEASING';
                   return (
                     <button
                       key={btn.value}
                       type="button"
+                      disabled={lockedReleasing}
+                      title={
+                        lockedReleasing
+                          ? 'Ongoing titles cannot be marked Completed until finished'
+                          : undefined
+                      }
                       onClick={() => {
+                        if (lockedReleasing) return;
                         void onToggleStatus(media, btn.value, tracked);
                         setStatusMenuOpen(false);
                       }}
                       className={`min-h-[32px] px-2 rounded-lg text-[11px] font-medium border flex items-center justify-center gap-1 ${
                         isActive
                           ? 'rx-pill-cta border-transparent text-white'
+                          : lockedReleasing
+                          ? 'bg-[var(--rx-bg)]/40 border-[var(--rx-border)] text-[var(--rx-text-muted)] opacity-50 cursor-not-allowed'
                           : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
                       }`}
                     >
@@ -548,6 +567,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     watchlist,
     watchlistArray,
     mangaExtensions,
+    installedExtPkgs,
     preferences,
     requestSignIn,
     upsertWatchlist,
@@ -594,8 +614,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   // Chapter Picker & Reader Modal state
   const [readerPickerMedia, setReaderPickerMedia] = useState<AnimeMedia | null>(null);
-  const [pickerSourceMode, setPickerSourceMode] = useState<'auto' | 'mangadex_only' | 'extension'>('auto');
+  const [pickerSourceMode, setPickerSourceMode] = useState<MangaFetchSourceMode | 'suwayomi'>('auto');
   const [pickerExtension, setPickerExtension] = useState<MangaExtension | null>(null);
+  const [pickerSuwayomiSource, setPickerSuwayomiSource] = useState<SuwayomiSourceInfo | null>(null);
+  const [suwayomiSources, setSuwayomiSources] = useState<SuwayomiSourceInfo[]>([]);
   const [pickerChapters, setPickerChapters] = useState<MangaChapter[]>([]);
   const [pickerFallbackUrl, setPickerFallbackUrl] = useState('');
   const [pickerLoading, setPickerLoading] = useState(false);
@@ -680,18 +702,35 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const loadChaptersForPicker = useCallback(
     async (
       media: AnimeMedia,
-      mode: 'auto' | 'mangadex_only' | 'extension',
-      ext: MangaExtension | null
+      mode: MangaFetchSourceMode | 'suwayomi',
+      ext: MangaExtension | null,
+      suwayomiSrc?: SuwayomiSourceInfo | null
     ) => {
       setPickerLoading(true);
       try {
         const title = getPreferredTitle(media.title);
-        const altTitles = [media.title.romaji, media.title.english, media.title.native].filter(
-          (t): t is string => Boolean(t && t.trim())
-        );
+        const altTitles = [
+          media.title.romaji,
+          media.title.english,
+          media.title.native,
+          ...(media.synonyms ?? []),
+        ].filter((t): t is string => Boolean(t && t.trim()));
+
+        if (mode === 'suwayomi' && suwayomiSrc) {
+          const list = await fetchSuwayomiChaptersForSource(
+            suwayomiSrc.id,
+            suwayomiSrc.displayName,
+            [title, ...altTitles]
+          );
+          setPickerChapters(list);
+          setPickerFallbackUrl(`https://comick.io/search?q=${encodeURIComponent(title)}`);
+          setExpandedBuckets({0: true});
+          return;
+        }
+
         const res = await fetchMangaChapters(title, mode === 'extension' ? ext : null, {
           altTitles,
-          sourceMode: mode,
+          sourceMode: mode === 'suwayomi' ? 'auto' : mode,
           countryOfOrigin: media.countryOfOrigin ?? null,
           mediaFormat: media.format ?? null,
         });
@@ -715,14 +754,19 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       setReaderPickerMedia(media);
       setPickerSourceMode('auto');
       setPickerExtension(null);
+      setPickerSuwayomiSource(null);
+      setSuwayomiSources([]);
       setPickerChapters([]);
       setSourceAvailability(null);
       void loadChaptersForPicker(media, 'auto', null);
 
       const title = getPreferredTitle(media.title);
-      const altTitles = [media.title.romaji, media.title.english, media.title.native].filter(
-        (t): t is string => Boolean(t && t.trim())
-      );
+      const altTitles = [
+        media.title.romaji,
+        media.title.english,
+        media.title.native,
+        ...(media.synonyms ?? []),
+      ].filter((t): t is string => Boolean(t && t.trim()));
       const candidates = enabledExtensions.filter((ext) => {
         const o = media.countryOfOrigin;
         if (ext.origins && ext.origins.length > 0 && o) {
@@ -740,8 +784,17 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           setSourceAvailability(avail);
         })
         .catch(() => undefined);
+
+      if (installedExtPkgs.length > 0) {
+        void fetchSuwayomiSources(installedExtPkgs, {
+          countryOfOrigin: media.countryOfOrigin ?? null,
+          mediaFormat: media.format ?? null,
+        })
+          .then((list) => setSuwayomiSources(list))
+          .catch(() => undefined);
+      }
     },
-    [loadChaptersForPicker, enabledExtensions]
+    [loadChaptersForPicker, enabledExtensions, installedExtPkgs]
   );
 
   const setCardBusy = useCallback((id: number, isBusy: boolean) => {
@@ -839,12 +892,26 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         requestSignIn('Sign in with Google to save manga statuses to Firestore.');
         return;
       }
+      if (nextStatus === 'completed' && media.status === 'RELEASING') {
+        return;
+      }
       setCardBusy(media.id, true);
       try {
         if (tracked?.status === nextStatus) {
           await removeFromWatchlist(media.id);
         } else {
-          await upsertWatchlist(media, {status: nextStatus}, !tracked);
+          const fillChapters =
+            nextStatus === 'completed' && (media.chapters || tracked?.totalEpisodes)
+              ? media.chapters || tracked?.totalEpisodes || undefined
+              : undefined;
+          await upsertWatchlist(
+            media,
+            {
+              status: nextStatus,
+              ...(fillChapters ? {episodesWatched: fillChapters} : {}),
+            },
+            !tracked
+          );
         }
       } finally {
         setCardBusy(media.id, false);
@@ -1117,7 +1184,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     (mainSection === 'explore' ? [status, genre].filter(Boolean).length : libraryFilter !== 'ALL' ? 1 : 0);
 
   return (
-    <div className="space-y-4 pb-8">
+    <div className="space-y-4 pb-28 lg:pb-8">
       {/* Row 1: Top Switch (My Library | Explore) + Extensions */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
@@ -1711,6 +1778,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                     onClick={() => {
                       setPickerSourceMode('auto');
                       setPickerExtension(null);
+                      setPickerSuwayomiSource(null);
                       void loadChaptersForPicker(readerPickerMedia, 'auto', null);
                     }}
                     className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
@@ -1727,6 +1795,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                       onClick={() => {
                         setPickerSourceMode('mangadex_only');
                         setPickerExtension(null);
+                        setPickerSuwayomiSource(null);
                         void loadChaptersForPicker(readerPickerMedia, 'mangadex_only', null);
                       }}
                       className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
@@ -1738,24 +1807,82 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                       MangaDex
                     </button>
                   )}
-                  {compatibleExtensions.map((ext) => (
+                  {sourceAvailability?.comick !== false && (
                     <button
-                      key={ext.id}
                       type="button"
                       onClick={() => {
-                        setPickerSourceMode('extension');
-                        setPickerExtension(ext);
-                        void loadChaptersForPicker(readerPickerMedia, 'extension', ext);
+                        setPickerSourceMode('comick_only');
+                        setPickerExtension(null);
+                        setPickerSuwayomiSource(null);
+                        void loadChaptersForPicker(readerPickerMedia, 'comick_only', null);
                       }}
                       className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
-                        pickerSourceMode === 'extension' && pickerExtension?.id === ext.id
+                        pickerSourceMode === 'comick_only'
                           ? 'rx-pill-cta border-transparent text-white'
                           : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
                       }`}
                     >
-                      {ext.name}
+                      ComicK
+                    </button>
+                  )}
+                  {sourceAvailability?.weebcentral !== false && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPickerSourceMode('weebcentral_only');
+                        setPickerExtension(null);
+                        setPickerSuwayomiSource(null);
+                        void loadChaptersForPicker(readerPickerMedia, 'weebcentral_only', null);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
+                        pickerSourceMode === 'weebcentral_only'
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
+                    >
+                      WeebCentral
+                    </button>
+                  )}
+                  {suwayomiSources.map((src) => (
+                    <button
+                      key={`suw-${src.id}`}
+                      type="button"
+                      onClick={() => {
+                        setPickerSourceMode('suwayomi');
+                        setPickerExtension(null);
+                        setPickerSuwayomiSource(src);
+                        void loadChaptersForPicker(readerPickerMedia, 'suwayomi', null, src);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
+                        pickerSourceMode === 'suwayomi' && pickerSuwayomiSource?.id === src.id
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
+                    >
+                      {src.displayName}
                     </button>
                   ))}
+                  {compatibleExtensions
+                    .filter((ext) => ext.id !== 'comick' && ext.id !== 'weebcentral')
+                    .map((ext) => (
+                      <button
+                        key={ext.id}
+                        type="button"
+                        onClick={() => {
+                          setPickerSourceMode('extension');
+                          setPickerExtension(ext);
+                          setPickerSuwayomiSource(null);
+                          void loadChaptersForPicker(readerPickerMedia, 'extension', ext);
+                        }}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
+                          pickerSourceMode === 'extension' && pickerExtension?.id === ext.id
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {ext.name}
+                      </button>
+                    ))}
                 </div>
 
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -1935,13 +2062,31 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           dataSaver={preferences.dataSaver}
           origin={readerPickerMedia.countryOfOrigin ?? null}
           availableExtensions={compatibleExtensions}
+          availableSuwayomiSources={suwayomiSources}
           sourceAvailability={sourceAvailability}
           activeSourceLabel={
-            pickerExtension?.name || (pickerSourceMode === 'mangadex_only' ? 'MangaDex' : 'Auto')
+            pickerSuwayomiSource?.displayName ||
+            pickerExtension?.name ||
+            (pickerSourceMode === 'mangadex_only'
+              ? 'MangaDex'
+              : pickerSourceMode === 'comick_only'
+              ? 'ComicK'
+              : pickerSourceMode === 'weebcentral_only'
+              ? 'WeebCentral'
+              : 'Auto')
           }
-          onSwitchSource={(mode, ext) => {
+          onSwitchSource={(mode, ext, suwId) => {
+            if (mode === 'suwayomi' && suwId) {
+              const found = suwayomiSources.find((s) => s.id === suwId) ?? null;
+              setPickerSourceMode('suwayomi');
+              setPickerExtension(null);
+              setPickerSuwayomiSource(found);
+              void loadChaptersForPicker(readerPickerMedia, 'suwayomi', null, found);
+              return;
+            }
             setPickerSourceMode(mode);
             setPickerExtension(ext || null);
+            setPickerSuwayomiSource(null);
             void loadChaptersForPicker(readerPickerMedia, mode, ext || null);
           }}
           onClose={() => {

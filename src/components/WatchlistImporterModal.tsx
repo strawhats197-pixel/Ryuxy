@@ -208,6 +208,9 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
               imageBase64: tab === 'screenshot' ? imageBase64 : undefined,
               imageMimeType: imageMime,
               apiKey: preferences.aiApiKey,
+              aiProvider: preferences.aiProvider,
+              aiModel: preferences.aiModel,
+              aiBaseUrl: preferences.aiBaseUrl,
             });
 
       if (candidates.length === 0) {
