@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Award,
   Ban,
@@ -69,8 +70,12 @@ import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 import {
+  formatAuthErrorMessage,
   linkEmailPasswordToCurrentUser,
   linkPhonePinToCurrentUser,
+  reauthenticateWithEmailPassword,
+  reauthenticateWithGoogle,
+  reauthenticateWithPhonePin,
 } from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
@@ -247,6 +252,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     saveCinemaApiKeys,
     requestSignIn,
     signOut,
+    linkedProviderStatus,
+    primaryEmail,
+    refreshAuthUser,
+    unlinkPhonePin,
+    deleteAccount,
     updatePreferences,
     setCustomAvatar,
     checkUsernameAvailable,
@@ -304,8 +314,23 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [linkPhone, setLinkPhone] = useState('');
   const [linkPhonePin, setLinkPhonePin] = useState('');
   const [linkingPhone, setLinkingPhone] = useState(false);
+  const [unlinkingPhone, setUnlinkingPhone] = useState(false);
+  const [confirmUnlinkPhone, setConfirmUnlinkPhone] = useState(false);
   const [linkStatusMsg, setLinkStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [copiedFriendId, setCopiedFriendId] = useState(false);
+
+  // Delete Account modal & re-authentication state
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteNeedsReauth, setDeleteNeedsReauth] = useState(false);
+  const [reauthMethod, setReauthMethod] = useState<'google' | 'email' | 'phone'>('google');
+  const [reauthEmail, setReauthEmail] = useState('');
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [reauthCountryCode, setReauthCountryCode] = useState('+91');
+  const [reauthPhone, setReauthPhone] = useState('');
+  const [reauthPin, setReauthPin] = useState('');
 
   // Custom theme hex state
   const [customHexDraft, setCustomHexDraft] = useState(
@@ -682,13 +707,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setLinkStatusMsg(null);
     try {
       await linkEmailPasswordToCurrentUser(linkEmail, linkPassword);
+      await refreshAuthUser();
       setLinkEmail('');
       setLinkPassword('');
       setLinkStatusMsg({ok: true, text: 'Email & password linked to your account!'});
     } catch (err) {
       setLinkStatusMsg({
         ok: false,
-        text: err instanceof Error ? err.message : 'Unable to link email credentials.',
+        text: formatAuthErrorMessage(err, 'Unable to link email credentials.'),
       });
     } finally {
       setLinkingEmail(false);
@@ -700,24 +726,119 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setLinkingPhone(true);
     setLinkStatusMsg(null);
     try {
-      const {displayPhone} = await linkPhonePinToCurrentUser(
+      await linkPhonePinToCurrentUser(
         linkCountryCode,
         linkPhone,
         linkPhonePin
       );
+      await refreshAuthUser();
       setLinkPhone('');
       setLinkPhonePin('');
       setLinkStatusMsg({
         ok: true,
-        text: `Mobile number ${displayPhone} + PIN linked to your account!`,
+        text: 'Mobile + 6-digit PIN linked to your account!',
       });
     } catch (err) {
       setLinkStatusMsg({
         ok: false,
-        text: err instanceof Error ? err.message : 'Unable to link Phone + PIN.',
+        text: formatAuthErrorMessage(err, 'Unable to link Mobile + PIN.'),
       });
     } finally {
       setLinkingPhone(false);
+    }
+  };
+
+  const handleUnlinkPhonePin = async () => {
+    setUnlinkingPhone(true);
+    setLinkStatusMsg(null);
+    try {
+      await unlinkPhonePin();
+      setConfirmUnlinkPhone(false);
+      setLinkStatusMsg({
+        ok: true,
+        text: 'Mobile + PIN unlinked from your account.',
+      });
+    } catch (err) {
+      setLinkStatusMsg({
+        ok: false,
+        text: formatAuthErrorMessage(err, 'Unable to unlink Mobile + PIN.'),
+      });
+    } finally {
+      setUnlinkingPhone(false);
+    }
+  };
+
+  const openDeleteAccountModal = () => {
+    setDeleteConfirmText('');
+    setDeleteError(null);
+    setDeleteNeedsReauth(false);
+    setReauthEmail(primaryEmail);
+    setReauthPassword('');
+    setReauthCountryCode('+91');
+    setReauthPhone('');
+    setReauthPin('');
+    if (linkedProviderStatus.googleConnected) {
+      setReauthMethod('google');
+    } else if (linkedProviderStatus.emailPasswordLinked) {
+      setReauthMethod('email');
+    } else {
+      setReauthMethod('phone');
+    }
+    setDeleteModalOpen(true);
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setDeleteError('Type DELETE to permanently delete your Ryuxy account.');
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      await deleteAccount();
+      setDeleteModalOpen(false);
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as {code?: unknown}).code || '')
+          : '';
+      if (code === 'auth/requires-recent-login') {
+        setDeleteNeedsReauth(true);
+        setDeleteError(
+          'For security, please re-authenticate below to complete account deletion.'
+        );
+      } else {
+        setDeleteError(formatAuthErrorMessage(err, 'Could not delete your Ryuxy account.'));
+      }
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
+  const handleReauthAndDelete = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setDeleteError('Type DELETE to permanently delete your Ryuxy account.');
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      if (reauthMethod === 'google') {
+        await reauthenticateWithGoogle();
+      } else if (reauthMethod === 'email') {
+        await reauthenticateWithEmailPassword(reauthEmail, reauthPassword);
+      } else {
+        await reauthenticateWithPhonePin(reauthCountryCode, reauthPhone, reauthPin);
+      }
+      await deleteAccount({reauthenticated: true});
+      setDeleteModalOpen(false);
+    } catch (err) {
+      setDeleteError(
+        formatAuthErrorMessage(err, 'Re-authentication failed. Please verify your credentials.')
+      );
+    } finally {
+      setDeletingAccount(false);
     }
   };
 
@@ -976,7 +1097,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
-  const linkedProviders = new Set(user?.providerData?.map((p) => p.providerId) ?? []);
 
   return (
     <div className="space-y-6 pb-10 max-w-4xl">
@@ -1053,8 +1173,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                   <p className="text-xs text-slate-400 truncate">
                     {user
-                      ? currentUserProfile.mood || user.email || user.phoneNumber || 'Synced Ryuxy Member'
-                      : 'Sign in with Google, Email, or Phone to sync watchlists & progress'}
+                      ? currentUserProfile.mood || primaryEmail || 'Synced Ryuxy Member'
+                      : 'Sign in with Google, Email, or Mobile + PIN to sync watchlists & progress'}
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                     {user && friendCode && (
@@ -1618,11 +1738,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             )}
           </section>
 
-          {/* Account Linking Card (Email & Mobile Phone + PIN) */}
-          {user && (() => {
-            const isPhonePinLinked =
-              linkedProviders.has('phone') || Boolean(user.email?.endsWith('@phone.ryuxy.app'));
-            return (
+          {/* Account Linking Card (Google + Email & Password + Mobile + PIN) */}
+          {user && (
             <section className="rx-glass-card rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1632,31 +1749,97 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       Linked Sign-In Methods
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Link Email/Password or Mobile Phone + 6-Digit PIN to this account for backup sign-in
+                      Attach Email/Password or Mobile + 6-Digit PIN to this same Ryuxy UID (phone numbers stay private)
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {linkedProviders.has('google.com') && (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200">
-                      Google Linked
-                    </span>
-                  )}
-                  {linkedProviders.has('password') && !user.email?.endsWith('@phone.ryuxy.app') && (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200">
-                      Email Linked
-                    </span>
-                  )}
-                  {isPhonePinLinked && (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200">
-                      Phone + PIN Linked
-                    </span>
-                  )}
+                  <span
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      linkedProviderStatus.googleConnected
+                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    Google: {linkedProviderStatus.googleConnected ? 'Connected' : 'Not Linked'}
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      linkedProviderStatus.phonePinLinked
+                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    Mobile + PIN: {linkedProviderStatus.phonePinLinked ? 'Linked' : 'Not Linked'}
+                  </span>
+                  <span
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      linkedProviderStatus.emailPasswordLinked
+                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    Email + Password: {linkedProviderStatus.emailPasswordLinked ? 'Linked' : 'Not Linked'}
+                  </span>
                 </div>
               </div>
 
+              {linkedProviderStatus.phonePinLinked && (
+                <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                      <Phone className="w-3.5 h-3.5 text-emerald-300" />
+                      <span>Mobile + 6-Digit PIN Active</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Your mobile number is hidden from your profile and never shown publicly.
+                    </p>
+                  </div>
+                  {!confirmUnlinkPhone ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmUnlinkPhone(true)}
+                      disabled={
+                        unlinkingPhone ||
+                        (!linkedProviderStatus.googleConnected &&
+                          !linkedProviderStatus.emailPasswordLinked)
+                      }
+                      title={
+                        !linkedProviderStatus.googleConnected &&
+                        !linkedProviderStatus.emailPasswordLinked
+                          ? 'Link Google or Email & Password first before unlinking Mobile + PIN'
+                          : 'Unlink Mobile + PIN from this account'
+                      }
+                      className="min-h-[38px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200 disabled:opacity-45 shrink-0"
+                    >
+                      Unlink Mobile + PIN
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => void handleUnlinkPhonePin()}
+                        disabled={unlinkingPhone}
+                        className="min-h-[36px] px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {unlinkingPhone && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Confirm Unlink</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmUnlinkPhone(false)}
+                        disabled={unlinkingPhone}
+                        className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {(!linkedProviders.has('password') || user.email?.endsWith('@phone.ryuxy.app')) && (
+                {!linkedProviderStatus.emailPasswordLinked && (
                   <form
                     onSubmit={(e) => void handleLinkEmail(e)}
                     className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
@@ -1665,79 +1848,95 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <Mail className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
                       <span>Link Email &amp; Password</span>
                     </div>
-                    <input
-                      type="email"
-                      value={linkEmail}
-                      onChange={(e) => setLinkEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      required
-                      className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <input
-                      type="password"
-                      value={linkPassword}
-                      onChange={(e) => setLinkPassword(e.target.value)}
-                      placeholder="New password (6+ chars)"
-                      minLength={6}
-                      required
-                      className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={linkingEmail}
-                      className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                    >
-                      {linkingEmail ? 'Linking...' : 'Link Email'}
-                    </button>
+                    {linkedProviderStatus.phonePinLinked ? (
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        Mobile + PIN is currently using your backup password slot. Unlink Mobile + PIN above if you prefer Email &amp; Password sign-in.
+                      </p>
+                    ) : (
+                      <>
+                        <input
+                          type="email"
+                          value={linkEmail}
+                          onChange={(e) => setLinkEmail(e.target.value)}
+                          placeholder="you@example.com"
+                          required
+                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                        />
+                        <input
+                          type="password"
+                          value={linkPassword}
+                          onChange={(e) => setLinkPassword(e.target.value)}
+                          placeholder="New password (6+ chars)"
+                          minLength={6}
+                          required
+                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={linkingEmail}
+                          className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          {linkingEmail ? 'Linking...' : 'Link Email'}
+                        </button>
+                      </>
+                    )}
                   </form>
                 )}
 
-                {!isPhonePinLinked && (
+                {!linkedProviderStatus.phonePinLinked && (
                   <form
                     onSubmit={(e) => void handleLinkPhonePin(e)}
                     className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
                   >
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                       <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                      <span>Link Mobile Phone + 6-Digit PIN</span>
+                      <span>Link Mobile + 6-Digit PIN</span>
                     </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={linkCountryCode}
-                        onChange={(e) => setLinkCountryCode(e.target.value)}
-                        placeholder="+91"
-                        maxLength={5}
-                        required
-                        aria-label="Country code"
-                        className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs font-mono text-white text-center focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <input
-                        type="tel"
-                        value={linkPhone}
-                        onChange={(e) => setLinkPhone(e.target.value)}
-                        placeholder="9876543210"
-                        required
-                        className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                    </div>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      value={linkPhonePin}
-                      onChange={(e) => setLinkPhonePin(e.target.value)}
-                      placeholder="Choose 6-digit PIN"
-                      minLength={6}
-                      required
-                      className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={linkingPhone}
-                      className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                    >
-                      {linkingPhone ? 'Linking...' : 'Link Phone + PIN'}
-                    </button>
+                    {linkedProviderStatus.emailPasswordLinked ? (
+                      <p className="text-[11px] text-slate-400 leading-relaxed">
+                        Email &amp; Password is already linked as your password-based login method on this UID.
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={linkCountryCode}
+                            onChange={(e) => setLinkCountryCode(e.target.value)}
+                            placeholder="+91"
+                            maxLength={5}
+                            required
+                            aria-label="Country code"
+                            className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs font-mono text-white text-center focus:outline-none focus:border-[var(--rx-accent)]"
+                          />
+                          <input
+                            type="tel"
+                            value={linkPhone}
+                            onChange={(e) => setLinkPhone(e.target.value)}
+                            placeholder="9876543210"
+                            required
+                            className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                          />
+                        </div>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          value={linkPhonePin}
+                          onChange={(e) => setLinkPhonePin(e.target.value)}
+                          placeholder="Choose 6-digit PIN"
+                          minLength={6}
+                          required
+                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={linkingPhone}
+                          className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          {linkingPhone ? 'Linking...' : 'Link Mobile + PIN'}
+                        </button>
+                      </>
+                    )}
                   </form>
                 )}
               </div>
@@ -1749,16 +1948,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   }`}
                 >
                   {linkStatusMsg.ok ? (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <XCircle className="w-3.5 h-3.5" />
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>{linkStatusMsg.text}</span>
                 </p>
               )}
             </section>
-            );
-          })()}
+          )}
 
           {/* Native App Card */}
           <section className="rx-glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1900,6 +2098,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               })}
             </div>
           </section>
+
+          {/* Danger Zone: Delete Account */}
+          {user && (
+            <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-rose-300 shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h2 className="font-display text-base font-semibold text-rose-100">
+                    Delete Ryuxy Account
+                  </h2>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Permanently remove your profile, username reservation, watchlists, friends, and Firebase Auth account.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={openDeleteAccountModal}
+                className="min-h-[42px] px-4 rounded-xl bg-rose-600/85 hover:bg-rose-500 border border-rose-400/40 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Account</span>
+              </button>
+            </section>
+          )}
         </div>
       )}
 
@@ -3580,6 +3805,238 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         onClose={() => setRanksGuideOpen(false)}
         xpStats={xpStats}
       />
+
+      {deleteModalOpen &&
+        user &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !deletingAccount) {
+                setDeleteModalOpen(false);
+              }
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Delete Ryuxy Account"
+              className="w-full max-w-md rounded-2xl bg-[var(--rx-surface)] border border-rose-500/35 shadow-2xl overflow-hidden"
+            >
+              <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 bg-rose-950/30">
+                <div className="flex items-center gap-2.5">
+                  <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0" />
+                  <h3 className="font-display text-base font-bold text-white">
+                    Delete Ryuxy Account
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => !deletingAccount && setDeleteModalOpen(false)}
+                  aria-label="Close delete account dialog"
+                  className="w-8 h-8 rounded-full bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="rounded-xl bg-rose-500/10 border border-rose-400/25 p-3.5 text-xs text-rose-100 leading-relaxed space-y-1.5">
+                  <p className="font-semibold">This action is permanent and cannot be undone.</p>
+                  <p className="text-rose-200/85">
+                    Deleting your account will erase your profile, username reservation, watchlists, custom lists, friendships, local storage caches, and Firebase Auth login.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-300">
+                    Type <span className="font-mono text-rose-300">DELETE</span> to confirm
+                  </label>
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="DELETE"
+                    disabled={deletingAccount}
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/15 px-3 text-sm font-mono text-white focus:outline-none focus:border-rose-400"
+                  />
+                </div>
+
+                {deleteNeedsReauth && (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/12 p-3.5 space-y-3">
+                    <div className="text-xs font-semibold text-white">
+                      Verify your identity to proceed
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {linkedProviderStatus.googleConnected && (
+                        <button
+                          type="button"
+                          onClick={() => setReauthMethod('google')}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                            reauthMethod === 'google'
+                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                              : 'bg-white/5 border-white/10 text-slate-300'
+                          }`}
+                        >
+                          Google
+                        </button>
+                      )}
+                      {linkedProviderStatus.emailPasswordLinked && (
+                        <button
+                          type="button"
+                          onClick={() => setReauthMethod('email')}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                            reauthMethod === 'email'
+                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                              : 'bg-white/5 border-white/10 text-slate-300'
+                          }`}
+                        >
+                          Email &amp; Password
+                        </button>
+                      )}
+                      {linkedProviderStatus.phonePinLinked && (
+                        <button
+                          type="button"
+                          onClick={() => setReauthMethod('phone')}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                            reauthMethod === 'phone'
+                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                              : 'bg-white/5 border-white/10 text-slate-300'
+                          }`}
+                        >
+                          Mobile + PIN
+                        </button>
+                      )}
+                    </div>
+
+                    {reauthMethod === 'google' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleReauthAndDelete()}
+                        disabled={
+                          deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                        }
+                        className="w-full min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {deletingAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Verify with Google &amp; Delete Forever</span>
+                      </button>
+                    )}
+
+                    {reauthMethod === 'email' && (
+                      <form onSubmit={(e) => void handleReauthAndDelete(e)} className="space-y-2">
+                        <input
+                          type="email"
+                          value={reauthEmail}
+                          onChange={(e) => setReauthEmail(e.target.value)}
+                          placeholder="Account email"
+                          required
+                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-rose-400"
+                        />
+                        <input
+                          type="password"
+                          value={reauthPassword}
+                          onChange={(e) => setReauthPassword(e.target.value)}
+                          placeholder="Account password"
+                          required
+                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-rose-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                          }
+                          className="w-full min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          {deletingAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Verify &amp; Delete Forever</span>
+                        </button>
+                      </form>
+                    )}
+
+                    {reauthMethod === 'phone' && (
+                      <form onSubmit={(e) => void handleReauthAndDelete(e)} className="space-y-2">
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            value={reauthCountryCode}
+                            onChange={(e) => setReauthCountryCode(e.target.value)}
+                            placeholder="+91"
+                            maxLength={5}
+                            required
+                            aria-label="Country code"
+                            className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2 text-xs font-mono text-white text-center focus:outline-none focus:border-rose-400"
+                          />
+                          <input
+                            type="tel"
+                            value={reauthPhone}
+                            onChange={(e) => setReauthPhone(e.target.value)}
+                            placeholder="Mobile number"
+                            required
+                            className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-rose-400"
+                          />
+                        </div>
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          value={reauthPin}
+                          onChange={(e) => setReauthPin(e.target.value)}
+                          placeholder="6-digit PIN"
+                          minLength={6}
+                          required
+                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-rose-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                          }
+                          className="w-full min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          {deletingAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                          <span>Verify &amp; Delete Forever</span>
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {deleteError && (
+                  <p className="text-xs text-rose-400 flex items-start gap-1.5">
+                    <XCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                    <span>{deleteError}</span>
+                  </p>
+                )}
+
+                {!deleteNeedsReauth && (
+                  <div className="flex items-center justify-end gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModalOpen(false)}
+                      disabled={deletingAccount}
+                      className="min-h-[40px] px-4 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-200"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteAccount()}
+                      disabled={
+                        deletingAccount || deleteConfirmText.trim().toUpperCase() !== 'DELETE'
+                      }
+                      className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {deletingAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Delete Forever</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

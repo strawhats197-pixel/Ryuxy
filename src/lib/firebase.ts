@@ -4,12 +4,15 @@ import {initializeApp} from 'firebase/app';
 import {
   ConfirmationResult,
   createUserWithEmailAndPassword,
+  deleteUser,
   EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
   linkWithCredential,
   linkWithPhoneNumber,
   PhoneAuthProvider,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   RecaptchaVerifier,
   sendEmailVerification,
   signInWithCredential,
@@ -17,7 +20,9 @@ import {
   signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  unlink,
   updateProfile,
+  User,
   UserCredential,
 } from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
@@ -95,6 +100,164 @@ async function testConnection() {
 
 void testConnection();
 
+export function isSyntheticPhoneEmail(email?: string | null): boolean {
+  const normalized = (email || '').trim().toLowerCase();
+  return Boolean(normalized) && /@(phone\.)?ryuxy\.app$/i.test(normalized);
+}
+
+export function resolvePrimaryEmail(user: User | null | undefined): string {
+  if (!user) return '';
+  const providers = Array.isArray(user.providerData) ? user.providerData : [];
+  const googleEmail = providers.find(
+    (p) => p.providerId === 'google.com' && p.email && !isSyntheticPhoneEmail(p.email)
+  )?.email;
+  if (googleEmail) return googleEmail.trim();
+
+  if (user.email && !isSyntheticPhoneEmail(user.email)) {
+    return user.email.trim();
+  }
+
+  const otherEmail = providers.find((p) => p.email && !isSyntheticPhoneEmail(p.email))?.email;
+  return otherEmail ? otherEmail.trim() : '';
+}
+
+export interface LinkedProviderStatus {
+  googleConnected: boolean;
+  phonePinLinked: boolean;
+  emailPasswordLinked: boolean;
+  hasPasswordSlotInUse: boolean;
+}
+
+export function getLinkedProviderStatus(user: User | null | undefined): LinkedProviderStatus {
+  if (!user) {
+    return {
+      googleConnected: false,
+      phonePinLinked: false,
+      emailPasswordLinked: false,
+      hasPasswordSlotInUse: false,
+    };
+  }
+  const providers = Array.isArray(user.providerData) ? user.providerData : [];
+  const googleConnected = providers.some((p) => p.providerId === 'google.com');
+  const hasPhoneProvider = providers.some((p) => p.providerId === 'phone');
+  const passwordEntries = providers.filter((p) => p.providerId === 'password');
+
+  const phonePinViaPassword = passwordEntries.some((p) => isSyntheticPhoneEmail(p.email));
+  const emailViaPassword = passwordEntries.some(
+    (p) => Boolean(p.email) && !isSyntheticPhoneEmail(p.email)
+  );
+  const fallbackSyntheticOnUser =
+    passwordEntries.length > 0 &&
+    !emailViaPassword &&
+    isSyntheticPhoneEmail(user.email);
+  const fallbackRealEmailOnUser =
+    passwordEntries.length > 0 &&
+    !phonePinViaPassword &&
+    Boolean(user.email) &&
+    !isSyntheticPhoneEmail(user.email);
+
+  const phonePinLinked =
+    hasPhoneProvider ||
+    phonePinViaPassword ||
+    fallbackSyntheticOnUser ||
+    isSyntheticPhoneEmail(user.email);
+  const emailPasswordLinked = emailViaPassword || fallbackRealEmailOnUser;
+
+  return {
+    googleConnected,
+    phonePinLinked,
+    emailPasswordLinked,
+    hasPasswordSlotInUse: passwordEntries.length > 0,
+  };
+}
+
+export function getSanitizedLinkedProviders(user: User | null | undefined): string[] {
+  if (!user) return [];
+  const status = getLinkedProviderStatus(user);
+  const out: string[] = [];
+  if (status.googleConnected) out.push('google.com');
+  if (status.emailPasswordLinked) out.push('password');
+  if (status.phonePinLinked) out.push('phone_pin');
+  return out.slice(0, 10);
+}
+
+export function normalizeStaffRole(
+  role?: string | null,
+  isOwnerFlag?: boolean
+): 'owner' | 'admin' | 'member' {
+  if (isOwnerFlag === true) return 'owner';
+  const r = (role || '').trim().toLowerCase();
+  if (r === 'owner' || r === 'monarch') return 'owner';
+  if (r === 'admin' || r === 'sentinel') return 'admin';
+  return 'member';
+}
+
+export function isOwnerAuthUser(
+  user: User | null | undefined,
+  userDoc?: {role?: string; isOwner?: boolean; email?: string} | null
+): boolean {
+  if (!user) return false;
+  const target = ADMIN_OWNER_EMAIL.toLowerCase();
+  const providers = Array.isArray(user.providerData) ? user.providerData : [];
+
+  const hasGoogleOwner = providers.some(
+    (p) => p.providerId === 'google.com' && (p.email || '').trim().toLowerCase() === target
+  );
+  if (hasGoogleOwner) return true;
+
+  if (user.emailVerified && (user.email || '').trim().toLowerCase() === target) {
+    return true;
+  }
+
+  if (
+    user.emailVerified &&
+    providers.some((p) => (p.email || '').trim().toLowerCase() === target)
+  ) {
+    return true;
+  }
+
+  if (userDoc) {
+    if (userDoc.isOwner === true) return true;
+    const docRole = (userDoc.role || '').trim().toLowerCase();
+    if (docRole === 'owner' || docRole === 'monarch') return true;
+    if (
+      (userDoc.email || '').trim().toLowerCase() === target &&
+      (user.emailVerified || hasGoogleOwner)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function formatAuthErrorMessage(err: unknown, fallback = 'Authentication failed.'): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as {code?: unknown}).code || '')
+      : '';
+  switch (code) {
+    case 'auth/requires-recent-login':
+      return 'For security, please re-authenticate before completing this action.';
+    case 'auth/credential-already-in-use':
+    case 'auth/email-already-in-use':
+      return 'Those credentials are already linked to another Ryuxy account.';
+    case 'auth/provider-already-linked':
+      return 'A backup password or Mobile + PIN login is already linked to this account. Unlink it first to replace it.';
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Invalid credentials or PIN. Please check and try again.';
+    case 'auth/user-not-found':
+      return 'No account found with those credentials.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in popup was closed before completing.';
+    default:
+      return err instanceof Error ? err.message : fallback;
+  }
+}
+
 export async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   if (!auth.currentUser) return null;
   try {
@@ -127,6 +290,8 @@ export function clearUserLocalCaches(): void {
         k.startsWith('ryuxy_filler_') ||
         k.startsWith('ryuxy_wrapped_') ||
         k.startsWith('ryuxy_prefs_v1') ||
+        k.startsWith('ryuxy_preferences_v1') ||
+        k.startsWith('ryuxy_manga_extensions_v1') ||
         k.startsWith('ryuxy_user_cache') ||
         k.startsWith('ryuxy_xp_v1') ||
         k.startsWith('ryuxy_profile_v1') ||
@@ -183,8 +348,18 @@ export async function linkEmailPasswordToCurrentUser(
   if (!auth.currentUser) {
     throw new Error('Sign in first to link an email and password.');
   }
-  const credential = EmailAuthProvider.credential(email.trim(), password);
-  return linkWithCredential(auth.currentUser, credential);
+  const cleanEmail = email.trim();
+  if (isSyntheticPhoneEmail(cleanEmail)) {
+    throw new Error('Please enter a valid personal email address.');
+  }
+  const credential = EmailAuthProvider.credential(cleanEmail, password);
+  const res = await linkWithCredential(auth.currentUser, credential);
+  try {
+    await auth.currentUser.reload();
+  } catch {
+    // ignore reload errors
+  }
+  return res;
 }
 
 export function formatPhonePinCredentials(
@@ -256,7 +431,97 @@ export async function linkPhonePinToCurrentUser(
   );
   const cred = EmailAuthProvider.credential(syntheticEmail, password);
   const credential = await linkWithCredential(auth.currentUser, cred);
+  try {
+    await auth.currentUser.reload();
+  } catch {
+    // ignore reload errors
+  }
   return {credential, displayPhone};
+}
+
+export async function unlinkPhonePinFromCurrentUser(): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('Sign in first to manage linked sign-in methods.');
+  }
+  const status = getLinkedProviderStatus(current);
+  if (!status.phonePinLinked) {
+    throw new Error('Mobile + PIN is not currently linked to this account.');
+  }
+  if (!status.googleConnected && !status.emailPasswordLinked) {
+    throw new Error(
+      'Link Google or Email & Password before unlinking Mobile + PIN so you do not lose access.'
+    );
+  }
+  const providers = Array.isArray(current.providerData) ? current.providerData : [];
+  const hasPhoneProvider = providers.some((p) => p.providerId === 'phone');
+  const hasPasswordPhonePin = providers.some(
+    (p) => p.providerId === 'password' && (isSyntheticPhoneEmail(p.email) || isSyntheticPhoneEmail(current.email))
+  );
+
+  if (hasPhoneProvider) {
+    await unlink(current, 'phone');
+  }
+  if (hasPasswordPhonePin || providers.some((p) => p.providerId === 'password')) {
+    await unlink(current, 'password');
+  }
+  try {
+    await current.reload();
+  } catch {
+    // ignore reload errors
+  }
+}
+
+export async function reauthenticateWithGoogle(): Promise<UserCredential> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('No active session to re-authenticate.');
+  }
+  if (Capacitor.isNativePlatform()) {
+    const result = await FirebaseAuthentication.signInWithGoogle();
+    const idToken = result.credential?.idToken ?? null;
+    const accessToken = result.credential?.accessToken ?? null;
+    if (!idToken && !accessToken) {
+      throw new Error('Native Google re-authentication did not return a valid credential.');
+    }
+    const credential = GoogleAuthProvider.credential(idToken, accessToken);
+    return reauthenticateWithCredential(current, credential);
+  }
+  return reauthenticateWithPopup(current, googleProvider);
+}
+
+export async function reauthenticateWithEmailPassword(
+  email: string,
+  password: string
+): Promise<UserCredential> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('No active session to re-authenticate.');
+  }
+  const credential = EmailAuthProvider.credential(email.trim(), password);
+  return reauthenticateWithCredential(current, credential);
+}
+
+export async function reauthenticateWithPhonePin(
+  countryCode: string,
+  phoneNumber: string,
+  pin: string
+): Promise<UserCredential> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('No active session to re-authenticate.');
+  }
+  const {syntheticEmail, password} = formatPhonePinCredentials(countryCode, phoneNumber, pin);
+  const credential = EmailAuthProvider.credential(syntheticEmail, password);
+  return reauthenticateWithCredential(current, credential);
+}
+
+export async function deleteCurrentFirebaseUser(): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('No signed-in user to delete.');
+  }
+  await deleteUser(current);
 }
 
 export interface PhoneOtpSession {

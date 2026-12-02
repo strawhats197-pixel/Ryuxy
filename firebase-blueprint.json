@@ -38,6 +38,13 @@
           "type": "string",
           "maxLength": 150000
         },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "monarch", "admin", "sentinel", "member"]
+        },
+        "isOwner": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -112,7 +119,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["owner", "admin", "member"]
+          "enum": ["owner", "monarch", "admin", "sentinel", "member"]
         },
         "episodesWatched": {
           "type": "number"
@@ -774,7 +781,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["admin"]
+          "enum": ["admin", "sentinel"]
         },
         "label": {
           "type": "string",
@@ -967,7 +974,7 @@
         },
         "userRole": {
           "type": "string",
-          "enum": ["owner", "admin", "member"]
+          "enum": ["owner", "monarch", "admin", "sentinel", "member"]
         },
         "seasonalRank": {
           "type": "string",
@@ -1021,7 +1028,7 @@
         },
         "actorRole": {
           "type": "string",
-          "enum": ["owner", "admin"]
+          "enum": ["owner", "monarch", "admin", "sentinel"]
         },
         "action": {
           "type": "string",

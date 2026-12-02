@@ -57,6 +57,24 @@ import {
   WatchlistEntry,
 } from '../types/anime';
 
+function toTimestampMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return Number.isFinite(ts) ? ts : 0;
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof ts === 'object' && ts !== null) {
+    if ('toMillis' in ts && typeof (ts as {toMillis: () => number}).toMillis === 'function') {
+      return (ts as {toMillis: () => number}).toMillis();
+    }
+    if ('seconds' in ts) {
+      return Number((ts as {seconds: number}).seconds) * 1000;
+    }
+  }
+  return 0;
+}
+
 interface MangaViewProps {
   onSelectMedia: (media: AnimeMedia) => void;
 }
@@ -875,7 +893,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       if (librarySort === 'score_desc') {
         return (b.rating || 0) - (a.rating || 0);
       }
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
+      return toTimestampMillis(b.updatedAt) - toTimestampMillis(a.updatedAt);
     });
 
     return sorted.map((entry) => ({

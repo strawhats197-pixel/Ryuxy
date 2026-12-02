@@ -18,7 +18,7 @@ export type MediaStatus = 'FINISHED' | 'RELEASING' | 'NOT_YET_RELEASED' | 'CANCE
 export type WatchStatus = 'watching' | 'watch_later' | 'completed' | 'dropped';
 export type LanguageCategory = 'hindi_dub' | 'eng_dub' | 'sub' | 'multi';
 
-export type StaffRole = 'owner' | 'admin' | 'member';
+export type StaffRole = 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
 export type BgMode = 'slate' | 'amoled' | 'light';
 export type FontPreset =
   | 'montserrat'
@@ -508,7 +508,7 @@ export interface StaffSettings {
 
 export interface AdminRecord {
   uid: string;
-  role?: 'admin';
+  role?: 'admin' | 'sentinel';
   label?: string;
   grantedAt?: unknown;
 }
@@ -517,7 +517,7 @@ export interface StaffLog {
   id: string;
   actorUid: string;
   actorName: string;
-  actorRole: 'owner' | 'admin';
+  actorRole: 'owner' | 'monarch' | 'admin' | 'sentinel';
   action: string;
   targetLabel?: string;
   details?: string;

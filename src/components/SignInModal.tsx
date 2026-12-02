@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {KeyRound, Mail, Phone, ShieldCheck, UserPlus, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {
+  formatAuthErrorMessage,
   registerWithEmail,
   registerWithPhonePin,
   signInWithEmail,
@@ -72,7 +73,7 @@ export const SignInModal: React.FC = () => {
         setSignInPromptOpen(false);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Email authentication failed.');
+      setError(formatAuthErrorMessage(err, 'Email authentication failed.'));
     } finally {
       setLoading(false);
     }
@@ -95,7 +96,7 @@ export const SignInModal: React.FC = () => {
       }
       setSignInPromptOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Mobile + PIN authentication failed.');
+      setError(formatAuthErrorMessage(err, 'Mobile + PIN authentication failed.'));
     } finally {
       setLoading(false);
     }

@@ -16,6 +16,7 @@ import {
   deleteField,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -28,13 +29,22 @@ import {
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   ADMIN_OWNER_EMAIL,
+  LinkedProviderStatus,
   OperationType,
   auth,
   clearUserLocalCaches,
   db,
+  deleteCurrentFirebaseUser,
+  getLinkedProviderStatus,
+  getSanitizedLinkedProviders,
   handleFirestoreError,
+  isOwnerAuthUser,
+  isSyntheticPhoneEmail,
+  normalizeStaffRole,
+  resolvePrimaryEmail,
   signInWithGooglePopup,
   signOutAccount,
+  unlinkPhonePinFromCurrentUser,
 } from '../lib/firebase';
 import {getCurrentAndNextSeason, getPreferredTitle, isMangaMedia} from '../services/anilist';
 import {isCinemaMedia} from '../services/tmdb';
@@ -220,6 +230,11 @@ interface VaultContextValue {
   requestSignIn: (reason?: string) => void;
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
+  linkedProviderStatus: LinkedProviderStatus;
+  primaryEmail: string;
+  refreshAuthUser: () => Promise<void>;
+  unlinkPhonePin: () => Promise<void>;
+  deleteAccount: (options?: {reauthenticated?: boolean}) => Promise<void>;
   updatePreferences: (patch: Partial<UserPreferences>) => void;
   saveCinemaApiKeys: (keys: {tmdbKey: string; omdbKey: string}) => Promise<void>;
   addExtensionRepo: (url: string, name?: string) => Promise<void>;
@@ -601,6 +616,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   });
   const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
   const [myAdminRecord, setMyAdminRecord] = useState<AdminRecord | null>(null);
+  const [userPrivateDoc, setUserPrivateDoc] = useState<{
+    role?: string;
+    isOwner?: boolean;
+    email?: string;
+    username?: string;
+    displayName?: string;
+  } | null>(null);
+  const [authRefreshTick, setAuthRefreshTick] = useState(0);
+  const stickyRoleRef = useRef<{uid: string; role: 'owner' | 'admin' | 'member'}>({
+    uid: '',
+    role: 'member',
+  });
   const [staffLogs, setStaffLogs] = useState<StaffLog[]>([]);
 
   const [preferences, setPreferences] = useState<UserPreferences>(() => {
@@ -772,16 +799,51 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     'Sign in with Google, Email, or Phone + PIN to sync your watchlist and join your friends.'
   );
 
+  const linkedProviderStatus = useMemo(
+    () => getLinkedProviderStatus(user),
+    [user, authRefreshTick]
+  );
+
+  const primaryEmail = useMemo(() => resolvePrimaryEmail(user), [user, authRefreshTick]);
+
   // Derived 2-tier Staff Role (Monarch > Sentinel > Member)
-  const userRole: StaffRole = useMemo(() => {
-    if (!user) return 'member';
-    if (user.emailVerified && user.email === ADMIN_OWNER_EMAIL) return 'owner';
-    if (staffSettings.sentinelUid && staffSettings.sentinelUid === user.uid) return 'admin';
-    if (myAdminRecord && myAdminRecord.role === 'admin') {
-      return 'admin';
+  // Never downgrade an already-confirmed Owner/Admin role for the active UID on listener/permission errors.
+  const userRole: 'owner' | 'admin' | 'member' = useMemo(() => {
+    if (!user) {
+      stickyRoleRef.current = {uid: '', role: 'member'};
+      return 'member';
     }
-    return 'member';
-  }, [user, staffSettings.sentinelUid, myAdminRecord]);
+
+    let derived: 'owner' | 'admin' | 'member' = 'member';
+    if (isOwnerAuthUser(user, userPrivateDoc)) {
+      derived = 'owner';
+    } else if (staffSettings.sentinelUid && staffSettings.sentinelUid === user.uid) {
+      derived = 'admin';
+    } else if (
+      myAdminRecord &&
+      (!myAdminRecord.role || myAdminRecord.role === 'admin' || myAdminRecord.role === 'sentinel')
+    ) {
+      derived = 'admin';
+    } else if (userPrivateDoc?.role) {
+      derived = normalizeStaffRole(userPrivateDoc.role, userPrivateDoc.isOwner);
+    }
+
+    if (stickyRoleRef.current.uid === user.uid) {
+      if (stickyRoleRef.current.role === 'owner') {
+        derived = 'owner';
+      } else if (stickyRoleRef.current.role === 'admin' && derived === 'member') {
+        derived = 'admin';
+      }
+    }
+
+    if (derived === 'owner' || derived === 'admin') {
+      stickyRoleRef.current = {uid: user.uid, role: derived};
+    } else if (stickyRoleRef.current.uid !== user.uid) {
+      stickyRoleRef.current = {uid: user.uid, role: 'member'};
+    }
+
+    return derived;
+  }, [user, authRefreshTick, userPrivateDoc, staffSettings.sentinelUid, myAdminRecord]);
 
   const isOwner = userRole === 'owner';
   const isAdmin = userRole === 'owner' || userRole === 'admin';
@@ -980,17 +1042,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [preferences.customAvatarUrl, myFriendDoc?.photoURL, localProfileMeta.photoURL, user?.photoURL]
   );
 
-  const currentUserProfile: EditableProfileData = useMemo(
-    () => ({
+  const currentUserProfile: EditableProfileData = useMemo(() => {
+    const safeAuthName =
+      user?.displayName && !isSyntheticPhoneEmail(user.displayName) ? user.displayName : '';
+    const safeEmailPrefix = primaryEmail ? primaryEmail.split('@')[0] : '';
+    return {
       displayName: (
         myFriendDoc?.displayName ||
         localProfileMeta.displayName ||
-        user?.displayName ||
-        user?.email?.split('@')[0] ||
-        user?.phoneNumber ||
+        userPrivateDoc?.displayName ||
+        safeAuthName ||
+        safeEmailPrefix ||
         'Ryuxy Member'
       ).slice(0, 80),
-      username: myFriendDoc?.username || localProfileMeta.username || '',
+      username: myFriendDoc?.username || localProfileMeta.username || userPrivateDoc?.username || '',
       photoURL: activeAvatarUrl,
       mood: myFriendDoc?.mood || localProfileMeta.mood || '',
       favoriteCharacter:
@@ -1000,9 +1065,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ? myFriendDoc.topFavorites
           : localProfileMeta.topFavorites
       ),
-    }),
-    [myFriendDoc, localProfileMeta, user, activeAvatarUrl]
-  );
+    };
+  }, [myFriendDoc, localProfileMeta, userPrivateDoc, user, primaryEmail, activeAvatarUrl]);
 
   const friendCode = useMemo(
     () => myFriendDoc?.friendCode || deriveFriendCode(user?.uid),
@@ -1200,25 +1264,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         // ignore Firebase Auth rejections (e.g. data: URLs)
       }
 
-      const linkedProviders = user.providerData
-        .map((p) => p.providerId)
-        .filter(Boolean)
-        .slice(0, 10);
+      const linkedProviders = getSanitizedLinkedProviders(user);
+      const resolvedEmail = isOwner ? ADMIN_OWNER_EMAIL : resolvePrimaryEmail(user).slice(0, 160);
 
       const userPath = `users/${user.uid}`;
       try {
         const userRef = doc(db, 'users', user.uid);
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
-          await updateDoc(userRef, {
+          const existingUser = userSnap.data() as {email?: string; phoneNumber?: string};
+          const updatePayload: Record<string, unknown> = {
             displayName: nextDisplayName,
             username: nextUsername,
-            ...(user.email ? {email: user.email.slice(0, 160)} : {}),
-            ...(user.phoneNumber ? {phoneNumber: user.phoneNumber.slice(0, 32)} : {}),
             linkedProviders,
             photoURL: nextPhoto || '',
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (resolvedEmail) {
+            updatePayload.email = resolvedEmail;
+          } else if (isSyntheticPhoneEmail(existingUser.email)) {
+            updatePayload.email = deleteField();
+          }
+          if (existingUser.phoneNumber) {
+            updatePayload.phoneNumber = deleteField();
+          }
+          await updateDoc(userRef, updatePayload);
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, userPath);
@@ -1348,6 +1418,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setArenaScores([]);
     setAdminRecords([]);
     setMyAdminRecord(null);
+    setUserPrivateDoc(null);
+    stickyRoleRef.current = {uid: '', role: 'member'};
     setStaffLogs([]);
     setFriendships([]);
     setFriendRequests([]);
@@ -1363,6 +1435,266 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     resetAllUserState();
   }, [resetAllUserState]);
 
+  const refreshAuthUser = useCallback(async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    try {
+      await current.reload();
+    } catch {
+      // ignore reload failure
+    }
+    const active = auth.currentUser;
+    setUser(active);
+    setAuthRefreshTick((t) => t + 1);
+    if (!active) return;
+
+    const linkedProviders = getSanitizedLinkedProviders(active);
+    const safeEmail = resolvePrimaryEmail(active).slice(0, 160);
+    const ownerNow = isOwnerAuthUser(active, userPrivateDoc);
+
+    try {
+      const userRef = doc(db, 'users', active.uid);
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        const existingData = snap.data() as {
+          email?: string;
+          phoneNumber?: string;
+          role?: string;
+          isOwner?: boolean;
+        };
+        const patch: Record<string, unknown> = {
+          linkedProviders,
+          updatedAt: serverTimestamp(),
+        };
+        if (ownerNow) {
+          patch.email = ADMIN_OWNER_EMAIL;
+        } else if (safeEmail && existingData.email !== safeEmail) {
+          patch.email = safeEmail;
+        } else if (!safeEmail && isSyntheticPhoneEmail(existingData.email)) {
+          patch.email = deleteField();
+        }
+        if (existingData.phoneNumber) {
+          patch.phoneNumber = deleteField();
+        }
+        if (ownerNow && (existingData.role !== 'owner' || existingData.isOwner !== true)) {
+          await updateDoc(userRef, {
+            ...patch,
+            role: 'owner',
+            isOwner: true,
+          }).catch(async () => {
+            await updateDoc(userRef, patch).catch(() => undefined);
+          });
+        } else {
+          await updateDoc(userRef, patch).catch(() => undefined);
+        }
+      }
+    } catch {
+      // non-blocking sync
+    }
+  }, [userPrivateDoc]);
+
+  const unlinkPhonePin = useCallback(async () => {
+    await unlinkPhonePinFromCurrentUser();
+    await refreshAuthUser();
+  }, [refreshAuthUser]);
+
+  const deleteAccount = useCallback(
+    async (options?: {reauthenticated?: boolean}) => {
+      const current = auth.currentUser;
+      if (!current) {
+        throw new Error('Sign in to delete your account.');
+      }
+
+      const lastSignInMs = current.metadata?.lastSignInTime
+        ? Date.parse(current.metadata.lastSignInTime)
+        : 0;
+      const isRecent =
+        options?.reauthenticated === true ||
+        (Number.isFinite(lastSignInMs) && lastSignInMs > 0 && Date.now() - lastSignInMs < 4 * 60 * 1000);
+
+      if (!isRecent) {
+        const reauthErr = new Error(
+          'Please re-authenticate before deleting your Ryuxy account.'
+        ) as Error & {code?: string};
+        reauthErr.code = 'auth/requires-recent-login';
+        throw reauthErr;
+      }
+
+      const uid = current.uid;
+      const usernamesToDelete = new Set<string>();
+      if (currentUserProfile.username) usernamesToDelete.add(currentUserProfile.username);
+      if (userPrivateDoc?.username) usernamesToDelete.add(userPrivateDoc.username);
+
+      const userSnap = await getDoc(doc(db, 'users', uid)).catch(() => null);
+      if (userSnap?.exists()) {
+        const data = userSnap.data() as {username?: string};
+        if (data.username) usernamesToDelete.add(data.username);
+      }
+
+      const collectDeletes: Promise<unknown>[] = [];
+
+      // 1. Delete personal watchlist subcollection
+      try {
+        const wlSnap = await getDocs(
+          query(collection(db, 'users', uid, 'watchlist'), where('uid', '==', uid))
+        );
+        const docs = wlSnap.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const batch = writeBatch(db);
+          docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+          collectDeletes.push(batch.commit().catch(() => undefined));
+        }
+      } catch {
+        // fallback from in-memory watchlist
+        Object.keys(watchlist).forEach((id) => {
+          collectDeletes.push(
+            deleteDoc(doc(db, 'users', uid, 'watchlist', String(id))).catch(() => undefined)
+          );
+        });
+      }
+
+      // 2. Delete user app settings doc
+      collectDeletes.push(
+        deleteDoc(doc(db, 'users', uid, 'settings', 'app')).catch(() => undefined)
+      );
+
+      // 3. Delete username reservations
+      usernamesToDelete.forEach((handle) => {
+        if (/^[a-z0-9_]{3,24}$/.test(handle)) {
+          collectDeletes.push(deleteDoc(doc(db, 'usernames', handle)).catch(() => undefined));
+        }
+      });
+
+      // 4. Delete custom lists owned by user
+      try {
+        const listsSnap = await getDocs(
+          query(collection(db, 'custom_lists'), where('uid', '==', uid))
+        );
+        listsSnap.docs.forEach((d) =>
+          collectDeletes.push(deleteDoc(d.ref).catch(() => undefined))
+        );
+      } catch {
+        customLists
+          .filter((l) => l.uid === uid)
+          .forEach((l) =>
+            collectDeletes.push(deleteDoc(doc(db, 'custom_lists', l.id)).catch(() => undefined))
+          );
+      }
+
+      // 5. Delete friendships & friend requests
+      try {
+        const friendshipsSnap = await getDocs(
+          query(collection(db, 'friendships'), where('uids', 'array-contains', uid))
+        );
+        friendshipsSnap.docs.forEach((d) =>
+          collectDeletes.push(deleteDoc(d.ref).catch(() => undefined))
+        );
+      } catch {
+        friendships.forEach((f) =>
+          collectDeletes.push(deleteDoc(doc(db, 'friendships', f.id)).catch(() => undefined))
+        );
+      }
+
+      try {
+        const [inReqs, outReqs] = await Promise.all([
+          getDocs(query(collection(db, 'friend_requests'), where('toUid', '==', uid))),
+          getDocs(query(collection(db, 'friend_requests'), where('fromUid', '==', uid))),
+        ]);
+        [...inReqs.docs, ...outReqs.docs].forEach((d) =>
+          collectDeletes.push(deleteDoc(d.ref).catch(() => undefined))
+        );
+      } catch {
+        friendRequests.forEach((r) =>
+          collectDeletes.push(deleteDoc(doc(db, 'friend_requests', r.id)).catch(() => undefined))
+        );
+      }
+
+      // 6. Delete groupWatchlist & shared social docs owned by user
+      const groupIds = new Set<string>();
+      Object.keys(watchlist).forEach((id) => groupIds.add(`${uid}_${id}`));
+      groupWatchlist.filter((g) => g.uid === uid && g.id).forEach((g) => groupIds.add(g.id!));
+      groupIds.forEach((gid) => {
+        collectDeletes.push(deleteDoc(doc(db, 'groupWatchlist', gid)).catch(() => undefined));
+      });
+
+      sharedWatchlists
+        .filter((s) => s.uid === uid)
+        .forEach((s) =>
+          collectDeletes.push(deleteDoc(doc(db, 'shared_watchlists', s.id)).catch(() => undefined))
+        );
+      activities
+        .filter((a) => a.uid === uid && a.id)
+        .forEach((a) =>
+          collectDeletes.push(deleteDoc(doc(db, 'activity', a.id!)).catch(() => undefined))
+        );
+      requests
+        .filter((r) => r.uid === uid && r.id)
+        .forEach((r) =>
+          collectDeletes.push(deleteDoc(doc(db, 'requests', r.id!)).catch(() => undefined))
+        );
+      polls
+        .filter((p) => p.uid === uid)
+        .forEach((p) =>
+          collectDeletes.push(deleteDoc(doc(db, 'polls', p.id)).catch(() => undefined))
+        );
+      brokenLinkReports
+        .filter((b) => b.uid === uid)
+        .forEach((b) =>
+          collectDeletes.push(
+            deleteDoc(doc(db, 'broken_link_reports', b.id)).catch(() => undefined)
+          )
+        );
+      arenaScores
+        .filter((a) => a.uid === uid)
+        .forEach((a) =>
+          collectDeletes.push(deleteDoc(doc(db, 'arena_scores', a.id)).catch(() => undefined))
+        );
+      linkSubmissions
+        .filter((s) => s.uid === uid && s.status === 'pending')
+        .forEach((s) =>
+          collectDeletes.push(deleteDoc(doc(db, 'link_submissions', s.id)).catch(() => undefined))
+        );
+
+      await Promise.allSettled(collectDeletes);
+
+      // 7. Delete friendProfiles/{uid} and users/{uid} before deleting Firebase Auth user
+      await Promise.allSettled([
+        deleteDoc(doc(db, 'friendProfiles', uid)),
+        deleteDoc(doc(db, 'users', uid)),
+      ]);
+
+      // 8. Delete Firebase Auth account
+      await deleteCurrentFirebaseUser();
+
+      // 9. Wipe all local storage & state
+      resetAllUserState();
+      try {
+        localStorage.removeItem(PREFERENCES_STORAGE_KEY);
+        localStorage.removeItem(MANGA_EXTENSIONS_KEY);
+      } catch {
+        // ignore
+      }
+      setUser(null);
+    },
+    [
+      currentUserProfile.username,
+      userPrivateDoc?.username,
+      watchlist,
+      customLists,
+      friendships,
+      friendRequests,
+      groupWatchlist,
+      sharedWatchlists,
+      activities,
+      requests,
+      polls,
+      brokenLinkReports,
+      arenaScores,
+      linkSubmissions,
+      resetAllUserState,
+    ]
+  );
+
   // Auth listener, UID switch cache isolation, & user profile bootstrap
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
@@ -1377,15 +1709,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       if (!firebaseUser) {
         setMyAdminRecord(null);
+        setUserPrivateDoc(null);
+        stickyRoleRef.current = {uid: '', role: 'member'};
         return;
       }
 
-      const linkedProviders = firebaseUser.providerData
-        .map((p) => p.providerId)
-        .filter(Boolean)
-        .slice(0, 10);
+      const linkedProviders = getSanitizedLinkedProviders(firebaseUser);
 
-      const userPath = `users/${firebaseUser.uid}`;
       try {
         const userRef = doc(db, 'users', firebaseUser.uid);
         const snap = await getDoc(userRef);
@@ -1396,18 +1726,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               photoURL?: string;
               email?: string;
               phoneNumber?: string;
+              role?: string;
+              isOwner?: boolean;
             })
           : null;
 
+        if (existingData) {
+          setUserPrivateDoc(existingData);
+        }
+
+        const ownerNow = isOwnerAuthUser(firebaseUser, existingData);
+        const resolvedEmail = ownerNow
+          ? ADMIN_OWNER_EMAIL
+          : resolvePrimaryEmail(firebaseUser).slice(0, 160);
+
+        const safeAuthDisplayName =
+          firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
+            ? firebaseUser.displayName
+            : '';
+        const safeEmailPrefix = resolvedEmail ? resolvedEmail.split('@')[0] : '';
         const safeName = (
           existingData?.displayName ||
-          firebaseUser.displayName ||
-          firebaseUser.email?.split('@')[0] ||
-          firebaseUser.phoneNumber ||
+          safeAuthDisplayName ||
+          safeEmailPrefix ||
           'Ryuxy Member'
         ).slice(0, 80);
-        const safeEmail = (firebaseUser.email || '').slice(0, 160);
-        const safePhone = (firebaseUser.phoneNumber || '').slice(0, 32);
 
         let storedAvatar = '';
         try {
@@ -1426,27 +1769,50 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         );
 
         if (!snap.exists()) {
-          await setDoc(userRef, {
+          const initialDoc = {
             uid: firebaseUser.uid,
             displayName: safeName,
-            ...(safeEmail ? {email: safeEmail} : {}),
-            ...(safePhone ? {phoneNumber: safePhone} : {}),
+            ...(resolvedEmail ? {email: resolvedEmail} : {}),
             linkedProviders,
             ...(safePhoto ? {photoURL: safePhoto} : {}),
+            role: ownerNow ? 'owner' : 'member',
+            isOwner: ownerNow,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
-          });
+          };
+          await setDoc(userRef, initialDoc).catch(() => undefined);
         } else {
-          await updateDoc(userRef, {
-            ...(safeEmail && existingData?.email !== safeEmail ? {email: safeEmail} : {}),
-            ...(safePhone && existingData?.phoneNumber !== safePhone ? {phoneNumber: safePhone} : {}),
+          const basePatch: Record<string, unknown> = {
             linkedProviders,
             ...(!existingData?.photoURL && safePhoto ? {photoURL: safePhoto} : {}),
             updatedAt: serverTimestamp(),
-          }).catch(() => undefined);
+          };
+
+          if (resolvedEmail && existingData?.email !== resolvedEmail) {
+            basePatch.email = resolvedEmail;
+          } else if (!resolvedEmail && isSyntheticPhoneEmail(existingData?.email)) {
+            basePatch.email = deleteField();
+          }
+
+          if (existingData?.phoneNumber) {
+            basePatch.phoneNumber = deleteField();
+          }
+
+          if (ownerNow && (existingData?.role !== 'owner' || existingData?.isOwner !== true)) {
+            await updateDoc(userRef, {
+              ...basePatch,
+              role: 'owner',
+              isOwner: true,
+              email: ADMIN_OWNER_EMAIL,
+            }).catch(async () => {
+              await updateDoc(userRef, basePatch).catch(() => undefined);
+            });
+          } else {
+            await updateDoc(userRef, basePatch).catch(() => undefined);
+          }
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, userPath);
+      } catch {
+        // Non-blocking profile sync so auth state & staff role are never disrupted
       }
     });
 
@@ -1520,9 +1886,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => unsub();
   }, []);
 
-  // Staff settings + user's own admin record listener (when signed in)
+  // Staff settings, private user role doc & admin record listeners (when signed in)
+  // Error callbacks never downgrade or wipe role state.
   useEffect(() => {
     if (!authReady || !user) return;
+    const unsubUserPrivate = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setUserPrivateDoc(
+            snap.data() as {
+              role?: string;
+              isOwner?: boolean;
+              email?: string;
+              username?: string;
+              displayName?: string;
+            }
+          );
+        }
+      },
+      () => undefined
+    );
+
     const unsubStaff = onSnapshot(
       doc(db, 'settings', 'staff'),
       (snap) => {
@@ -1550,10 +1935,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           setMyAdminRecord(null);
         }
       },
-      () => setMyAdminRecord(null)
+      () => undefined
     );
 
     return () => {
+      unsubUserPrivate();
       unsubStaff();
       unsubMyAdmin();
     };
@@ -1685,10 +2071,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ]);
 
         if (!snap.exists()) {
+          const safeEmail = resolvePrimaryEmail(firebaseUser);
+          const safeAuthName =
+            firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
+              ? firebaseUser.displayName
+              : '';
           const safeName = (
-            firebaseUser.displayName ||
-            firebaseUser.email?.split('@')[0] ||
-            firebaseUser.phoneNumber ||
+            safeAuthName ||
+            (safeEmail ? safeEmail.split('@')[0] : '') ||
             'Friend'
           ).slice(0, 80);
           const safePhoto = sanitizeAvatarString(
@@ -1755,11 +2145,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               Object.keys(existingData).some((k) => !allowedKeys.has(k));
 
             if (hasLegacyOrInvalidKeys) {
+              const safeEmail = resolvePrimaryEmail(firebaseUser);
+              const safeAuthName =
+                firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
+                  ? firebaseUser.displayName
+                  : '';
               const preservedName = (
                 (typeof existingData.displayName === 'string' && existingData.displayName.trim()) ||
-                firebaseUser.displayName ||
-                firebaseUser.email?.split('@')[0] ||
-                firebaseUser.phoneNumber ||
+                safeAuthName ||
+                (safeEmail ? safeEmail.split('@')[0] : '') ||
                 'Friend'
               ).slice(0, 80);
               const preservedPhoto = sanitizeAvatarString(
@@ -4214,6 +4608,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         urlTemplate: ext.urlTemplate.slice(0, 300),
         enabled: Boolean(ext.enabled),
       }));
+      const sanitizedAnnouncement = announcement?.message
+        ? {
+            message: announcement.message.slice(0, 240),
+            active: Boolean(announcement.active),
+            ...(announcement.tone ? {tone: announcement.tone} : {}),
+            ...(announcement.updatedBy
+              ? {updatedBy: String(announcement.updatedBy).slice(0, 80)}
+              : {}),
+            ...(announcement.updatedAt ? {updatedAt: announcement.updatedAt} : {}),
+          }
+        : null;
 
       try {
         await setDoc(doc(db, 'settings', 'public'), {
@@ -4221,7 +4626,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           cinemaSearchTemplates: sanitizedCinemaTemplates,
           mangaExtensions: sanitizedExtensions,
           communityLinks,
-          ...(announcement ? {announcement} : {}),
+          ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
         });
@@ -4244,7 +4649,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const saveAnnouncement = useCallback(
     async (nextAnnouncement: GlobalAnnouncement) => {
-      if (!user || !isAdmin || isBanned) return;
+      if (!user || !isAdmin || isBanned) {
+        throw new Error('Only Monarch or Sentinel staff can publish announcements.');
+      }
       const cleanMsg = nextAnnouncement.message.trim().slice(0, 240);
       const payload: GlobalAnnouncement = {
         message: cleanMsg,
@@ -4267,19 +4674,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
         languageCategory: normalizeLanguageCategory(t.languageCategory),
       }));
-      await setDoc(doc(db, 'settings', 'public'), {
-        searchTemplates: existingTemplates,
-        cinemaSearchTemplates: existingCinemaTemplates,
-        mangaExtensions: mangaExtensions.slice(0, 25),
-        communityLinks,
-        announcement: payload,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      void writeStaffLog(
-        payload.active ? 'Published global announcement' : 'Cleared global announcement',
-        cleanMsg.slice(0, 80)
-      );
+      const sanitizedExtensions = mangaExtensions.slice(0, 25).map((ext) => ({
+        id: ext.id.slice(0, 40),
+        name: ext.name.slice(0, 60),
+        urlTemplate: ext.urlTemplate.slice(0, 300),
+        enabled: Boolean(ext.enabled),
+      }));
+      try {
+        await setDoc(doc(db, 'settings', 'public'), {
+          searchTemplates: existingTemplates,
+          cinemaSearchTemplates: existingCinemaTemplates,
+          mangaExtensions: sanitizedExtensions,
+          communityLinks,
+          announcement: payload,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+        void writeStaffLog(
+          payload.active ? 'Published global announcement' : 'Cleared global announcement',
+          cleanMsg.slice(0, 80)
+        );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'settings/public');
+      }
     },
     [
       user,
@@ -4326,16 +4743,37 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
         languageCategory: normalizeLanguageCategory(t.languageCategory),
       }));
-      await setDoc(doc(db, 'settings', 'public'), {
-        searchTemplates: existingTemplates,
-        cinemaSearchTemplates: existingCinemaTemplates,
-        mangaExtensions: mangaExtensions.slice(0, 25),
-        communityLinks: cleanLinks,
-        ...(announcement ? {announcement} : {}),
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      void writeStaffLog('Updated Community & Support URLs');
+      const sanitizedExtensions = mangaExtensions.slice(0, 25).map((ext) => ({
+        id: ext.id.slice(0, 40),
+        name: ext.name.slice(0, 60),
+        urlTemplate: ext.urlTemplate.slice(0, 300),
+        enabled: Boolean(ext.enabled),
+      }));
+      const sanitizedAnnouncement = announcement?.message
+        ? {
+            message: announcement.message.slice(0, 240),
+            active: Boolean(announcement.active),
+            ...(announcement.tone ? {tone: announcement.tone} : {}),
+            ...(announcement.updatedBy
+              ? {updatedBy: String(announcement.updatedBy).slice(0, 80)}
+              : {}),
+            ...(announcement.updatedAt ? {updatedAt: announcement.updatedAt} : {}),
+          }
+        : null;
+      try {
+        await setDoc(doc(db, 'settings', 'public'), {
+          searchTemplates: existingTemplates,
+          cinemaSearchTemplates: existingCinemaTemplates,
+          mangaExtensions: sanitizedExtensions,
+          communityLinks: cleanLinks,
+          ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+        void writeStaffLog('Updated Community & Support URLs');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, 'settings/public');
+      }
     },
     [
       user,
@@ -4968,6 +5406,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     requestSignIn,
     signIn,
     signOut,
+    linkedProviderStatus,
+    primaryEmail,
+    refreshAuthUser,
+    unlinkPhonePin,
+    deleteAccount,
     updatePreferences,
     saveCinemaApiKeys,
     addExtensionRepo,

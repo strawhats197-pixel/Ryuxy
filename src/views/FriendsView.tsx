@@ -146,7 +146,7 @@ function computeTasteMatch(
 }
 
 const RoleBadge: React.FC<{role?: StaffRole}> = ({role}) => {
-  if (role === 'owner') {
+  if (role === 'owner' || role === 'monarch') {
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-bold">
         <Crown className="w-2.5 h-2.5" />
@@ -154,7 +154,7 @@ const RoleBadge: React.FC<{role?: StaffRole}> = ({role}) => {
       </span>
     );
   }
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'sentinel') {
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 text-[10px] font-bold">
         <Shield className="w-2.5 h-2.5" />
