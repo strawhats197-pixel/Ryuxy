@@ -66,6 +66,37 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
   },
 ];
 
+export const CINEMA_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
+  {
+    id: 'cineby',
+    name: 'Cineby',
+    urlTemplate: 'https://www.cineby.app/search?q={query}',
+    accentColor: '#3B82F6',
+    languageCategory: 'eng_dub',
+  },
+  {
+    id: 'vidlink',
+    name: 'VidLink',
+    urlTemplate: 'https://vidlink.pro/?q={query}',
+    accentColor: '#8B5CF6',
+    languageCategory: 'multi',
+  },
+  {
+    id: 'movieweb',
+    name: 'MovieWeb',
+    urlTemplate: 'https://movie-web.app/browse/{query}',
+    accentColor: '#10B981',
+    languageCategory: 'eng_dub',
+  },
+  {
+    id: 'netmirror',
+    name: 'NetMirror (Hindi/Eng)',
+    urlTemplate: 'https://netfree.cc/search?q={query}',
+    accentColor: '#EF4444',
+    languageCategory: 'hindi_dub',
+  },
+];
+
 export const DEFAULT_MANGA_EXTENSIONS: MangaExtension[] = [
   {
     id: 'mangadex',
@@ -78,6 +109,20 @@ export const DEFAULT_MANGA_EXTENSIONS: MangaExtension[] = [
     name: 'Comick',
     urlTemplate: 'https://comick.io/search?q={query}',
     enabled: true,
+  },
+  {
+    id: 'weebcentral',
+    name: 'WeebCentral',
+    urlTemplate: 'https://weebcentral.com/search?text={query}',
+    enabled: true,
+    origins: ['JP', 'KR', 'CN'],
+  },
+  {
+    id: 'mangapill',
+    name: 'MangaPill',
+    urlTemplate: 'https://mangapill.com/search?q={query}',
+    enabled: true,
+    origins: ['JP', 'KR'],
   },
   {
     id: 'asurascans',
@@ -140,13 +185,20 @@ function normalizeTitle(val: string): string {
 export function matchLinksForAnime(
   links: DirectLink[],
   anilistId: number,
-  candidateTitles: (string | null | undefined)[]
+  candidateTitles: (string | null | undefined)[],
+  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA'
 ): DirectLink[] {
+  const targetIsCinema = mediaType === 'CINEMA' || anilistId >= 100_000_000;
   const normalizedCandidates = candidateTitles
     .filter((t): t is string => Boolean(t && t.trim()))
     .map(normalizeTitle);
 
   return links.filter((link) => {
+    const linkIsCinema = link.mediaType === 'CINEMA' || (link.anilistId >= 100_000_000);
+    if (mediaType === 'MANGA' && link.mediaType && link.mediaType !== 'MANGA') return false;
+    if (targetIsCinema !== linkIsCinema) return false;
+    if (link.mediaType && mediaType && link.mediaType !== mediaType) return false;
+
     if (link.anilistId && link.anilistId === anilistId) return true;
     const normLinkTitle = normalizeTitle(link.animeTitle);
     if (!normLinkTitle) return false;

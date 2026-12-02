@@ -1,5 +1,10 @@
 import {Preferences} from '@capacitor/preferences';
-import {fetchAnimeDetail, formatCountdown, isMangaMedia} from './anilist';
+import {
+  fetchAnimeDetail,
+  formatCountdown,
+  getCurrentAndNextSeason,
+  isMangaMedia,
+} from './anilist';
 import {computeLifetimeLevel, computeSeasonalRank} from './appMeta';
 import {
   RadarWidgetData,
@@ -36,26 +41,34 @@ export async function consumePendingWidgetIncrements(): Promise<Record<number, n
   }
 }
 
-export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promise<void> {
-  const watchingAnime = watchlist
-    .filter(
-      (entry) =>
-        entry.status === 'watching' &&
-        !isMangaMedia({type: entry.mediaType, format: entry.format})
-    )
-    .sort((a, b) => {
-      const ta =
-        a.updatedAt && typeof (a.updatedAt as {toMillis?: () => number}).toMillis === 'function'
-          ? (a.updatedAt as {toMillis: () => number}).toMillis()
-          : 0;
-      const tb =
-        b.updatedAt && typeof (b.updatedAt as {toMillis?: () => number}).toMillis === 'function'
-          ? (b.updatedAt as {toMillis: () => number}).toMillis()
-          : 0;
-      return tb - ta;
-    });
+function getEntryMillis(entry: WatchlistEntry): number {
+  if (
+    entry.updatedAt &&
+    typeof (entry.updatedAt as {toMillis?: () => number}).toMillis === 'function'
+  ) {
+    return (entry.updatedAt as {toMillis: () => number}).toMillis();
+  }
+  return 0;
+}
 
-  const top = watchingAnime[0];
+function formatWidgetProgressLabel(
+  watched: number,
+  total: number | null | undefined,
+  isManga: boolean
+): string {
+  const safeWatched = Number.isFinite(watched) && watched >= 0 ? Math.floor(watched) : 0;
+  const totalText = total && total > 0 ? ` / ${total}` : '';
+  return `${isManga ? 'Ch' : 'Ep'} ${safeWatched}${totalText}`;
+}
+
+export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promise<void> {
+  const activeEntries = watchlist
+    .filter((entry) => entry.status === 'watching')
+    .sort((a, b) => getEntryMillis(b) - getEntryMillis(a));
+
+  const seasonLabel = getCurrentAndNextSeason().current.label;
+  const top = activeEntries[0];
+
   if (!top) {
     try {
       await Preferences.set({
@@ -66,9 +79,11 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
           coverImage: '',
           episodesWatched: 0,
           totalEpisodes: null,
-          progressLabel: 'No active anime yet',
-          nextEpisodeAlert: 'Start tracking an anime to pin here',
-          seasonStatus: 'Tap to explore trending anime',
+          progressLabel: 'No active titles yet',
+          nextEpisodeAlert: `${seasonLabel} · Track a title to pin here`,
+          seasonStatus: `${seasonLabel} · Tap to explore`,
+          activeIndex: 0,
+          items: [],
           updatedAt: Date.now(),
         } satisfies WidgetAnimeData),
       });
@@ -82,28 +97,45 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
     return;
   }
 
-  let nextEpisodeAlert = '';
-  let seasonStatus = '';
-  const radarItems: RadarWidgetItem[] = [];
+  let existingActiveId = 0;
+  try {
+    const existingRaw = await Preferences.get({key: WIDGET_PREF_KEY});
+    if (existingRaw.value) {
+      const parsed = JSON.parse(existingRaw.value) as Partial<WidgetAnimeData>;
+      if (parsed.anilistId && parsed.anilistId > 0) {
+        existingActiveId = parsed.anilistId;
+      }
+    }
+  } catch {
+    // ignore
+  }
 
-  for (const candidate of watchingAnime.slice(0, 4)) {
+  const animeCandidates = activeEntries
+    .filter((entry) => !isMangaMedia({type: entry.mediaType, format: entry.format}))
+    .slice(0, 4);
+
+  const radarItems: RadarWidgetItem[] = [];
+  const metaById = new Map<number, {nextEpisodeAlert: string; seasonStatus: string}>();
+
+  for (const candidate of animeCandidates) {
     try {
       const detail = await fetchAnimeDetail(candidate.anilistId);
+      let alertStr = '';
+      let statusStr = '';
       if (detail.nextAiringEpisode) {
         const countdown = formatCountdown(detail.nextAiringEpisode.airingAt);
-        const alertStr = `Ep ${detail.nextAiringEpisode.episode} in ${countdown}`;
+        alertStr = `Ep ${detail.nextAiringEpisode.episode} in ${countdown}`;
         radarItems.push({
           anilistId: candidate.anilistId,
           title: candidate.title,
           alert: alertStr,
           coverImage: candidate.coverImage || '',
         });
-        if (candidate.anilistId === top.anilistId) {
-          nextEpisodeAlert = alertStr;
-          const latestAired = detail.nextAiringEpisode.episode - 1;
-          seasonStatus =
-            latestAired > top.episodesWatched ? `Ep ${latestAired} released!` : alertStr;
-        }
+        const latestAired = detail.nextAiringEpisode.episode - 1;
+        statusStr =
+          latestAired > candidate.episodesWatched
+            ? `Ep ${latestAired} released!`
+            : `${seasonLabel} · ${alertStr}`;
       } else if (detail.relations?.edges?.length) {
         const sequel = detail.relations.edges.find(
           (e) =>
@@ -119,39 +151,63 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
             alert: seqMsg,
             coverImage: candidate.coverImage || '',
           });
-          if (candidate.anilistId === top.anilistId) {
-            seasonStatus = seqMsg;
-          }
+          statusStr = `${seasonLabel} · ${seqMsg}`;
         }
       }
-      if (candidate.anilistId === top.anilistId && !seasonStatus) {
-        seasonStatus =
+      if (!statusStr) {
+        statusStr =
           detail.status === 'RELEASING'
-            ? 'Currently airing'
+            ? `${seasonLabel} · Airing`
             : detail.status === 'FINISHED'
-            ? 'Completed series'
-            : 'Tracking on Ryuxy';
+            ? `${seasonLabel} · Completed series`
+            : `${seasonLabel} · Tracking`;
       }
+      metaById.set(candidate.anilistId, {
+        nextEpisodeAlert: alertStr,
+        seasonStatus: statusStr,
+      });
     } catch {
-      if (candidate.anilistId === top.anilistId && !seasonStatus) {
-        seasonStatus = 'Tracking on Ryuxy';
-      }
+      metaById.set(candidate.anilistId, {
+        nextEpisodeAlert: '',
+        seasonStatus: `${seasonLabel} · Tracking on Ryuxy`,
+      });
     }
   }
 
-  const totalText = top.totalEpisodes ? ` / ${top.totalEpisodes}` : '';
-  const progressLabel = `Episode ${top.episodesWatched}${totalText}`;
+  const nowTs = Date.now();
+  const widgetItems: Omit<WidgetAnimeData, 'items' | 'activeIndex'>[] = activeEntries
+    .slice(0, 8)
+    .map((entry) => {
+      const isManga = isMangaMedia({type: entry.mediaType, format: entry.format});
+      const meta = metaById.get(entry.anilistId);
+      const watched = Number.isFinite(entry.episodesWatched) ? entry.episodesWatched : 0;
+      const total = entry.totalEpisodes ?? null;
+      return {
+        anilistId: entry.anilistId,
+        title: entry.title,
+        coverImage: entry.coverImage || '',
+        episodesWatched: watched,
+        totalEpisodes: total,
+        progressLabel: formatWidgetProgressLabel(watched, total, isManga),
+        nextEpisodeAlert: meta?.nextEpisodeAlert || '',
+        seasonStatus:
+          meta?.seasonStatus ||
+          (isManga ? `${seasonLabel} · Reading Manga` : `${seasonLabel} · Watching`),
+        mediaType: entry.mediaType || (isManga ? 'MANGA' : 'ANIME'),
+        updatedAt: nowTs,
+      };
+    });
+
+  const preservedIdx = existingActiveId
+    ? widgetItems.findIndex((i) => i.anilistId === existingActiveId)
+    : -1;
+  const activeIdx = preservedIdx >= 0 ? preservedIdx : 0;
+  const activeItem = widgetItems[activeIdx] ?? widgetItems[0];
 
   const payload: WidgetAnimeData = {
-    anilistId: top.anilistId,
-    title: top.title,
-    coverImage: top.coverImage || '',
-    episodesWatched: top.episodesWatched,
-    totalEpisodes: top.totalEpisodes ?? null,
-    progressLabel,
-    nextEpisodeAlert,
-    seasonStatus,
-    updatedAt: Date.now(),
+    ...activeItem,
+    activeIndex: activeIdx,
+    items: widgetItems,
   };
 
   try {
@@ -163,7 +219,7 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
       key: RADAR_WIDGET_PREF_KEY,
       value: JSON.stringify({
         items: radarItems.slice(0, 2),
-        updatedAt: Date.now(),
+        updatedAt: nowTs,
       } satisfies RadarWidgetData),
     });
   } catch {
@@ -177,13 +233,14 @@ export async function syncRankWidgetData(params: {
   xpStats: XpStats;
 }): Promise<void> {
   const {level, progressPct} = computeLifetimeLevel(params.xpStats.lifetimeXP);
-  const {rank} = computeSeasonalRank(params.xpStats.seasonalXP);
+  const {rank, nextRank} = computeSeasonalRank(params.xpStats.seasonalXP);
   const roleLabel =
     params.role === 'owner'
       ? 'Monarch'
       : params.role === 'admin'
       ? 'Sentinel'
       : 'Member';
+  const seasonLabel = getCurrentAndNextSeason().current.label;
 
   const payload: RankWidgetData = {
     displayName: params.displayName,
@@ -192,7 +249,9 @@ export async function syncRankWidgetData(params: {
     lifetimeLevel: level,
     xpProgressPct: progressPct,
     dailyStreak: params.xpStats.dailyStreak,
-    xpSummary: `${params.xpStats.seasonalXP.toLocaleString()} XP · ${params.xpStats.activeSeasonKey.replace('_', ' ')}`,
+    xpSummary: `${params.xpStats.seasonalXP.toLocaleString()} XP · ${seasonLabel}${
+      nextRank ? ` → ${nextRank}` : ''
+    }`,
     updatedAt: Date.now(),
   };
 

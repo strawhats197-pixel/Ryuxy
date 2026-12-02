@@ -1,23 +1,27 @@
-import React, {useMemo, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   BookmarkCheck,
   BookOpen,
   Check,
   Clapperboard,
-  Clock,
   Copy,
   Film,
   Flame,
   FolderHeart,
   Globe,
   Lock,
+  Minus,
+  MoreVertical,
   Plus,
+  RotateCcw,
   Search,
   Share2,
   Sparkles,
   Star,
   Tag,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
@@ -106,6 +110,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     watchlistArray,
     customLists,
     incrementEpisode,
+    upsertWatchlist,
+    removeFromWatchlist,
+    restoreWatchlistEntry,
     updateWatchlistTags,
     createCustomList,
     toggleItemInCustomList,
@@ -115,11 +122,18 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   const [activeTab, setActiveTab] = useState<WatchStatus>('watching');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
+  const [sortBy, setSortBy] = useState<'recent' | 'az' | 'rating'>('recent');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [selectedCustomListId, setSelectedCustomListId] = useState<string>('');
   const [editingTagEntryId, setEditingTagEntryId] = useState<number | null>(null);
   const [tagInput, setTagInput] = useState('');
+  const [editingProgressId, setEditingProgressId] = useState<number | null>(null);
+  const [progressInput, setProgressInput] = useState('');
+  const [editingRatingId, setEditingRatingId] = useState<number | null>(null);
+  const [menuEntry, setMenuEntry] = useState<WatchlistEntry | null>(null);
+  const [undoRemovedEntry, setUndoRemovedEntry] = useState<WatchlistEntry | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [shareUrlModal, setShareUrlModal] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
 
@@ -207,9 +221,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    let list: WatchlistEntry[];
     if (selectedCustomList) {
       const idSet = new Set(selectedCustomList.anilistIds);
-      return watchlistArray.filter((item) => {
+      list = watchlistArray.filter((item) => {
         if (!idSet.has(item.anilistId)) return false;
         if (q && !item.title.toLowerCase().includes(q)) return false;
         if (mediaFilter === 'MANGA' && !isEntryManga(item)) return false;
@@ -217,13 +232,30 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         if (mediaFilter === 'ANIME' && (isEntryManga(item) || isEntryCinema(item))) return false;
         return true;
       });
+    } else {
+      list = scopedList.filter((item) => {
+        if (item.status !== activeTab) return false;
+        if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) return false;
+        return true;
+      });
     }
-    return scopedList.filter((item) => {
-      if (item.status !== activeTab) return false;
-      if (selectedTag && !(item.customTags ?? []).includes(selectedTag)) return false;
-      return true;
-    });
-  }, [selectedCustomList, watchlistArray, scopedList, activeTab, selectedTag, mediaFilter, searchQuery]);
+    if (sortBy === 'az') {
+      return [...list].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    if (sortBy === 'rating') {
+      return [...list].sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1));
+    }
+    return list;
+  }, [
+    selectedCustomList,
+    watchlistArray,
+    scopedList,
+    activeTab,
+    selectedTag,
+    mediaFilter,
+    searchQuery,
+    sortBy,
+  ]);
 
   const handleShareCurrentShelf = () => {
     const listTitle = selectedCustomList
@@ -310,13 +342,54 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     }
   };
 
-  const isWatchLaterShortcutActive =
-    !selectedCustomList && mediaFilter === 'ANIME' && activeTab === 'watch_later';
-  const isReadLaterShortcutActive =
-    !selectedCustomList && mediaFilter === 'MANGA' && activeTab === 'watch_later';
+  const handleRemoveWithUndo = async (entry: WatchlistEntry) => {
+    setMenuEntry(null);
+    const removed = await removeFromWatchlist(entry.anilistId);
+    if (removed) {
+      setUndoRemovedEntry(removed);
+      if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = setTimeout(() => {
+        setUndoRemovedEntry(null);
+      }, 4200);
+    }
+  };
+
+  const handleDecrementEntry = async (entry: WatchlistEntry) => {
+    if (entry.episodesWatched <= 0) return;
+    const nextCount = Math.max(0, entry.episodesWatched - 1);
+    const nextWatched = (entry.watchedEpisodeNumbers ?? []).filter((n) => n <= nextCount);
+    await upsertWatchlist(entryToMedia(entry), {
+      episodesWatched: nextCount,
+      watchedEpisodeNumbers: nextWatched,
+      status:
+        entry.status === 'completed' && entry.totalEpisodes && nextCount < entry.totalEpisodes
+          ? 'watching'
+          : entry.status,
+    });
+  };
+
+  const handleSaveInlineProgress = async (entry: WatchlistEntry) => {
+    const num = parseInt(progressInput, 10);
+    if (!Number.isFinite(num) || num < 0) {
+      setEditingProgressId(null);
+      return;
+    }
+    const clamped =
+      entry.totalEpisodes && entry.totalEpisodes > 0 ? Math.min(entry.totalEpisodes, num) : num;
+    await upsertWatchlist(entryToMedia(entry), {
+      episodesWatched: clamped,
+      status:
+        entry.totalEpisodes && entry.totalEpisodes > 0 && clamped >= entry.totalEpisodes
+          ? 'completed'
+          : clamped > 0 && entry.status === 'watch_later'
+          ? 'watching'
+          : entry.status,
+    });
+    setEditingProgressId(null);
+  };
 
   return (
-    <div className="space-y-5 pb-8">
+    <div className="space-y-4 pb-8">
       {!user && (
         <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -338,48 +411,15 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Search + Share Shelf Row */}
-      <div className="flex flex-col sm:flex-row gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search inside your lists..."
-            className="w-full min-h-[44px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-9 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={handleShareCurrentShelf}
-          disabled={filtered.length === 0}
-          className="min-h-[44px] px-4 rounded-2xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5 disabled:opacity-45 shrink-0"
-        >
-          <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-          <span>Share ↗</span>
-        </button>
-      </div>
-
-      {/* Category Filter Pills (All | Anime | Manga | Cinema) + Later Shortcuts */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
+      {/* Compact Row 1: Category Filter (All | Anime | Manga | Cinema) + Tracked Count + Sort + Share */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
           {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setMediaFilter(key)}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 mediaFilter === key
                   ? 'rx-pill-cta text-white'
                   : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
@@ -390,205 +430,129 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCustomListId('');
-              setMediaFilter('ANIME');
-              setActiveTab('watch_later');
-            }}
-            className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors ${
-              isWatchLaterShortcutActive
-                ? 'bg-sky-500/20 border-sky-400/60 text-sky-400'
-                : 'rx-glass-card text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5 text-sky-400" />
-            <span>Watch Later ({watchLaterAnimeCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCustomListId('');
-              setMediaFilter('MANGA');
-              setActiveTab('watch_later');
-            }}
-            className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors ${
-              isReadLaterShortcutActive
-                ? 'bg-violet-500/20 border-violet-400/60 text-violet-400'
-                : 'rx-glass-card text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5 text-violet-400" />
-            <span>Read Later ({readLaterMangaCount})</span>
-          </button>
-          <span className="text-xs font-mono text-[var(--rx-text-muted)] tabular-nums pl-1">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums px-2 py-1 rounded-lg bg-[var(--rx-surface)] border border-[var(--rx-border)]">
             {scopedList.length} tracked
           </span>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as 'recent' | 'az' | 'rating')}
+            aria-label="Sort my list"
+            className="min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-2.5 text-xs font-semibold text-[var(--rx-text)] focus:outline-none"
+          >
+            <option value="recent" className="bg-[var(--rx-surface)]">Recent</option>
+            <option value="az" className="bg-[var(--rx-surface)]">A–Z</option>
+            <option value="rating" className="bg-[var(--rx-surface)]">Rating</option>
+          </select>
+          <button
+            type="button"
+            onClick={handleShareCurrentShelf}
+            disabled={filtered.length === 0}
+            aria-label="Share current shelf"
+            className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
+          >
+            <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+            <span className="hidden sm:inline">Share</span>
+          </button>
         </div>
       </div>
 
-      {/* Custom Lists Bar */}
-      <section className="rx-glass-card rounded-2xl p-3.5 sm:p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[var(--rx-text)]">
-            <FolderHeart className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <span>Custom Lists ({customLists.length})</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowCreateList((v) => !v)}
-            className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5"
-          >
-            {showCreateList ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-            <span>{showCreateList ? 'Close' : 'New List'}</span>
-          </button>
-        </div>
+      {/* Compact Row 2: Single Horizontal Scrollable Shelf + Custom Lists Strip */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {listTabs.map((tab) => {
+          const isActive = !selectedCustomList && activeTab === tab.value;
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => {
+                setSelectedCustomListId('');
+                setActiveTab(tab.value);
+              }}
+              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                isActive
+                  ? 'rx-pill-cta text-white'
+                  : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span className="font-mono text-[11px] opacity-80">{counts[tab.value]}</span>
+            </button>
+          );
+        })}
 
-        {showCreateList && (
-          <form
-            onSubmit={(e) => void handleCreateCustomList(e)}
-            className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-3 space-y-3"
-          >
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="text"
-                value={newListName}
-                onChange={(e) => setNewListName(e.target.value)}
-                placeholder="List name (e.g. Late Night Hype)"
-                maxLength={40}
-                required
-                className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 text-xs text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
-              />
-              <div className="flex items-center gap-1.5">
-                {(['private', 'friends'] as const).map((vis) => (
-                  <button
-                    key={vis}
-                    type="button"
-                    onClick={() => setNewListVisibility(vis)}
-                    className={`min-h-[38px] px-3 rounded-xl border text-xs font-medium inline-flex items-center gap-1 ${
-                      newListVisibility === vis
-                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
-                        : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
-                    }`}
-                  >
-                    {vis === 'private' ? (
-                      <Lock className="w-3 h-3" />
-                    ) : (
-                      <Globe className="w-3 h-3" />
-                    )}
-                    <span className="capitalize">{vis}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-1.5">
-                {CUSTOM_LIST_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setNewListEmoji(em)}
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm border transition-colors ${
-                      newListEmoji === em
-                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]'
-                        : 'bg-[var(--rx-surface)] border-[var(--rx-border)]'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {CUSTOM_LIST_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Color ${c}`}
-                    onClick={() => setNewListColor(c)}
-                    className={`w-6 h-6 rounded-full border-2 transition-transform ${
-                      newListColor === c ? 'border-white scale-110' : 'border-white/25'
-                    }`}
-                    style={{backgroundColor: c}}
-                  />
-                ))}
-              </div>
-
+        {customLists.map((list) => {
+          const isSelected = selectedCustomListId === list.id;
+          return (
+            <div
+              key={list.id}
+              className={`inline-flex items-center rounded-xl border shrink-0 overflow-hidden transition-colors ${
+                isSelected
+                  ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
+                  : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border-[var(--rx-border)]'
+              }`}
+              style={{
+                borderColor: isSelected ? list.accentColor : undefined,
+              }}
+            >
               <button
-                type="submit"
-                disabled={creatingList || !newListName.trim()}
-                className="rx-pill-cta min-h-[36px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-50"
+                type="button"
+                onClick={() => setSelectedCustomListId(isSelected ? '' : list.id)}
+                className="min-h-[36px] pl-3 pr-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                {creatingList ? 'Creating...' : 'Create List'}
+                <span>{list.emoji}</span>
+                <span>{list.name}</span>
+                <span className="font-mono text-[11px] opacity-75">({list.anilistIds.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedCustomListId === list.id) setSelectedCustomListId('');
+                  void deleteCustomList(list.id);
+                }}
+                aria-label={`Delete custom list ${list.name}`}
+                className="min-h-[36px] px-2 text-[var(--rx-text-muted)] hover:text-rose-400 border-l border-[var(--rx-border)]"
+              >
+                <Trash2 className="w-3 h-3" />
               </button>
             </div>
-          </form>
-        )}
+          );
+        })}
 
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-          <button
-            type="button"
-            onClick={() => setSelectedCustomListId('')}
-            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold shrink-0 transition-colors ${
-              !selectedCustomListId
-                ? 'rx-pill-cta text-white'
-                : 'bg-[var(--rx-bg)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-            }`}
-          >
-            Standard Shelves
-          </button>
+        <button
+          type="button"
+          onClick={() => setShowCreateList(true)}
+          className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-dashed border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>New List</span>
+        </button>
+      </div>
 
-          {customLists.map((list) => {
-            const isSelected = selectedCustomListId === list.id;
-            return (
-              <div
-                key={list.id}
-                className={`inline-flex items-center rounded-xl border shrink-0 overflow-hidden transition-colors ${
-                  isSelected
-                    ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-text)]'
-                    : 'bg-[var(--rx-bg)] text-[var(--rx-text-muted)] border-[var(--rx-border)]'
-                }`}
-                style={{
-                  borderColor: isSelected ? list.accentColor : undefined,
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomListId(isSelected ? '' : list.id)}
-                  className="min-h-[36px] pl-3 pr-2 text-xs font-semibold inline-flex items-center gap-1.5"
-                >
-                  <span>{list.emoji}</span>
-                  <span>{list.name}</span>
-                  <span className="font-mono text-[11px] opacity-75">
-                    ({list.anilistIds.length})
-                  </span>
-                  {list.visibility === 'private' ? (
-                    <Lock className="w-3 h-3 opacity-70" />
-                  ) : (
-                    <Globe className="w-3 h-3 text-sky-400" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedCustomListId === list.id) setSelectedCustomListId('');
-                    void deleteCustomList(list.id);
-                  }}
-                  aria-label={`Delete custom list ${list.name}`}
-                  className="min-h-[36px] px-2 text-[var(--rx-text-muted)] hover:text-rose-400 border-l border-[var(--rx-border)]"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
-            );
-          })}
+      {/* Inline Search + Optional Tags Filter Bar */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter inside your lists..."
+            className="w-full min-h-[42px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-9 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
-      </section>
+      </div>
 
-      {/* Personal Tags Filter Bar */}
       {!selectedCustomList && availableTags.length > 0 && (
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--rx-text-muted)] shrink-0">
@@ -598,20 +562,20 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           <button
             type="button"
             onClick={() => setSelectedTag('')}
-            className={`min-h-[34px] px-3 rounded-xl text-xs font-medium shrink-0 transition-colors ${
+            className={`min-h-[32px] px-2.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
               selectedTag === ''
                 ? 'rx-pill-cta text-white'
                 : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
             }`}
           >
-            All Tags
+            All
           </button>
           {availableTags.map((tag) => (
             <button
               key={tag}
               type="button"
               onClick={() => setSelectedTag(selectedTag === tag ? '' : tag)}
-              className={`min-h-[34px] px-3 rounded-xl text-xs font-medium shrink-0 transition-colors ${
+              className={`min-h-[32px] px-2.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
                 selectedTag === tag
                   ? 'bg-[var(--rx-secondary)] text-white'
                   : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
@@ -620,35 +584,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               {tag}
             </button>
           ))}
-        </div>
-      )}
-
-      {/* Status Tabs */}
-      {!selectedCustomList && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {listTabs.map((tab) => {
-            const isActive = activeTab === tab.value;
-            return (
-              <button
-                key={tab.value}
-                onClick={() => setActiveTab(tab.value)}
-                className={`min-h-[46px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center justify-between gap-2 transition-colors ${
-                  isActive
-                    ? 'rx-pill-cta text-white'
-                    : 'rx-glass-card text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-                }`}
-              >
-                <span className="truncate">{tab.label}</span>
-                <span
-                  className={`font-mono text-xs tabular-nums ${
-                    isActive ? 'text-white/90' : 'text-[var(--rx-text-muted)]'
-                  }`}
-                >
-                  {counts[tab.value]}
-                </span>
-              </button>
-            );
-          })}
         </div>
       )}
 
@@ -701,7 +636,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 <div className="flex items-center gap-4">
                   <button
                     onClick={() => onSelectAnimeId(entry.anilistId)}
-                    className="w-18 sm:w-20 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
+                    className="w-18 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
                   >
                     {entry.coverImage ? (
                       <img
@@ -745,23 +680,95 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                           : entry.format.replace('_', ' ')}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono text-[var(--rx-text)]">
-                        {entry.episodesWatched} / {total ?? '?'} {unit}
-                      </span>
+
+                      {editingProgressId === entry.anilistId ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleSaveInlineProgress(entry);
+                          }}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <input
+                            type="number"
+                            min={0}
+                            max={total ?? 5000}
+                            value={progressInput}
+                            onChange={(e) => setProgressInput(e.target.value)}
+                            autoFocus
+                            className="w-16 h-6 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-xs font-mono text-[var(--rx-text)]"
+                          />
+                          <button
+                            type="submit"
+                            className="h-6 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold"
+                          >
+                            OK
+                          </button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingProgressId(entry.anilistId);
+                            setProgressInput(String(entry.episodesWatched));
+                          }}
+                          title="Tap to edit progress"
+                          className="font-mono text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] underline decoration-dotted underline-offset-2"
+                        >
+                          {entry.episodesWatched} / {total ?? '?'} {unit}
+                        </button>
+                      )}
+
                       {typeof entry.imdbRating === 'number' && entry.imdbRating > 0 && (
                         <span className="text-amber-400 font-mono">
                           ★ {entry.imdbRating.toFixed(1)} IMDb
                         </span>
                       )}
-                      {entry.rating && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-0.5 text-amber-400 font-mono">
-                            <Star className="w-3 h-3 fill-current" />
-                            {entry.rating}
-                          </span>
-                        </>
+
+                      {editingRatingId === entry.anilistId ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((val) => (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => {
+                                void upsertWatchlist(entryToMedia(entry), {
+                                  rating: entry.rating === val ? null : val,
+                                });
+                                setEditingRatingId(null);
+                              }}
+                              className={`h-5 px-1.5 rounded text-[10px] font-mono border ${
+                                entry.rating === val
+                                  ? 'bg-amber-500 text-black border-amber-400 font-bold'
+                                  : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                              }`}
+                            >
+                              {val}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => setEditingRatingId(null)}
+                            className="text-[10px] text-[var(--rx-text-muted)] ml-1"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditingRatingId(entry.anilistId)}
+                          className={`inline-flex items-center gap-0.5 font-mono text-xs ${
+                            entry.rating
+                              ? 'text-amber-400'
+                              : 'text-[var(--rx-text-muted)] hover:text-amber-400'
+                          }`}
+                        >
+                          <Star className={`w-3 h-3 ${entry.rating ? 'fill-current' : ''}`} />
+                          <span>{entry.rating ?? 'Rate'}</span>
+                        </button>
                       )}
+
                       {entry.mustWatch && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -785,26 +792,49 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     </div>
                   </div>
 
-                  {!isDone ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isMovie && entry.episodesWatched > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDecrementEntry(entry)}
+                        aria-label={`Decrease progress for ${entry.title}`}
+                        className="min-h-[38px] min-w-[34px] px-2 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {!isDone ? (
+                      <button
+                        type="button"
+                        onClick={() => void incrementEpisode(entry)}
+                        className="min-h-[38px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                      >
+                        {isMovie ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Done</span>
+                          </>
+                        ) : (
+                          <span>{isManga ? '+1 Ch' : '+1 Ep'}</span>
+                        )}
+                      </button>
+                    ) : (
+                      <div className="min-h-[38px] px-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Done</span>
+                      </div>
+                    )}
+
                     <button
-                      onClick={() => void incrementEpisode(entry)}
-                      className="min-h-[42px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap"
+                      type="button"
+                      onClick={() => setMenuEntry(entry)}
+                      aria-label={`Actions for ${entry.title}`}
+                      className="min-h-[38px] min-w-[34px] rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
                     >
-                      {isMovie ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Mark Watched</span>
-                        </>
-                      ) : (
-                        <span>{isManga ? '+1 Ch' : '+1 Ep'}</span>
-                      )}
+                      <MoreVertical className="w-4 h-4" />
                     </button>
-                  ) : (
-                    <div className="min-h-[42px] px-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-1 shrink-0">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Done</span>
-                    </div>
-                  )}
+                  </div>
                 </div>
 
                 {/* Custom Personal Tags Row */}
@@ -911,52 +941,287 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Shareable List URL Modal */}
-      {shareUrlModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Share List Link"
-        >
-          <div className="w-full max-w-md rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <h3 className="font-display text-base font-bold text-[var(--rx-text)]">
-                  Shareable List Link
-                </h3>
+      {/* Card Action Menu Sheet (Portal z-[100]) */}
+      {menuEntry &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setMenuEntry(null)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Manage ${menuEntry.title}`}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-display text-base font-bold text-[var(--rx-text)] truncate">
+                    {menuEntry.title}
+                  </h3>
+                  <p className="text-xs text-[var(--rx-text-muted)]">Change shelf or manage entry</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMenuEntry(null)}
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setShareUrlModal(null)}
-                className="min-h-[34px] min-w-[34px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <p className="text-xs text-[var(--rx-text-muted)]">
-              Anyone with this Ryuxy link can preview up to 25 titles from this shelf and add them directly to their watchlist.
-            </p>
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Change Shelf</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {listTabs.map((tab) => {
+                    const active = menuEntry.status === tab.value;
+                    return (
+                      <button
+                        key={tab.value}
+                        type="button"
+                        onClick={() => {
+                          void upsertWatchlist(entryToMedia(menuEntry), {status: tab.value});
+                          setMenuEntry(null);
+                        }}
+                        className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 ${
+                          active
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {active && <Check className="w-3.5 h-3.5" />}
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-            <div className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-2.5 text-[11px] font-mono text-[var(--rx-text)] break-all max-h-24 overflow-y-auto">
-              {shareUrlModal}
-            </div>
+              <div className="flex flex-col gap-2 pt-2 border-t border-[var(--rx-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void upsertWatchlist(entryToMedia(menuEntry), {
+                      episodesWatched: 0,
+                      watchedEpisodeNumbers: [],
+                      status: menuEntry.status === 'completed' ? 'watching' : menuEntry.status,
+                    });
+                    setMenuEntry(null);
+                  }}
+                  className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <span>Reset Progress to 0</span>
+                </button>
 
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => void handleCopyShareUrl()}
-                className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
-              >
-                {copiedShare ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedShare ? 'Copied!' : 'Copy Share Link'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRemoveWithUndo(menuEntry)}
+                  className="min-h-[42px] px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-400 flex items-center justify-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Remove from My Lists</span>
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
+
+      {/* Create Custom List Modal (Portal z-[100]) */}
+      {showCreateList &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setShowCreateList(false)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Create custom list"
+          >
+            <form
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={(e) => void handleCreateCustomList(e)}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FolderHeart className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <h3 className="font-display text-base font-bold text-[var(--rx-text)]">
+                    Create Custom List
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateList(false)}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  value={newListName}
+                  onChange={(e) => setNewListName(e.target.value)}
+                  placeholder="List name (e.g. Late Night Hype)"
+                  maxLength={40}
+                  required
+                  autoFocus
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] px-3 text-sm text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+
+                <div className="flex items-center gap-2">
+                  {(['private', 'friends'] as const).map((vis) => (
+                    <button
+                      key={vis}
+                      type="button"
+                      onClick={() => setNewListVisibility(vis)}
+                      className={`flex-1 min-h-[38px] px-3 rounded-xl border text-xs font-medium inline-flex items-center justify-center gap-1.5 ${
+                        newListVisibility === vis
+                          ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
+                      }`}
+                    >
+                      {vis === 'private' ? <Lock className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
+                      <span className="capitalize">{vis}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {CUSTOM_LIST_EMOJIS.map((em) => (
+                    <button
+                      key={em}
+                      type="button"
+                      onClick={() => setNewListEmoji(em)}
+                      className={`w-9 h-9 rounded-lg flex items-center justify-center text-base border transition-colors ${
+                        newListEmoji === em
+                          ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)]'
+                      }`}
+                    >
+                      {em}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {CUSTOM_LIST_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`Color ${c}`}
+                      onClick={() => setNewListColor(c)}
+                      className={`w-7 h-7 rounded-full border-2 transition-transform ${
+                        newListColor === c ? 'border-white scale-110' : 'border-white/25'
+                      }`}
+                      style={{backgroundColor: c}}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--rx-border)]">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateList(false)}
+                  className="min-h-[40px] px-4 rounded-xl border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text-muted)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingList || !newListName.trim()}
+                  className="rx-pill-cta min-h-[40px] px-5 rounded-xl text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {creatingList ? 'Creating...' : 'Create List'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
+
+      {/* Shareable List URL Modal (Portal z-[100]) */}
+      {shareUrlModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setShareUrlModal(null)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Share List Link"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <h3 className="font-display text-base font-bold text-[var(--rx-text)]">
+                    Shareable List Link
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShareUrlModal(null)}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-[var(--rx-text-muted)]">
+                Anyone with this Ryuxy link can preview up to 25 titles from this shelf and add them directly to their watchlist.
+              </p>
+
+              <div className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-2.5 text-[11px] font-mono text-[var(--rx-text)] break-all max-h-24 overflow-y-auto">
+                {shareUrlModal}
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareUrl()}
+                  className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                >
+                  {copiedShare ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedShare ? 'Copied!' : 'Copy Share Link'}</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* 4s Undo Remove Snackbar */}
+      {undoRemovedEntry &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-accent)]/50 shadow-2xl text-xs text-[var(--rx-text)] whitespace-nowrap">
+            <span>Removed “{undoRemovedEntry.title}”</span>
+            <button
+              type="button"
+              onClick={() => {
+                const entryToRestore = undoRemovedEntry;
+                setUndoRemovedEntry(null);
+                if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+                void restoreWatchlistEntry(entryToRestore);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent)] text-white font-bold inline-flex items-center gap-1"
+            >
+              <Undo2 className="w-3 h-3" />
+              <span>Undo</span>
+            </button>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

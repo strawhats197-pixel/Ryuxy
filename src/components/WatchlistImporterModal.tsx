@@ -1,4 +1,5 @@
 import React, {useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Check,
   Clapperboard,
@@ -284,9 +285,9 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
 
   const selectedCount = previewRows.filter((r) => r.selected && r.anime).length;
 
-  return (
-    <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
-      <div className="rx-glass-panel w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4">
+      <div className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[82dvh] flex flex-col rounded-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[var(--rx-border)]">
           <div className="flex items-center gap-3">
@@ -618,6 +619,7 @@ export const WatchlistImporterModal: React.FC<WatchlistImporterModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

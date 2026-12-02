@@ -106,18 +106,31 @@ export async function getFirebaseIdToken(forceRefresh = false): Promise<string |
 
 export function clearUserLocalCaches(): void {
   try {
+    const exactKeys = new Set([
+      'ryuxy_suwayomi_prefs_v1',
+      'ryuxy_cinema_keys_v1',
+      'ryuxy_hidden_sites_v1',
+      'ryuxy_xp_ledger_v1',
+      'ryuxy_trivia_daily_v1',
+      'ryuxy_onboarding_done_v1',
+      'ryuxy_dismissed_update_tag',
+    ]);
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
       if (!k) continue;
       if (
+        exactKeys.has(k) ||
         k.startsWith('ryuxy_offline_queue') ||
         k.startsWith('ryuxy_watchlist_cache') ||
         k.startsWith('ryuxy_catch_up_') ||
         k.startsWith('ryuxy_filler_') ||
         k.startsWith('ryuxy_wrapped_') ||
         k.startsWith('ryuxy_prefs_v1') ||
-        k.startsWith('ryuxy_user_cache')
+        k.startsWith('ryuxy_user_cache') ||
+        k.startsWith('ryuxy_xp_v1') ||
+        k.startsWith('ryuxy_profile_v1') ||
+        k.startsWith('ryuxy_anime_episodes_v1')
       ) {
         keysToRemove.push(k);
       }
@@ -172,6 +185,78 @@ export async function linkEmailPasswordToCurrentUser(
   }
   const credential = EmailAuthProvider.credential(email.trim(), password);
   return linkWithCredential(auth.currentUser, credential);
+}
+
+export function formatPhonePinCredentials(
+  countryCode: string,
+  phoneNumber: string,
+  pin: string
+): {syntheticEmail: string; password: string; displayPhone: string} {
+  const ccDigits = countryCode.replace(/\D/g, '');
+  const phoneDigits = phoneNumber.replace(/\D/g, '');
+  const combined = `${ccDigits}${phoneDigits}`;
+  if (combined.length < 7 || combined.length > 18) {
+    throw new Error('Enter a valid country code and mobile number.');
+  }
+  const cleanPin = pin.trim();
+  if (cleanPin.length < 6) {
+    throw new Error('PIN must be at least 6 characters or digits.');
+  }
+  return {
+    syntheticEmail: `${combined}@phone.ryuxy.app`,
+    password: `RYUXY_PIN_${cleanPin}`,
+    displayPhone: `+${ccDigits} ${phoneDigits}`,
+  };
+}
+
+export async function signInWithPhonePin(
+  countryCode: string,
+  phoneNumber: string,
+  pin: string
+): Promise<{credential: UserCredential; displayPhone: string}> {
+  const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
+    countryCode,
+    phoneNumber,
+    pin
+  );
+  const credential = await signInWithEmailAndPassword(auth, syntheticEmail, password);
+  return {credential, displayPhone};
+}
+
+export async function registerWithPhonePin(
+  countryCode: string,
+  phoneNumber: string,
+  pin: string,
+  displayName?: string
+): Promise<{credential: UserCredential; displayPhone: string}> {
+  const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
+    countryCode,
+    phoneNumber,
+    pin
+  );
+  const credential = await createUserWithEmailAndPassword(auth, syntheticEmail, password);
+  if (displayName?.trim()) {
+    await updateProfile(credential.user, {displayName: displayName.trim().slice(0, 80)});
+  }
+  return {credential, displayPhone};
+}
+
+export async function linkPhonePinToCurrentUser(
+  countryCode: string,
+  phoneNumber: string,
+  pin: string
+): Promise<{credential: UserCredential; displayPhone: string}> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in first to link a mobile number + PIN.');
+  }
+  const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
+    countryCode,
+    phoneNumber,
+    pin
+  );
+  const cred = EmailAuthProvider.credential(syntheticEmail, password);
+  const credential = await linkWithCredential(auth.currentUser, cred);
+  return {credential, displayPhone};
 }
 
 export interface PhoneOtpSession {

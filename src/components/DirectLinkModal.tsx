@@ -1,6 +1,8 @@
 import React, {useEffect, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   CheckCircle2,
+  Film,
   Globe,
   Headphones,
   Link2,
@@ -12,6 +14,7 @@ import {
 } from 'lucide-react';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
 import {LANGUAGE_CATEGORY_LABEL, LANGUAGE_CATEGORY_ORDER} from '../services/sheets';
+import {searchCinema, TMDB_MOVIE_OFFSET, toImdbNumericId} from '../services/tmdb';
 import {AnimeMedia, DirectLink, DirectLinkInput, LanguageCategory} from '../types/anime';
 
 export interface DirectLinkPreset {
@@ -26,6 +29,7 @@ export interface DirectLinkSubmissionPreset {
   url: string;
   anilistId?: number;
   coverImage?: string;
+  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA';
 }
 
 interface DirectLinkModalProps {
@@ -33,6 +37,7 @@ interface DirectLinkModalProps {
   editingLink?: DirectLink | null;
   presetAnime?: DirectLinkPreset | null;
   presetSubmission?: DirectLinkSubmissionPreset | null;
+  presetMediaType?: 'ANIME' | 'CINEMA';
   onClose: () => void;
   onSave: (input: DirectLinkInput, editingId?: string) => Promise<void>;
 }
@@ -51,9 +56,11 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   editingLink,
   presetAnime,
   presetSubmission,
+  presetMediaType,
   onClose,
   onSave,
 }) => {
+  const [mediaType, setMediaType] = useState<'ANIME' | 'CINEMA'>('ANIME');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<AnimeMedia[]>([]);
   const [searching, setSearching] = useState(false);
@@ -80,6 +87,11 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
     setSearchResults([]);
 
     if (editingLink) {
+      const inferred: 'ANIME' | 'CINEMA' =
+        editingLink.mediaType === 'CINEMA' || editingLink.anilistId >= TMDB_MOVIE_OFFSET
+          ? 'CINEMA'
+          : 'ANIME';
+      setMediaType(inferred);
       setAnilistId(String(editingLink.anilistId));
       setAnimeTitle(editingLink.animeTitle);
       setCoverImage(editingLink.coverImage || '');
@@ -93,6 +105,12 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       const lowerUrl = presetSubmission.url.trim().toLowerCase();
       const detectedPlatform =
         lowerUrl.includes('t.me/') || lowerUrl.startsWith('tg://') ? 'telegram' : 'website';
+      const inferred: 'ANIME' | 'CINEMA' =
+        presetSubmission.mediaType === 'CINEMA' ||
+        (presetSubmission.anilistId ?? 0) >= TMDB_MOVIE_OFFSET
+          ? 'CINEMA'
+          : presetMediaType ?? 'ANIME';
+      setMediaType(inferred);
       setAnilistId(presetSubmission.anilistId ? String(presetSubmission.anilistId) : '');
       setAnimeTitle(presetSubmission.animeTitle);
       setCoverImage(presetSubmission.coverImage || '');
@@ -106,6 +124,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
         setSearchQuery(presetSubmission.animeTitle.trim());
       }
     } else if (presetAnime) {
+      setMediaType(presetAnime.anilistId >= TMDB_MOVIE_OFFSET ? 'CINEMA' : presetMediaType ?? 'ANIME');
       setAnilistId(String(presetAnime.anilistId));
       setAnimeTitle(presetAnime.animeTitle);
       setCoverImage(presetAnime.coverImage || '');
@@ -116,6 +135,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setQualityTag('');
       setNotes('');
     } else {
+      setMediaType(presetMediaType ?? 'ANIME');
       setAnilistId('');
       setAnimeTitle('');
       setCoverImage('');
@@ -126,7 +146,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setQualityTag('');
       setNotes('');
     }
-  }, [open, editingLink, presetAnime, presetSubmission]);
+  }, [open, editingLink, presetAnime, presetSubmission, presetMediaType]);
 
   useEffect(() => {
     if (!open) return;
@@ -140,23 +160,89 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
     let active = true;
     setSearching(true);
     const timer = setTimeout(() => {
-      searchAnime({search: q, perPage: 6, sort: 'POPULARITY_DESC'})
-        .then((res) => {
-          if (active) setSearchResults(res);
-        })
-        .catch(() => {
-          if (active) setSearchResults([]);
-        })
-        .finally(() => {
-          if (active) setSearching(false);
-        });
+      if (mediaType === 'CINEMA') {
+        const isImdbId = /^tt\d{5,12}$/i.test(q);
+        searchCinema({query: q, kind: 'all', page: 1})
+          .then(async (res) => {
+            if (!active) return;
+            let items = res.items ?? [];
+            if (isImdbId && items.length === 0) {
+              try {
+                const sgResp = await fetch(
+                  `https://v3.sg.media-imdb.com/suggestion/${q.charAt(0).toLowerCase()}/${encodeURIComponent(
+                    q.toLowerCase()
+                  )}.json`,
+                  {signal: AbortSignal.timeout(5000)}
+                );
+                if (sgResp.ok) {
+                  const sgJson = (await sgResp.json()) as {
+                    d?: {id?: string; l?: string; qid?: string; y?: number; i?: {imageUrl?: string}}[];
+                  };
+                  const hit = (sgJson.d ?? []).find((d) => d.id?.toLowerCase() === q.toLowerCase()) ?? sgJson.d?.[0];
+                  if (hit?.id && hit?.l) {
+                    const isTv = hit.qid === 'tvSeries' || hit.qid === 'tvMiniSeries';
+                    items = [
+                      {
+                        id: toImdbNumericId(hit.id, isTv ? 'tv' : 'movie'),
+                        idMal: null,
+                        imdbId: hit.id,
+                        type: 'CINEMA',
+                        cinemaKind: isTv ? 'tv' : 'movie',
+                        title: {english: hit.l, romaji: hit.l, native: null},
+                        coverImage: {
+                          large: hit.i?.imageUrl || null,
+                          extraLarge: hit.i?.imageUrl || null,
+                          color: null,
+                        },
+                        bannerImage: null,
+                        description: null,
+                        genres: [],
+                        averageScore: null,
+                        popularity: null,
+                        format: isTv ? 'TV' : 'MOVIE',
+                        episodes: null,
+                        duration: null,
+                        status: 'FINISHED',
+                        startDate: hit.y ? {year: hit.y, month: null, day: null} : null,
+                        endDate: null,
+                        season: null,
+                        seasonYear: hit.y ?? null,
+                        nextAiringEpisode: null,
+                      },
+                    ];
+                  }
+                }
+              } catch {
+                // ignore fallback error
+              }
+            }
+            if (active) setSearchResults(items.slice(0, 6));
+          })
+          .catch(() => {
+            if (active) setSearchResults([]);
+          })
+          .finally(() => {
+            if (active) setSearching(false);
+          });
+      } else {
+        searchAnime({search: q, perPage: 6, sort: 'POPULARITY_DESC'})
+          .then((res) => {
+            if (active) setSearchResults(res);
+          })
+          .catch(() => {
+            if (active) setSearchResults([]);
+          })
+          .finally(() => {
+            if (active) setSearching(false);
+          });
+      }
     }, 300);
 
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [open, searchQuery]);
+  }, [open, searchQuery, mediaType]);
 
   if (!open) return null;
 
@@ -212,6 +298,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       await onSave(
         {
           anilistId: Math.round(parsedId),
+          mediaType,
           animeTitle: cleanTitle,
           coverImage: coverImage.trim() || undefined,
           buttonLabel: cleanLabel,
@@ -233,14 +320,14 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
 
   const isPresetLocked = Boolean(presetAnime && !editingLink);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={editingLink ? 'Edit Direct Link' : 'Add Direct Anime Link'}
     >
-      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl p-5 space-y-4">
+      <div className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center text-sky-300 shrink-0">
@@ -272,11 +359,53 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          {/* Anime Search / Auto-fill AniList ID */}
+          {/* Anime | Cinema Media Type Switcher */}
+          {!isPresetLocked && !editingLink && (
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setMediaType('ANIME');
+                  setSearchQuery('');
+                  setSearchResults([]);
+                }}
+                className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  mediaType === 'ANIME'
+                    ? 'rx-pill-cta text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Anime</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMediaType('CINEMA');
+                  setSearchQuery('');
+                  setSearchResults([]);
+                }}
+                className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  mediaType === 'CINEMA'
+                    ? 'rx-pill-cta text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>Cinema (Movies &amp; Series)</span>
+              </button>
+            </div>
+          )}
+
+          {/* Media Search / Auto-fill ID */}
           <div className="space-y-2 rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-3.5">
             <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
               <Search className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-              <span>Anime Search / AniList ID</span>
+              <span>
+                {mediaType === 'CINEMA'
+                  ? 'Cinema Search (Movies, Series, K-Drama or IMDb tt...)'
+                  : 'Anime Search / AniList ID'}
+              </span>
             </label>
 
             {!isPresetLocked && (
@@ -286,14 +415,22 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search anime title to auto-fill ID..."
+                  placeholder={
+                    mediaType === 'CINEMA'
+                      ? 'Search movie, series, K-Drama or IMDb ID (tt...)...'
+                      : 'Search anime title to auto-fill ID...'
+                  }
                   className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
                 />
               </div>
             )}
 
             {searching && (
-              <p className="text-[11px] text-slate-400">Searching AniList...</p>
+              <p className="text-[11px] text-slate-400">
+                {mediaType === 'CINEMA'
+                  ? 'Searching Cinema & IMDb catalog...'
+                  : 'Searching AniList...'}
+              </p>
             )}
 
             {searchResults.length > 0 && (
@@ -318,7 +455,10 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                         {getPreferredTitle(m.title)}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono">
-                        AniList #{m.id} · {m.format || 'TV'} · {m.seasonYear || 'TBA'}
+                        {mediaType === 'CINEMA'
+                          ? `${m.cinemaKind === 'tv' || m.format === 'TV' ? 'Series' : 'Movie'} · ${m.imdbId || (m.tmdbId ? `TMDB #${m.tmdbId}` : `#${m.id}`)}`
+                          : `AniList #${m.id} · ${m.format || 'TV'}`}{' '}
+                        · {m.seasonYear || 'TBA'}
                       </div>
                     </div>
                   </button>
@@ -326,7 +466,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               </div>
             )}
 
-            {/* Selected / Editable Title & AniList ID */}
+            {/* Selected / Editable Title & ID */}
             <div className="flex items-center gap-3 pt-1">
               {coverImage && (
                 <img
@@ -339,7 +479,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               <div className="grid grid-cols-12 gap-2 flex-1 min-w-0">
                 <div className="col-span-4">
                   <label className="block text-[10px] uppercase tracking-wide text-slate-400 mb-1">
-                    AniList ID
+                    {mediaType === 'CINEMA' ? 'Cinema ID' : 'AniList ID'}
                   </label>
                   <input
                     type="number"
@@ -348,13 +488,13 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                     readOnly={isPresetLocked}
                     value={anilistId}
                     onChange={(e) => setAnilistId(e.target.value)}
-                    placeholder="151807"
+                    placeholder={mediaType === 'CINEMA' ? '100000550' : '151807'}
                     className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs font-mono text-white read-only:opacity-75 focus:outline-none focus:border-[var(--rx-accent)]"
                   />
                 </div>
                 <div className="col-span-8">
                   <label className="block text-[10px] uppercase tracking-wide text-slate-400 mb-1">
-                    Anime Title
+                    {mediaType === 'CINEMA' ? 'Movie / Series Title' : 'Anime Title'}
                   </label>
                   <input
                     type="text"
@@ -363,7 +503,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                     readOnly={isPresetLocked}
                     value={animeTitle}
                     onChange={(e) => setAnimeTitle(e.target.value)}
-                    placeholder="Solo Leveling"
+                    placeholder={mediaType === 'CINEMA' ? 'Interstellar' : 'Solo Leveling'}
                     className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-medium text-white read-only:opacity-75 focus:outline-none focus:border-[var(--rx-accent)]"
                   />
                 </div>
@@ -543,6 +683,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

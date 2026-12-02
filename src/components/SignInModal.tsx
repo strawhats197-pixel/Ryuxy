@@ -1,13 +1,12 @@
 import React, {useEffect, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {KeyRound, Mail, Phone, ShieldCheck, UserPlus, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {
-  clearRecaptchaVerifier,
-  confirmPhoneOtp,
-  PhoneOtpSession,
   registerWithEmail,
-  sendPhoneOtp,
+  registerWithPhonePin,
   signInWithEmail,
+  signInWithPhonePin,
 } from '../lib/firebase';
 
 type AuthTab = 'google' | 'email' | 'phone';
@@ -25,16 +24,16 @@ export const SignInModal: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  // Phone OTP state
+  // Phone + 6-Digit PIN state (zero SMS billing)
+  const [phoneMode, setPhoneMode] = useState<'login' | 'register'>('login');
+  const [countryCode, setCountryCode] = useState('+91');
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [otpSession, setOtpSession] = useState<PhoneOtpSession | null>(null);
+  const [phonePin, setPhonePin] = useState('');
+  const [phoneDisplayName, setPhoneDisplayName] = useState('');
 
   useEffect(() => {
     if (!signInPromptOpen) {
-      clearRecaptchaVerifier();
-      setOtpSession(null);
-      setOtpCode('');
+      setPhonePin('');
       setError('');
       setNotice('');
     }
@@ -79,45 +78,32 @@ export const SignInModal: React.FC = () => {
     }
   };
 
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const handlePhonePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
     setNotice('');
     try {
-      const session = await sendPhoneOtp(phoneNumber, 'ryuxy-signin-recaptcha', false);
-      if (session.autoCompletedCredential) {
-        await confirmPhoneOtp(session, '000000', false);
-        setSignInPromptOpen(false);
-        return;
+      if (phoneMode === 'register') {
+        if (!phoneDisplayName.trim()) {
+          throw new Error('Enter a display name for your profile.');
+        }
+        await registerWithPhonePin(countryCode, phoneNumber, phonePin, phoneDisplayName);
+        setNotice('Mobile + PIN account created and connected!');
+      } else {
+        await signInWithPhonePin(countryCode, phoneNumber, phonePin);
       }
-      setOtpSession(session);
-      setNotice(`6-digit SMS code sent to ${phoneNumber.trim()}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send verification SMS.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleConfirmOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpSession) return;
-    setLoading(true);
-    setError('');
-    try {
-      await confirmPhoneOtp(otpSession, otpCode, false);
       setSignInPromptOpen(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Invalid verification code.');
+      setError(err instanceof Error ? err.message : 'Mobile + PIN authentication failed.');
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4">
-      <div className="rx-glass-panel w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4">
+      <div className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)]">
@@ -146,7 +132,7 @@ export const SignInModal: React.FC = () => {
             [
               {id: 'google', label: 'Google', icon: ShieldCheck},
               {id: 'email', label: 'Email', icon: Mail},
-              {id: 'phone', label: 'Phone OTP', icon: Phone},
+              {id: 'phone', label: 'Phone + PIN', icon: Phone},
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -292,58 +278,98 @@ export const SignInModal: React.FC = () => {
         )}
 
         {tab === 'phone' && (
-          <div className="space-y-3">
-            {!otpSession ? (
-              <form onSubmit={(e) => void handleSendOtp(e)} className="space-y-3">
-                <input
-                  type="tel"
-                  required
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="+919876543210 (include country code)"
-                  className="w-full min-h-11 px-3.5 rounded-xl bg-black/40 border border-white/15 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="rx-pill-cta w-full min-h-11 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <Phone className="w-4 h-4" />
-                  <span>{loading ? 'Sending SMS...' : 'Send 6-Digit Code'}</span>
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={(e) => void handleConfirmOtp(e)} className="space-y-3">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="Enter 6-digit OTP"
-                  className="w-full min-h-11 px-3.5 rounded-xl bg-black/40 border border-white/15 text-center text-base tracking-[0.4em] font-mono text-white placeholder:text-slate-500 placeholder:tracking-normal focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOtpSession(null)}
-                    className="min-h-11 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="rx-pill-cta flex-1 min-h-11 rounded-xl text-sm font-semibold text-white"
-                  >
-                    {loading ? 'Verifying...' : 'Verify & Sign In'}
-                  </button>
-                </div>
-              </form>
+          <form onSubmit={(e) => void handlePhonePinSubmit(e)} className="space-y-3">
+            <div className="flex gap-2 text-xs">
+              <button
+                type="button"
+                onClick={() => setPhoneMode('login')}
+                className={`flex-1 py-2 rounded-xl border font-semibold ${
+                  phoneMode === 'login'
+                    ? 'bg-white/10 border-white/25 text-white'
+                    : 'border-white/10 text-slate-400'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhoneMode('register')}
+                className={`flex-1 py-2 rounded-xl border font-semibold ${
+                  phoneMode === 'register'
+                    ? 'bg-white/10 border-white/25 text-white'
+                    : 'border-white/10 text-slate-400'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+
+            {phoneMode === 'register' && (
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={phoneDisplayName}
+                onChange={(e) => setPhoneDisplayName(e.target.value)}
+                placeholder="Display Name"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-black/40 border border-white/15 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+              />
             )}
-            <div id="ryuxy-signin-recaptcha" />
-          </div>
+
+            <div className="flex gap-2">
+              <select
+                value={countryCode}
+                onChange={(e) => setCountryCode(e.target.value)}
+                aria-label="Country code"
+                className="w-24 min-h-11 px-2 rounded-xl bg-black/40 border border-white/15 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+              >
+                <option value="+91">+91 IN</option>
+                <option value="+1">+1 US</option>
+                <option value="+44">+44 UK</option>
+                <option value="+81">+81 JP</option>
+                <option value="+82">+82 KR</option>
+                <option value="+61">+61 AU</option>
+                <option value="+65">+65 SG</option>
+                <option value="+971">+971 AE</option>
+              </select>
+              <input
+                type="tel"
+                inputMode="numeric"
+                required
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, '').slice(0, 15))}
+                placeholder="Mobile number"
+                className="flex-1 min-h-11 px-3.5 rounded-xl bg-black/40 border border-white/15 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+              />
+            </div>
+
+            <input
+              type="password"
+              inputMode="numeric"
+              required
+              minLength={6}
+              maxLength={12}
+              value={phonePin}
+              onChange={(e) => setPhonePin(e.target.value.slice(0, 12))}
+              placeholder="6-Digit Security PIN"
+              className="w-full min-h-11 px-3.5 rounded-xl bg-black/40 border border-white/15 text-sm font-mono tracking-[0.2em] text-white placeholder:text-slate-500 placeholder:tracking-normal focus:outline-none focus:border-[var(--rx-accent)]"
+            />
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="rx-pill-cta w-full min-h-11 rounded-xl text-sm font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <Phone className="w-4 h-4" />
+              <span>
+                {loading
+                  ? 'Authenticating...'
+                  : phoneMode === 'register'
+                  ? 'Create Phone + PIN Account'
+                  : 'Sign In with Phone + PIN'}
+              </span>
+            </button>
+          </form>
         )}
 
         <button
@@ -354,6 +380,7 @@ export const SignInModal: React.FC = () => {
           Continue Browsing as Guest
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

@@ -1,5 +1,14 @@
-import React, {useMemo, useState} from 'react';
-import {BookmarkCheck, BookOpen, Captions, Clapperboard, Film, Mic} from 'lucide-react';
+import React, {useEffect, useRef, useState} from 'react';
+import {
+  BookmarkCheck,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Clapperboard,
+  Film,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {
   formatAniListDate,
@@ -7,8 +16,9 @@ import {
   getPreferredTitle,
   isMangaMedia,
 } from '../services/anilist';
+import {useAnimeAudioCounts} from '../services/dubMetadata';
 import {isCinemaMedia} from '../services/tmdb';
-import {AnimeMedia} from '../types/anime';
+import {AnimeMedia, WatchStatus} from '../types/anime';
 
 export interface CardBadgePrefs {
   showImdb?: boolean;
@@ -25,19 +35,28 @@ interface AnimeCardProps {
   seasonsCount?: number;
 }
 
-const ANIME_STATUS_LABEL: Record<string, string> = {
+const ANIME_STATUS_LABEL: Record<WatchStatus, string> = {
   watching: 'Watching',
   watch_later: 'Watch Later',
   completed: 'Completed',
   dropped: 'Dropped',
 };
 
-const MANGA_STATUS_LABEL: Record<string, string> = {
+const MANGA_STATUS_LABEL: Record<WatchStatus, string> = {
   watching: 'Reading',
   watch_later: 'Read Later',
   completed: 'Completed',
   dropped: 'Dropped',
 };
+
+const STATUS_PILL_STYLE: Record<WatchStatus, string> = {
+  watching: 'bg-sky-500/80 border-sky-300/60 text-white',
+  watch_later: 'bg-amber-500/85 border-amber-300/60 text-black',
+  completed: 'bg-emerald-500/80 border-emerald-300/60 text-white',
+  dropped: 'bg-rose-500/80 border-rose-300/60 text-white',
+};
+
+const STATUS_ORDER: WatchStatus[] = ['watching', 'watch_later', 'completed', 'dropped'];
 
 export const AnimeCard: React.FC<AnimeCardProps> = ({
   anime,
@@ -47,8 +66,11 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   badgePrefs,
   seasonsCount,
 }) => {
-  const {watchlist, preferences, directLinks} = useVault();
+  const {watchlist, preferences, directLinks, upsertWatchlist, removeFromWatchlist} = useVault();
   const [imgError, setImgError] = useState(false);
+  const [quickBusy, setQuickBusy] = useState(false);
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   const showImdb = badgePrefs?.showImdb !== false;
   const showSeasons = badgePrefs?.showSeasons !== false;
@@ -73,23 +95,57 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     ? `${(anime.averageScore / 10).toFixed(1)}★`
     : null;
 
-  const audioFlags = useMemo(() => {
-    if (!showAudio || isManga) return {sub: false, eng: false, hindi: false};
-    const links = directLinks.filter((l) => l.anilistId === anime.id);
-    let sub = false;
-    let eng = false;
-    let hindi = false;
-    for (const l of links) {
-      if (l.languageCategory === 'sub') sub = true;
-      else if (l.languageCategory === 'eng_dub') eng = true;
-      else if (l.languageCategory === 'hindi_dub') hindi = true;
-      else if (l.languageCategory === 'multi') {
-        sub = true;
-        eng = true;
+  const audioCounts = useAnimeAudioCounts(anime, directLinks, showAudio);
+
+  useEffect(() => {
+    if (!statusMenuOpen) return;
+    const handleDocClick = (ev: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(ev.target as Node)) {
+        setStatusMenuOpen(false);
       }
+    };
+    document.addEventListener('mousedown', handleDocClick);
+    return () => document.removeEventListener('mousedown', handleDocClick);
+  }, [statusMenuOpen]);
+
+  const handleQuickAdd = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (quickBusy) return;
+    if (tracked) {
+      setStatusMenuOpen((v) => !v);
+      return;
     }
-    return {sub, eng, hindi};
-  }, [showAudio, isManga, directLinks, anime.id]);
+    setQuickBusy(true);
+    try {
+      await upsertWatchlist(anime, {status: 'watch_later'}, true);
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const handleSelectShelf = async (e: React.MouseEvent, nextStatus: WatchStatus) => {
+    e.stopPropagation();
+    setStatusMenuOpen(false);
+    if (quickBusy) return;
+    setQuickBusy(true);
+    try {
+      await upsertWatchlist(anime, {status: nextStatus}, !tracked);
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const handleRemoveFromShelf = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setStatusMenuOpen(false);
+    if (quickBusy || !tracked) return;
+    setQuickBusy(true);
+    try {
+      await removeFromWatchlist(anime.id);
+    } finally {
+      setQuickBusy(false);
+    }
+  };
 
   const formatText = isManga
     ? getOriginLabel(anime.countryOfOrigin, anime.format)
@@ -103,6 +159,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
       : 'Series'
     : anime.format?.replace('_', ' ') || 'ANIME';
 
+  const yearNum = anime.seasonYear ?? anime.startDate?.year ?? null;
   const countText = isManga
     ? anime.chapters
       ? `${anime.chapters} Ch`
@@ -111,9 +168,19 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
       : anime.status === 'RELEASING'
       ? 'Publishing'
       : 'Ongoing'
+    : isCinema
+    ? yearNum
+      ? String(yearNum)
+      : anime.format === 'MOVIE'
+      ? 'Film'
+      : effectiveSeasons >= 2
+      ? `${effectiveSeasons} Seasons`
+      : 'Series'
     : anime.format === 'MOVIE'
     ? anime.runtimeMinutes
       ? `${anime.runtimeMinutes}m`
+      : yearNum
+      ? String(yearNum)
       : 'Movie'
     : effectiveSeasons >= 2
     ? `${effectiveSeasons} Seasons`
@@ -123,18 +190,25 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     ? formatAniListDate(anime.startDate, anime.season, anime.seasonYear)
     : 'Ongoing';
 
-  const statusText = tracked
-    ? (isManga ? MANGA_STATUS_LABEL : ANIME_STATUS_LABEL)[tracked.status]
-    : '';
+  const statusLabels = isManga ? MANGA_STATUS_LABEL : ANIME_STATUS_LABEL;
+  const statusText = tracked ? statusLabels[tracked.status] : '';
+  const watchedProgress = tracked?.episodesWatched ?? 0;
 
   if (density === 'detailed') {
     return (
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={() => onSelect(anime)}
-        className="rx-glass-card group text-left w-full rounded-2xl p-3 flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] transition-all hover:-translate-y-0.5 hover:border-[var(--rx-accent)]/60"
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onSelect(anime);
+          }
+        }}
+        className="rx-glass-card group cursor-pointer text-left w-full rounded-2xl p-3 flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] transition-all hover:-translate-y-0.5 hover:border-[var(--rx-accent)]/60"
       >
-        <div className="relative w-20 sm:w-24 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]">
+        <div className="relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]">
           {!imgError && coverUrl ? (
             <img
               src={coverUrl}
@@ -158,26 +232,81 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
         </div>
 
         <div className="flex-1 min-w-0 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-semibold text-[var(--rx-accent-text)]">
-              {formatText}
-            </span>
-            {showImdb && imdbText && (
-              <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-400 font-mono">
-                ★ {imdbText} IMDb
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-semibold text-[var(--rx-accent-text)]">
+                {formatText}
               </span>
-            )}
-            {showSeasons && effectiveSeasons >= 2 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] text-[10px] font-bold text-[var(--rx-secondary)]">
-                {effectiveSeasons} Seasons
-              </span>
-            )}
-            {tracked && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-[10px] font-semibold text-emerald-400">
-                <BookmarkCheck className="w-3 h-3" />
-                {statusText}
-              </span>
-            )}
+              {showImdb && imdbText && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-400 font-mono">
+                  ★ {imdbText} IMDb
+                </span>
+              )}
+              {showSeasons && effectiveSeasons >= 2 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] text-[10px] font-bold text-[var(--rx-secondary)]">
+                  {effectiveSeasons} Seasons
+                </span>
+              )}
+            </div>
+
+            <div ref={menuRef} className="relative shrink-0">
+              {tracked ? (
+                <button
+                  type="button"
+                  onClick={(e) => void handleQuickAdd(e)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold backdrop-blur-md ${STATUS_PILL_STYLE[tracked.status]}`}
+                >
+                  <BookmarkCheck className="w-3 h-3" />
+                  <span>{statusText}</span>
+                  <ChevronDown className="w-2.5 h-2.5 opacity-85" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={(e) => void handleQuickAdd(e)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-[var(--rx-accent)] border border-white/20 text-[10px] font-semibold text-white transition"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              )}
+
+              {statusMenuOpen && tracked && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute right-0 top-full mt-1.5 w-40 rounded-xl bg-[var(--rx-surface)]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
+                >
+                  {STATUS_ORDER.map((st) => {
+                    const active = tracked.status === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={(e) => void handleSelectShelf(e, st)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
+                          active
+                            ? 'bg-[var(--rx-accent)] text-white'
+                            : 'text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="truncate">{statusLabels[st]}</span>
+                        {active && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={(e) => void handleRemoveFromShelf(e)}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 flex items-center gap-1.5 border-t border-white/10 mt-1 pt-1.5"
+                  >
+                    <Trash2 className="w-3 h-3 shrink-0" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           <h3 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] line-clamp-1 group-hover:text-[var(--rx-accent-text)]">
@@ -186,6 +315,14 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--rx-text-muted)]">
             <span>{subtitleOverride ?? countText}</span>
+            {watchedProgress > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono text-[11px] font-semibold text-emerald-400">
+                  {isManga ? `Ch ${watchedProgress}` : `Ep ${watchedProgress}`}
+                </span>
+              </>
+            )}
             {anime.genres.length > 0 && (
               <>
                 <span aria-hidden="true">·</span>
@@ -194,39 +331,46 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             )}
           </div>
 
-          {(audioFlags.sub || audioFlags.eng || audioFlags.hindi) && (
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold">
-              {audioFlags.sub && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400">
-                  <Captions className="w-3 h-3" /> Sub
+          {(audioCounts.sub > 0 || audioCounts.eng > 0 || audioCounts.hindi > 0) && (
+            <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold font-mono tabular-nums">
+              {audioCounts.sub > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-emerald-300">
+                  SUB · {audioCounts.sub}
                 </span>
               )}
-              {audioFlags.eng && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-400">
-                  <Mic className="w-3 h-3" /> Eng
+              {audioCounts.eng > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-sky-300">
+                  DUB · {audioCounts.eng}
                 </span>
               )}
-              {audioFlags.hindi && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400">
-                  HI
+              {audioCounts.hindi > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300">
+                  HI · {audioCounts.hindi}
                 </span>
               )}
             </div>
           )}
         </div>
-      </button>
+      </div>
     );
   }
 
   const isCompact = density === '3col';
 
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(anime)}
-      className="group text-left w-full flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          onSelect(anime);
+        }
+      }}
+      className="group cursor-pointer text-left w-full flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
     >
-      <div className="rx-glass-card relative w-full aspect-[3/4] rounded-2xl overflow-hidden group-hover:border-[var(--rx-accent)]/60 transition-colors">
+      <div className="rx-glass-card relative w-full aspect-[2/3] rounded-2xl overflow-hidden group-hover:border-[var(--rx-accent)]/60 transition-colors">
         {!imgError && coverUrl ? (
           <img
             src={coverUrl}
@@ -263,27 +407,93 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           </div>
         )}
 
-        {tracked && (
-          <div className="absolute top-2 right-2 flex items-center gap-1 rounded-lg bg-black/80 border border-[var(--rx-accent)]/50 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-md">
-            <BookmarkCheck className="w-3 h-3 text-[var(--rx-secondary)] shrink-0" />
-            {!isCompact && <span>{statusText}</span>}
+        {/* Top-Right Status Pill (when tracked) or + Add Pill (when untracked) */}
+        <div ref={menuRef} className="absolute top-2 right-2 z-20">
+          <button
+            type="button"
+            onClick={(e) => void handleQuickAdd(e)}
+            onKeyDown={(e) => e.stopPropagation()}
+            aria-label={tracked ? `${title} saved as ${statusText}` : `Quick add ${title}`}
+            title={tracked ? `Change shelf (${statusText})` : 'Quick add to Watch Later'}
+            className={`px-2 py-1 rounded-lg backdrop-blur-md border flex items-center gap-1 shadow-md text-[10px] font-bold leading-none transition ${
+              tracked
+                ? STATUS_PILL_STYLE[tracked.status]
+                : 'bg-black/60 hover:bg-[var(--rx-accent)] border-white/25 text-white'
+            }`}
+          >
+            {tracked ? (
+              <>
+                <span className="max-w-[74px] truncate">{statusText}</span>
+                <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-90" />
+              </>
+            ) : (
+              <>
+                <Plus className="w-3 h-3 shrink-0" />
+                <span>Add</span>
+              </>
+            )}
+          </button>
+
+          {statusMenuOpen && tracked && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute right-0 top-full mt-1.5 w-36 rounded-xl bg-[var(--rx-surface)]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
+            >
+              {STATUS_ORDER.map((st) => {
+                const active = tracked.status === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={(e) => void handleSelectShelf(e, st)}
+                    className={`w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center justify-between gap-1.5 transition-colors ${
+                      active
+                        ? 'bg-[var(--rx-accent)] text-white'
+                        : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="truncate">{statusLabels[st]}</span>
+                    {active && <Check className="w-3 h-3 shrink-0" />}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={(e) => void handleRemoveFromShelf(e)}
+                className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20 flex items-center gap-1.5 border-t border-white/10 mt-1 pt-1.5"
+              >
+                <Trash2 className="w-3 h-3 shrink-0" />
+                <span>Remove</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Bottom-Left Frosted Audio Pills (SUB / DUB / HI) */}
+        {(audioCounts.sub > 0 || audioCounts.eng > 0 || audioCounts.hindi > 0) && (
+          <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1 text-[9px] font-bold font-mono tabular-nums max-w-[75%]">
+            {audioCounts.sub > 0 && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/25 backdrop-blur-md border border-emerald-400/40 text-emerald-200 shadow-sm">
+                SUB · {audioCounts.sub}
+              </span>
+            )}
+            {audioCounts.eng > 0 && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/25 backdrop-blur-md border border-sky-400/40 text-sky-200 shadow-sm">
+                DUB · {audioCounts.eng}
+              </span>
+            )}
+            {audioCounts.hindi > 0 && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/30 backdrop-blur-md border border-amber-400/45 text-amber-200 shadow-sm">
+                HI · {audioCounts.hindi}
+              </span>
+            )}
           </div>
         )}
 
-        {(audioFlags.sub || audioFlags.eng || audioFlags.hindi) && !anime.nextAiringEpisode && (
-          <div className="absolute bottom-2 left-2 flex items-center gap-1 text-[9px] font-bold text-white">
-            {audioFlags.sub && <span className="px-1.5 py-0.5 rounded bg-black/75 border border-white/15">CC</span>}
-            {audioFlags.eng && <span className="px-1.5 py-0.5 rounded bg-black/75 border border-white/15">EN</span>}
-            {audioFlags.hindi && <span className="px-1.5 py-0.5 rounded bg-amber-500/80 text-black">HI</span>}
-          </div>
-        )}
-
-        {anime.nextAiringEpisode && (
-          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-200">
-            <span>Ep {anime.nextAiringEpisode.episode}</span>
-            <span className="text-[var(--rx-secondary)]">
-              {Math.max(1, Math.floor(anime.nextAiringEpisode.timeUntilAiring / 3600))}h
-            </span>
+        {/* Bottom-Right User Progress Badge (strictly only when user watched > 0) */}
+        {watchedProgress > 0 && (
+          <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-emerald-400/40 text-[10px] font-mono font-semibold tabular-nums text-emerald-300">
+            {isManga ? `Ch ${watchedProgress}` : `Ep ${watchedProgress}`}
           </div>
         )}
       </div>
@@ -312,6 +522,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           )}
         </div>
       </div>
-    </button>
+    </div>
   );
 };

@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   ArrowDownUp,
   BookmarkCheck,
@@ -6,7 +7,10 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Download,
   ExternalLink,
+  Filter,
+  HardDrive,
   Loader2,
   Minus,
   Puzzle,
@@ -14,6 +18,7 @@ import {
   Search,
   SlidersHorizontal,
   Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
@@ -28,16 +33,26 @@ import {
 } from '../services/anilist';
 import {
   fetchMangaChapters,
+  fetchMangaPages,
   formatExtensionSearchUrl,
   openExternalReaderUrl,
   probeMangaSourcesAvailability,
 } from '../services/mangaReader';
+import {
+  deleteOfflineChapter,
+  deleteOfflineManga,
+  formatStorageBytes,
+  getAllOfflineChapters,
+  offlineRecordToMangaChapter,
+  saveOfflineChapter,
+} from '../services/offlineManga';
 import {
   AnimeMedia,
   CountryCode,
   MangaChapter,
   MangaExtension,
   MediaStatus,
+  OfflineChapterRecord,
   WatchStatus,
   WatchlistEntry,
 } from '../types/anime';
@@ -48,6 +63,8 @@ interface MangaViewProps {
 
 type MainSection = 'library' | 'explore';
 type LibraryFilter = 'ALL' | WatchStatus;
+type LibrarySort = 'recent' | 'title_asc' | 'progress_desc' | 'score_desc';
+type BatchDownloadMode = 'next1' | 'next5' | 'all';
 type MangaCategoryKey =
   | 'all'
   | 'JP'
@@ -56,7 +73,8 @@ type MangaCategoryKey =
   | 'webtoon'
   | 'one_shot'
   | 'novel'
-  | 'doujinshi';
+  | 'doujinshi'
+  | 'downloads';
 
 const MANGA_CATEGORY_TABS: {
   key: MangaCategoryKey;
@@ -90,6 +108,13 @@ const SORT_OPTIONS: {
   {value: 'POPULARITY_DESC', label: 'Most Popular'},
   {value: 'SCORE_DESC', label: 'Top Rated'},
   {value: 'START_DATE_DESC', label: 'Newest'},
+];
+
+const LIBRARY_SORT_OPTIONS: {value: LibrarySort; label: string}[] = [
+  {value: 'recent', label: 'Recently Updated'},
+  {value: 'title_asc', label: 'Title A–Z'},
+  {value: 'progress_desc', label: 'Most Chapters'},
+  {value: 'score_desc', label: 'Highest Rated'},
 ];
 
 const MANGA_STATUS_BUTTONS: {
@@ -145,9 +170,16 @@ interface MangaTrackerCardProps {
   tracked?: WatchlistEntry;
   dataSaver: boolean;
   busy: boolean;
+  offlineCount: number;
+  downloadProgress?: {done: number; total: number};
   activeExtensionLabel: string;
   onSelect: (media: AnimeMedia) => void;
   onOpenReaderSheet: (media: AnimeMedia) => void;
+  onBatchDownload: (
+    media: AnimeMedia,
+    mode: BatchDownloadMode,
+    chaptersRead: number
+  ) => Promise<void>;
   onIncrementChapter: (media: AnimeMedia, tracked?: WatchlistEntry) => Promise<void>;
   onDecrementChapter: (media: AnimeMedia, tracked: WatchlistEntry) => Promise<void>;
   onSetChapterNumber: (media: AnimeMedia, chapterNumber: number) => Promise<void>;
@@ -163,9 +195,12 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
   tracked,
   dataSaver,
   busy,
+  offlineCount,
+  downloadProgress,
   activeExtensionLabel,
   onSelect,
   onOpenReaderSheet,
+  onBatchDownload,
   onIncrementChapter,
   onDecrementChapter,
   onSetChapterNumber,
@@ -173,6 +208,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
 }) => {
   const [imgError, setImgError] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [jumpInput, setJumpInput] = useState('');
 
   const title = getPreferredTitle(media.title);
@@ -199,7 +235,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
         <button
           type="button"
           onClick={() => onSelect(media)}
-          className="relative w-20 sm:w-22 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-[var(--rx-border)] shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
+          className="relative w-20 sm:w-22 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-[var(--rx-border)] shrink-0 group focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)]"
         >
           {!imgError && coverUrl ? (
             <img
@@ -272,7 +308,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
         </div>
       </div>
 
-      {/* Clean 2-Button Action Row */}
+      {/* Clean Action Row: Read + Download + Status */}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -283,11 +319,107 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
           <span>{chaptersRead > 0 ? `Continue Ch. ${nextChapter}` : 'Read Ch. 1'}</span>
         </button>
 
+        {/* Compact Offline Download Button & Popover */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            disabled={Boolean(downloadProgress)}
+            onClick={() => {
+              setStatusMenuOpen(false);
+              setDownloadMenuOpen((v) => !v);
+            }}
+            aria-label={`Download chapters for ${title}`}
+            title={
+              downloadProgress
+                ? `Downloading ${downloadProgress.done}/${downloadProgress.total}`
+                : offlineCount > 0
+                ? `${offlineCount} chapter${offlineCount === 1 ? '' : 's'} cached offline`
+                : 'Download chapters for offline reading'
+            }
+            className={`min-h-[40px] w-[40px] rounded-xl border flex items-center justify-center relative transition-colors ${
+              downloadProgress
+                ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-bright)]'
+                : offlineCount > 0
+                ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25'
+                : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:border-[var(--rx-accent)]/50'
+            }`}
+          >
+            {downloadProgress ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : offlineCount > 0 ? (
+              <Check className="w-4 h-4" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            {(downloadProgress || offlineCount > 0) && (
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[16px] px-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[9px] font-mono font-bold text-[var(--rx-text)] flex items-center justify-center tabular-nums">
+                {downloadProgress
+                  ? `${downloadProgress.done}/${downloadProgress.total}`
+                  : offlineCount}
+              </span>
+            )}
+          </button>
+
+          {downloadMenuOpen && (
+            <div className="absolute right-0 bottom-full mb-2 w-48 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl p-2 space-y-1 z-30">
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
+                Offline Cache {offlineCount > 0 ? `(${offlineCount} saved)` : ''}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDownloadMenuOpen(false);
+                  void onBatchDownload(media, 'next1', chaptersRead);
+                }}
+                className="w-full min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-accent-soft)] border border-[var(--rx-border)] text-left text-xs font-semibold text-[var(--rx-text)] flex items-center justify-between"
+              >
+                <span>Next 1 Chapter</span>
+                <Download className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDownloadMenuOpen(false);
+                  void onBatchDownload(media, 'next5', chaptersRead);
+                }}
+                className="w-full min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-accent-soft)] border border-[var(--rx-border)] text-left text-xs font-semibold text-[var(--rx-text)] flex items-center justify-between"
+              >
+                <span>Next 5 Chapters</span>
+                <Download className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDownloadMenuOpen(false);
+                  void onBatchDownload(media, 'all', chaptersRead);
+                }}
+                className="w-full min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-accent-soft)] border border-[var(--rx-border)] text-left text-xs font-semibold text-[var(--rx-text)] flex items-center justify-between"
+              >
+                <span>All Available</span>
+                <HardDrive className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDownloadMenuOpen(false);
+                  onOpenReaderSheet(media);
+                }}
+                className="w-full min-h-[32px] px-2.5 rounded-xl text-center text-[11px] font-medium text-[var(--rx-accent-text)] hover:bg-white/5"
+              >
+                Browse Chapter List
+              </button>
+            </div>
+          )}
+        </div>
+
         <div className="relative shrink-0">
           <button
             type="button"
             disabled={busy}
-            onClick={() => setStatusMenuOpen((v) => !v)}
+            onClick={() => {
+              setDownloadMenuOpen(false);
+              setStatusMenuOpen((v) => !v);
+            }}
             className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap ${
               tracked
                 ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
@@ -418,6 +550,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     mangaEntries.length > 0 ? 'library' : 'explore'
   );
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('ALL');
+  const [librarySort, setLibrarySort] = useState<LibrarySort>('recent');
   const [categoryKey, setCategoryKey] = useState<MangaCategoryKey>('all');
   const [status, setStatus] = useState<MediaStatus | ''>('');
   const [genre, setGenre] = useState('');
@@ -433,7 +566,13 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [showExtensions, setShowExtensions] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [busyIds, setBusyIds] = useState<Record<number, boolean>>({});
+  const [offlineRecords, setOfflineRecords] = useState<OfflineChapterRecord[]>([]);
+  const [downloadingChapterIds, setDownloadingChapterIds] = useState<Record<string, boolean>>({});
+  const [cardDownloadProgress, setCardDownloadProgress] = useState<
+    Record<number, {done: number; total: number}>
+  >({});
 
   // Chapter Picker & Reader Modal state
   const [readerPickerMedia, setReaderPickerMedia] = useState<AnimeMedia | null>(null);
@@ -446,6 +585,16 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const [sourceAvailability, setSourceAvailability] = useState<Record<string, boolean> | null>(null);
   const [expandedBuckets, setExpandedBuckets] = useState<Record<number, boolean>>({0: true});
   const [activeReaderIdx, setActiveReaderIdx] = useState<number | null>(null);
+
+  const reloadOfflineRecords = useCallback(() => {
+    void getAllOfflineChapters()
+      .then((list) => setOfflineRecords(list))
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    reloadOfflineRecords();
+  }, [reloadOfflineRecords]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -460,6 +609,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   }, [categoryKey, status, genre, sort]);
 
   useEffect(() => {
+    if (categoryKey === 'downloads') return;
     let active = true;
     if (page === 1) {
       setLoading(true);
@@ -700,30 +850,207 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   const trackedShelfItems = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return mangaEntries
-      .filter((entry) => {
-        if (libraryFilter !== 'ALL' && entry.status !== libraryFilter) return false;
-        if (categoryKey === 'JP' || categoryKey === 'KR' || categoryKey === 'CN') {
-          if (entry.countryOfOrigin !== categoryKey) return false;
-        } else if (categoryKey === 'one_shot') {
-          if (entry.format !== 'ONE_SHOT') return false;
-        } else if (categoryKey === 'novel') {
-          if (entry.format !== 'NOVEL') return false;
-        } else if (categoryKey === 'webtoon') {
-          if (entry.countryOfOrigin !== 'KR' && entry.countryOfOrigin !== 'CN') return false;
-        }
-        if (q && !entry.title.toLowerCase().includes(q)) return false;
-        return true;
-      })
-      .map((entry) => ({
-        entry,
-        media: entryToAnimeMedia(entry),
-      }));
-  }, [libraryFilter, mangaEntries, categoryKey, query]);
+    const filtered = mangaEntries.filter((entry) => {
+      if (libraryFilter !== 'ALL' && entry.status !== libraryFilter) return false;
+      if (categoryKey === 'JP' || categoryKey === 'KR' || categoryKey === 'CN') {
+        if (entry.countryOfOrigin !== categoryKey) return false;
+      } else if (categoryKey === 'one_shot') {
+        if (entry.format !== 'ONE_SHOT') return false;
+      } else if (categoryKey === 'novel') {
+        if (entry.format !== 'NOVEL') return false;
+      } else if (categoryKey === 'webtoon') {
+        if (entry.countryOfOrigin !== 'KR' && entry.countryOfOrigin !== 'CN') return false;
+      }
+      if (q && !entry.title.toLowerCase().includes(q)) return false;
+      return true;
+    });
 
-  const continueReading = useMemo(
-    () => mangaEntries.find((entry) => entry.status === 'watching') ?? null,
-    [mangaEntries]
+    const sorted = [...filtered].sort((a, b) => {
+      if (librarySort === 'title_asc') {
+        return a.title.localeCompare(b.title);
+      }
+      if (librarySort === 'progress_desc') {
+        return (b.episodesWatched || 0) - (a.episodesWatched || 0);
+      }
+      if (librarySort === 'score_desc') {
+        return (b.rating || 0) - (a.rating || 0);
+      }
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+
+    return sorted.map((entry) => ({
+      entry,
+      media: entryToAnimeMedia(entry),
+    }));
+  }, [libraryFilter, librarySort, mangaEntries, categoryKey, query]);
+
+  const offlineGroups = useMemo(() => {
+    const map = new Map<
+      number,
+      {
+        anilistId: number;
+        mangaTitle: string;
+        coverImage?: string;
+        totalBytes: number;
+        chapters: OfflineChapterRecord[];
+      }
+    >();
+    for (const rec of offlineRecords) {
+      let group = map.get(rec.anilistId);
+      if (!group) {
+        group = {
+          anilistId: rec.anilistId,
+          mangaTitle: rec.mangaTitle,
+          coverImage: rec.coverImage,
+          totalBytes: 0,
+          chapters: [],
+        };
+        map.set(rec.anilistId, group);
+      }
+      group.totalBytes += rec.sizeBytes || 0;
+      group.chapters.push(rec);
+    }
+    return Array.from(map.values()).map((g) => ({
+      ...g,
+      chapters: g.chapters.sort(
+        (a, b) => (parseFloat(a.chapterNumber) || 0) - (parseFloat(b.chapterNumber) || 0)
+      ),
+    }));
+  }, [offlineRecords]);
+
+  const offlineChapterIdSet = useMemo(() => {
+    const set = new Set<string>();
+    if (!readerPickerMedia) return set;
+    for (const r of offlineRecords) {
+      if (r.anilistId === readerPickerMedia.id) set.add(r.chapterId);
+    }
+    return set;
+  }, [offlineRecords, readerPickerMedia]);
+
+  const offlineCountMap = useMemo(() => {
+    const counts: Record<number, number> = {};
+    for (const rec of offlineRecords) {
+      counts[rec.anilistId] = (counts[rec.anilistId] ?? 0) + 1;
+    }
+    return counts;
+  }, [offlineRecords]);
+
+  const handleCardBatchDownload = useCallback(
+    async (media: AnimeMedia, mode: BatchDownloadMode, chaptersRead: number) => {
+      if (cardDownloadProgress[media.id]) return;
+      setCardDownloadProgress((prev) => ({...prev, [media.id]: {done: 0, total: 1}}));
+      try {
+        const title = getPreferredTitle(media.title);
+        const altTitles = [media.title.romaji, media.title.english, media.title.native].filter(
+          (t): t is string => Boolean(t && t.trim())
+        );
+        const res = await fetchMangaChapters(title, null, {
+          altTitles,
+          sourceMode: 'auto',
+          countryOfOrigin: media.countryOfOrigin ?? null,
+          mediaFormat: media.format ?? null,
+        });
+        if (!res.chapters || res.chapters.length === 0) {
+          handleOpenReaderSheet(media);
+          return;
+        }
+        const ascending = [...res.chapters].sort(
+          (a, b) => (a.numericChapter ?? 0) - (b.numericChapter ?? 0)
+        );
+        const cachedIds = new Set(
+          offlineRecords.filter((r) => r.anilistId === media.id).map((r) => r.chapterId)
+        );
+        let targets: MangaChapter[];
+        if (mode === 'all') {
+          targets = ascending.filter((ch) => !cachedIds.has(ch.id));
+        } else {
+          const unread = ascending.filter(
+            (ch) => (ch.numericChapter ?? 0) > chaptersRead && !cachedIds.has(ch.id)
+          );
+          const fallbackPool = unread.length > 0 ? unread : ascending.filter((ch) => !cachedIds.has(ch.id));
+          targets = fallbackPool.slice(0, mode === 'next1' ? 1 : 5);
+        }
+
+        if (targets.length === 0) {
+          reloadOfflineRecords();
+          return;
+        }
+
+        setCardDownloadProgress((prev) => ({
+          ...prev,
+          [media.id]: {done: 0, total: targets.length},
+        }));
+
+        let completed = 0;
+        for (const ch of targets) {
+          try {
+            const pageRes = await fetchMangaPages(ch, preferences.dataSaver, media.id);
+            if (pageRes.pages.length > 0) {
+              await saveOfflineChapter({
+                anilistId: media.id,
+                mangaTitle: title,
+                coverImage: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
+                chapter: ch,
+                pages: pageRes.pages,
+              });
+              pageRes.cleanup?.();
+            }
+          } catch {
+            // continue remaining batch chapters
+          } finally {
+            completed += 1;
+            setCardDownloadProgress((prev) => ({
+              ...prev,
+              [media.id]: {done: completed, total: targets.length},
+            }));
+          }
+        }
+        reloadOfflineRecords();
+      } finally {
+        setCardDownloadProgress((prev) => {
+          const next = {...prev};
+          delete next[media.id];
+          return next;
+        });
+      }
+    },
+    [
+      cardDownloadProgress,
+      offlineRecords,
+      preferences.dataSaver,
+      reloadOfflineRecords,
+      handleOpenReaderSheet,
+    ]
+  );
+
+  const handleDownloadChapterInPicker = useCallback(
+    async (media: AnimeMedia, ch: MangaChapter) => {
+      if (downloadingChapterIds[ch.id]) return;
+      setDownloadingChapterIds((prev) => ({...prev, [ch.id]: true}));
+      try {
+        const res = await fetchMangaPages(ch, preferences.dataSaver, media.id);
+        if (res.pages.length > 0) {
+          await saveOfflineChapter({
+            anilistId: media.id,
+            mangaTitle: getPreferredTitle(media.title),
+            coverImage: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
+            chapter: ch,
+            pages: res.pages,
+          });
+          res.cleanup?.();
+          reloadOfflineRecords();
+        }
+      } catch {
+        // ignore download failure
+      } finally {
+        setDownloadingChapterIds((prev) => {
+          const next = {...prev};
+          delete next[ch.id];
+          return next;
+        });
+      }
+    },
+    [downloadingChapterIds, preferences.dataSaver, reloadOfflineRecords]
   );
 
   const compatibleExtensions = useMemo(() => {
@@ -768,72 +1095,14 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const activeExtensionLabel =
     enabledExtensions.length > 0 ? `${enabledExtensions.length} sources ready` : 'MangaDex';
 
+  const activeFilterCount =
+    (mainSection === 'explore' ? [status, genre].filter(Boolean).length : libraryFilter !== 'ALL' ? 1 : 0);
+
   return (
-    <div className="space-y-5 pb-8">
-      {/* Continue Reading Quick-Resume Bar */}
-      {continueReading && (
-        <section className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => onSelectMedia(entryToAnimeMedia(continueReading))}
-              className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
-            >
-              {continueReading.coverImage ? (
-                <img
-                  src={continueReading.coverImage}
-                  alt={continueReading.title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  <BookOpen className="w-5 h-5 text-[var(--rx-accent)]" />
-                </div>
-              )}
-            </button>
-            <div className="min-w-0 space-y-0.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
-                Continue Reading
-              </div>
-              <button
-                type="button"
-                onClick={() => onSelectMedia(entryToAnimeMedia(continueReading))}
-                className="text-left block w-full"
-              >
-                <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
-                  {continueReading.title}
-                </h2>
-              </button>
-              <div className="text-xs font-mono text-[var(--rx-text-muted)] tabular-nums">
-                Ch {continueReading.episodesWatched} / {continueReading.totalEpisodes ?? '?'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void incrementEpisode(continueReading)}
-              className="rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <span>+1 Ch</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleOpenReaderSheet(entryToAnimeMedia(continueReading))}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-              <span>Read Ch. {continueReading.episodesWatched + 1}</span>
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Header + Top Switch (My Library | Explore) + Extensions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1 self-start">
+    <div className="space-y-4 pb-8">
+      {/* Row 1: Top Switch (My Library | Explore) + Extensions */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
             onClick={() => setMainSection('library')}
@@ -861,14 +1130,14 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         <button
           type="button"
           onClick={() => setShowExtensions((v) => !v)}
-          className={`min-h-[40px] px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap self-start sm:self-auto ${
+          className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
             showExtensions
               ? 'rx-pill-cta border-transparent text-white'
               : 'rx-glass-card text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
           }`}
         >
           <Puzzle className="w-4 h-4" />
-          <span>Extensions ({enabledExtensions.length} active)</span>
+          <span>Extensions ({enabledExtensions.length})</span>
         </button>
       </div>
 
@@ -894,164 +1163,259 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
       {showExtensions && <MangaExtensionsManager />}
 
-      {/* My Library Status Pills */}
-      {mainSection === 'library' && (
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Row 2: Search Bar */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={
+            mainSection === 'explore'
+              ? 'Search manga, manhwa, manhua...'
+              : 'Filter your manga library...'
+          }
+          className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+        />
+        {query && (
           <button
             type="button"
-            onClick={() => setLibraryFilter('ALL')}
-            className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold border transition-colors ${
-              libraryFilter === 'ALL'
-                ? 'rx-pill-cta border-transparent text-white'
-                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
-            }`}
+            onClick={() => setQuery('')}
+            aria-label="Clear manga search"
+            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
           >
-            All ({mangaEntries.length})
+            <X className="w-4 h-4" />
           </button>
-          {MANGA_STATUS_BUTTONS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => setLibraryFilter(tab.value)}
-              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold border transition-colors ${
-                libraryFilter === tab.value
-                  ? 'rx-pill-cta border-transparent text-white'
-                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
-              }`}
-            >
-              {tab.label} ({shelfCounts[tab.value]})
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Search + Sort Row */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              mainSection === 'explore'
-                ? 'Search manga, manhwa, manhua...'
-                : 'Filter your manga library...'
-            }
-            className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              aria-label="Clear manga search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          {mainSection === 'explore' && (
-            <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3.5 min-h-[46px]">
-              <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as typeof sort)}
-                aria-label="Sort manga"
-                className="bg-transparent text-sm text-[var(--rx-text)] focus:outline-none"
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {(query || categoryKey !== 'all' || status || genre) && (
-            <button
-              onClick={() => {
-                setQuery('');
-                setDebouncedQuery('');
-                setCategoryKey('all');
-                setStatus('');
-                setGenre('');
-                setSort('TRENDING_DESC');
-                setPage(1);
-              }}
-              className="min-h-[46px] px-3.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Category/Format + Explore Status/Genre Filters */}
-      <div className="space-y-3">
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
-          {MANGA_CATEGORY_TABS.map((tab) => (
-            <button
-              key={tab.key}
-              onClick={() => setCategoryKey(tab.key)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                categoryKey === tab.key
-                  ? 'rx-pill-cta text-white'
-                  : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-          {mainSection === 'explore' &&
-            STATUS_OPTIONS.map((opt) => (
-              <button
-                key={opt.label}
-                onClick={() => setStatus(opt.value)}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-                  status === opt.value
-                    ? 'bg-[var(--rx-secondary)] text-white'
-                    : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-        </div>
-
-        {mainSection === 'explore' && (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-            <button
-              onClick={() => setGenre('')}
-              className={`min-h-[36px] px-3.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
-                genre === ''
-                  ? 'rx-pill-cta text-white'
-                  : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-              }`}
-            >
-              All Genres
-            </button>
-            {ANILIST_GENRES.map((g) => (
-              <button
-                key={g}
-                onClick={() => setGenre(genre === g ? '' : g)}
-                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-medium shrink-0 transition-colors ${
-                  genre === g
-                    ? 'rx-pill-cta text-white'
-                    : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
-                }`}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
         )}
       </div>
 
-      {/* Content Grid */}
-      {mainSection === 'library' ? (
+      {/* Row 3: Sort | Filters | Reset */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3.5 min-h-[42px]">
+          <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+          {mainSection === 'explore' ? (
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as typeof sort)}
+              aria-label="Sort manga"
+              className="bg-transparent text-xs sm:text-sm text-[var(--rx-text)] focus:outline-none"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select
+              value={librarySort}
+              onChange={(e) => setLibrarySort(e.target.value as LibrarySort)}
+              aria-label="Sort manga library"
+              className="bg-transparent text-xs sm:text-sm text-[var(--rx-text)] focus:outline-none"
+            >
+              {LIBRARY_SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setFiltersOpen(true)}
+          className={`min-h-[42px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
+            activeFilterCount > 0
+              ? 'rx-pill-cta border-transparent text-white'
+              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
+          }`}
+        >
+          <Filter className="w-3.5 h-3.5" />
+          <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+        </button>
+
+        {(query ||
+          categoryKey !== 'all' ||
+          status ||
+          genre ||
+          libraryFilter !== 'ALL' ||
+          librarySort !== 'recent' ||
+          sort !== 'TRENDING_DESC') && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setDebouncedQuery('');
+              setCategoryKey('all');
+              setLibraryFilter('ALL');
+              setLibrarySort('recent');
+              setStatus('');
+              setGenre('');
+              setSort('TRENDING_DESC');
+              setPage(1);
+            }}
+            className="min-h-[42px] px-3.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Reset</span>
+          </button>
+        )}
+      </div>
+
+      {/* Row 4: Single Horizontal Scrollable Category + Downloads Strip */}
+      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        {MANGA_CATEGORY_TABS.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setCategoryKey(tab.key)}
+            className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              categoryKey === tab.key
+                ? 'rx-pill-cta text-white'
+                : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+        <button
+          type="button"
+          onClick={() => setCategoryKey('downloads')}
+          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+            categoryKey === 'downloads'
+              ? 'rx-pill-cta text-white'
+              : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
+          }`}
+        >
+          <HardDrive className="w-3.5 h-3.5" />
+          <span>Downloads ({offlineRecords.length})</span>
+        </button>
+      </div>
+
+      {/* Content Grid / Offline Downloads View */}
+      {categoryKey === 'downloads' ? (
+        offlineGroups.length === 0 ? (
+          <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2.5">
+            <HardDrive className="w-8 h-8 text-[var(--rx-accent-bright)] mx-auto" />
+            <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
+              No Offline Chapters Saved
+            </h3>
+            <p className="text-xs text-[var(--rx-text-muted)]">
+              Tap the download button inside any manga chapter list or reader to save chapters offline for commute or plane reading.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {offlineGroups.map((group) => (
+              <div
+                key={group.anilistId}
+                className="rx-glass-card rounded-2xl p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {group.coverImage && (
+                      <img
+                        src={group.coverImage}
+                        alt={group.mangaTitle}
+                        referrerPolicy="no-referrer"
+                        className="w-12 h-16 rounded-xl object-cover shrink-0 border border-[var(--rx-border)]"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] truncate">
+                        {group.mangaTitle}
+                      </h3>
+                      <p className="text-xs text-[var(--rx-text-muted)] font-mono">
+                        {group.chapters.length} chapter{group.chapters.length === 1 ? '' : 's'} ·{' '}
+                        {formatStorageBytes(group.totalBytes)}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void deleteOfflineManga(group.anilistId).then(reloadOfflineRecords);
+                    }}
+                    className="min-h-[36px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-400 text-xs font-semibold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear All</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {group.chapters.map((rec, chIdx) => {
+                    const offlineMedia: AnimeMedia = {
+                      id: group.anilistId,
+                      idMal: null,
+                      type: 'MANGA',
+                      title: {english: group.mangaTitle, romaji: group.mangaTitle, native: null},
+                      coverImage: {
+                        large: group.coverImage || null,
+                        extraLarge: group.coverImage || null,
+                        color: null,
+                      },
+                      bannerImage: null,
+                      description: null,
+                      genres: [],
+                      averageScore: null,
+                      popularity: null,
+                      format: 'MANGA',
+                      episodes: null,
+                      chapters: null,
+                      duration: null,
+                      status: null,
+                      startDate: null,
+                      endDate: null,
+                      season: null,
+                      seasonYear: null,
+                      nextAiringEpisode: null,
+                    };
+                    return (
+                      <div
+                        key={rec.key}
+                        className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReaderPickerMedia(offlineMedia);
+                            setPickerChapters(group.chapters.map(offlineRecordToMangaChapter));
+                            setPickerSourceMode('auto');
+                            setPickerExtension(null);
+                            setActiveReaderIdx(chIdx);
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="text-xs font-semibold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
+                            {rec.label}
+                          </div>
+                          <div className="text-[10px] font-mono text-[var(--rx-text-muted)]">
+                            {rec.pages.length} pages · {formatStorageBytes(rec.sizeBytes)}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void deleteOfflineChapter(rec.anilistId, rec.chapterId).then(
+                              reloadOfflineRecords
+                            );
+                          }}
+                          aria-label={`Delete ${rec.label}`}
+                          className="h-8 w-8 rounded-lg hover:bg-rose-500/15 text-[var(--rx-text-muted)] hover:text-rose-400 flex items-center justify-center shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : mainSection === 'library' ? (
         trackedShelfItems.length === 0 ? (
           <div className="rx-glass-card rounded-2xl p-10 text-center space-y-3">
             <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
@@ -1079,9 +1443,12 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 tracked={entry}
                 dataSaver={preferences.dataSaver}
                 busy={Boolean(busyIds[entry.anilistId])}
+                offlineCount={offlineCountMap[entry.anilistId] ?? 0}
+                downloadProgress={cardDownloadProgress[entry.anilistId]}
                 activeExtensionLabel={activeExtensionLabel}
                 onSelect={onSelectMedia}
                 onOpenReaderSheet={handleOpenReaderSheet}
+                onBatchDownload={handleCardBatchDownload}
                 onIncrementChapter={handleIncrementChapter}
                 onDecrementChapter={handleDecrementChapter}
                 onSetChapterNumber={handleSetChapterNumber}
@@ -1125,9 +1492,12 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                 tracked={watchlist[item.id]}
                 dataSaver={preferences.dataSaver}
                 busy={Boolean(busyIds[item.id])}
+                offlineCount={offlineCountMap[item.id] ?? 0}
+                downloadProgress={cardDownloadProgress[item.id]}
                 activeExtensionLabel={activeExtensionLabel}
                 onSelect={onSelectMedia}
                 onOpenReaderSheet={handleOpenReaderSheet}
+                onBatchDownload={handleCardBatchDownload}
                 onIncrementChapter={handleIncrementChapter}
                 onDecrementChapter={handleDecrementChapter}
                 onSetChapterNumber={handleSetChapterNumber}
@@ -1150,239 +1520,416 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         </>
       )}
 
-      {/* Extension Selector & Collapsible Chapter Picker Modal */}
-      {readerPickerMedia && (
-        <div
-          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pb-[env(safe-area-inset-bottom)]"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose source and chapter"
-        >
-          <div className="w-full sm:max-w-xl max-h-[85dvh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden">
-            <div className="p-4 border-b border-[var(--rx-border)] flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <h2 className="font-display text-base font-bold text-[var(--rx-text)] truncate">
-                  {getPreferredTitle(readerPickerMedia.title)}
-                </h2>
-                <p className="text-xs text-[var(--rx-text-muted)]">
-                  Select Source &amp; Chapter
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReaderPickerMedia(null)}
-                className="min-h-[38px] min-w-[38px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Source / Extension Selector Pills */}
-            <div className="p-3 border-b border-[var(--rx-border)] space-y-2 bg-[var(--rx-bg)]/50 shrink-0">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPickerSourceMode('auto');
-                    setPickerExtension(null);
-                    void loadChaptersForPicker(readerPickerMedia, 'auto', null);
-                  }}
-                  className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
-                    pickerSourceMode === 'auto'
-                      ? 'rx-pill-cta border-transparent text-white'
-                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                  }`}
-                >
-                  Auto Cascade
-                </button>
-                {sourceAvailability?.mangadex !== false && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPickerSourceMode('mangadex_only');
-                      setPickerExtension(null);
-                      void loadChaptersForPicker(readerPickerMedia, 'mangadex_only', null);
-                    }}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
-                      pickerSourceMode === 'mangadex_only'
-                        ? 'rx-pill-cta border-transparent text-white'
-                        : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                    }`}
-                  >
-                    MangaDex
-                  </button>
-                )}
-                {compatibleExtensions.map((ext) => (
-                  <button
-                    key={ext.id}
-                    type="button"
-                    onClick={() => {
-                      setPickerSourceMode('extension');
-                      setPickerExtension(ext);
-                      void loadChaptersForPicker(readerPickerMedia, 'extension', ext);
-                    }}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
-                      pickerSourceMode === 'extension' && pickerExtension?.id === ext.id
-                        ? 'rx-pill-cta border-transparent text-white'
-                        : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                    }`}
-                  >
-                    {ext.name}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setPickerSortAsc((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] font-medium"
-                >
-                  <ArrowDownUp className="w-3.5 h-3.5" />
-                  <span>{pickerSortAsc ? 'Ascending (Ch. 1 → Latest)' : 'Latest First'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const url =
-                      pickerFallbackUrl ||
-                      formatExtensionSearchUrl(
-                        pickerExtension?.urlTemplate || 'https://mangadex.org/titles?q={query}',
-                        getPreferredTitle(readerPickerMedia.title)
-                      );
-                    void recordLastUsedSite(
-                      readerPickerMedia,
-                      pickerExtension?.name || 'MangaDex',
-                      url
-                    );
-                    void openExternalReaderUrl(url);
-                  }}
-                  className="inline-flex items-center gap-1 text-[var(--rx-accent-text)] font-semibold hover:underline"
-                >
-                  <span>Open in Browser</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Collapsible Chapters List */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-3.5 pb-8 space-y-2.5">
-              {pickerLoading ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-[var(--rx-accent)]" />
-                  <span className="text-xs text-[var(--rx-text-muted)]">Indexing chapters...</span>
+      {/* Filters Modal (Portal z-[100]) */}
+      {filtersOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setFiltersOpen(false)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Manga filters"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Filter className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
+                    {mainSection === 'library' ? 'Library Shelf Filter' : 'Manga Filters'}
+                  </h2>
                 </div>
-              ) : pickerChapters.length === 0 ? (
-                <div className="py-8 text-center space-y-3">
-                  <p className="text-xs text-[var(--rx-text-muted)]">
-                    No direct chapters matched on this extension. Switch extension above or open in browser.
-                  </p>
-                  {pickerFallbackUrl && (
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen(false)}
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {mainSection === 'library' ? (
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Shelf Status</div>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => void openExternalReaderUrl(pickerFallbackUrl)}
-                      className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                      onClick={() => setLibraryFilter('ALL')}
+                      className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold border ${
+                        libraryFilter === 'ALL'
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
                     >
-                      <span>Open in Browser</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
+                      All ({mangaEntries.length})
                     </button>
-                  )}
+                    {MANGA_STATUS_BUTTONS.map((tab) => (
+                      <button
+                        key={tab.value}
+                        type="button"
+                        onClick={() => setLibraryFilter(tab.value)}
+                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold border ${
+                          libraryFilter === tab.value
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        {tab.label} ({shelfCounts[tab.value]})
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
-                pickerBuckets.map((bucket) => {
-                  const isOpen = expandedBuckets[bucket.index] ?? bucket.index === 0;
-                  const readCount = watchlist[readerPickerMedia.id]?.episodesWatched ?? 0;
-                  return (
-                    <div
-                      key={bucket.index}
-                      className="rounded-2xl border border-[var(--rx-border)] bg-[var(--rx-bg)]/60 overflow-hidden"
-                    >
+                <>
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Status</div>
+                    <div className="flex flex-wrap gap-2">
+                      {STATUS_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setStatus(opt.value)}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                            status === opt.value
+                              ? 'bg-[var(--rx-secondary)] border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
+                    <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
-                        onClick={() =>
-                          setExpandedBuckets((prev) => ({
-                            ...prev,
-                            [bucket.index]: !isOpen,
-                          }))
-                        }
-                        className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[var(--rx-text)] hover:bg-[var(--rx-surface-hover)]"
+                        onClick={() => setGenre('')}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                          genre === ''
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
                       >
-                        <span>{bucket.label}</span>
-                        <span className="inline-flex items-center gap-1 text-[var(--rx-text-muted)]">
-                          <span>{bucket.items.length}</span>
-                          {isOpen ? (
-                            <ChevronDown className="w-4 h-4" />
-                          ) : (
-                            <ChevronRight className="w-4 h-4" />
-                          )}
-                        </span>
+                        All Genres
                       </button>
-
-                      {isOpen && (
-                        <div className="p-2 pt-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          {bucket.items.map(({chapter, originalIdx}) => {
-                            const isRead =
-                              chapter.numericChapter !== null &&
-                              chapter.numericChapter > 0 &&
-                              chapter.numericChapter <= readCount;
-                            return (
-                              <button
-                                key={chapter.id}
-                                type="button"
-                                onClick={() => {
-                                  void recordLastUsedSite(
-                                    readerPickerMedia,
-                                    pickerExtension?.name || chapter.scanlationGroup || 'MangaDex',
-                                    chapter.url
-                                  );
-                                  setActiveReaderIdx(originalIdx >= 0 ? originalIdx : 0);
-                                }}
-                                className={`min-h-[42px] px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 transition ${
-                                  isRead
-                                    ? 'bg-emerald-500/10 border-emerald-500/30 text-[var(--rx-text-muted)]'
-                                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]'
-                                }`}
-                              >
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold truncate">{chapter.label}</div>
-                                  {chapter.scanlationGroup && (
-                                    <div className="text-[10px] text-[var(--rx-text-muted)] truncate">
-                                      {chapter.scanlationGroup}
-                                    </div>
-                                  )}
-                                </div>
-                                {isRead && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
+                      {ANILIST_GENRES.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setGenre(genre === g ? '' : g)}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                            genre === g
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      ))}
                     </div>
-                  );
-                })
+                  </div>
+                </>
               )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--rx-border)]">
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen(false)}
+                  className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white"
+                >
+                  Done
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
+
+      {/* Extension Selector & Collapsible Chapter Picker Modal (Portal z-[100]) */}
+      {readerPickerMedia &&
+        activeReaderIdx === null &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setReaderPickerMedia(null)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Choose source and chapter"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] flex flex-col rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden"
+            >
+              <div className="p-4 border-b border-[var(--rx-border)] flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-bold text-[var(--rx-text)] truncate">
+                    {getPreferredTitle(readerPickerMedia.title)}
+                  </h2>
+                  <p className="text-xs text-[var(--rx-text-muted)]">
+                    Select Source &amp; Chapter
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReaderPickerMedia(null)}
+                  className="min-h-[38px] min-w-[38px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Source / Extension Selector Pills */}
+              <div className="p-3 border-b border-[var(--rx-border)] space-y-2 bg-[var(--rx-bg)]/50 shrink-0">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerSourceMode('auto');
+                      setPickerExtension(null);
+                      void loadChaptersForPicker(readerPickerMedia, 'auto', null);
+                    }}
+                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
+                      pickerSourceMode === 'auto'
+                        ? 'rx-pill-cta border-transparent text-white'
+                        : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                    }`}
+                  >
+                    Auto Cascade
+                  </button>
+                  {sourceAvailability?.mangadex !== false && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPickerSourceMode('mangadex_only');
+                        setPickerExtension(null);
+                        void loadChaptersForPicker(readerPickerMedia, 'mangadex_only', null);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
+                        pickerSourceMode === 'mangadex_only'
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
+                    >
+                      MangaDex
+                    </button>
+                  )}
+                  {compatibleExtensions.map((ext) => (
+                    <button
+                      key={ext.id}
+                      type="button"
+                      onClick={() => {
+                        setPickerSourceMode('extension');
+                        setPickerExtension(ext);
+                        void loadChaptersForPicker(readerPickerMedia, 'extension', ext);
+                      }}
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold shrink-0 border ${
+                        pickerSourceMode === 'extension' && pickerExtension?.id === ext.id
+                          ? 'rx-pill-cta border-transparent text-white'
+                          : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                      }`}
+                    >
+                      {ext.name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPickerSortAsc((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] font-medium"
+                  >
+                    <ArrowDownUp className="w-3.5 h-3.5" />
+                    <span>{pickerSortAsc ? 'Ascending (Ch. 1 → Latest)' : 'Latest First'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url =
+                        pickerFallbackUrl ||
+                        formatExtensionSearchUrl(
+                          pickerExtension?.urlTemplate || 'https://mangadex.org/titles?q={query}',
+                          getPreferredTitle(readerPickerMedia.title)
+                        );
+                      void recordLastUsedSite(
+                        readerPickerMedia,
+                        pickerExtension?.name || 'MangaDex',
+                        url
+                      );
+                      void openExternalReaderUrl(url);
+                    }}
+                    className="inline-flex items-center gap-1 text-[var(--rx-accent-text)] font-semibold hover:underline"
+                  >
+                    <span>Open in Browser</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Collapsible Chapters List */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 pb-6 space-y-2.5">
+                {pickerLoading ? (
+                  <div className="py-12 flex flex-col items-center justify-center gap-2">
+                    <Loader2 className="w-6 h-6 animate-spin text-[var(--rx-accent)]" />
+                    <span className="text-xs text-[var(--rx-text-muted)]">Indexing chapters...</span>
+                  </div>
+                ) : pickerChapters.length === 0 ? (
+                  <div className="py-8 text-center space-y-3">
+                    <p className="text-xs text-[var(--rx-text-muted)]">
+                      No direct chapters matched on this extension. Switch extension above or open in browser.
+                    </p>
+                    {pickerFallbackUrl && (
+                      <button
+                        type="button"
+                        onClick={() => void openExternalReaderUrl(pickerFallbackUrl)}
+                        className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                      >
+                        <span>Open in Browser</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  pickerBuckets.map((bucket) => {
+                    const isOpen = expandedBuckets[bucket.index] ?? bucket.index === 0;
+                    const readCount = watchlist[readerPickerMedia.id]?.episodesWatched ?? 0;
+                    return (
+                      <div
+                        key={bucket.index}
+                        className="rounded-2xl border border-[var(--rx-border)] bg-[var(--rx-bg)]/60 overflow-hidden"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedBuckets((prev) => ({
+                              ...prev,
+                              [bucket.index]: !isOpen,
+                            }))
+                          }
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-[var(--rx-text)] hover:bg-[var(--rx-surface-hover)]"
+                        >
+                          <span>{bucket.label}</span>
+                          <span className="inline-flex items-center gap-1 text-[var(--rx-text-muted)]">
+                            <span>{bucket.items.length}</span>
+                            {isOpen ? (
+                              <ChevronDown className="w-4 h-4" />
+                            ) : (
+                              <ChevronRight className="w-4 h-4" />
+                            )}
+                          </span>
+                        </button>
+
+                        {isOpen && (
+                          <div className="p-2 pt-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            {bucket.items.map(({chapter, originalIdx}) => {
+                              const isRead =
+                                chapter.numericChapter !== null &&
+                                chapter.numericChapter > 0 &&
+                                chapter.numericChapter <= readCount;
+                              const isCachedOffline = offlineChapterIdSet.has(chapter.id);
+                              const isDownloading = Boolean(downloadingChapterIds[chapter.id]);
+                              return (
+                                <div
+                                  key={chapter.id}
+                                  className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border flex items-center justify-between gap-2 transition ${
+                                    isRead
+                                      ? 'bg-emerald-500/10 border-emerald-500/30 text-[var(--rx-text-muted)]'
+                                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void recordLastUsedSite(
+                                        readerPickerMedia,
+                                        pickerExtension?.name || chapter.scanlationGroup || 'MangaDex',
+                                        chapter.url
+                                      );
+                                      setActiveReaderIdx(originalIdx >= 0 ? originalIdx : 0);
+                                    }}
+                                    className="min-w-0 flex-1 text-left"
+                                  >
+                                    <div className="text-xs font-semibold truncate">{chapter.label}</div>
+                                    {chapter.scanlationGroup && (
+                                      <div className="text-[10px] text-[var(--rx-text-muted)] truncate">
+                                        {chapter.scanlationGroup}
+                                      </div>
+                                    )}
+                                  </button>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    {isRead && <Check className="w-3.5 h-3.5 text-emerald-400" />}
+                                    <button
+                                      type="button"
+                                      disabled={isDownloading || isCachedOffline}
+                                      onClick={() =>
+                                        void handleDownloadChapterInPicker(readerPickerMedia, chapter)
+                                      }
+                                      aria-label={`Download ${chapter.label}`}
+                                      className={`h-7 w-7 rounded-lg flex items-center justify-center transition ${
+                                        isCachedOffline
+                                          ? 'bg-emerald-500/20 text-emerald-400'
+                                          : 'bg-[var(--rx-bg)] hover:bg-white/15 text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                                      }`}
+                                    >
+                                      {isDownloading ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : isCachedOffline ? (
+                                        <Check className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Download className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Built-in Manga Reader Overlay */}
       {readerPickerMedia && activeReaderIdx !== null && pickerChapters.length > 0 && (
         <MangaReaderOverlay
+          anilistId={readerPickerMedia.id}
           mangaTitle={getPreferredTitle(readerPickerMedia.title)}
+          mangaCover={
+            readerPickerMedia.coverImage?.extraLarge ||
+            readerPickerMedia.coverImage?.large ||
+            undefined
+          }
           chapters={pickerChapters}
           initialChapterIndex={activeReaderIdx}
           dataSaver={preferences.dataSaver}
           origin={readerPickerMedia.countryOfOrigin ?? null}
           availableExtensions={compatibleExtensions}
           sourceAvailability={sourceAvailability}
-          activeSourceLabel={pickerExtension?.name || (pickerSourceMode === 'mangadex_only' ? 'MangaDex' : 'Auto')}
+          activeSourceLabel={
+            pickerExtension?.name || (pickerSourceMode === 'mangadex_only' ? 'MangaDex' : 'Auto')
+          }
           onSwitchSource={(mode, ext) => {
             setPickerSourceMode(mode);
             setPickerExtension(ext || null);
             void loadChaptersForPicker(readerPickerMedia, mode, ext || null);
           }}
-          onClose={() => setActiveReaderIdx(null)}
+          onClose={() => {
+            setActiveReaderIdx(null);
+            reloadOfflineRecords();
+          }}
           onAutoTrackChapter={(chNum) => {
             if (user) {
               void handleSetChapterNumber(readerPickerMedia, chNum);

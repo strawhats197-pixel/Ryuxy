@@ -16,6 +16,7 @@ import {
   EyeOff,
   FileCode2,
   FileSpreadsheet,
+  Film,
   Flag,
   Flame,
   Globe,
@@ -28,6 +29,7 @@ import {
   LogOut,
   Mail,
   Megaphone,
+  MessageCircle,
   Moon,
   PackageCheck,
   Palette,
@@ -50,6 +52,7 @@ import {
   Type,
   Upload,
   UserCircle2,
+  Users,
   Wifi,
   X,
   XCircle,
@@ -66,10 +69,8 @@ import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 import {
-  confirmPhoneOtp,
   linkEmailPasswordToCurrentUser,
-  PhoneOtpSession,
-  sendPhoneOtp,
+  linkPhonePinToCurrentUser,
 } from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
@@ -79,16 +80,21 @@ import {
   FONT_OPTIONS,
   isNativeAndroidUpdaterAvailable,
   testAiApiKey,
+  testCinemaApiKeys,
   THEME_OPTIONS,
 } from '../services/appMeta';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
+import {openExternalReaderUrl} from '../services/mangaReader';
 import {
+  CINEMA_SEARCH_TEMPLATES,
   DEFAULT_SEARCH_TEMPLATES,
   LANGUAGE_CATEGORY_LABEL,
   LANGUAGE_CATEGORY_ORDER,
 } from '../services/sheets';
+import {TMDB_MOVIE_OFFSET} from '../services/tmdb';
 import {
   AnimeMedia,
+  CommunityLinks,
   DirectLink,
   DirectLinkInput,
   FavoriteSlot,
@@ -97,6 +103,7 @@ import {
 } from '../types/anime';
 
 type ProfileSection = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates' | 'admin';
+type StaffTab = 'links' | 'broadcast' | 'moderation';
 
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
@@ -120,8 +127,8 @@ const APP_GUIDE_ITEMS = [
   },
   {
     id: 'arena',
-    title: 'Daily Squad Trivia Arena (5 Questions + 15s Boss)',
-    body: 'Head to Social → Arena every day for 5 fresh Anime & Cinema trivia questions synced across your squad, capped by a timed 15-second Boss Question (+50 XP) and a daily squad leaderboard.',
+    title: 'Daily Trivia Arena (5 Questions + 15s Boss)',
+    body: 'Head to Social → Arena every day for 5 fresh Anime & Cinema trivia questions tailored strictly to your watched and completed progress, capped by a timed 15-second Boss Question and a daily leaderboard.',
   },
   {
     id: 'ranks',
@@ -222,6 +229,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     watchlistArray,
     brokenLinkReports,
     searchTemplates,
+    cinemaSearchTemplates,
+    communityLinks,
     announcement,
     directLinks,
     pendingLinkSubmissions,
@@ -231,7 +240,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     preferences,
     activeAvatarUrl,
     hasServerAiKey,
-    signIn,
+    friendCode,
+    contentMix,
+    optionalTmdbKey,
+    optionalOmdbKey,
+    saveCinemaApiKeys,
+    requestSignIn,
     signOut,
     updatePreferences,
     setCustomAvatar,
@@ -247,6 +261,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     rejectCommunityLink,
     deleteDirectLink,
     saveAdminSettings,
+    saveCommunityLinks,
     saveAnnouncement,
     assignSentinel,
     revokeStaffRole,
@@ -281,15 +296,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [profileMsg, setProfileMsg] = useState<{ok: boolean; text: string} | null>(null);
   const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
-  // Account Linking state (Email + Phone OTP)
+  // Account Linking state (Email + Phone + PIN)
   const [linkEmail, setLinkEmail] = useState('');
   const [linkPassword, setLinkPassword] = useState('');
   const [linkingEmail, setLinkingEmail] = useState(false);
+  const [linkCountryCode, setLinkCountryCode] = useState('+91');
   const [linkPhone, setLinkPhone] = useState('');
-  const [linkOtpSession, setLinkOtpSession] = useState<PhoneOtpSession | null>(null);
-  const [linkOtpCode, setLinkOtpCode] = useState('');
+  const [linkPhonePin, setLinkPhonePin] = useState('');
   const [linkingPhone, setLinkingPhone] = useState(false);
   const [linkStatusMsg, setLinkStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [copiedFriendId, setCopiedFriendId] = useState(false);
 
   // Custom theme hex state
   const [customHexDraft, setCustomHexDraft] = useState(
@@ -300,11 +316,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   );
 
-  // AI key management
+  // AI & Optional Cinema keys management
   const [apiKeyDraft, setApiKeyDraft] = useState(preferences.aiApiKey);
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiStatusMsg, setAiStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [tmdbKeyDraft, setTmdbKeyDraft] = useState(optionalTmdbKey);
+  const [omdbKeyDraft, setOmdbKeyDraft] = useState(optionalOmdbKey);
+  const [showCinemaKeys, setShowCinemaKeys] = useState(false);
+  const [testingCinemaKeys, setTestingCinemaKeys] = useState(false);
+  const [cinemaKeysMsg, setCinemaKeysMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Unified app & APK update state
   const {
@@ -335,6 +356,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [backupMsg, setBackupMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Direct links manager & Staff Command Center state
+  const [staffTab, setStaffTab] = useState<StaffTab>('links');
+  const [linkMediaTab, setLinkMediaTab] = useState<'ANIME' | 'CINEMA'>('ANIME');
   const [linkFilter, setLinkFilter] = useState('');
   const [linkLangFilter, setLinkLangFilter] = useState<'all' | LanguageCategory>('all');
   const [linkModalOpen, setLinkModalOpen] = useState(false);
@@ -344,7 +367,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Announcement editor state
+  // Announcement & Community Links editor state
   const [announceText, setAnnounceText] = useState(announcement?.message ?? '');
   const [announceTone, setAnnounceTone] = useState<'crimson' | 'amber' | 'violet'>(
     announcement?.tone ?? 'crimson'
@@ -352,6 +375,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [announceActive, setAnnounceActive] = useState(Boolean(announcement?.active));
   const [savingAnnounce, setSavingAnnounce] = useState(false);
   const [announceMsg, setAnnounceMsg] = useState('');
+  const [communityLinksDraft, setCommunityLinksDraft] = useState<CommunityLinks>(communityLinks);
+  const [savingCommunityLinks, setSavingCommunityLinks] = useState(false);
+  const [communityLinksMsg, setCommunityLinksMsg] = useState<{ok: boolean; text: string} | null>(
+    null
+  );
 
   // Staff role & ban state
   const [sentinelUidDraft, setSentinelUidDraft] = useState(staffSettings.sentinelUid ?? '');
@@ -360,6 +388,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [staffActionMsg, setStaffActionMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   const [templatesDraft, setTemplatesDraft] = useState<SearchSiteTemplate[]>(searchTemplates);
+  const [cinemaTemplatesDraft, setCinemaTemplatesDraft] =
+    useState<SearchSiteTemplate[]>(cinemaSearchTemplates);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteTemplate, setNewSiteTemplate] = useState('https://example.com/search?q={query}');
   const [newSiteLang, setNewSiteLang] = useState<LanguageCategory>('sub');
@@ -372,6 +402,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   useEffect(() => {
     setApiKeyDraft(preferences.aiApiKey);
   }, [preferences.aiApiKey]);
+
+  useEffect(() => {
+    setTmdbKeyDraft(optionalTmdbKey);
+    setOmdbKeyDraft(optionalOmdbKey);
+  }, [optionalTmdbKey, optionalOmdbKey]);
 
   useEffect(() => {
     if (preferences.customHex) {
@@ -393,6 +428,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   useEffect(() => {
     setTemplatesDraft(searchTemplates);
   }, [searchTemplates]);
+
+  useEffect(() => {
+    setCinemaTemplatesDraft(cinemaSearchTemplates);
+  }, [cinemaSearchTemplates]);
+
+  useEffect(() => {
+    setCommunityLinksDraft(communityLinks);
+  }, [communityLinks]);
 
   useEffect(() => {
     setAnnounceText(announcement?.message ?? '');
@@ -488,6 +531,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setTimeout(() => setCopiedUid(false), 1800);
   };
 
+  const handleCopyFriendId = async () => {
+    if (!friendCode) return;
+    try {
+      await navigator.clipboard.writeText(friendCode);
+      setCopiedFriendId(true);
+      setTimeout(() => setCopiedFriendId(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSaveApiKey = () => {
     updatePreferences({aiApiKey: apiKeyDraft.trim()});
     setAiStatusMsg({
@@ -519,6 +573,64 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       });
     } finally {
       setTestingAi(false);
+    }
+  };
+
+  const handleSaveCinemaKeys = async () => {
+    await saveCinemaApiKeys({
+      tmdbKey: tmdbKeyDraft.trim(),
+      omdbKey: omdbKeyDraft.trim(),
+    });
+    setCinemaKeysMsg({
+      ok: true,
+      text:
+        tmdbKeyDraft.trim() || omdbKeyDraft.trim()
+          ? 'Optional Cinema API keys saved.'
+          : 'Optional Cinema API keys cleared (using zero-key TVmaze & IMDb catalogs).',
+    });
+  };
+
+  const handleClearCinemaKeys = async () => {
+    setTmdbKeyDraft('');
+    setOmdbKeyDraft('');
+    await saveCinemaApiKeys({tmdbKey: '', omdbKey: ''});
+    setCinemaKeysMsg({
+      ok: true,
+      text: 'Cleared optional keys. Explore Cinema still works out-of-the-box.',
+    });
+  };
+
+  const handleTestCinemaKeys = async () => {
+    setTestingCinemaKeys(true);
+    setCinemaKeysMsg(null);
+    try {
+      const res = await testCinemaApiKeys({
+        tmdbKey: tmdbKeyDraft.trim(),
+        omdbKey: omdbKeyDraft.trim(),
+      });
+      if (res.ok) {
+        const parts: string[] = [];
+        if (res.tmdbValid !== undefined && res.tmdbValid !== null) {
+          parts.push(`TMDB: ${res.tmdbValid ? 'Valid' : 'Invalid'}`);
+        }
+        if (res.omdbValid !== undefined && res.omdbValid !== null) {
+          parts.push(`OMDb: ${res.omdbValid ? 'Valid' : 'Invalid'}`);
+        }
+        const allGood = res.tmdbValid !== false && res.omdbValid !== false;
+        setCinemaKeysMsg({
+          ok: allGood,
+          text: parts.length > 0 ? parts.join(' · ') : 'Zero-key Cinema APIs active.',
+        });
+      } else {
+        setCinemaKeysMsg({ok: false, text: res.error || 'Cinema API key test failed.'});
+      }
+    } catch (err) {
+      setCinemaKeysMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to test Cinema keys.',
+      });
+    } finally {
+      setTestingCinemaKeys(false);
     }
   };
 
@@ -583,39 +695,26 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const handleSendLinkOtp = async (e: React.FormEvent) => {
+  const handleLinkPhonePin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLinkingPhone(true);
     setLinkStatusMsg(null);
     try {
-      const session = await sendPhoneOtp(linkPhone, 'ryuxy-link-recaptcha', true);
-      setLinkOtpSession(session);
-      setLinkStatusMsg({ok: true, text: 'Verification code sent via SMS.'});
-    } catch (err) {
-      setLinkStatusMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Unable to send SMS verification.',
-      });
-    } finally {
-      setLinkingPhone(false);
-    }
-  };
-
-  const handleConfirmLinkOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!linkOtpSession) return;
-    setLinkingPhone(true);
-    setLinkStatusMsg(null);
-    try {
-      await confirmPhoneOtp(linkOtpSession, linkOtpCode, true);
-      setLinkOtpSession(null);
-      setLinkOtpCode('');
+      const {displayPhone} = await linkPhonePinToCurrentUser(
+        linkCountryCode,
+        linkPhone,
+        linkPhonePin
+      );
       setLinkPhone('');
-      setLinkStatusMsg({ok: true, text: 'Mobile phone linked to your account!'});
+      setLinkPhonePin('');
+      setLinkStatusMsg({
+        ok: true,
+        text: `Mobile number ${displayPhone} + PIN linked to your account!`,
+      });
     } catch (err) {
       setLinkStatusMsg({
         ok: false,
-        text: err instanceof Error ? err.message : 'Invalid verification code.',
+        text: err instanceof Error ? err.message : 'Unable to link Phone + PIN.',
       });
     } finally {
       setLinkingPhone(false);
@@ -675,6 +774,19 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
+  const activeTemplateList =
+    linkMediaTab === 'CINEMA' ? cinemaTemplatesDraft : templatesDraft;
+
+  const setActiveTemplateList = (
+    updater: (prev: SearchSiteTemplate[]) => SearchSiteTemplate[]
+  ) => {
+    if (linkMediaTab === 'CINEMA') {
+      setCinemaTemplatesDraft(updater);
+    } else {
+      setTemplatesDraft(updater);
+    }
+  };
+
   const handleAddTemplate = () => {
     const name = newSiteName.trim();
     const urlTemplate = newSiteTemplate.trim();
@@ -684,7 +796,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .slice(0, 32) || `site-${Date.now()}`;
-    setTemplatesDraft((prev) => [
+    setActiveTemplateList((prev) => [
       ...prev,
       {
         id: `${id}-${Date.now().toString(36)}`,
@@ -698,7 +810,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   };
 
   const handleRemoveTemplate = (id: string) => {
-    setTemplatesDraft((prev) => prev.filter((t) => t.id !== id));
+    setActiveTemplateList((prev) => prev.filter((t) => t.id !== id));
   };
 
   const handleUpdateTemplateField = (
@@ -706,7 +818,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     field: 'name' | 'urlTemplate' | 'languageCategory',
     value: string
   ) => {
-    setTemplatesDraft((prev) =>
+    setActiveTemplateList((prev) =>
       prev.map((t) => (t.id === id ? {...t, [field]: value} : t))
     );
   };
@@ -714,6 +826,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const filteredDirectLinks = useMemo(() => {
     const q = linkFilter.trim().toLowerCase();
     return directLinks.filter((link) => {
+      const isCinemaLink =
+        link.mediaType === 'CINEMA' || link.anilistId >= TMDB_MOVIE_OFFSET;
+      if (linkMediaTab === 'CINEMA' && !isCinemaLink) return false;
+      if (linkMediaTab === 'ANIME' && isCinemaLink) return false;
       if (linkLangFilter !== 'all' && link.languageCategory !== linkLangFilter) {
         return false;
       }
@@ -725,7 +841,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         (link.qualityTag || '').toLowerCase().includes(q)
       );
     });
-  }, [directLinks, linkFilter, linkLangFilter]);
+  }, [directLinks, linkFilter, linkLangFilter, linkMediaTab]);
 
   const handleCopyDirectLink = async (link: DirectLink) => {
     try {
@@ -742,13 +858,31 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setSettingsMsg('');
     setSettingsErr('');
     try {
-      await saveAdminSettings(templatesDraft);
-      setSettingsMsg('Global templates saved and synced.');
+      await saveAdminSettings(templatesDraft, undefined, cinemaTemplatesDraft);
+      setSettingsMsg('Global Anime & Cinema templates saved and synced.');
       setTimeout(() => setSettingsMsg(''), 3000);
     } catch (err) {
       setSettingsErr(err instanceof Error ? err.message : 'Failed to save admin settings.');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleSaveCommunityLinks = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCommunityLinks(true);
+    setCommunityLinksMsg(null);
+    try {
+      await saveCommunityLinks(communityLinksDraft);
+      setCommunityLinksMsg({ok: true, text: 'Community & Support links updated across all users!'});
+      setTimeout(() => setCommunityLinksMsg(null), 3500);
+    } catch (err) {
+      setCommunityLinksMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Failed to update Community links.',
+      });
+    } finally {
+      setSavingCommunityLinks(false);
     }
   };
 
@@ -923,6 +1057,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       : 'Sign in with Google, Email, or Phone to sync watchlists & progress'}
                   </p>
                   <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                    {user && friendCode && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyFriendId()}
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
+                      >
+                        <span>Friend ID: {friendCode}</span>
+                        {copiedFriendId ? (
+                          <Check className="w-3 h-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
+                    )}
                     {user && (
                       <button
                         onClick={() => void handleCopyUid()}
@@ -967,7 +1115,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
               ) : (
                 <button
-                  onClick={() => void signIn()}
+                  type="button"
+                  onClick={() =>
+                    requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
+                  }
                   className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold shrink-0"
                 >
                   Sign In
@@ -1195,7 +1346,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       {topFavsDraft.map((slot) => (
                         <div
                           key={slot.anilistId}
-                          className="relative aspect-[3/4] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/10"
+                          className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/10"
                         >
                           {slot.coverImage && (
                             <img
@@ -1371,10 +1522,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <div className="space-y-1.5 pt-1">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                  Past Season Trophies
+                  Past 6 Seasons
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {safeTrophies.map((t) => (
+                  {safeTrophies.slice(-6).map((t) => (
                     <span
                       key={t.seasonKey}
                       className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs font-semibold text-amber-200"
@@ -1385,10 +1536,93 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               </div>
             )}
+
+            {contentMix.totalTracked > 0 && (
+              <div className="space-y-2 pt-2 border-t border-white/8">
+                <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span>Content Mix Breakdown</span>
+                  <span className="font-mono text-slate-300 tabular-nums">
+                    {contentMix.totalTracked} titles
+                  </span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden flex">
+                  {contentMix.animePct > 0 && (
+                    <div
+                      style={{width: `${contentMix.animePct}%`}}
+                      className="h-full bg-rose-500"
+                      title={`Anime ${contentMix.animePct}%`}
+                    />
+                  )}
+                  {contentMix.mangaPct > 0 && (
+                    <div
+                      style={{width: `${contentMix.mangaPct}%`}}
+                      className="h-full bg-indigo-400"
+                      title={`Manga ${contentMix.mangaPct}%`}
+                    />
+                  )}
+                  {contentMix.moviePct > 0 && (
+                    <div
+                      style={{width: `${contentMix.moviePct}%`}}
+                      className="h-full bg-amber-400"
+                      title={`Movies ${contentMix.moviePct}%`}
+                    />
+                  )}
+                  {contentMix.seriesPct > 0 && (
+                    <div
+                      style={{width: `${contentMix.seriesPct}%`}}
+                      className="h-full bg-sky-400"
+                      title={`Series ${contentMix.seriesPct}%`}
+                    />
+                  )}
+                  {contentMix.kdramaPct > 0 && (
+                    <div
+                      style={{width: `${contentMix.kdramaPct}%`}}
+                      className="h-full bg-emerald-400"
+                      title={`K-Dramas ${contentMix.kdramaPct}%`}
+                    />
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300 tabular-nums">
+                  {contentMix.animePct > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-rose-500" />
+                      Anime {contentMix.animePct}%
+                    </span>
+                  )}
+                  {contentMix.mangaPct > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-indigo-400" />
+                      Manga {contentMix.mangaPct}%
+                    </span>
+                  )}
+                  {contentMix.moviePct > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-amber-400" />
+                      Movies {contentMix.moviePct}%
+                    </span>
+                  )}
+                  {contentMix.seriesPct > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-sky-400" />
+                      Series {contentMix.seriesPct}%
+                    </span>
+                  )}
+                  {contentMix.kdramaPct > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      K-Drama {contentMix.kdramaPct}%
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
 
-          {/* Account Linking Card (Email & Mobile Phone OTP) */}
-          {user && (
+          {/* Account Linking Card (Email & Mobile Phone + PIN) */}
+          {user && (() => {
+            const isPhonePinLinked =
+              linkedProviders.has('phone') || Boolean(user.email?.endsWith('@phone.ryuxy.app'));
+            return (
             <section className="rx-glass-card rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1398,7 +1632,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       Linked Sign-In Methods
                     </h2>
                     <p className="text-xs text-slate-400">
-                      Link Email/Password or Mobile Phone OTP to this account for backup sign-in
+                      Link Email/Password or Mobile Phone + 6-Digit PIN to this account for backup sign-in
                     </p>
                   </div>
                 </div>
@@ -1408,21 +1642,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       Google Linked
                     </span>
                   )}
-                  {linkedProviders.has('password') && (
+                  {linkedProviders.has('password') && !user.email?.endsWith('@phone.ryuxy.app') && (
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200">
                       Email Linked
                     </span>
                   )}
-                  {linkedProviders.has('phone') && (
+                  {isPhonePinLinked && (
                     <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-200">
-                      Phone Linked
+                      Phone + PIN Linked
                     </span>
                   )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {!linkedProviders.has('password') && (
+                {(!linkedProviders.has('password') || user.email?.endsWith('@phone.ryuxy.app')) && (
                   <form
                     onSubmit={(e) => void handleLinkEmail(e)}
                     className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
@@ -1458,61 +1692,53 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </form>
                 )}
 
-                {!linkedProviders.has('phone') && (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5">
+                {!isPhonePinLinked && (
+                  <form
+                    onSubmit={(e) => void handleLinkPhonePin(e)}
+                    className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
+                  >
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                       <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                      <span>Link Mobile Phone (SMS OTP)</span>
+                      <span>Link Mobile Phone + 6-Digit PIN</span>
                     </div>
-                    {!linkOtpSession ? (
-                      <form onSubmit={(e) => void handleSendLinkOtp(e)} className="space-y-2.5">
-                        <input
-                          type="tel"
-                          value={linkPhone}
-                          onChange={(e) => setLinkPhone(e.target.value)}
-                          placeholder="+919876543210"
-                          required
-                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                        />
-                        <button
-                          type="submit"
-                          disabled={linkingPhone}
-                          className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
-                        >
-                          {linkingPhone ? 'Sending OTP...' : 'Send Verification Code'}
-                        </button>
-                      </form>
-                    ) : (
-                      <form onSubmit={(e) => void handleConfirmLinkOtp(e)} className="space-y-2.5">
-                        <input
-                          type="text"
-                          value={linkOtpCode}
-                          onChange={(e) => setLinkOtpCode(e.target.value)}
-                          placeholder="Enter 6-digit OTP"
-                          maxLength={6}
-                          required
-                          className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                        />
-                        <div className="flex gap-2">
-                          <button
-                            type="submit"
-                            disabled={linkingPhone}
-                            className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-accent)] text-xs font-semibold text-white disabled:opacity-50"
-                          >
-                            {linkingPhone ? 'Verifying...' : 'Verify & Link'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setLinkOtpSession(null)}
-                            className="min-h-[38px] px-3 rounded-xl bg-white/5 text-xs text-slate-300"
-                          >
-                            Back
-                          </button>
-                        </div>
-                      </form>
-                    )}
-                    <div id="ryuxy-link-recaptcha" />
-                  </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={linkCountryCode}
+                        onChange={(e) => setLinkCountryCode(e.target.value)}
+                        placeholder="+91"
+                        maxLength={5}
+                        required
+                        aria-label="Country code"
+                        className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs font-mono text-white text-center focus:outline-none focus:border-[var(--rx-accent)]"
+                      />
+                      <input
+                        type="tel"
+                        value={linkPhone}
+                        onChange={(e) => setLinkPhone(e.target.value)}
+                        placeholder="9876543210"
+                        required
+                        className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                      />
+                    </div>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      value={linkPhonePin}
+                      onChange={(e) => setLinkPhonePin(e.target.value)}
+                      placeholder="Choose 6-digit PIN"
+                      minLength={6}
+                      required
+                      className="w-full min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={linkingPhone}
+                      className="w-full min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white disabled:opacity-50"
+                    >
+                      {linkingPhone ? 'Linking...' : 'Link Phone + PIN'}
+                    </button>
+                  </form>
                 )}
               </div>
 
@@ -1531,7 +1757,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </p>
               )}
             </section>
-          )}
+            );
+          })()}
 
           {/* Native App Card */}
           <section className="rx-glass-card rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1552,6 +1779,82 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <PWAInstallButton compact />
             </div>
           </section>
+
+          {/* Community & Support Links Card */}
+          {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
+            <section className="rx-glass-card rounded-2xl p-5 space-y-3.5">
+              <div className="flex items-center gap-2.5">
+                <Users className="w-5 h-5 text-[var(--rx-accent-bright)]" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Community &amp; Support
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Connect with the Ryuxy community for release alerts, link requests, and support
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {communityLinks.instagram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
+                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-pink-500/15 border border-white/10 hover:border-pink-400/45 flex items-center justify-between gap-3 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-300 flex items-center justify-center shrink-0">
+                        <Camera className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">Instagram</div>
+                        <div className="text-[10px] text-slate-400 truncate">Follow updates</div>
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                )}
+
+                {communityLinks.discord && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
+                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-indigo-500/15 border border-white/10 hover:border-indigo-400/45 flex items-center justify-between gap-3 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
+                        <MessageCircle className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">Discord</div>
+                        <div className="text-[10px] text-slate-400 truncate">Join server</div>
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                )}
+
+                {communityLinks.telegram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
+                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/45 flex items-center justify-between gap-3 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+                        <Send className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">Telegram</div>
+                        <div className="text-[10px] text-slate-400 truncate">Channel &amp; alerts</div>
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
 
           {/* Expandable App Guide */}
           <section className="rx-glass-card rounded-2xl p-5 space-y-3">
@@ -1617,12 +1920,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               </div>
 
-              {/* 3-Mode Background Switcher: Default Dark vs AMOLED Black vs Light / White */}
-              <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10">
+              {/* 3-Mode Background Switcher: Single horizontal row */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => updatePreferences({bgMode: 'slate'})}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap text-center transition-colors ${
                     preferences.bgMode === 'slate'
                       ? 'bg-[var(--rx-accent)] text-white'
                       : 'text-slate-400 hover:text-white'
@@ -1633,25 +1936,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => updatePreferences({bgMode: 'amoled'})}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors ${
                     preferences.bgMode === 'amoled'
                       ? 'bg-black text-white rx-keep-white border border-white/25'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Moon className="w-3.5 h-3.5" />
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
                   <span>AMOLED Black</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => updatePreferences({bgMode: 'light'})}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors ${
                     preferences.bgMode === 'light'
                       ? 'bg-[var(--rx-accent)] text-white'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  <Sun className="w-3.5 h-3.5" />
+                  <Sun className="w-3.5 h-3.5 shrink-0" />
                   <span>Light / White</span>
                 </button>
               </div>
@@ -1976,6 +2279,100 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             )}
           </section>
 
+          {/* Optional Cinema API Keys (TMDB & OMDb) */}
+          <section className="rx-glass-card rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Globe className="w-5 h-5 text-[var(--rx-secondary)]" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Optional Cinema API Keys (TMDB &amp; OMDb)
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Explore Cinema works out-of-the-box for free via TVmaze &amp; IMDb. Optionally add TMDB / OMDb keys for extra metadata.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCinemaKeys((v) => !v)}
+                className="min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
+              >
+                {showCinemaKeys ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                <span>{showCinemaKeys ? 'Hide' : 'Show'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  TMDB API Key (Optional)
+                </label>
+                <input
+                  type={showCinemaKeys ? 'text' : 'password'}
+                  value={tmdbKeyDraft}
+                  onChange={(e) => setTmdbKeyDraft(e.target.value)}
+                  placeholder="Optional TMDB v3 API key..."
+                  autoComplete="off"
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  OMDb API Key (Optional)
+                </label>
+                <input
+                  type={showCinemaKeys ? 'text' : 'password'}
+                  value={omdbKeyDraft}
+                  onChange={(e) => setOmdbKeyDraft(e.target.value)}
+                  placeholder="Optional OMDb API key..."
+                  autoComplete="off"
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSaveCinemaKeys()}
+                className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-white text-xs font-semibold"
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleTestCinemaKeys()}
+                disabled={testingCinemaKeys}
+                className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold disabled:opacity-60"
+              >
+                {testingCinemaKeys ? 'Testing...' : 'Test'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleClearCinemaKeys()}
+                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-[var(--rx-secondary-soft)] border border-white/10 text-xs font-medium text-slate-300 hover:text-white"
+              >
+                Clear
+              </button>
+            </div>
+
+            {cinemaKeysMsg && (
+              <p
+                className={`text-xs flex items-center gap-1.5 ${
+                  cinemaKeysMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                }`}
+              >
+                {cinemaKeysMsg.ok ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <XCircle className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{cinemaKeysMsg.text}</span>
+              </p>
+            )}
+          </section>
+
           <AIRecommenderPanel onSelectMedia={onSelectMedia} />
         </div>
       )}
@@ -2245,7 +2642,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 6: ROLE-GATED STAFF COMMAND CENTER (Monarch > Sentinel) */}
       {section === 'admin' && isStaff && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-5 space-y-6">
+          <section className="rx-glass-card rounded-2xl p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Shield className="w-5 h-5 text-[var(--rx-secondary)]" />
@@ -2254,689 +2651,895 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     Staff Command Center ({userRole === 'owner' ? 'Monarch' : 'Sentinel'})
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Approve pending community link submissions (+150 XP), manage direct links, broadcast announcements, and moderate accounts.
+                    Manage Anime &amp; Cinema streams, broadcast alerts, community socials, and moderation.
                   </p>
                 </div>
               </div>
 
               <div className="text-xs text-slate-400 font-mono tabular-nums">
-                {directLinks.length} published · {safePendingSubmissions.length} pending
+                {directLinks.length} links · {safePendingSubmissions.length} pending
               </div>
             </div>
 
-            {/* Pending Community Link Submissions Queue */}
-            {safePendingSubmissions.length > 0 && (
-              <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
-                    Pending Link Approval Queue ({safePendingSubmissions.length})
+            {/* 3 Clean Top Sub-Tabs */}
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10">
+              <button
+                type="button"
+                onClick={() => setStaffTab('links')}
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  staffTab === 'links'
+                    ? 'rx-pill-cta text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Streaming Links</span>
+                {safePendingSubmissions.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold">
+                    {safePendingSubmissions.length}
                   </span>
-                </div>
-                <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {safePendingSubmissions.map((sub) => (
-                    <div
-                      key={sub.id}
-                      className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setStaffTab('broadcast')}
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  staffTab === 'broadcast'
+                    ? 'rx-pill-cta text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                <span>Broadcast</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStaffTab('moderation')}
+                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  staffTab === 'moderation'
+                    ? 'rx-pill-cta text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                <span>Moderation</span>
+                {openReportsCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                    {openReportsCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* SUB-TAB 1: STREAMING LINKS (Anime | Cinema Switcher) */}
+            {staffTab === 'links' && (
+              <div className="space-y-6">
+                {/* Anime | Cinema Media Switcher */}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setLinkMediaTab('ANIME')}
+                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                        linkMediaTab === 'ANIME'
+                          ? 'bg-[var(--rx-accent)] text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
                     >
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-xs font-bold text-white truncate">
-                          {sub.animeTitle} · by {sub.userName}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400 truncate">
-                          {sub.url}
-                        </div>
-                      </div>
-                      {isAdmin && (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingLink(null);
-                              setApprovingSubmission({
-                                submissionId: sub.id,
-                                animeTitle: sub.animeTitle,
-                                url: sub.url,
-                                anilistId: sub.anilistId,
-                                coverImage: sub.coverImage,
-                              });
-                              setLinkModalOpen(true);
-                            }}
-                            className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
-                          >
-                            Review &amp; Approve (+150 XP)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void rejectCommunityLink(sub.id)}
-                            className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      )}
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Anime</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLinkMediaTab('CINEMA')}
+                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                        linkMediaTab === 'CINEMA'
+                          ? 'bg-[var(--rx-accent)] text-white'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>Cinema (Movies &amp; Series)</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLink(null);
+                      setApprovingSubmission(null);
+                      setLinkModalOpen(true);
+                    }}
+                    className="min-h-[40px] px-4 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>
+                      {isAdmin
+                        ? `Add ${linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} Link`
+                        : 'Submit Link for Review'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* Pending Community Link Submissions Queue */}
+                {safePendingSubmissions.length > 0 && (
+                  <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
+                        Pending Link Approval Queue ({safePendingSubmissions.length})
+                      </span>
                     </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Direct Anime / Telegram Links Manager */}
-            <div className="space-y-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                  <Send className="w-4 h-4 text-sky-400" />
-                  <span>Direct Anime / Telegram Links (Firestore)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingLink(null);
-                    setLinkModalOpen(true);
-                  }}
-                  className="min-h-[42px] px-4 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{isAdmin ? 'Add Direct Link' : 'Submit Link for Review'}</span>
-                </button>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={linkFilter}
-                    onChange={(e) => setLinkFilter(e.target.value)}
-                    placeholder="Filter by anime title, AniList ID, or label..."
-                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                  />
-                </div>
-                <select
-                  value={linkLangFilter}
-                  onChange={(e) => setLinkLangFilter(e.target.value as 'all' | LanguageCategory)}
-                  aria-label="Filter direct links by audio category"
-                  className="min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                >
-                  <option value="all">All Audio Categories</option>
-                  {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {LANGUAGE_CATEGORY_LABEL[cat]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {filteredDirectLinks.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-5 text-center space-y-2">
-                  <p className="text-xs text-slate-400">
-                    {directLinks.length === 0
-                      ? 'No direct anime or Telegram links saved yet.'
-                      : 'No saved links match your current search filter.'}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-0.5">
-                  {filteredDirectLinks.map((link) => {
-                    const isTg = link.platformType === 'telegram';
-                    const isCopied = copiedLinkId === link.id;
-                    const confirmingDelete = confirmDeleteId === link.id;
-                    return (
-                      <div
-                        key={link.id}
-                        className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="flex items-start gap-3 min-w-0">
-                          {link.coverImage ? (
-                            <img
-                              src={link.coverImage}
-                              alt={link.animeTitle}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-14 rounded-lg object-cover border border-white/10 shrink-0"
-                            />
-                          ) : (
-                            <div
-                              className={`w-10 h-14 rounded-lg flex items-center justify-center shrink-0 ${
-                                isTg
-                                  ? 'bg-sky-500/15 text-sky-300 border border-sky-400/30'
-                                  : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/30'
-                              }`}
-                            >
-                              {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {safePendingSubmissions.map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="text-xs font-bold text-white truncate">
+                              {sub.animeTitle} · by {sub.userName}
                             </div>
-                          )}
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[220px]">
-                                {link.animeTitle}
-                              </span>
-                              <span className="text-[10px] font-mono text-slate-400">
-                                #{link.anilistId}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                              <span
-                                className={`px-2 py-0.5 rounded-md font-medium ${
-                                  isTg
-                                    ? 'bg-sky-500/20 text-sky-300'
-                                    : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
-                                }`}
-                              >
-                                {isTg ? 'Telegram' : 'Website'}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-white/8 text-slate-200 font-medium">
-                                {LANGUAGE_CATEGORY_LABEL[link.languageCategory]}
-                              </span>
-                              <span className="text-slate-200 font-medium truncate">
-                                {link.buttonLabel}
-                              </span>
-                              {link.qualityTag && (
-                                <span className="text-[var(--rx-secondary-text)] font-mono">
-                                  · {link.qualityTag}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] font-mono text-slate-400 truncate max-w-md">
-                              {link.url}
+                            <div className="text-[11px] font-mono text-slate-400 truncate">
+                              {sub.url}
                             </div>
                           </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyDirectLink(link)}
-                            className="min-h-[36px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1"
-                          >
-                            {isCopied ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                            <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                          </button>
-                          <a
-                            href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Open ${link.buttonLabel}`}
-                            className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
                           {isAdmin && (
-                            <>
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setEditingLink(link);
+                                  setEditingLink(null);
+                                  setApprovingSubmission({
+                                    submissionId: sub.id,
+                                    animeTitle: sub.animeTitle,
+                                    url: sub.url,
+                                    anilistId: sub.anilistId,
+                                    coverImage: sub.coverImage,
+                                    mediaType: sub.mediaType,
+                                  });
                                   setLinkModalOpen(true);
                                 }}
-                                aria-label={`Edit ${link.buttonLabel}`}
-                                className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                                className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                Review &amp; Approve (+150 XP)
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (confirmingDelete) {
-                                    setConfirmDeleteId(null);
-                                    void deleteDirectLink(link.id);
-                                  } else {
-                                    setConfirmDeleteId(link.id);
-                                    setTimeout(
-                                      () =>
-                                        setConfirmDeleteId((curr) =>
-                                          curr === link.id ? null : curr
-                                        ),
-                                      3000
-                                    );
-                                  }
-                                }}
-                                aria-label={`Delete ${link.buttonLabel}`}
-                                className={`min-h-[36px] px-2.5 rounded-lg flex items-center justify-center text-xs font-semibold transition-colors ${
-                                  confirmingDelete
-                                    ? 'bg-[var(--rx-secondary)] text-white'
-                                    : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] border border-white/10'
-                                }`}
+                                onClick={() => void rejectCommunityLink(sub.id)}
+                                className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold"
                               >
-                                {confirmingDelete ? 'Confirm' : <Trash2 className="w-3.5 h-3.5" />}
+                                Reject
                               </button>
-                            </>
+                            </div>
                           )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Global Announcement Banner Editor (Monarch / Sentinel) */}
-            {isAdmin && (
-              <form
-                onSubmit={(e) => void handleSaveAnnouncement(e)}
-                className="pt-4 border-t border-white/8 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                    <Megaphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                    <span>Global Home Announcement Banner</span>
-                  </div>
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={announceActive}
-                      onChange={(e) => setAnnounceActive(e.target.checked)}
-                      className="rounded accent-[var(--rx-accent)]"
-                    />
-                    <span>Banner Active</span>
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                  <input
-                    type="text"
-                    value={announceText}
-                    onChange={(e) => setAnnounceText(e.target.value)}
-                    placeholder="e.g., New Solo Leveling Hindi Dub batch added!"
-                    maxLength={200}
-                    className="sm:col-span-7 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                  />
-                  <select
-                    value={announceTone}
-                    onChange={(e) =>
-                      setAnnounceTone(e.target.value as 'crimson' | 'amber' | 'violet')
-                    }
-                    aria-label="Announcement tone"
-                    className="sm:col-span-2 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white"
-                  >
-                    <option value="crimson">Crimson</option>
-                    <option value="amber">Amber</option>
-                    <option value="violet">Violet</option>
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={savingAnnounce}
-                    className="rx-pill-cta sm:col-span-3 min-h-[42px] rounded-xl text-xs font-semibold text-white disabled:opacity-60"
-                  >
-                    {savingAnnounce ? 'Saving...' : 'Broadcast Banner'}
-                  </button>
-                </div>
-                {announceMsg && <p className="text-xs text-emerald-400">{announceMsg}</p>}
-              </form>
-            )}
-
-            {/* 2-Tier Staff Role Manager (Monarch Only) */}
-            {isOwner && (
-              <div className="pt-4 border-t border-white/8 space-y-4">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                  <Crown className="w-4 h-4 text-amber-400" />
-                  <span>Monarch Hierarchy Controls (Max 1 Active Sentinel Admin)</span>
-                </div>
-
-                <form
-                  onSubmit={(e) => void handleAssignSentinel(e)}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2"
-                >
-                  <input
-                    type="text"
-                    value={sentinelUidDraft}
-                    onChange={(e) => setSentinelUidDraft(e.target.value)}
-                    placeholder="Sentinel Firebase UID (replaces previous)"
-                    required
-                    className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
-                  />
-                  <input
-                    type="text"
-                    value={sentinelLabelDraft}
-                    onChange={(e) => setSentinelLabelDraft(e.target.value)}
-                    placeholder="Sentinel Name / Label"
-                    className="sm:col-span-4 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                  />
-                  <button
-                    type="submit"
-                    className="sm:col-span-3 min-h-[42px] rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100"
-                  >
-                    Assign Sentinel
-                  </button>
-                </form>
-
-                {staffActionMsg && (
-                  <p
-                    className={`text-xs ${
-                      staffActionMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {staffActionMsg.text}
-                  </p>
-                )}
-
-                {safeAdminRecords.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-slate-400">
-                      Active Sentinel Roster
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {safeAdminRecords.map((rec) => (
-                        <div
-                          key={rec.uid}
-                          className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-200">
-                                Sentinel
-                              </span>
-                              <span className="text-xs font-semibold text-white truncate">
-                                {rec.label || rec.uid}
-                              </span>
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-500 truncate">
-                              {rec.uid}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void revokeStaffRole(rec.uid)}
-                            className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold shrink-0"
-                          >
-                            Revoke
-                          </button>
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
-              </div>
-            )}
 
-            {/* UID Ban Controls (Monarch / Sentinel) */}
-            {isAdmin && (
-              <div className="pt-4 border-t border-white/8 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
-                  <Ban className="w-4 h-4 text-rose-400" />
-                  <span>Account Ban Controls ({safeBannedUids.length} banned)</span>
-                </div>
-                <form
-                  onSubmit={(e) => void handleBanUid(e)}
-                  className="flex flex-col sm:flex-row gap-2"
-                >
-                  <input
-                    type="text"
-                    value={banUidDraft}
-                    onChange={(e) => setBanUidDraft(e.target.value)}
-                    placeholder="Firebase UID to suspend..."
-                    className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
-                  >
-                    Ban UID
-                  </button>
-                </form>
-                {safeBannedUids.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {safeBannedUids.map((uid) => (
-                      <span
-                        key={uid}
-                        className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
-                      >
-                        <span>{uid}</span>
-                        <button
-                          type="button"
-                          onClick={() => void toggleBanUid(uid, false)}
-                          className="text-emerald-300 hover:underline font-sans font-semibold"
-                        >
-                          Unban
-                        </button>
-                      </span>
-                    ))}
+                {/* Direct Streaming / Telegram Links Manager */}
+                <div className="space-y-3.5">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                    <Send className="w-4 h-4 text-sky-400" />
+                    <span>
+                      Direct {linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} / Telegram Links ({filteredDirectLinks.length})
+                    </span>
                   </div>
-                )}
-              </div>
-            )}
 
-            {/* Auto-Search Templates with languageCategory */}
-            <div className="space-y-3 pt-4 border-t border-white/8">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                  <Globe className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <span>Global Auto-Search Website Templates</span>
-                </div>
-                {isAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setTemplatesDraft(DEFAULT_SEARCH_TEMPLATES)}
-                    className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>Reset Defaults</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                {templatesDraft.map((site) => (
-                  <div
-                    key={site.id}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-xl bg-[var(--rx-bg)]/70 p-2.5 border border-white/8"
-                  >
-                    <input
-                      type="text"
-                      disabled={!isAdmin}
-                      value={site.name}
-                      onChange={(e) => handleUpdateTemplateField(site.id, 'name', e.target.value)}
-                      className="sm:col-span-3 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-medium text-white disabled:opacity-65"
-                    />
-                    <input
-                      type="url"
-                      disabled={!isAdmin}
-                      value={site.urlTemplate}
-                      onChange={(e) =>
-                        handleUpdateTemplateField(site.id, 'urlTemplate', e.target.value)
-                      }
-                      className="sm:col-span-5 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-mono text-slate-200 disabled:opacity-65"
-                    />
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={linkFilter}
+                        onChange={(e) => setLinkFilter(e.target.value)}
+                        placeholder={
+                          linkMediaTab === 'CINEMA'
+                            ? 'Filter by movie/series title, ID, or label...'
+                            : 'Filter by anime title, AniList ID, or label...'
+                        }
+                        className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                      />
+                    </div>
                     <select
-                      disabled={!isAdmin}
-                      value={site.languageCategory || 'sub'}
-                      onChange={(e) =>
-                        handleUpdateTemplateField(site.id, 'languageCategory', e.target.value)
-                      }
-                      aria-label={`${site.name} audio category`}
-                      className="sm:col-span-3 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-2.5 text-xs text-white disabled:opacity-65"
+                      value={linkLangFilter}
+                      onChange={(e) => setLinkLangFilter(e.target.value as 'all' | LanguageCategory)}
+                      aria-label="Filter direct links by audio category"
+                      className="min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
                     >
+                      <option value="all">All Audio Categories</option>
                       {LANGUAGE_CATEGORY_ORDER.map((cat) => (
                         <option key={cat} value={cat}>
                           {LANGUAGE_CATEGORY_LABEL[cat]}
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  {filteredDirectLinks.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-5 text-center space-y-2">
+                      <p className="text-xs text-slate-400">
+                        {linkMediaTab === 'CINEMA'
+                          ? 'No direct Cinema or Telegram links saved yet.'
+                          : 'No direct Anime or Telegram links match your filter.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-0.5">
+                      {filteredDirectLinks.map((link) => {
+                        const isTg = link.platformType === 'telegram';
+                        const isCopied = copiedLinkId === link.id;
+                        const confirmingDelete = confirmDeleteId === link.id;
+                        return (
+                          <div
+                            key={link.id}
+                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              {link.coverImage ? (
+                                <img
+                                  src={link.coverImage}
+                                  alt={link.animeTitle}
+                                  referrerPolicy="no-referrer"
+                                  className="w-10 h-14 rounded-lg object-cover border border-white/10 shrink-0"
+                                />
+                              ) : (
+                                <div
+                                  className={`w-10 h-14 rounded-lg flex items-center justify-center shrink-0 ${
+                                    isTg
+                                      ? 'bg-sky-500/15 text-sky-300 border border-sky-400/30'
+                                      : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/30'
+                                  }`}
+                                >
+                                  {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+                                </div>
+                              )}
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[220px]">
+                                    {link.animeTitle}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    #{link.anilistId}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md font-medium ${
+                                      isTg
+                                        ? 'bg-sky-500/20 text-sky-300'
+                                        : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
+                                    }`}
+                                  >
+                                    {isTg ? 'Telegram' : 'Website'}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-md bg-white/8 text-slate-200 font-medium">
+                                    {LANGUAGE_CATEGORY_LABEL[link.languageCategory]}
+                                  </span>
+                                  <span className="text-slate-200 font-medium truncate">
+                                    {link.buttonLabel}
+                                  </span>
+                                  {link.qualityTag && (
+                                    <span className="text-[var(--rx-secondary-text)] font-mono">
+                                      · {link.qualityTag}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-400 truncate max-w-md">
+                                  {link.url}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyDirectLink(link)}
+                                className="min-h-[36px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1"
+                              >
+                                {isCopied ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                              </button>
+                              <a
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open ${link.buttonLabel}`}
+                                className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                              {isAdmin && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingLink(link);
+                                      setLinkModalOpen(true);
+                                    }}
+                                    aria-label={`Edit ${link.buttonLabel}`}
+                                    className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (confirmingDelete) {
+                                        setConfirmDeleteId(null);
+                                        void deleteDirectLink(link.id);
+                                      } else {
+                                        setConfirmDeleteId(link.id);
+                                        setTimeout(
+                                          () =>
+                                            setConfirmDeleteId((curr) =>
+                                              curr === link.id ? null : curr
+                                            ),
+                                          3000
+                                        );
+                                      }
+                                    }}
+                                    aria-label={`Delete ${link.buttonLabel}`}
+                                    className={`min-h-[36px] px-2.5 rounded-lg flex items-center justify-center text-xs font-semibold transition-colors ${
+                                      confirmingDelete
+                                        ? 'bg-[var(--rx-secondary)] text-white'
+                                        : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] border border-white/10'
+                                    }`}
+                                  >
+                                    {confirmingDelete ? 'Confirm' : <Trash2 className="w-3.5 h-3.5" />}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Global Auto-Search Website Templates (Anime OR Cinema) */}
+                <div className="space-y-3 pt-4 border-t border-white/8">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                      <Globe className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                      <span>
+                        Global {linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} Auto-Search Templates
+                      </span>
+                    </div>
                     {isAdmin && (
                       <button
                         type="button"
-                        onClick={() => handleRemoveTemplate(site.id)}
-                        aria-label={`Remove ${site.name}`}
-                        className="sm:col-span-1 min-h-[40px] rounded-lg bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] flex items-center justify-center"
+                        onClick={() =>
+                          linkMediaTab === 'CINEMA'
+                            ? setCinemaTemplatesDraft(CINEMA_SEARCH_TEMPLATES)
+                            : setTemplatesDraft(DEFAULT_SEARCH_TEMPLATES)
+                        }
+                        className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Reset Defaults</span>
                       </button>
                     )}
                   </div>
-                ))}
-              </div>
 
-              {isAdmin && (
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={newSiteName}
-                    onChange={(e) => setNewSiteName(e.target.value)}
-                    placeholder="Site Name"
-                    className="sm:col-span-3 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                  />
-                  <input
-                    type="url"
-                    value={newSiteTemplate}
-                    onChange={(e) => setNewSiteTemplate(e.target.value)}
-                    placeholder="https://site.to/search?q={query}"
-                    className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-slate-200"
-                  />
-                  <select
-                    value={newSiteLang}
-                    onChange={(e) => setNewSiteLang(e.target.value as LanguageCategory)}
-                    aria-label="New site audio category"
-                    className="sm:col-span-2 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white"
-                  >
-                    {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {LANGUAGE_CATEGORY_LABEL[cat]}
-                      </option>
+                  <div className="space-y-2">
+                    {activeTemplateList.map((site) => (
+                      <div
+                        key={site.id}
+                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-xl bg-[var(--rx-bg)]/70 p-2.5 border border-white/8"
+                      >
+                        <input
+                          type="text"
+                          disabled={!isAdmin}
+                          value={site.name}
+                          onChange={(e) => handleUpdateTemplateField(site.id, 'name', e.target.value)}
+                          className="sm:col-span-3 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-medium text-white disabled:opacity-65"
+                        />
+                        <input
+                          type="url"
+                          disabled={!isAdmin}
+                          value={site.urlTemplate}
+                          onChange={(e) =>
+                            handleUpdateTemplateField(site.id, 'urlTemplate', e.target.value)
+                          }
+                          className="sm:col-span-5 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-mono text-slate-200 disabled:opacity-65"
+                        />
+                        <select
+                          disabled={!isAdmin}
+                          value={site.languageCategory || 'sub'}
+                          onChange={(e) =>
+                            handleUpdateTemplateField(site.id, 'languageCategory', e.target.value)
+                          }
+                          aria-label={`${site.name} audio category`}
+                          className="sm:col-span-3 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-2.5 text-xs text-white disabled:opacity-65"
+                        >
+                          {LANGUAGE_CATEGORY_ORDER.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {LANGUAGE_CATEGORY_LABEL[cat]}
+                            </option>
+                          ))}
+                        </select>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTemplate(site.id)}
+                            aria-label={`Remove ${site.name}`}
+                            className="sm:col-span-1 min-h-[40px] rounded-lg bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] flex items-center justify-center"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={handleAddTemplate}
-                    className="sm:col-span-2 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add</span>
-                  </button>
-                </div>
-              )}
+                  </div>
 
-              {isAdmin && (
-                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    {settingsMsg && (
-                      <p className="text-xs text-emerald-400 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>{settingsMsg}</span>
+                  {isAdmin && (
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={newSiteName}
+                        onChange={(e) => setNewSiteName(e.target.value)}
+                        placeholder={linkMediaTab === 'CINEMA' ? 'Cinema Site Name' : 'Site Name'}
+                        className="sm:col-span-3 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
+                      />
+                      <input
+                        type="url"
+                        value={newSiteTemplate}
+                        onChange={(e) => setNewSiteTemplate(e.target.value)}
+                        placeholder="https://site.to/search?q={query}"
+                        className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-slate-200"
+                      />
+                      <select
+                        value={newSiteLang}
+                        onChange={(e) => setNewSiteLang(e.target.value as LanguageCategory)}
+                        aria-label="New site audio category"
+                        className="sm:col-span-2 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white"
+                      >
+                        {LANGUAGE_CATEGORY_ORDER.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {LANGUAGE_CATEGORY_LABEL[cat]}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleAddTemplate}
+                        className="sm:col-span-2 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {isAdmin && (
+                    <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        {settingsMsg && (
+                          <p className="text-xs text-emerald-400 flex items-center gap-1.5">
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>{settingsMsg}</span>
+                          </p>
+                        )}
+                        {settingsErr && <p className="text-xs text-[var(--rx-secondary)]">{settingsErr}</p>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveSettings()}
+                        disabled={savingSettings}
+                        className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold flex items-center gap-2 transition-colors disabled:opacity-60"
+                      >
+                        <Save className="w-4 h-4" />
+                        <span>{savingSettings ? 'Saving...' : 'Save Templates to Cloud'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* SUB-TAB 2: BROADCAST (Global Announcement + Community & Support URLs) */}
+            {staffTab === 'broadcast' && (
+              <div className="space-y-6">
+                {isAdmin ? (
+                  <form
+                    onSubmit={(e) => void handleSaveAnnouncement(e)}
+                    className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                        <Megaphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                        <span>Global Home Announcement Banner</span>
+                      </div>
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={announceActive}
+                          onChange={(e) => setAnnounceActive(e.target.checked)}
+                          className="rounded accent-[var(--rx-accent)]"
+                        />
+                        <span>Banner Active</span>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        value={announceText}
+                        onChange={(e) => setAnnounceText(e.target.value)}
+                        placeholder="e.g., New Solo Leveling Hindi Dub batch added!"
+                        maxLength={200}
+                        className="sm:col-span-7 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                      />
+                      <select
+                        value={announceTone}
+                        onChange={(e) =>
+                          setAnnounceTone(e.target.value as 'crimson' | 'amber' | 'violet')
+                        }
+                        aria-label="Announcement tone"
+                        className="sm:col-span-2 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs text-white"
+                      >
+                        <option value="crimson">Crimson</option>
+                        <option value="amber">Amber</option>
+                        <option value="violet">Violet</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={savingAnnounce}
+                        className="rx-pill-cta sm:col-span-3 min-h-[42px] rounded-xl text-xs font-semibold text-white disabled:opacity-60"
+                      >
+                        {savingAnnounce ? 'Saving...' : 'Broadcast Banner'}
+                      </button>
+                    </div>
+                    {announceMsg && <p className="text-xs text-emerald-400">{announceMsg}</p>}
+                  </form>
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    Only Monarch or Sentinel Admins can publish announcements.
+                  </p>
+                )}
+
+                {/* Community & Support URLs Editor */}
+                <form
+                  onSubmit={(e) => void handleSaveCommunityLinks(e)}
+                  className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 space-y-3.5"
+                >
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                    <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                    <span>Community &amp; Support URLs (Displayed in User Account Screen)</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-300">Instagram URL</label>
+                      <input
+                        type="url"
+                        disabled={!isAdmin}
+                        value={communityLinksDraft.instagram}
+                        onChange={(e) =>
+                          setCommunityLinksDraft((prev) => ({
+                            ...prev,
+                            instagram: e.target.value,
+                          }))
+                        }
+                        placeholder="https://instagram.com/ryuxy.app"
+                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white disabled:opacity-65"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-300">Discord Invite URL</label>
+                      <input
+                        type="url"
+                        disabled={!isAdmin}
+                        value={communityLinksDraft.discord}
+                        onChange={(e) =>
+                          setCommunityLinksDraft((prev) => ({
+                            ...prev,
+                            discord: e.target.value,
+                          }))
+                        }
+                        placeholder="https://discord.gg/..."
+                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white disabled:opacity-65"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-slate-300">Telegram URL</label>
+                      <input
+                        type="url"
+                        disabled={!isAdmin}
+                        value={communityLinksDraft.telegram}
+                        onChange={(e) =>
+                          setCommunityLinksDraft((prev) => ({
+                            ...prev,
+                            telegram: e.target.value,
+                          }))
+                        }
+                        placeholder="https://t.me/..."
+                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white disabled:opacity-65"
+                      />
+                    </div>
+                  </div>
+
+                  {isAdmin && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div>
+                        {communityLinksMsg && (
+                          <p
+                            className={`text-xs flex items-center gap-1.5 ${
+                              communityLinksMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {communityLinksMsg.ok ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <XCircle className="w-3.5 h-3.5" />
+                            )}
+                            <span>{communityLinksMsg.text}</span>
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={savingCommunityLinks}
+                        className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>{savingCommunityLinks ? 'Saving...' : 'Save Community Links'}</span>
+                      </button>
+                    </div>
+                  )}
+                </form>
+              </div>
+            )}
+
+            {/* SUB-TAB 3: MODERATION (Roles, Bans, Broken Link Reports, Audit Log) */}
+            {staffTab === 'moderation' && (
+              <div className="space-y-6">
+                {/* 2-Tier Staff Role Manager (Monarch Only) */}
+                {isOwner && (
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                      <Crown className="w-4 h-4 text-amber-400" />
+                      <span>Monarch Hierarchy Controls (Max 1 Active Sentinel Admin)</span>
+                    </div>
+
+                    <form
+                      onSubmit={(e) => void handleAssignSentinel(e)}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={sentinelUidDraft}
+                        onChange={(e) => setSentinelUidDraft(e.target.value)}
+                        placeholder="Sentinel Firebase UID (replaces previous)"
+                        required
+                        className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
+                      />
+                      <input
+                        type="text"
+                        value={sentinelLabelDraft}
+                        onChange={(e) => setSentinelLabelDraft(e.target.value)}
+                        placeholder="Sentinel Name / Label"
+                        className="sm:col-span-4 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
+                      />
+                      <button
+                        type="submit"
+                        className="sm:col-span-3 min-h-[42px] rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100"
+                      >
+                        Assign Sentinel
+                      </button>
+                    </form>
+
+                    {staffActionMsg && (
+                      <p
+                        className={`text-xs ${
+                          staffActionMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {staffActionMsg.text}
                       </p>
                     )}
-                    {settingsErr && <p className="text-xs text-[var(--rx-secondary)]">{settingsErr}</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveSettings()}
-                    disabled={savingSettings}
-                    className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold flex items-center gap-2 transition-colors disabled:opacity-60"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{savingSettings ? 'Saving...' : 'Save Settings to Cloud'}</span>
-                  </button>
-                </div>
-              )}
-            </div>
 
-            {/* Broken Link Reports Moderation Queue */}
-            <div className="pt-4 border-t border-white/8 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                <Flag className="w-4 h-4 text-amber-400" />
-                <span>Broken Link Reports ({openReportsCount} open)</span>
-              </div>
-
-              {safeBrokenReports.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
-                  No dead or broken link reports have been submitted.
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-64 overflow-y-auto">
-                  {safeBrokenReports.map((report) => {
-                    const isOpen = report.status === 'Open';
-                    return (
-                      <div
-                        key={report.id}
-                        className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-white truncate">
-                              {report.animeTitle}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                                isOpen
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : 'bg-emerald-500/20 text-emerald-300'
-                              }`}
-                            >
-                              {report.status}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-300 truncate">
-                            {report.buttonLabel} · reported by {report.userName}
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-500 truncate">
-                            {report.url}
-                          </div>
+                    {safeAdminRecords.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold text-slate-400">
+                          Active Sentinel Roster
                         </div>
-
-                        {isAdmin && isOpen && (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => void resolveBrokenLinkReport(report.id)}
-                              className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold"
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {safeAdminRecords.map((rec) => (
+                            <div
+                              key={rec.uid}
+                              className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
                             >
-                              Mark Resolved
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void removeBrokenLinkAndResolve(report)}
-                              className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold"
-                            >
-                              Remove Link
-                            </button>
-                          </div>
-                        )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-200">
+                                    Sentinel
+                                  </span>
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {rec.label || rec.uid}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-500 truncate">
+                                  {rec.uid}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void revokeStaffRole(rec.uid)}
+                                className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold shrink-0"
+                              >
+                                Revoke
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                    )}
+                  </div>
+                )}
 
-            {/* Immutable Staff Audit Logs */}
-            <div className="pt-4 border-t border-white/8 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                <History className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <span>Immutable Staff Audit Log ({safeStaffLogs.length})</span>
-              </div>
-              {safeStaffLogs.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
-                  No staff moderation actions logged yet.
-                </div>
-              ) : (
-                <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                  {safeStaffLogs.map((log) => (
-                    <div
-                      key={log.id}
-                      className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-semibold text-white">{log.actorName}</span>{' '}
-                        <span className="text-[10px] font-mono text-slate-400">
-                          ({log.actorRole})
-                        </span>{' '}
-                        <span className="text-[var(--rx-accent-text)]">{log.action}</span>
-                        {log.targetLabel && (
-                          <span className="text-slate-300"> · {log.targetLabel}</span>
-                        )}
-                        {log.details && (
-                          <span className="text-slate-400"> — {log.details}</span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-slate-500 shrink-0">
-                        {formatShortTime(log.createdAt)}
-                      </span>
+                {/* UID Ban Controls (Monarch / Sentinel) */}
+                {isAdmin && (
+                  <div className={`${isOwner ? 'pt-4 border-t border-white/8' : ''} space-y-3`}>
+                    <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                      <Ban className="w-4 h-4 text-rose-400" />
+                      <span>Account Ban Controls ({safeBannedUids.length} banned)</span>
                     </div>
-                  ))}
+                    <form
+                      onSubmit={(e) => void handleBanUid(e)}
+                      className="flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={banUidDraft}
+                        onChange={(e) => setBanUidDraft(e.target.value)}
+                        placeholder="Firebase UID to suspend..."
+                        className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
+                      >
+                        Ban UID
+                      </button>
+                    </form>
+                    {safeBannedUids.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {safeBannedUids.map((uid) => (
+                          <span
+                            key={uid}
+                            className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
+                          >
+                            <span>{uid}</span>
+                            <button
+                              type="button"
+                              onClick={() => void toggleBanUid(uid, false)}
+                              className="text-emerald-300 hover:underline font-sans font-semibold"
+                            >
+                              Unban
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Broken Link Reports Moderation Queue */}
+                <div className="pt-4 border-t border-white/8 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                    <Flag className="w-4 h-4 text-amber-400" />
+                    <span>Broken Link Reports ({openReportsCount} open)</span>
+                  </div>
+
+                  {safeBrokenReports.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                      No dead or broken link reports have been submitted.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {safeBrokenReports.map((report) => {
+                        const isOpen = report.status === 'Open';
+                        return (
+                          <div
+                            key={report.id}
+                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-semibold text-white truncate">
+                                  {report.animeTitle}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                    isOpen
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-emerald-500/20 text-emerald-300'
+                                  }`}
+                                >
+                                  {report.status}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-300 truncate">
+                                {report.buttonLabel} · reported by {report.userName}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-500 truncate">
+                                {report.url}
+                              </div>
+                            </div>
+
+                            {isAdmin && isOpen && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void resolveBrokenLinkReport(report.id)}
+                                  className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold"
+                                >
+                                  Mark Resolved
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void removeBrokenLinkAndResolve(report)}
+                                  className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold"
+                                >
+                                  Remove Link
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {/* Immutable Staff Audit Logs */}
+                <div className="pt-4 border-t border-white/8 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                    <History className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                    <span>Immutable Staff Audit Log ({safeStaffLogs.length})</span>
+                  </div>
+                  {safeStaffLogs.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                      No staff moderation actions logged yet.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                      {safeStaffLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-semibold text-white">{log.actorName}</span>{' '}
+                            <span className="text-[10px] font-mono text-slate-400">
+                              ({log.actorRole})
+                            </span>{' '}
+                            <span className="text-[var(--rx-accent-text)]">{log.action}</span>
+                            {log.targetLabel && (
+                              <span className="text-slate-300"> · {log.targetLabel}</span>
+                            )}
+                            {log.details && (
+                              <span className="text-slate-400"> — {log.details}</span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-slate-500 shrink-0">
+                            {formatShortTime(log.createdAt)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </section>
         </div>
       )}
@@ -2951,6 +3554,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           open={linkModalOpen}
           editingLink={editingLink}
           presetSubmission={approvingSubmission}
+          presetMediaType={linkMediaTab}
           onClose={() => {
             setLinkModalOpen(false);
             setEditingLink(null);

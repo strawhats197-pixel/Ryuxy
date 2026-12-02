@@ -14,8 +14,12 @@ const config: CapacitorConfig = {
   plugins: {
     FirebaseAuthentication: {
       skipNativeAuth: false,
-      providers: ['google.com', 'phone'],
+      providers: ['google.com'],
       useCredentialManager: false,
+      google: {
+        serverClientId:
+          '328453539320-mh717v6o5sj5fcj2n91dd3m755p6nrhn.apps.googleusercontent.com',
+      },
     },
     StatusBar: {
       overlaysWebView: false,

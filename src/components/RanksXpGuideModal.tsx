@@ -1,4 +1,5 @@
 import React from 'react';
+import {createPortal} from 'react-dom';
 import {Award, Flame, Sparkles, Star, Trophy, X, Zap} from 'lucide-react';
 import {
   computeLifetimeLevel,
@@ -23,8 +24,8 @@ const XP_EARN_RULES = [
   {label: 'Series Completion Bonus', value: '+100 XP (once)'},
   {label: 'Movie Completion Bonus', value: '+40 XP (once)'},
   {label: 'Community Link Submission Approved', value: '+150 XP'},
-  {label: 'Daily Squad Trivia Arena', value: '+10 to +50 XP / q'},
-  {label: '5-Day Streak Milestone Bonus', value: '50 × 2^((days/5)-1) XP'},
+  {label: 'Daily Trivia Arena', value: 'Up to 50 XP / day'},
+  {label: '5-Day Streak Milestone Bonus', value: 'min(75 × (days/5), 450) XP'},
 ];
 
 export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
@@ -38,14 +39,14 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   const lifetime = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0);
   const nextStreak = getNextStreakMilestone(xpStats?.dailyStreak ?? 0);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label="Astral Ranks, Streak Milestones and XP Curve"
     >
-      <div className="rx-glass-panel w-full max-w-2xl max-h-[90vh] rounded-3xl overflow-hidden flex flex-col">
+      <div className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[82dvh] rounded-2xl overflow-hidden flex flex-col">
         <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Award className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -200,6 +201,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

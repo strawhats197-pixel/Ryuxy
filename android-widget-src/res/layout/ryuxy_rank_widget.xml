@@ -21,7 +21,7 @@
             android:paddingHorizontal="7dp"
             android:paddingVertical="2dp"
             android:text="SPARK"
-            android:textColor="#FDA4AF"
+            android:textColor="#93C5FD"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -45,7 +45,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="Level 1"
-        android:textColor="#FFFFFF"
+        android:textColor="#F8FAFC"
         android:textSize="15sp"
         android:textStyle="bold" />
 
@@ -69,7 +69,7 @@
         android:max="100"
         android:progress="10"
         android:progressBackgroundTint="#26FFFFFF"
-        android:progressTint="#8B5CF6" />
+        android:progressTint="#3B82F6" />
 
     <TextView
         android:id="@+id/rank_raphael_btn"
@@ -79,7 +79,7 @@
         android:background="@drawable/ryuxy_widget_cta_bg"
         android:gravity="center"
         android:paddingVertical="6dp"
-        android:text="Ask Raphael AI"
+        android:text="✨ Ask Raphael"
         android:textColor="#FFFFFF"
         android:textSize="11sp"
         android:textStyle="bold" />

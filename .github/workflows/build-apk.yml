@@ -161,6 +161,8 @@ jobs:
                           <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                           <action android:name="com.ryuxy.app.ACTION_REFRESH_WIDGET" />
                           <action android:name="com.ryuxy.app.ACTION_INCREMENT_EPISODE" />
+                          <action android:name="com.ryuxy.app.ACTION_PREV_ITEM" />
+                          <action android:name="com.ryuxy.app.ACTION_NEXT_ITEM" />
                       </intent-filter>
                       <meta-data
                           android:name="android.appwidget.provider"

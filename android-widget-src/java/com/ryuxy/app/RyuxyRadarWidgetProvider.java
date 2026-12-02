@@ -47,9 +47,11 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String raw = prefs.getString(RADAR_KEY, null);
 
+        int id1 = 0;
         String title1 = "No upcoming alerts";
         String meta1 = "Track airing anime to see live countdowns";
         String cover1 = "";
+        int id2 = 0;
         String title2 = "";
         String meta2 = "";
         String cover2 = "";
@@ -61,12 +63,14 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
                 JSONArray items = obj.optJSONArray("items");
                 if (items != null && items.length() > 0) {
                     JSONObject first = items.getJSONObject(0);
+                    id1 = first.optInt("anilistId", 0);
                     title1 = first.optString("title", title1);
                     meta1 = first.optString("alert", meta1);
                     cover1 = first.optString("coverImage", "");
                 }
                 if (items != null && items.length() > 1) {
                     JSONObject second = items.getJSONObject(1);
+                    id2 = second.optInt("anilistId", 0);
                     title2 = second.optString("title", "");
                     meta2 = second.optString("alert", "");
                     cover2 = second.optString("coverImage", "");
@@ -76,16 +80,18 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
             }
         }
 
+        final int fId1 = id1;
         final String fTitle1 = title1;
         final String fMeta1 = meta1;
         final String fCover1 = cover1;
+        final int fId2 = id2;
         final String fTitle2 = title2;
         final String fMeta2 = meta2;
         final String fCover2 = cover2;
         final boolean fHasSecond = hasSecond;
 
         for (int widgetId : appWidgetIds) {
-            RemoteViews views = buildViews(context, fTitle1, fMeta1, fTitle2, fMeta2, fHasSecond);
+            RemoteViews views = buildViews(context, fId1, fTitle1, fMeta1, fId2, fTitle2, fMeta2, fHasSecond);
             manager.updateAppWidget(widgetId, views);
         }
 
@@ -94,7 +100,7 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
                 Bitmap b1 = fCover1.startsWith("http") ? downloadPoster(fCover1) : null;
                 Bitmap b2 = fHasSecond && fCover2.startsWith("http") ? downloadPoster(fCover2) : null;
                 for (int widgetId : appWidgetIds) {
-                    RemoteViews views = buildViews(context, fTitle1, fMeta1, fTitle2, fMeta2, fHasSecond);
+                    RemoteViews views = buildViews(context, fId1, fTitle1, fMeta1, fId2, fTitle2, fMeta2, fHasSecond);
                     if (b1 != null) views.setImageViewBitmap(R.id.radar_poster_1, b1);
                     if (b2 != null && fHasSecond) views.setImageViewBitmap(R.id.radar_poster_2, b2);
                     manager.updateAppWidget(widgetId, views);
@@ -105,8 +111,10 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
 
     private static RemoteViews buildViews(
             Context context,
+            int id1,
             String t1,
             String m1,
+            int id2,
             String t2,
             String m2,
             boolean hasSecond
@@ -120,9 +128,19 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
             views.setTextViewText(R.id.radar_meta_2, m2);
         }
 
+        Intent refreshIntent = new Intent(context, RyuxyRadarWidgetProvider.class);
+        refreshIntent.setAction(ACTION_REFRESH);
+        PendingIntent refreshPending = PendingIntent.getBroadcast(
+                context,
+                202,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.radar_refresh_btn, refreshPending);
+
         Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (launchIntent == null) {
-            launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://ryuxy.app"));
+            launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://home"));
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(
@@ -132,6 +150,33 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         views.setOnClickPendingIntent(R.id.radar_root, pi);
+
+        if (id1 > 0) {
+            Intent row1Intent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://media/" + id1));
+            row1Intent.setPackage(context.getPackageName());
+            row1Intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent row1Pi = PendingIntent.getActivity(
+                    context,
+                    203,
+                    row1Intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            views.setOnClickPendingIntent(R.id.radar_row_1, row1Pi);
+        }
+
+        if (hasSecond && id2 > 0) {
+            Intent row2Intent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://media/" + id2));
+            row2Intent.setPackage(context.getPackageName());
+            row2Intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            PendingIntent row2Pi = PendingIntent.getActivity(
+                    context,
+                    204,
+                    row2Intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            views.setOnClickPendingIntent(R.id.radar_row_2, row2Pi);
+        }
+
         return views;
     }
 

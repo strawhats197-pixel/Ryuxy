@@ -1,12 +1,16 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  BarChart3,
   Bell,
   BellRing,
   CalendarDays,
   Captions,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   Flame,
   Image as ImageIcon,
@@ -19,6 +23,7 @@ import {
 } from 'lucide-react';
 import {AnimeCard} from '../components/AnimeCard';
 import {PopularityHeatmap} from '../components/PopularityHeatmap';
+import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
 import {
   fetchAiringToday,
@@ -32,6 +37,7 @@ import {
   isMangaMedia,
   stripHtml,
 } from '../services/anilist';
+import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isCinemaMedia} from '../services/tmdb';
 import {AiringScheduleItem, AnimeMedia} from '../types/anime';
@@ -64,6 +70,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     directLinks,
     preferences,
   } = useVault();
+  const {hasUpdate, release, openModal: openUpdateModal} = useAppUpdater();
 
   const [trending, setTrending] = useState<AnimeMedia[]>([]);
   const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>([]);
@@ -73,6 +80,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const userToggledScheduleRef = useRef(false);
   const [selectedWeekday, setSelectedWeekday] = useState<number>(() => new Date().getDay());
   const [dismissedAnnouncementMsg, setDismissedAnnouncementMsg] = useState('');
+  const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
+  const [serverVersion, setServerVersion] = useState<string | null>(null);
+  const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [upcoming, setUpcoming] = useState<AnimeMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -80,6 +90,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchDeltaX = useRef<number>(0);
+
+  useEffect(() => {
+    fetchServerVersionInfo()
+      .then((info) => {
+        if (info?.version) setServerVersion(info.version);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const continueWatching = useMemo(
     () =>
@@ -236,6 +254,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="space-y-8 pb-8">
+      {/* APK / App Update Banner */}
+      {hasUpdate && !dismissedUpdateBanner && (
+        <div className="rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 border border-emerald-400/40 bg-emerald-500/10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Download className="w-4 h-4 shrink-0 text-emerald-400" />
+            <p className="text-xs sm:text-sm font-medium text-[var(--rx-text)] truncate">
+              Ryuxy {release?.tagName || release?.name || serverVersion || 'update'} available
+              {serverVersion && serverVersion !== APP_VERSION ? ` (Server ${serverVersion})` : ''}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={openUpdateModal}
+              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold whitespace-nowrap"
+            >
+              Update
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedUpdateBanner(true)}
+              aria-label="Dismiss update banner"
+              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-[var(--rx-text-muted)]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Global Staff Announcement Banner */}
       {announcement?.active &&
         announcement.message.trim() &&
@@ -271,7 +319,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               type="button"
               onClick={() => onSelectAnimeId(continueWatching.anilistId)}
-              className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
+              className="w-12 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
             >
               {continueWatching.coverImage ? (
                 <img
@@ -476,29 +524,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {onOpenWallpapers && (
-        <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-              <ImageIcon className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
-                AI Wallpaper &amp; PFP Finder
-              </h2>
-              <p className="text-xs text-[var(--rx-text-muted)]">
-                Get theme-matched anime PFP &amp; wallpaper ideas from your watching list with Pinterest, Wallhaven &amp; download links.
-              </p>
-            </div>
+        <button
+          type="button"
+          onClick={onOpenWallpapers}
+          className="w-full rx-glass-card rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--rx-accent)]/50 transition-colors text-left"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+              <ImageIcon className="w-4 h-4" />
+            </span>
+            <span className="font-display text-xs sm:text-sm font-bold text-[var(--rx-text)] truncate">
+              AI Wallpaper &amp; PFP Finder
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onOpenWallpapers}
-            className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Open Finder</span>
-          </button>
-        </section>
+          <span className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Open</span>
+          </span>
+        </button>
       )}
 
       {/* Airing Today / Next 48h */}
@@ -518,7 +561,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {loading ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
             {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="aspect-[3/4] rounded-2xl bg-white/5 animate-pulse" />
+              <div key={i} className="aspect-[2/3] rounded-2xl bg-white/5 animate-pulse" />
             ))}
           </div>
         ) : (
@@ -535,7 +578,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() => onSelectAnime(m)}
                   className="rx-glass-card w-40 sm:w-44 shrink-0 text-left group rounded-2xl overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:border-[var(--rx-secondary)]/50"
                 >
-                  <div className="relative aspect-[3/4] bg-[var(--rx-bg)]">
+                  <div className="relative aspect-[2/3] bg-[var(--rx-bg)]">
                     {cover ? (
                       <img
                         src={cover}
@@ -706,11 +749,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* Friend Watchlist Popularity Heatmap (D3.js) */}
-      <PopularityHeatmap
-        knownMedia={[...trending, ...upcoming, ...airingToday.map((a) => a.media)]}
-        onSelectAnimeId={onSelectAnimeId}
-      />
+      {/* Friend Watchlist Popularity Heatmap (D3.js, Collapsible by default) */}
+      <section className="space-y-2.5">
+        <button
+          type="button"
+          onClick={() => setHeatmapOpen((v) => !v)}
+          className="w-full rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--rx-accent)]/45 transition-colors text-left"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BarChart3 className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+            <span className="font-display text-sm font-bold text-[var(--rx-text)] truncate">
+              Friend Watchlist Popularity Heatmap
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rx-accent-text)] shrink-0">
+            <span>{heatmapOpen ? 'Hide' : 'Show'}</span>
+            {heatmapOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+        {heatmapOpen && (
+          <PopularityHeatmap
+            knownMedia={[...trending, ...upcoming, ...airingToday.map((a) => a.media)]}
+            onSelectAnimeId={onSelectAnimeId}
+          />
+        )}
+      </section>
 
       {/* Recently Added Telegram Links */}
       <section className="space-y-4">
@@ -803,7 +866,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {loading ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
             {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="aspect-[3/4] rounded-2xl bg-white/5 animate-pulse" />
+              <div key={i} className="aspect-[2/3] rounded-2xl bg-white/5 animate-pulse" />
             ))}
           </div>
         ) : (
@@ -851,7 +914,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 >
                   <button
                     onClick={() => onSelectAnime(anime)}
-                    className="w-16 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
+                    className="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
                   >
                     {anime.coverImage?.large && (
                       <img

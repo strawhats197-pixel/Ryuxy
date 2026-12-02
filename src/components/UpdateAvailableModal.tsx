@@ -1,4 +1,5 @@
 import React from 'react';
+import {createPortal} from 'react-dom';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -45,14 +46,14 @@ export const UpdateAvailableModal: React.FC = () => {
   const downloadedMb = formatBytesMb(bytesDownloaded);
   const totalMb = formatBytesMb(totalBytes || release?.apkAsset?.sizeBytes || 0);
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Ryuxy Update Available"
     >
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden">
+      <div className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl">
         <div className="p-5 border-b border-[var(--rx-border)] flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] flex items-center justify-center shrink-0">
@@ -236,6 +237,7 @@ export const UpdateAvailableModal: React.FC = () => {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

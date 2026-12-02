@@ -1,4 +1,5 @@
 import React, {startTransition, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
 import {doc, getDoc} from 'firebase/firestore';
@@ -22,7 +23,9 @@ import {
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
 import {AstralRankBadge} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
+import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
+import {PublicProfileModal} from './components/PublicProfileModal';
 import {RaphaelAssistantModal} from './components/RaphaelAssistantModal';
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
@@ -158,6 +161,14 @@ const AppShell: React.FC = () => {
 
   const readerCloseRef = useRef<(() => void) | null>(null);
   const lastBackPressRef = useRef<number>(0);
+  const scrollTopByTabRef = useRef<Record<TabKey, number>>({
+    anime: 0,
+    manga: 0,
+    explore: 0,
+    lists: 0,
+    friends: 0,
+    profile: 0,
+  });
 
   const registerReaderClose = useCallback((fn: (() => void) | null) => {
     readerCloseRef.current = fn;
@@ -272,6 +283,14 @@ const AppShell: React.FC = () => {
       if (!rawUrl) return;
       if (rawUrl.includes('ryuxy://raphael')) {
         setRaphaelOpen(true);
+        return;
+      }
+      const mediaMatch = rawUrl.match(/ryuxy:\/\/media\/(\d+)/i);
+      if (mediaMatch) {
+        const mediaId = Number(mediaMatch[1]);
+        if (Number.isFinite(mediaId) && mediaId > 0) {
+          openMediaById(mediaId);
+        }
       }
     };
 
@@ -367,36 +386,91 @@ const AppShell: React.FC = () => {
   };
 
   const openMediaById = (id: number) => {
-    setDetailInitial(null);
+    const saved = watchlist[id];
+    if (saved) {
+      const isCinema = saved.mediaType === 'CINEMA' || saved.anilistId >= 100_000_000;
+      const isManga = !isCinema && (saved.mediaType === 'MANGA' || saved.format === 'MANGA');
+      setDetailInitial({
+        id: saved.anilistId,
+        idMal: saved.malId ?? null,
+        tmdbId: saved.tmdbId ?? null,
+        imdbId: saved.imdbId ?? null,
+        imdbRating: saved.imdbRating ?? null,
+        seasonsCount: saved.seasonsCount ?? null,
+        runtimeMinutes: saved.runtimeMinutes ?? null,
+        type: saved.mediaType || (isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+        countryOfOrigin: saved.countryOfOrigin ?? null,
+        title: {english: saved.title, romaji: saved.title, native: null},
+        coverImage: {
+          large: saved.coverImage ?? null,
+          extraLarge: saved.coverImage ?? null,
+          color: null,
+        },
+        bannerImage: null,
+        description: null,
+        genres: saved.genres ?? [],
+        averageScore: null,
+        popularity: null,
+        format: saved.format,
+        episodes: isManga ? null : saved.totalEpisodes ?? null,
+        chapters: isManga ? saved.totalEpisodes ?? null : null,
+        volumes: null,
+        duration: null,
+        status: null,
+        startDate: null,
+        endDate: null,
+        season: null,
+        seasonYear: null,
+        nextAiringEpisode: null,
+      });
+    } else {
+      setDetailInitial(null);
+    }
     setDetailId(id);
   };
 
+  const switchToTab = useCallback(
+    (tab: TabKey, extra?: () => void) => {
+      if (typeof window !== 'undefined') {
+        scrollTopByTabRef.current[activeTab] = window.scrollY;
+      }
+      setVisualTab(tab);
+      startTransition(() => {
+        extra?.();
+        setActiveTab(tab);
+        if (typeof window !== 'undefined') {
+          requestAnimationFrame(() => {
+            window.scrollTo({
+              top: scrollTopByTabRef.current[tab] ?? 0,
+              behavior: 'auto',
+            });
+          });
+        }
+      });
+    },
+    [activeTab]
+  );
+
   const handleOpenExploreUpcoming = () => {
-    setVisualTab('explore');
-    startTransition(() => {
+    switchToTab('explore', () => {
       setExploreStatusFilter('NOT_YET_RELEASED');
       setExploreAiPanel(null);
-      setActiveTab('explore');
     });
   };
 
   const handleOpenWallpapers = () => {
-    setVisualTab('explore');
-    startTransition(() => {
+    switchToTab('explore', () => {
       setExploreStatusFilter('');
       setExploreAiPanel('wallpapers');
-      setActiveTab('explore');
     });
   };
 
   const handleSelectTab = (tab: TabKey) => {
-    setVisualTab(tab);
-    startTransition(() => {
+    switchToTab(tab, () => {
       if (tab !== 'explore') {
         setExploreStatusFilter('');
         setExploreAiPanel(null);
       }
-      setActiveTab(tab);
     });
   };
 
@@ -456,7 +530,7 @@ const AppShell: React.FC = () => {
 
           {/* Desktop Quick Search + Raphael AI Trigger */}
           <div className="flex items-center gap-2">
-            {activeTab !== 'explore' && (
+            {!['explore', 'manga', 'lists'].includes(activeTab) && (
               <button
                 type="button"
                 onClick={() => handleSelectTab('explore')}
@@ -470,7 +544,7 @@ const AppShell: React.FC = () => {
               type="button"
               onClick={() => setRaphaelOpen(true)}
               className={`rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shrink-0 ${
-                activeTab === 'explore' ? 'flex-1' : ''
+                ['explore', 'manga', 'lists'].includes(activeTab) ? 'flex-1' : ''
               }`}
               title="Open Raphael"
             >
@@ -583,7 +657,7 @@ const AppShell: React.FC = () => {
       </aside>
 
       {/* Mobile Compact App Header with Safe Area Inset + Conditional Search + Raphael Rank Pill */}
-      <header className="lg:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] rx-glass-panel border-b border-[var(--rx-border)]">
+      <header className="lg:hidden sticky top-0 z-30 pt-[max(env(safe-area-inset-top),0.75rem)] rx-glass-panel border-b border-[var(--rx-border)]">
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('anime')}
@@ -600,7 +674,7 @@ const AppShell: React.FC = () => {
           </button>
 
           <div className="flex items-center gap-1.5">
-            {activeTab !== 'explore' && (
+            {!['explore', 'manga', 'lists'].includes(activeTab) && (
               <button
                 onClick={() => handleSelectTab('explore')}
                 aria-label="Search directory"
@@ -702,11 +776,11 @@ const AppShell: React.FC = () => {
       {/* Floating Frosted Pill Dock Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed left-4 right-4 max-w-[440px] mx-auto z-40 pointer-events-none overflow-visible"
+        className="lg:hidden fixed left-5 right-5 max-w-[400px] mx-auto z-40 pointer-events-none overflow-visible"
         style={{bottom: 'calc(12px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className="pointer-events-auto w-full px-3 h-[62px] rounded-full overflow-visible backdrop-blur-md border border-[rgba(0,0,0,0.08)] dark:border-[rgba(255,255,255,0.12)] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.65)]"
+          className="pointer-events-auto w-full px-2.5 h-[58px] rounded-full overflow-visible backdrop-blur-md border border-[rgba(0,0,0,0.08)] dark:border-[rgba(255,255,255,0.12)] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.65)]"
           style={{backgroundColor: 'var(--rx-dock-bg)'}}
         >
           <div className="grid grid-cols-5 items-center h-full overflow-visible">
@@ -721,11 +795,11 @@ const AppShell: React.FC = () => {
                     if (visualTab !== item.key) setVisualTab(item.key);
                   }}
                   onClick={() => handleSelectTab(item.key)}
-                  className="relative h-[62px] w-full flex flex-col items-center justify-end pb-[7px] select-none touch-manipulation focus:outline-none overflow-visible"
+                  className="relative h-[58px] w-full flex flex-col items-center justify-end pb-[6px] select-none touch-manipulation focus:outline-none overflow-visible"
                 >
                   <span
-                    className={`relative w-12 h-12 shrink-0 rounded-full flex items-center justify-center transform-gpu will-change-transform transition-transform duration-200 ease-out ${
-                      isActive ? '-translate-y-5' : 'translate-y-0'
+                    className={`relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center transform-gpu will-change-transform transition-transform duration-200 ease-out ${
+                      isActive ? '-translate-y-4' : 'translate-y-0'
                     }`}
                   >
                     <span
@@ -760,15 +834,21 @@ const AppShell: React.FC = () => {
         </div>
       </nav>
 
-      {/* Shareable List Preview Modal (?share=...) */}
-      {sharedPreview && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Shared Watchlist Preview"
-        >
-          <div className="w-full sm:max-w-xl max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden">
+      {/* Shareable List Preview Modal (?share=...) (Portal z-[100]) */}
+      {sharedPreview &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={closeSharedPreview}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Shared Watchlist Preview"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] flex flex-col rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden"
+            >
             <div className="p-4 sm:p-5 border-b border-[var(--rx-border)] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] flex items-center justify-center text-lg shrink-0">
@@ -805,7 +885,7 @@ const AppShell: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openMediaById(item.id)}
-                      className="w-12 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
+                      className="w-12 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
                     >
                       {item.cover ? (
                         <img
@@ -877,13 +957,14 @@ const AppShell: React.FC = () => {
                 {addingAllShared ? 'Saving...' : 'Add All to Watch Later'}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Exit Confirmation Toast for Android Back Button */}
       {exitToastVisible && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900/95 border border-white/15 text-xs font-medium text-white shadow-xl pointer-events-none whitespace-nowrap">
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-full bg-slate-900/95 border border-white/15 text-xs font-medium text-white shadow-xl pointer-events-none whitespace-nowrap">
           Press back again to exit
         </div>
       )}
@@ -901,6 +982,8 @@ const AppShell: React.FC = () => {
         onClose={() => setRaphaelOpen(false)}
         onSelectAnime={openMedia}
       />
+      <PublicProfileModal onSelectAnimeId={openMediaById} />
+      <OnboardingModal />
       <SignInModal />
       <UpdateAvailableModal />
       <OfflineIndicator />

@@ -3,6 +3,7 @@ import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {GoogleGenAI, Type} from '@google/genai';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {
+  AnimeEpisodeInfo,
   BgMode,
   CatchMeUpResult,
   CustomThemeHex,
@@ -13,6 +14,7 @@ import {
   ImdbRating,
   MediaType,
   SeasonalRankName,
+  StoryArc,
   ThemeId,
   WallpaperArtworkOption,
   WallpaperFormat,
@@ -192,22 +194,68 @@ export const THEME_OPTIONS: ThemeOption[] = [
     textHex: '#F1F5F9',
   },
   {
-    id: 'cursed_sukuna',
-    name: 'Cursed Sukuna',
-    subtitle: 'Malevolent ruby & shrine amber',
-    bgHex: '#11090C',
-    sidebarHex: '#180C11',
-    surfaceHex: '#1E1015',
-    surfaceHoverHex: '#2C161E',
-    accentHex: '#DC2626',
-    accentHoverHex: '#B91C1C',
-    secondaryHex: '#F59E0B',
-    glowHex: '#F87171',
-    textHex: '#F1F5F9',
+    id: 'sun_breathing',
+    name: 'Sun Breathing',
+    subtitle: 'Solar gold & vermilion flame',
+    bgHex: '#140E0A',
+    sidebarHex: '#1B120C',
+    surfaceHex: '#211710',
+    surfaceHoverHex: '#302117',
+    accentHex: '#F97316',
+    accentHoverHex: '#EA580C',
+    secondaryHex: '#FACC15',
+    glowHex: '#FACC15',
+    textHex: '#FEF9EE',
+    swatchHexes: ['#140E0A', '#F97316', '#FACC15'],
+    modePalettes: {
+      slate: {
+        bgHex: '#140E0A',
+        sidebarHex: '#1B120C',
+        surfaceHex: '#211710',
+        surfaceHoverHex: '#302117',
+        borderHex: 'rgba(250, 204, 21, 0.16)',
+        accentHex: '#F97316',
+        accentHoverHex: '#EA580C',
+        secondaryHex: '#FACC15',
+        glowHex: '#FACC15',
+        textHex: '#FEF9EE',
+        mutedTextHex: '#D6B998',
+        dockBg: 'rgba(33, 23, 16, 0.88)',
+      },
+      amoled: {
+        bgHex: '#000000',
+        sidebarHex: '#0A0603',
+        surfaceHex: '#140E0A',
+        surfaceHoverHex: '#241810',
+        borderHex: 'rgba(249, 115, 22, 0.18)',
+        accentHex: '#F97316',
+        accentHoverHex: '#EA580C',
+        secondaryHex: '#FACC15',
+        glowHex: '#FACC15',
+        textHex: '#FEF9EE',
+        mutedTextHex: '#D6B998',
+        dockBg: 'rgba(20, 14, 10, 0.90)',
+      },
+      light: {
+        bgHex: '#FFFBEB',
+        sidebarHex: '#FFFFFF',
+        surfaceHex: '#FFFFFF',
+        surfaceHoverHex: '#FEF3C7',
+        borderHex: '#FDE68A',
+        accentHex: '#EA580C',
+        accentHoverHex: '#C2410C',
+        secondaryHex: '#F59E0B',
+        glowHex: '#F59E0B',
+        textHex: '#271406',
+        mutedTextHex: '#78350F',
+        dockBg: 'rgba(255, 255, 255, 0.92)',
+        softBgHex: '#FEF3C7',
+      },
+    },
   },
   {
-    id: 'jade_pulse',
-    name: 'Jade Pulse',
+    id: 'zoro_enma',
+    name: 'Zoro Enma',
     subtitle: 'Deep emerald obsidian & fresh mint',
     bgHex: '#0B1D17',
     sidebarHex: '#0D261E',
@@ -266,22 +314,68 @@ export const THEME_OPTIONS: ThemeOption[] = [
     },
   },
   {
-    id: 'midnight_fern',
-    name: 'Midnight Fern',
-    subtitle: 'Nocturnal moss & frosted sage glass',
-    bgHex: '#0A1412',
-    sidebarHex: '#10201D',
-    surfaceHex: '#17322E',
-    surfaceHoverHex: '#27524B',
-    accentHex: '#4D7B73',
-    accentHoverHex: '#3D665F',
-    secondaryHex: '#8FB8AE',
-    glowHex: '#8FB8AE',
-    textHex: '#DCEBE6',
+    id: 'gear_5_dawn',
+    name: 'Gear 5 Dawn',
+    subtitle: 'Celestial sky blue & liberation gold',
+    bgHex: '#0A121E',
+    sidebarHex: '#0E192A',
+    surfaceHex: '#121F33',
+    surfaceHoverHex: '#1A2D4A',
+    accentHex: '#38BDF8',
+    accentHoverHex: '#0284C7',
+    secondaryHex: '#FDE047',
+    glowHex: '#FDE047',
+    textHex: '#F0F9FF',
+    swatchHexes: ['#0A121E', '#38BDF8', '#FDE047'],
+    modePalettes: {
+      slate: {
+        bgHex: '#0A121E',
+        sidebarHex: '#0E192A',
+        surfaceHex: '#121F33',
+        surfaceHoverHex: '#1A2D4A',
+        borderHex: 'rgba(56, 189, 248, 0.16)',
+        accentHex: '#38BDF8',
+        accentHoverHex: '#0284C7',
+        secondaryHex: '#FDE047',
+        glowHex: '#FDE047',
+        textHex: '#F0F9FF',
+        mutedTextHex: '#93C5FD',
+        dockBg: 'rgba(18, 31, 51, 0.88)',
+      },
+      amoled: {
+        bgHex: '#000000',
+        sidebarHex: '#050A12',
+        surfaceHex: '#0A121E',
+        surfaceHoverHex: '#122036',
+        borderHex: 'rgba(56, 189, 248, 0.16)',
+        accentHex: '#38BDF8',
+        accentHoverHex: '#0284C7',
+        secondaryHex: '#FDE047',
+        glowHex: '#FDE047',
+        textHex: '#F0F9FF',
+        mutedTextHex: '#93C5FD',
+        dockBg: 'rgba(10, 18, 30, 0.90)',
+      },
+      light: {
+        bgHex: '#F0F9FF',
+        sidebarHex: '#FFFFFF',
+        surfaceHex: '#FFFFFF',
+        surfaceHoverHex: '#E0F2FE',
+        borderHex: '#BAE6FD',
+        accentHex: '#0284C7',
+        accentHoverHex: '#0369A1',
+        secondaryHex: '#EAB308',
+        glowHex: '#38BDF8',
+        textHex: '#082F49',
+        mutedTextHex: '#075985',
+        dockBg: 'rgba(255, 255, 255, 0.92)',
+        softBgHex: '#E0F2FE',
+      },
+    },
   },
   {
-    id: 'astral_lavender',
-    name: 'Astral Lavender',
+    id: 'aizen_eclipse',
+    name: 'Aizen Eclipse',
     subtitle: 'Luminous royal iris & electric orchid',
     bgHex: '#120C24',
     sidebarHex: '#17102E',
@@ -344,11 +438,15 @@ export const THEME_OPTIONS: ThemeOption[] = [
 const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   neon_blue: 'shadow_monarch',
   violet: 'hollow_purple',
-  emerald: 'jade_pulse',
-  arctic_harbor: 'jade_pulse',
-  lavender_fog: 'astral_lavender',
-  gear_5: 'crimson',
-  gold: 'crimson',
+  cursed_sukuna: 'sun_breathing',
+  midnight_fern: 'gear_5_dawn',
+  emerald: 'zoro_enma',
+  jade_pulse: 'zoro_enma',
+  arctic_harbor: 'zoro_enma',
+  astral_lavender: 'aizen_eclipse',
+  lavender_fog: 'aizen_eclipse',
+  gear_5: 'gear_5_dawn',
+  gold: 'sun_breathing',
 };
 
 export function normalizeThemeId(id: string | undefined): ThemeId {
@@ -550,12 +648,12 @@ export function extractDominantHexFromImage(imageUrl: string): Promise<CustomThe
 // Astral Rank & Lifetime Level Engine
 export const SEASONAL_RANK_TIERS: {name: SeasonalRankName; minXp: number; color: string}[] = [
   {name: 'Spark', minXp: 0, color: '#94A3B8'},
-  {name: 'Ember', minXp: 500, color: '#FB923C'},
-  {name: 'Flame', minXp: 1300, color: '#F97316'},
-  {name: 'Nova', minXp: 2500, color: '#E11D48'},
-  {name: 'Eclipse', minXp: 4200, color: '#8B5CF6'},
-  {name: 'Celestial', minXp: 6500, color: '#38BDF8'},
-  {name: 'Transcendent', minXp: 9500, color: '#FACC15'},
+  {name: 'Ember', minXp: 1000, color: '#FB923C'},
+  {name: 'Flame', minXp: 2500, color: '#F97316'},
+  {name: 'Nova', minXp: 4800, color: '#E11D48'},
+  {name: 'Eclipse', minXp: 7800, color: '#8B5CF6'},
+  {name: 'Celestial', minXp: 11200, color: '#38BDF8'},
+  {name: 'Transcendent', minXp: 15000, color: '#FACC15'},
 ];
 
 export const LIFETIME_LEVEL_STEPS_1_TO_15 = [
@@ -626,7 +724,7 @@ export function computeLifetimeLevel(lifetimeXP: number): {
 export function computeStreakMilestoneXp(dailyStreak: number): number {
   const safe = Math.max(0, Math.floor(dailyStreak));
   if (safe >= 5 && safe % 5 === 0) {
-    return 50 * Math.pow(2, safe / 5 - 1);
+    return Math.min(75 * (safe / 5), 450);
   }
   return 0;
 }
@@ -1465,6 +1563,68 @@ export async function fetchWrappedPersona(params: {
   }
 }
 
+const CINEMA_KEYS_STORAGE = 'ryuxy_cinema_keys_v1';
+
+export interface OptionalCinemaKeys {
+  tmdbKey: string;
+  omdbKey: string;
+}
+
+export function getStoredCinemaKeys(): OptionalCinemaKeys {
+  try {
+    const raw = localStorage.getItem(CINEMA_KEYS_STORAGE);
+    if (!raw) return {tmdbKey: '', omdbKey: ''};
+    const parsed = JSON.parse(raw) as Partial<OptionalCinemaKeys>;
+    return {
+      tmdbKey: String(parsed.tmdbKey || '').trim(),
+      omdbKey: String(parsed.omdbKey || '').trim(),
+    };
+  } catch {
+    return {tmdbKey: '', omdbKey: ''};
+  }
+}
+
+export function saveStoredCinemaKeys(keys: Partial<OptionalCinemaKeys>): OptionalCinemaKeys {
+  const current = getStoredCinemaKeys();
+  const next: OptionalCinemaKeys = {
+    tmdbKey: keys.tmdbKey !== undefined ? keys.tmdbKey.trim() : current.tmdbKey,
+    omdbKey: keys.omdbKey !== undefined ? keys.omdbKey.trim() : current.omdbKey,
+  };
+  try {
+    localStorage.setItem(CINEMA_KEYS_STORAGE, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+export async function testCinemaApiKeys(keys: Partial<OptionalCinemaKeys>): Promise<{
+  ok: boolean;
+  tmdbValid?: boolean | null;
+  omdbValid?: boolean | null;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(apiUrl('/api/cinema/test-keys'), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        tmdbKey: (keys.tmdbKey || '').trim(),
+        omdbKey: (keys.omdbKey || '').trim(),
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    return (await res.json()) as {
+      ok: boolean;
+      tmdbValid?: boolean | null;
+      omdbValid?: boolean | null;
+      error?: string;
+    };
+  } catch (err) {
+    return {ok: false, error: err instanceof Error ? err.message : 'Unable to test Cinema keys.'};
+  }
+}
+
 export async function fetchImdbRating(
   title: string,
   year?: number | null,
@@ -1475,12 +1635,101 @@ export async function fetchImdbRating(
     if (title.trim()) qs.set('title', title.trim());
     if (year) qs.set('year', String(year));
     if (imdbId?.trim()) qs.set('imdbId', imdbId.trim());
+    const keys = getStoredCinemaKeys();
     const res = await fetch(apiUrl(`/api/media/imdb?${qs.toString()}`), {
+      headers: keys.omdbKey ? {'x-omdb-api-key': keys.omdbKey} : undefined,
       signal: AbortSignal.timeout(6500),
     });
     if (!res.ok) return null;
     const json = (await res.json()) as {ok?: boolean; imdb?: ImdbRating | null};
     return json.imdb ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAnimeEpisodesAndArcs(params: {
+  anilistId: number;
+  malId?: number | null;
+  title: string;
+  totalEpisodes?: number | null;
+}): Promise<{episodes: AnimeEpisodeInfo[]; arcs: StoryArc[]}> {
+  const cacheKey = `ryuxy_anime_episodes_v1_${params.anilistId}`;
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        ts: number;
+        episodes: AnimeEpisodeInfo[];
+        arcs: StoryArc[];
+      };
+      if (parsed && Date.now() - parsed.ts < 7 * 24 * 60 * 60 * 1000) {
+        return {episodes: parsed.episodes ?? [], arcs: parsed.arcs ?? []};
+      }
+    }
+  } catch {
+    // ignore cache miss
+  }
+
+  if (!params.malId) {
+    return {episodes: [], arcs: []};
+  }
+
+  try {
+    const qs = new URLSearchParams();
+    if (params.totalEpisodes) qs.set('total', String(params.totalEpisodes));
+    if (params.title) qs.set('title', params.title);
+    const res = await fetch(
+      apiUrl(`/api/anime/${params.malId}/episodes?${qs.toString()}`),
+      {signal: AbortSignal.timeout(12000)}
+    );
+    if (!res.ok) return {episodes: [], arcs: []};
+    const json = (await res.json()) as {
+      ok?: boolean;
+      episodes?: AnimeEpisodeInfo[];
+      arcs?: StoryArc[];
+    };
+    const episodes = json.episodes ?? [];
+    const arcs = json.arcs ?? [];
+    try {
+      localStorage.setItem(cacheKey, JSON.stringify({ts: Date.now(), episodes, arcs}));
+    } catch {
+      // ignore storage quota
+    }
+    return {episodes, arcs};
+  } catch {
+    return {episodes: [], arcs: []};
+  }
+}
+
+export async function checkStreamLinksAvailability(
+  links: {id: string; url: string}[]
+): Promise<Record<string, {available: boolean; status?: number}>> {
+  if (links.length === 0) return {};
+  try {
+    const res = await fetch(apiUrl('/api/stream/check-availability'), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({links: links.slice(0, 15)}),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return {};
+    const json = (await res.json()) as {
+      ok?: boolean;
+      results?: Record<string, {available: boolean; status?: number}>;
+    };
+    return json.results ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchServerVersionInfo(): Promise<{version: string} | null> {
+  try {
+    const res = await fetch(apiUrl('/api/version'), {signal: AbortSignal.timeout(5000)});
+    if (!res.ok) return null;
+    const json = (await res.json()) as {ok?: boolean; version?: string};
+    return json.version ? {version: normalizeVersionLabel(json.version)} : null;
   } catch {
     return null;
   }

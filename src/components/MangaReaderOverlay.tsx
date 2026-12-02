@@ -1,7 +1,10 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   List,
   Loader2,
@@ -20,6 +23,7 @@ import {
   openExternalReaderUrl,
   saveReaderSettings,
 } from '../services/mangaReader';
+import {getOfflineChapter, saveOfflineChapter} from '../services/offlineManga';
 import {
   CountryCode,
   MangaChapter,
@@ -32,7 +36,9 @@ import {
 } from '../types/anime';
 
 interface MangaReaderOverlayProps {
+  anilistId?: number;
   mangaTitle: string;
+  mangaCover?: string;
   chapters: MangaChapter[];
   initialChapterIndex: number;
   dataSaver: boolean;
@@ -66,7 +72,9 @@ const BG_OPTIONS: {value: MangaReaderBg; label: string; textDark?: boolean}[] = 
 ];
 
 export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
+  anilistId,
   mangaTitle,
+  mangaCover,
   chapters,
   initialChapterIndex,
   dataSaver,
@@ -90,6 +98,9 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [chapterPage, setChapterPage] = useState(() => Math.floor(initialChapterIndex / 50));
   const [zoomScale, setZoomScale] = useState(1);
   const [proxiedPages, setProxiedPages] = useState<Record<number, string>>({});
+  const [isOfflineCached, setIsOfflineCached] = useState(false);
+  const [downloadingChapter, setDownloadingChapter] = useState(false);
+  const [downloadMsg, setDownloadMsg] = useState('');
   const [settings, setSettings] = useState<MangaReaderSettings>(() => {
     const saved = loadReaderSettings();
     const isWebtoonOrigin = origin === 'KR' || origin === 'CN' || origin === 'TW';
@@ -143,20 +154,35 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   useEffect(() => {
     if (!currentChapter) return;
     let active = true;
+    let cleanupFn: (() => void) | undefined;
     setLoading(true);
     setPages([]);
     setProxiedPages({});
     setCurrentPageIdx(0);
     setZoomScale(1);
+    setIsOfflineCached(false);
+    setDownloadMsg('');
     setFallbackUrl(currentChapter.url);
 
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
 
-    fetchMangaPages(currentChapter, dataSaver)
+    if (anilistId) {
+      void getOfflineChapter(anilistId, currentChapter.id)
+        .then((rec) => {
+          if (active) setIsOfflineCached(Boolean(rec && rec.pages.length > 0));
+        })
+        .catch(() => undefined);
+    }
+
+    fetchMangaPages(currentChapter, dataSaver, anilistId)
       .then((res) => {
-        if (!active) return;
+        if (!active) {
+          res.cleanup?.();
+          return;
+        }
+        cleanupFn = res.cleanup;
         setPages(res.pages);
         setFallbackUrl(res.fallbackExternalUrl);
       })
@@ -166,8 +192,35 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
 
     return () => {
       active = false;
+      cleanupFn?.();
     };
-  }, [currentChapter, dataSaver]);
+  }, [currentChapter, dataSaver, anilistId]);
+
+  const handleDownloadCurrentChapter = useCallback(async () => {
+    if (!anilistId || !currentChapter || pages.length === 0 || downloadingChapter) return;
+    setDownloadingChapter(true);
+    setDownloadMsg('');
+    try {
+      const resolvedPages = pages.map((p) => ({
+        ...p,
+        imageUrl: proxiedPages[p.index] || p.imageUrl,
+      }));
+      await saveOfflineChapter({
+        anilistId,
+        mangaTitle,
+        coverImage: mangaCover,
+        chapter: currentChapter,
+        pages: resolvedPages,
+        onProgress: (done, total) => setDownloadMsg(`${done}/${total}`),
+      });
+      setIsOfflineCached(true);
+      setDownloadMsg('Saved');
+    } catch {
+      setDownloadMsg('Failed');
+    } finally {
+      setDownloadingChapter(false);
+    }
+  }, [anilistId, currentChapter, pages, proxiedPages, mangaTitle, mangaCover, downloadingChapter]);
 
   const markChapterCompleted = useCallback(() => {
     if (!settings.autoTrackProgress || !currentChapter) return;
@@ -302,9 +355,9 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const hasPrevChapter = chapterIndex > 0;
   const hasNextChapter = chapterIndex < chapters.length - 1;
 
-  return (
+  const overlayContent = (
     <div
-      className="fixed inset-0 z-[70] flex flex-col select-none"
+      className="fixed inset-0 z-[100] flex flex-col select-none"
       style={{backgroundColor: settings.backgroundColor}}
       role="dialog"
       aria-modal="true"
@@ -381,6 +434,32 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
             >
               <ZoomIn className="w-4 h-4" />
             </button>
+            {anilistId && pages.length > 0 && (
+              <button
+                type="button"
+                disabled={downloadingChapter || isOfflineCached}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleDownloadCurrentChapter();
+                }}
+                aria-label="Download chapter offline"
+                title={isOfflineCached ? 'Saved offline' : 'Download chapter for offline reading'}
+                className={`min-h-[38px] px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
+                  isOfflineCached
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                    : 'bg-white/10 hover:bg-white/20'
+                }`}
+              >
+                {downloadingChapter ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : isOfflineCached ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                {downloadMsg && <span className="text-[10px] font-mono">{downloadMsg}</span>}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -860,4 +939,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       )}
     </div>
   );
+
+  if (typeof document === 'undefined') return overlayContent;
+  return createPortal(overlayContent, document.body);
 };

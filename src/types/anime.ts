@@ -32,10 +32,10 @@ export type ThemeId =
   | 'crimson'
   | 'shadow_monarch'
   | 'hollow_purple'
-  | 'cursed_sukuna'
-  | 'jade_pulse'
-  | 'midnight_fern'
-  | 'astral_lavender'
+  | 'sun_breathing'
+  | 'gear_5_dawn'
+  | 'zoro_enma'
+  | 'aizen_eclipse'
   | 'custom';
 
 export interface CustomThemeHex {
@@ -59,6 +59,17 @@ export interface SeasonTrophy {
   xp: number;
 }
 
+export interface XpLedgerEntry {
+  key: string; // e.g. `media_${anilistId}_s${seasonNumber}` or `media_${anilistId}`
+  anilistId: number;
+  mediaType: MediaType;
+  seasonNumber?: number;
+  progressXp: number;
+  completionXp: number;
+  removedAt?: number;
+  updatedAt: number;
+}
+
 export interface XpStats {
   lifetimeXP: number;
   seasonalXP: number;
@@ -66,6 +77,29 @@ export interface XpStats {
   dailyStreak: number;
   lastActiveDate: string;
   pastSeasonTrophies: SeasonTrophy[];
+}
+
+export interface ContentMix {
+  animePct: number;
+  mangaPct: number;
+  moviePct: number;
+  seriesPct: number;
+  kdramaPct: number;
+  totalTracked: number;
+}
+
+export interface CurrentlyWatchingSummary {
+  anilistId: number;
+  title: string;
+  coverImage?: string;
+  mediaType?: MediaType;
+  progressText?: string;
+}
+
+export interface TriviaDailyState {
+  dateKey: string;
+  completedRuns: number;
+  xpEarnedToday: number;
 }
 
 export interface FuzzyDate {
@@ -310,8 +344,33 @@ export interface FriendProfile {
   activeSeasonKey?: string;
   dailyStreak?: number;
   lastActiveDate?: string;
+  friendCode?: string;
+  contentMix?: ContentMix;
+  currentlyWatching?: CurrentlyWatchingSummary[];
   pastSeasonTrophies?: SeasonTrophy[];
   visibility: 'friends';
+  updatedAt?: unknown;
+}
+
+export interface FriendRequestRecord {
+  id: string;
+  fromUid: string;
+  fromName: string;
+  fromUsername?: string;
+  fromPhoto?: string;
+  toUid: string;
+  toName: string;
+  toUsername?: string;
+  toPhoto?: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface FriendshipRecord {
+  id: string;
+  uids: string[];
+  createdAt?: unknown;
   updatedAt?: unknown;
 }
 
@@ -423,11 +482,19 @@ export interface GlobalAnnouncement {
   updatedAt?: unknown;
 }
 
+export interface CommunityLinks {
+  instagram: string;
+  discord: string;
+  telegram: string;
+}
+
 export interface PublicAppSettings {
   sheetCsvUrl?: string;
   searchTemplates: SearchSiteTemplate[];
+  cinemaSearchTemplates?: SearchSiteTemplate[];
   mangaExtensions?: MangaExtension[];
   announcement?: GlobalAnnouncement;
+  communityLinks?: CommunityLinks;
   updatedBy: string;
   updatedAt?: unknown;
 }
@@ -519,6 +586,7 @@ export interface DirectLink {
   coverImage?: string;
   buttonLabel: string;
   platformType: 'telegram' | 'website';
+  mediaType?: MediaType;
   languageCategory: LanguageCategory;
   url: string;
   qualityTag: string;
@@ -537,6 +605,7 @@ export interface DirectLinkInput {
   coverImage?: string;
   buttonLabel: string;
   platformType: 'telegram' | 'website';
+  mediaType?: MediaType;
   languageCategory: LanguageCategory;
   url: string;
   qualityTag?: string;
@@ -549,6 +618,7 @@ export interface LinkSubmission {
   uid: string;
   userName: string;
   anilistId?: number;
+  mediaType?: MediaType;
   animeTitle: string;
   coverImage?: string;
   url: string;
@@ -642,16 +712,70 @@ export interface MangaChapter {
   numericChapter: number | null;
   label: string;
   url: string;
+  volume?: string | null;
   pagesCount?: number;
   scanlationGroup?: string;
   publishedAt?: string;
-  source: 'mangadex' | 'comick' | 'weebcentral' | 'mangapill' | 'extension';
+  source: 'mangadex' | 'comick' | 'weebcentral' | 'mangapill' | 'suwayomi' | 'extension' | 'offline';
+  suwayomiMangaId?: number;
+  suwayomiChapterId?: number;
 }
 
 export interface MangaPage {
   index: number;
   imageUrl: string;
   rawUrl?: string;
+}
+
+export interface SuwayomiExtensionRepo {
+  id: string;
+  name: string;
+  url: string;
+  isDefault?: boolean;
+}
+
+export interface SuwayomiExtension {
+  pkgName: string;
+  name: string;
+  lang: string;
+  versionName?: string;
+  iconUrl?: string;
+  apkName?: string;
+  repoUrl?: string;
+  isInstalled?: boolean;
+  hasUpdate?: boolean;
+  isObsolete?: boolean;
+  isNsfw?: boolean;
+  sourceIds?: string[];
+}
+
+export interface OfflineChapterRecord {
+  key: string; // `${anilistId}__${chapterId}`
+  anilistId: number;
+  mangaTitle: string;
+  coverImage?: string;
+  chapterId: string;
+  chapterNumber: string;
+  label: string;
+  source: string;
+  pages: {index: number; blob: Blob}[];
+  sizeBytes: number;
+  downloadedAt: number;
+}
+
+export interface AnimeEpisodeInfo {
+  number: number;
+  title: string;
+  filler: boolean;
+  recap: boolean;
+  aired?: string | null;
+}
+
+export interface StoryArc {
+  name: string;
+  start: number;
+  end: number;
+  type: 'canon' | 'filler' | 'mixed';
 }
 
 export type MangaReadingMode = 'longstrip' | 'vertical_paged' | 'rtl' | 'ltr';
@@ -677,6 +801,9 @@ export interface WidgetAnimeData {
   progressLabel: string;
   nextEpisodeAlert: string;
   seasonStatus: string;
+  mediaType?: MediaType;
+  activeIndex?: number;
+  items?: Omit<WidgetAnimeData, 'items' | 'activeIndex'>[];
   updatedAt: number;
 }
 

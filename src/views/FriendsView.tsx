@@ -1,11 +1,14 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Award,
   BarChart3,
   BookmarkCheck,
+  Check,
   CheckCircle2,
   ChevronUp,
   Clock,
+  Copy,
   Crown,
   Eye,
   Film,
@@ -19,12 +22,16 @@ import {
   Reply,
   Search,
   Send,
+  Share2,
   Shield,
   Sparkles,
   Star,
   Swords,
   Trash2,
   Trophy,
+  UserCheck,
+  UserMinus,
+  UserPlus,
   Users,
   Vote,
   X,
@@ -50,7 +57,15 @@ interface FriendsViewProps {
   onSelectAnimeId: (id: number) => void;
 }
 
-type FriendsSection = 'chat' | 'arena' | 'leaderboard' | 'shared' | 'polls' | 'requests' | 'feed';
+type FriendsSection =
+  | 'friends'
+  | 'chat'
+  | 'arena'
+  | 'leaderboard'
+  | 'shared'
+  | 'polls'
+  | 'requests'
+  | 'feed';
 
 const REACTION_EMOJIS: ActivityReactionEmoji[] = ['🔥', '❤️', '😱'];
 
@@ -216,12 +231,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     sendCommunityMessage,
     deleteCommunityMessage,
     loadOlderChatMessages,
+    friendCode,
+    myFriendUids,
+    incomingFriendRequests,
+    outgoingFriendRequests,
+    sendFriendRequest,
+    acceptFriendRequest,
+    declineFriendRequest,
+    removeFriend,
+    openPublicProfile,
   } = useVault();
 
-  const [section, setSection] = useState<FriendsSection>('chat');
+  const [section, setSection] = useState<FriendsSection>('friends');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [addingActivityId, setAddingActivityId] = useState<number | null>(null);
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
+
+  // My Friends tab state
+  const [friendSearch, setFriendSearch] = useState('');
+  const [copiedFriendCode, setCopiedFriendCode] = useState(false);
+  const [friendBusyUid, setFriendBusyUid] = useState<string | null>(null);
+  const [friendMsg, setFriendMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Requests & Community Link Submission state
   const [reqSearch, setReqSearch] = useState('');
@@ -544,10 +574,86 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     }
   };
 
+  const myFriendsList = useMemo(() => {
+    const profileMap = new Map(friendProfiles.map((fp) => [fp.uid, fp]));
+    return myFriendUids
+      .map((uid) => profileMap.get(uid))
+      .filter((fp): fp is FriendProfile => Boolean(fp));
+  }, [friendProfiles, myFriendUids]);
+
+  const friendSearchMatches = useMemo(() => {
+    const q = friendSearch.trim().toLowerCase().replace(/^@+/, '');
+    if (!q) return [];
+    return friendProfiles
+      .filter((fp) => {
+        if (user && fp.uid === user.uid) return false;
+        const code = (fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`).toLowerCase();
+        const uname = (fp.username || '').toLowerCase();
+        const dname = (fp.displayName || '').toLowerCase();
+        return code.includes(q) || uname.includes(q) || dname.includes(q);
+      })
+      .slice(0, 12);
+  }, [friendSearch, friendProfiles, user]);
+
+  const handleCopyFriendCode = async () => {
+    const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedFriendCode(true);
+      setTimeout(() => setCopiedFriendCode(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleShareFriendCode = async () => {
+    const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
+    if (!code) return;
+    const text = `Add me on Ryuxy! Friend ID: ${code}`;
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({title: 'Add me on Ryuxy', text, url: window.location.origin});
+      } else {
+        await navigator.clipboard.writeText(text);
+        setCopiedFriendCode(true);
+        setTimeout(() => setCopiedFriendCode(false), 1800);
+      }
+    } catch {
+      // ignore cancelled share
+    }
+  };
+
+  const handleRecommendFriend = (fp: FriendProfile) => {
+    const handle = fp.username ? `@${fp.username}` : fp.displayName;
+    setChatText(`Hey ${handle}, check out this pick: `);
+    setChatShowMediaPicker(true);
+    setSection('chat');
+  };
+
+  const myFriendCode = friendCode || `RYX-${user.uid.slice(0, 4).toUpperCase()}`;
+
   return (
     <div className={section === 'chat' ? 'space-y-4 pb-1' : 'space-y-6 pb-8'}>
       {/* Sub-navigation tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button
+          type="button"
+          onClick={() => setSection('friends')}
+          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            section === 'friends'
+              ? 'rx-pill-cta text-white'
+              : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
+          }`}
+        >
+          <Users className="w-4 h-4 shrink-0" />
+          <span>My Friends</span>
+          {incomingFriendRequests.length > 0 && (
+            <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-secondary)] text-white text-[10px] font-bold tabular-nums">
+              {incomingFriendRequests.length}
+            </span>
+          )}
+        </button>
         <button
           type="button"
           onClick={() => setSection('chat')}
@@ -634,7 +740,454 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         </button>
       </div>
 
-      {/* Daily Squad Trivia Arena */}
+      {/* My Friends Tab: Friend ID, Search, Requests & Friends List */}
+      {section === 'friends' && (
+        <div className="space-y-5">
+          {/* My Friend ID & Search */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-5 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Your Friend ID
+                  </div>
+                  <div className="font-mono text-xl font-bold text-white tracking-wider mt-0.5">
+                    {myFriendCode}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyFriendCode()}
+                    className="min-h-[38px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    {copiedFriendCode ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedFriendCode ? 'Copied' : 'Copy'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareFriendCode()}
+                    aria-label="Share Friend ID"
+                    className="rx-pill-cta min-h-[38px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Share</span>
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Share your <span className="font-mono text-slate-200">{myFriendCode}</span> ID with friends so they can add you, compare Taste Match %, and browse your lists.
+              </p>
+            </div>
+
+            <div className="lg:col-span-7 rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                  Find Friends
+                </h2>
+                <span className="text-[11px] text-slate-400">
+                  Search by RYX-XXXX, @username, or name
+                </span>
+              </div>
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={friendSearch}
+                  onChange={(e) => setFriendSearch(e.target.value)}
+                  placeholder="Enter RYX-XXXX, @handle, or display name..."
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+              </div>
+
+              {friendMsg && (
+                <p
+                  className={`text-xs flex items-center gap-1.5 ${
+                    friendMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{friendMsg.text}</span>
+                </p>
+              )}
+
+              {friendSearch.trim().length > 0 && (
+                <div className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 divide-y divide-white/8 max-h-60 overflow-y-auto">
+                  {friendSearchMatches.length === 0 ? (
+                    <div className="p-3.5 text-xs text-slate-400 text-center">
+                      No matching Ryuxy members found for &ldquo;{friendSearch.trim()}&rdquo;.
+                    </div>
+                  ) : (
+                    friendSearchMatches.map((fp) => {
+                      const isFriend = myFriendUids.includes(fp.uid);
+                      const incoming = incomingFriendRequests.find((r) => r.fromUid === fp.uid);
+                      const outgoing = outgoingFriendRequests.find((r) => r.toUid === fp.uid);
+                      const matchPct = friendMatchScores.get(fp.uid) ?? null;
+                      const busy = friendBusyUid === fp.uid;
+                      return (
+                        <div
+                          key={fp.uid}
+                          className="p-3 flex items-center justify-between gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => openPublicProfile(fp.uid)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                          >
+                            {fp.photoURL ? (
+                              <img
+                                src={fp.photoURL}
+                                alt={fp.displayName}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-9 rounded-full object-cover shrink-0 border border-white/10"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                                {fp.displayName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
+                                  {fp.displayName}
+                                </span>
+                                {fp.username && (
+                                  <span className="text-[11px] font-mono text-slate-400">
+                                    @{fp.username}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                                <span className="font-mono">
+                                  {fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`}
+                                </span>
+                                {matchPct !== null && (
+                                  <span className="text-[var(--rx-accent-text)] font-semibold">
+                                    · {matchPct}% Match
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+
+                          {isFriend ? (
+                            <span className="min-h-[34px] px-3 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1 shrink-0">
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>Friends</span>
+                            </span>
+                          ) : incoming ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setFriendBusyUid(fp.uid);
+                                try {
+                                  await acceptFriendRequest(incoming);
+                                  setFriendMsg({ok: true, text: `Accepted ${fp.displayName}!`});
+                                } catch (err) {
+                                  setFriendMsg({
+                                    ok: false,
+                                    text: err instanceof Error ? err.message : 'Unable to accept request.',
+                                  });
+                                } finally {
+                                  setFriendBusyUid(null);
+                                }
+                              }}
+                              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Accept</span>
+                            </button>
+                          ) : outgoing ? (
+                            <span className="min-h-[34px] px-3 rounded-xl bg-white/8 border border-white/10 text-xs font-semibold text-slate-300 inline-flex items-center gap-1 shrink-0">
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Requested</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setFriendBusyUid(fp.uid);
+                                try {
+                                  await sendFriendRequest(fp);
+                                  setFriendMsg({
+                                    ok: true,
+                                    text: `Friend request sent to ${fp.displayName}.`,
+                                  });
+                                } catch (err) {
+                                  setFriendMsg({
+                                    ok: false,
+                                    text: err instanceof Error ? err.message : 'Unable to send request.',
+                                  });
+                                } finally {
+                                  setFriendBusyUid(null);
+                                }
+                              }}
+                              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>Add Friend</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Incoming & Outgoing Friend Requests */}
+          {(incomingFriendRequests.length > 0 || outgoingFriendRequests.length > 0) && (
+            <div className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                Friend Requests ({incomingFriendRequests.length} incoming
+                {outgoingFriendRequests.length > 0
+                  ? ` · ${outgoingFriendRequests.length} sent`
+                  : ''}
+                )
+              </h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {incomingFriendRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-xl bg-[var(--rx-bg)]/80 border border-[var(--rx-accent)]/35 p-3 flex items-center justify-between gap-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openPublicProfile(req.fromUid)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                    >
+                      {req.fromPhoto ? (
+                        <img
+                          src={req.fromPhoto}
+                          alt={req.fromName}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                          {req.fromName.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
+                          {req.fromName}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {req.fromUsername ? `@${req.fromUsername} · ` : ''}Wants to connect
+                        </div>
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={friendBusyUid === req.id}
+                        onClick={async () => {
+                          setFriendBusyUid(req.id);
+                          try {
+                            await acceptFriendRequest(req);
+                          } finally {
+                            setFriendBusyUid(null);
+                          }
+                        }}
+                        className="rx-pill-cta min-h-[34px] px-3 rounded-lg text-xs font-semibold text-white"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={friendBusyUid === req.id}
+                        onClick={async () => {
+                          setFriendBusyUid(req.id);
+                          try {
+                            await declineFriendRequest(req.id);
+                          } finally {
+                            setFriendBusyUid(null);
+                          }
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-rose-500/20 text-xs font-semibold text-slate-300 hover:text-rose-200"
+                      >
+                        Decline
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {outgoingFriendRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/10 p-3 flex items-center justify-between gap-2.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openPublicProfile(req.toUid)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                    >
+                      {req.toPhoto ? (
+                        <img
+                          src={req.toPhoto}
+                          alt={req.toName}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full object-cover shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-white/10 text-white text-xs font-bold flex items-center justify-center shrink-0">
+                          {req.toName.charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {req.toName}
+                        </div>
+                        <div className="text-[11px] text-slate-400">Request pending</div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void declineFriendRequest(req.id)}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-medium text-slate-300 shrink-0"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Friends List */}
+          <div className="rx-glass-card rounded-2xl overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-white/8 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold text-white">
+                  Connected Friends ({myFriendsList.length})
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Tap any friend to open their Public Profile, Taste Match %, and tracked lists
+                </p>
+              </div>
+              <Users className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
+            </div>
+
+            {myFriendsList.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <p className="text-xs sm:text-sm text-slate-300 font-medium">
+                  No friends connected yet
+                </p>
+                <p className="text-xs text-slate-400">
+                  Search above using a friend&apos;s <span className="font-mono">RYX-XXXX</span> code or @username to send an invite.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-white/8">
+                {myFriendsList.map((fp) => {
+                  const matchPct = friendMatchScores.get(fp.uid) ?? null;
+                  const seasonal = computeSeasonalRank(fp.seasonalXP ?? 0);
+                  const {level} = computeLifetimeLevel(fp.lifetimeXP ?? 0);
+                  return (
+                    <div
+                      key={fp.uid}
+                      className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/[0.02]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openPublicProfile(fp.uid)}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                      >
+                        {fp.photoURL ? (
+                          <img
+                            src={fp.photoURL}
+                            alt={fp.displayName}
+                            referrerPolicy="no-referrer"
+                            className="w-11 h-11 rounded-full object-cover shrink-0 border border-white/15"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-sm font-bold flex items-center justify-center shrink-0">
+                            {fp.displayName.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
+                              {fp.displayName}
+                            </span>
+                            {fp.username && (
+                              <span className="text-[11px] font-mono text-slate-400">
+                                @{fp.username}
+                              </span>
+                            )}
+                            <span
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border border-white/15 bg-white/5"
+                              style={{color: seasonal.color}}
+                            >
+                              <AstralRankBadge
+                                rank={seasonal.rank}
+                                color={seasonal.color}
+                                size="xs"
+                                variant="icon"
+                              />
+                              <span>
+                                {seasonal.rank} · Lv.{level}
+                              </span>
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums">
+                            {matchPct !== null && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-mono text-[11px] font-semibold">
+                                <HeartHandshake className="w-3 h-3" />
+                                Taste Match: {matchPct}%
+                              </span>
+                            )}
+                            <span>{fp.completedCount} completed</span>
+                            <span>· {fp.episodesWatched} Eps/Ch</span>
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                        <button
+                          type="button"
+                          onClick={() => openPublicProfile(fp.uid)}
+                          className="min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                          <span>View Lists</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRecommendFriend(fp)}
+                          className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Recommend</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeFriend(fp.uid)}
+                          aria-label={`Remove ${fp.displayName} from friends`}
+                          title="Remove friend"
+                          className="min-h-[34px] min-w-[34px] rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 flex items-center justify-center"
+                        >
+                          <UserMinus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Daily Trivia Arena */}
       {section === 'arena' && <TriviaArenaPanel />}
 
       {/* Activity Feed + Emoji Reactions */}
@@ -665,7 +1218,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   >
                     <button
                       onClick={() => onSelectAnimeId(item.anilistId)}
-                      className="w-16 aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
+                      className="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
                     >
                       {item.coverImage && (
                         <img
@@ -681,21 +1234,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          {item.userPhoto ? (
-                            <img
-                              src={item.userPhoto}
-                              alt={item.userName}
-                              referrerPolicy="no-referrer"
-                              className="w-6 h-6 rounded-full object-cover shrink-0"
-                            />
-                          ) : (
-                            <div className="w-6 h-6 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
-                              {item.userName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                          <span className="text-xs font-semibold text-white truncate">
-                            {item.userName}
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openPublicProfile(item.uid)}
+                            className="flex items-center gap-2 min-w-0 hover:text-[var(--rx-accent-text)] text-left"
+                          >
+                            {item.userPhoto ? (
+                              <img
+                                src={item.userPhoto}
+                                alt={item.userName}
+                                referrerPolicy="no-referrer"
+                                className="w-6 h-6 rounded-full object-cover shrink-0"
+                              />
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                                {item.userName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <span className="text-xs font-semibold text-white truncate hover:underline">
+                              {item.userName}
+                            </span>
+                          </button>
                           <span className="text-xs text-slate-400 truncate">
                             {ACTION_TEXT[item.actionType]}
                           </span>
@@ -854,7 +1413,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   <button
                     type="button"
                     key={fp.uid}
-                    onClick={() => setSelectedFriend(fp)}
+                    onClick={() => openPublicProfile(fp.uid)}
                     className="w-full px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors"
                   >
                     <div className="flex items-center gap-3 min-w-0">
@@ -1558,7 +2117,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       <div className="flex items-center gap-3 min-w-0">
                         <button
                           onClick={() => onSelectAnimeId(req.anilistId)}
-                          className="w-12 aspect-[3/4] rounded-lg overflow-hidden bg-[var(--rx-bg)] shrink-0"
+                          className="w-12 aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-bg)] shrink-0"
                         >
                           {req.coverImage && (
                             <img
@@ -1580,7 +2139,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           </button>
                           <p className="text-xs text-slate-300 truncate">{req.requestNote}</p>
                           <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                            <span>by {req.userName}</span>
+                            <button
+                              type="button"
+                              onClick={() => openPublicProfile(req.uid)}
+                              className="hover:text-[var(--rx-accent-text)] hover:underline"
+                            >
+                              by {req.userName}
+                            </button>
                             <span aria-hidden="true">·</span>
                             <span
                               className={`inline-flex items-center gap-1 font-medium ${
@@ -1675,19 +2240,25 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                        {msg.userPhoto ? (
-                          <img
-                            src={msg.userPhoto}
-                            alt={msg.userName}
-                            referrerPolicy="no-referrer"
-                            className="w-6 h-6 rounded-full object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="w-6 h-6 rounded-full bg-white/10 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {msg.userName.charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <span className="text-xs font-bold text-white">{msg.userName}</span>
+                        <button
+                          type="button"
+                          onClick={() => openPublicProfile(msg.uid)}
+                          className="flex items-center gap-2 min-w-0 hover:underline text-left"
+                        >
+                          {msg.userPhoto ? (
+                            <img
+                              src={msg.userPhoto}
+                              alt={msg.userName}
+                              referrerPolicy="no-referrer"
+                              className="w-6 h-6 rounded-full object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="w-6 h-6 rounded-full bg-white/10 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                              {msg.userName.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <span className="text-xs font-bold text-white">{msg.userName}</span>
+                        </button>
                         <RoleBadge role={msg.userRole} />
                         {msg.seasonalRank && (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/8 border border-white/10 text-[10px] font-semibold text-slate-200">
@@ -1885,15 +2456,21 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         </div>
       )}
 
-      {/* Friend Profile & Top 3x3 Favorites Modal */}
-      {selectedFriend && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm p-4 flex items-center justify-center overflow-y-auto"
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedFriend.displayName}
-        >
-          <div className="rx-glass-panel w-full max-w-2xl rounded-3xl border border-white/15 p-5 sm:p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+      {/* Friend Profile & Top 3x3 Favorites Modal (Portal z-[100]) */}
+      {selectedFriend &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setSelectedFriend(null)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm p-4 flex items-center justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedFriend.displayName}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="rx-glass-panel w-full max-w-md sm:max-w-lg rounded-2xl border border-white/15 p-5 sm:p-6 space-y-5 max-h-[82dvh] overflow-y-auto"
+            >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 {selectedFriend.photoURL ? (
@@ -1963,7 +2540,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         setSelectedFriend(null);
                         onSelectAnimeId(slot.anilistId);
                       }}
-                      className="group relative aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)] text-left"
+                      className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)] text-left"
                     >
                       {slot.coverImage ? (
                         <img
@@ -2064,9 +2641,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   </div>
                 </div>
               )}
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       <SubmitLinkModal
         open={submitLinkOpen}

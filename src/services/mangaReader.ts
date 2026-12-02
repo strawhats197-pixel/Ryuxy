@@ -1,6 +1,8 @@
 import {Browser} from '@capacitor/browser';
 import {Capacitor} from '@capacitor/core';
 import {apiUrl} from './appMeta';
+import {getOfflineChapter, offlineRecordToMangaPages} from './offlineManga';
+import {fetchSuwayomiChapterPages} from './suwayomi';
 import {
   CountryCode,
   MangaChapter,
@@ -107,7 +109,14 @@ function matchesStrictMangaTitle(queries: string[], candidates: string[]): boole
   return false;
 }
 
-export type MangaChapterSource = 'mangadex' | 'comick' | 'weebcentral' | 'mangapill' | 'extension';
+export type MangaChapterSource =
+  | 'mangadex'
+  | 'comick'
+  | 'weebcentral'
+  | 'mangapill'
+  | 'suwayomi'
+  | 'offline'
+  | 'extension';
 
 const availabilityCache = new Map<string, Record<string, boolean>>();
 
@@ -405,7 +414,7 @@ export async function fetchMangaChapters(
         countryOfOrigin: options?.countryOfOrigin ?? '',
         mediaFormat: options?.mediaFormat ?? '',
       }),
-      signal: AbortSignal.timeout(14000),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (res.ok) {
@@ -493,11 +502,43 @@ export async function fetchMangaChapters(
 
 export async function fetchMangaPages(
   chapter: MangaChapter,
-  dataSaver: boolean
+  dataSaver: boolean,
+  anilistId?: number
 ): Promise<{
   pages: MangaPage[];
   fallbackExternalUrl: string;
+  cleanup?: () => void;
 }> {
+  if (anilistId) {
+    const offlineRec = await getOfflineChapter(anilistId, chapter.id);
+    if (offlineRec && offlineRec.pages.length > 0) {
+      const converted = offlineRecordToMangaPages(offlineRec);
+      return {
+        pages: converted.pages,
+        fallbackExternalUrl: chapter.url,
+        cleanup: converted.cleanup,
+      };
+    }
+  }
+
+  if (chapter.source === 'offline') {
+    return {
+      pages: [],
+      fallbackExternalUrl: chapter.url,
+    };
+  }
+
+  if (chapter.source === 'suwayomi' && chapter.suwayomiChapterId) {
+    try {
+      const pages = await fetchSuwayomiChapterPages(chapter.suwayomiChapterId);
+      if (pages.length > 0) {
+        return {pages, fallbackExternalUrl: chapter.url};
+      }
+    } catch {
+      // fall through
+    }
+  }
+
   try {
     const res = await fetch(apiUrl('/api/manga/pages'), {
       method: 'POST',
@@ -508,7 +549,7 @@ export async function fetchMangaPages(
         chapterUrl: chapter.url,
         dataSaver,
       }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (res.ok) {

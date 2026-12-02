@@ -1,4 +1,4 @@
-import {apiUrl} from './appMeta';
+import {apiUrl, getStoredCinemaKeys} from './appMeta';
 import {AnimeMedia, CountryCode, MediaFormat, MediaStatus, MediaType} from '../types/anime';
 
 export const TMDB_MOVIE_OFFSET = 100_000_000;
@@ -516,6 +516,24 @@ async function fetchDirectClientFallback(params: {
   return merged.slice(0, 24);
 }
 
+function isJapaneseAnimeMedia(m: AnimeMedia): boolean {
+  const isJp = m.countryOfOrigin === 'JP';
+  const hasAnim = m.genres.some((g) => g.toLowerCase() === 'animation');
+  return isJp && hasAnim;
+}
+
+function filterOutJapaneseAnimeMedia(list: AnimeMedia[]): AnimeMedia[] {
+  return list.filter((m) => !isJapaneseAnimeMedia(m));
+}
+
+function getCinemaKeyHeaders(): HeadersInit | undefined {
+  const keys = getStoredCinemaKeys();
+  const headers: Record<string, string> = {};
+  if (keys.tmdbKey) headers['x-tmdb-api-key'] = keys.tmdbKey;
+  if (keys.omdbKey) headers['x-omdb-api-key'] = keys.omdbKey;
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
 export async function fetchTrendingCinema(
   kind: 'all' | 'movie' | 'tv' = 'all',
   page = 1
@@ -523,7 +541,7 @@ export async function fetchTrendingCinema(
   try {
     const res = await fetch(
       apiUrl(`/api/tmdb/trending?kind=${encodeURIComponent(kind)}&page=${page}`),
-      {signal: AbortSignal.timeout(9000)}
+      {headers: getCinemaKeyHeaders(), signal: AbortSignal.timeout(9000)}
     );
     if (res.ok) {
       const json = (await res.json()) as {
@@ -534,7 +552,9 @@ export async function fetchTrendingCinema(
       if (json.ok && (json.results?.length ?? 0) > 0) {
         const forced = kind === 'all' ? undefined : kind;
         return {
-          items: (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced)),
+          items: filterOutJapaneseAnimeMedia(
+            (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
+          ),
         };
       }
     }
@@ -548,7 +568,7 @@ export async function fetchTrendingCinema(
       sort: 'trending',
       page,
     });
-    return {items: fallbackItems};
+    return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
   } catch (err) {
     return {
       items: [],
@@ -573,6 +593,7 @@ export async function searchCinema(params: {
         page: String(page),
       });
       const res = await fetch(apiUrl(`/api/tmdb/search?${qs.toString()}`), {
+        headers: getCinemaKeyHeaders(),
         signal: AbortSignal.timeout(9000),
       });
       if (res.ok) {
@@ -582,10 +603,12 @@ export async function searchCinema(params: {
           results?: RawTmdbResult[];
         };
         if (json.ok && Array.isArray(json.results)) {
-          let items = json.results.map((r) =>
-            normalizeTmdbToAnimeMedia(
-              r,
-              kind === 'movie' ? 'movie' : kind === 'tv' || kind === 'kdrama' ? 'tv' : undefined
+          let items = filterOutJapaneseAnimeMedia(
+            json.results.map((r) =>
+              normalizeTmdbToAnimeMedia(
+                r,
+                kind === 'movie' ? 'movie' : kind === 'tv' || kind === 'kdrama' ? 'tv' : undefined
+              )
             )
           );
           if (kind === 'kdrama') {
@@ -604,6 +627,7 @@ export async function searchCinema(params: {
       });
       if (genreId) qs.set('genreId', String(genreId));
       const res = await fetch(apiUrl(`/api/tmdb/discover?${qs.toString()}`), {
+        headers: getCinemaKeyHeaders(),
         signal: AbortSignal.timeout(9000),
       });
       if (res.ok) {
@@ -615,7 +639,9 @@ export async function searchCinema(params: {
         if (json.ok && (json.results?.length ?? 0) > 0) {
           const forced = kind === 'movie' ? 'movie' : kind === 'tv' || kind === 'kdrama' ? 'tv' : undefined;
           return {
-            items: (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced)),
+            items: filterOutJapaneseAnimeMedia(
+              (json.results ?? []).map((r) => normalizeTmdbToAnimeMedia(r, forced))
+            ),
           };
         }
       }
@@ -626,7 +652,7 @@ export async function searchCinema(params: {
 
   try {
     const fallbackItems = await fetchDirectClientFallback(params);
-    return {items: fallbackItems};
+    return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
   } catch (err) {
     return {
       items: [],
@@ -635,7 +661,10 @@ export async function searchCinema(params: {
   }
 }
 
-export async function fetchCinemaDetail(internalId: number): Promise<AnimeMedia> {
+export async function fetchCinemaDetail(
+  internalId: number,
+  titleHint?: string
+): Promise<AnimeMedia> {
   const parsed = parseCinemaId(internalId);
   if (!parsed) {
     throw new Error('Invalid Cinema ID');
@@ -643,11 +672,12 @@ export async function fetchCinemaDetail(internalId: number): Promise<AnimeMedia>
 
   const qs = new URLSearchParams({source: parsed.source});
   if (parsed.imdbId) qs.set('imdbId', parsed.imdbId);
+  if (titleHint?.trim()) qs.set('title', titleHint.trim());
 
   try {
     const res = await fetch(
       apiUrl(`/api/tmdb/detail/${parsed.kind}/${parsed.rawId}?${qs.toString()}`),
-      {signal: AbortSignal.timeout(10000)}
+      {headers: getCinemaKeyHeaders(), signal: AbortSignal.timeout(10000)}
     );
     if (res.ok) {
       const json = (await res.json()) as {
@@ -656,7 +686,11 @@ export async function fetchCinemaDetail(internalId: number): Promise<AnimeMedia>
         detail?: RawTmdbResult;
       };
       if (json.ok && json.detail) {
-        return normalizeTmdbToAnimeMedia(json.detail, parsed.kind);
+        const resolvedKind =
+          json.detail.media_type === 'tv' || json.detail.media_type === 'movie'
+            ? json.detail.media_type
+            : parsed.kind;
+        return normalizeTmdbToAnimeMedia(json.detail, resolvedKind);
       }
     }
   } catch {

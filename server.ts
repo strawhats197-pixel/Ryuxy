@@ -159,7 +159,10 @@ async function startServer() {
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-gemini-api-key');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, x-gemini-api-key, x-tmdb-api-key, x-omdb-api-key'
+    );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -171,11 +174,39 @@ async function startServer() {
     void requireFirebaseAuth(req as AuthedRequest, res, next);
   });
 
+  function readServerVersion(): string {
+    try {
+      const metaPath = path.resolve(__dirname, 'src', 'services', 'appMeta.ts');
+      if (fs.existsSync(metaPath)) {
+        const txt = fs.readFileSync(metaPath, 'utf8');
+        const m = txt.match(/APP_VERSION\s*=.*?['"](v?[\d.]+)['"]/);
+        if (m?.[1]) return m[1].replace(/^v/i, '');
+      }
+      const pkgPath = path.resolve(__dirname, 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {version?: string};
+        if (pkg.version) return pkg.version;
+      }
+    } catch {
+      // fallback below
+    }
+    return '1.4.2';
+  }
+
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       ok: true,
+      version: readServerVersion(),
       hasServerKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    });
+  });
+
+  app.get('/api/version', (_req, res) => {
+    res.json({
+      ok: true,
+      version: readServerVersion(),
+      timestamp: new Date().toISOString(),
     });
   });
 
@@ -1129,7 +1160,8 @@ async function startServer() {
     }
 
     try {
-      const omdbKey = (process.env.OMDB_API_KEY || '').trim();
+      const headerOmdb = (req.header('x-omdb-api-key') || '').trim();
+      const omdbKey = (headerOmdb || process.env.OMDB_API_KEY || '').trim();
       if (omdbKey) {
         const omdbUrl = /^tt\d{5,12}$/.test(imdbIdParam)
           ? `https://www.omdbapi.com/?i=${encodeURIComponent(imdbIdParam)}&apikey=${encodeURIComponent(omdbKey)}`
@@ -1615,8 +1647,39 @@ async function startServer() {
     return out;
   }
 
-  async function fetchTmdbJson(tmdbPath: string): Promise<{ok: true; data: unknown} | {ok: false; missingKey?: boolean; status: number; error: string}> {
-    const apiKey = (process.env.TMDB_API_KEY || '').trim();
+  function isJapaneseAnimeCinemaItem(item: Record<string, unknown>): boolean {
+    const mediaType = String(item.media_type || '').toLowerCase();
+    const originCountries = Array.isArray(item.origin_country)
+      ? item.origin_country.map((c) => String(c).toUpperCase())
+      : [];
+    const origLang = String(item.original_language || '').toLowerCase();
+    const isJapanese = originCountries.includes('JP') || origLang === 'ja';
+    if (!isJapanese) return false;
+    const genreIds = Array.isArray(item.genre_ids)
+      ? item.genre_ids.map((id) => Number(id))
+      : [];
+    const genreObjs = Array.isArray(item.genres)
+      ? (item.genres as {id?: number; name?: string}[]).map((g) => String(g?.name || '').toLowerCase())
+      : [];
+    const isAnimation = genreIds.includes(16) || genreObjs.includes('animation');
+    if (isAnimation) return true;
+    const genresArr = Array.isArray(item.genres) ? item.genres : [];
+    const textHint = `${String(item.title || item.name || '')}`.toLowerCase();
+    if (mediaType === 'tv' && genreIds.length === 0 && genresArr.length === 0 && origLang === 'ja' && /\b(season|arc|ova|ona)\b/i.test(textHint)) {
+      return true;
+    }
+    return false;
+  }
+
+  function filterOutJapaneseAnime(items: Record<string, unknown>[]): Record<string, unknown>[] {
+    return items.filter((item) => !isJapaneseAnimeCinemaItem(item));
+  }
+
+  async function fetchTmdbJson(
+    tmdbPath: string,
+    overrideKey?: string
+  ): Promise<{ok: true; data: unknown} | {ok: false; missingKey?: boolean; status: number; error: string}> {
+    const apiKey = (overrideKey || process.env.TMDB_API_KEY || '').trim();
     if (!apiKey) {
       return {
         ok: false,
@@ -1637,14 +1700,76 @@ async function startServer() {
     return {ok: true, data: await resp.json()};
   }
 
+  app.post('/api/cinema/test-keys', async (req, res) => {
+    const tmdbKey = (
+      (typeof req.body?.tmdbKey === 'string' ? req.body.tmdbKey : '') ||
+      req.header('x-tmdb-api-key') ||
+      ''
+    ).trim();
+    const omdbKey = (
+      (typeof req.body?.omdbKey === 'string' ? req.body.omdbKey : '') ||
+      req.header('x-omdb-api-key') ||
+      ''
+    ).trim();
+
+    if (!tmdbKey && !omdbKey) {
+      res.status(400).json({ok: false, error: 'Enter a TMDB or OMDb key to test.'});
+      return;
+    }
+
+    let tmdbValid: boolean | null = null;
+    let tmdbError = '';
+    if (tmdbKey) {
+      try {
+        const r = await fetch(`https://api.themoviedb.org/3/configuration?api_key=${encodeURIComponent(tmdbKey)}`, {
+          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(6000),
+        });
+        tmdbValid = r.ok;
+        if (!r.ok) tmdbError = `TMDB returned ${r.status}`;
+      } catch {
+        tmdbValid = false;
+        tmdbError = 'Unable to reach TMDB';
+      }
+    }
+
+    let omdbValid: boolean | null = null;
+    let omdbError = '';
+    if (omdbKey) {
+      try {
+        const r = await fetch(`https://www.omdbapi.com/?t=Inception&apikey=${encodeURIComponent(omdbKey)}`, {
+          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(6000),
+        });
+        const json = (await r.json()) as {Response?: string; Error?: string};
+        omdbValid = r.ok && json.Response === 'True';
+        if (!omdbValid) omdbError = json.Error || `OMDb returned ${r.status}`;
+      } catch {
+        omdbValid = false;
+        omdbError = 'Unable to reach OMDb';
+      }
+    }
+
+    const ok = (tmdbValid === null || tmdbValid) && (omdbValid === null || omdbValid);
+    res.status(ok ? 200 : 400).json({
+      ok,
+      tmdbValid,
+      omdbValid,
+      error: !ok ? [tmdbError, omdbError].filter(Boolean).join(' · ') : undefined,
+    });
+  });
+
   app.get('/api/tmdb/trending', async (req, res) => {
     const kind = req.query.kind === 'movie' || req.query.kind === 'tv' ? req.query.kind : 'all';
     const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
     try {
-      const r = await fetchTmdbJson(`/trending/${kind}/week?page=${page}`);
+      const r = await fetchTmdbJson(`/trending/${kind}/week?page=${page}`, userTmdbKey);
       if (r.ok) {
         const data = r.data as {results?: Record<string, unknown>[]};
-        const results = (data.results ?? []).filter((item) => item.media_type !== 'person');
+        const results = filterOutJapaneseAnime(
+          (data.results ?? []).filter((item) => item.media_type !== 'person')
+        );
         res.json({ok: true, results});
         return;
       }
@@ -1684,17 +1809,21 @@ async function startServer() {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
     const kind = req.query.kind === 'movie' || req.query.kind === 'tv' ? req.query.kind : 'multi';
     const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
     if (!q) {
       res.json({ok: true, results: []});
       return;
     }
     try {
       const r = await fetchTmdbJson(
-        `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&page=${page}`
+        `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&page=${page}`,
+        userTmdbKey
       );
       if (r.ok) {
         const data = r.data as {results?: Record<string, unknown>[]};
-        const results = (data.results ?? []).filter((item) => item.media_type !== 'person');
+        const results = filterOutJapaneseAnime(
+          (data.results ?? []).filter((item) => item.media_type !== 'person')
+        );
         res.json({ok: true, results});
         return;
       }
@@ -1762,6 +1891,7 @@ async function startServer() {
     const genreId = typeof req.query.genreId === 'string' && /^\d+$/.test(req.query.genreId) ? req.query.genreId : '';
     const sort = typeof req.query.sort === 'string' ? req.query.sort : 'popular';
     const page = Math.max(1, Math.min(20, Number(req.query.page) || 1));
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
     const sortParam =
       sort === 'top_rated'
         ? 'vote_average.desc&vote_count.gte=200'
@@ -1778,8 +1908,14 @@ async function startServer() {
 
       if (kind === 'all') {
         const [movies, tv] = await Promise.all([
-          fetchTmdbJson(`/discover/movie?sort_by=${sortParam}${extraGenre}&include_adult=false&page=${page}`),
-          fetchTmdbJson(`/discover/tv?sort_by=${sortParam.replace('primary_release_date', 'first_air_date')}${extraGenre}&include_adult=false&page=${page}`),
+          fetchTmdbJson(
+            `/discover/movie?sort_by=${sortParam}${extraGenre}&without_genres=16&include_adult=false&page=${page}`,
+            userTmdbKey
+          ),
+          fetchTmdbJson(
+            `/discover/tv?sort_by=${sortParam.replace('primary_release_date', 'first_air_date')}${extraGenre}&without_genres=16&include_adult=false&page=${page}`,
+            userTmdbKey
+          ),
         ]);
         if (movies.ok || tv.ok) {
           const mList = movies.ok
@@ -1794,7 +1930,7 @@ async function startServer() {
                 media_type: 'tv',
               }))
             : [];
-          const merged = [...mList, ...tList].sort(
+          const merged = filterOutJapaneseAnime([...mList, ...tList]).sort(
             (a, b) =>
               Number((b as Record<string, unknown>).popularity || 0) -
               Number((a as Record<string, unknown>).popularity || 0)
@@ -1808,13 +1944,17 @@ async function startServer() {
         }
       } else {
         const r = await fetchTmdbJson(
-          `/discover/${targetKind}?sort_by=${sortParam}${extraCountry}${extraGenre}&include_adult=false&page=${page}`
+          `/discover/${targetKind}?sort_by=${sortParam}${extraCountry}${extraGenre}&include_adult=false&page=${page}`,
+          userTmdbKey
         );
         if (r.ok) {
           const data = r.data as {results?: Record<string, unknown>[]};
+          const clean = filterOutJapaneseAnime(
+            (data.results ?? []).map((x) => ({...x, media_type: targetKind}))
+          );
           res.json({
             ok: true,
-            results: (data.results ?? []).map((x) => ({...x, media_type: targetKind})),
+            results: clean,
           });
           return;
         }
@@ -1828,12 +1968,12 @@ async function startServer() {
       const genreName = genreId ? TMDB_GENRE_NAMES_BY_ID[genreId] || '' : '';
       if (kind === 'movie') {
         const movies = await buildKeylessMoviesList(sort, genreName, page);
-        res.json({ok: true, results: movies});
+        res.json({ok: true, results: filterOutJapaneseAnime(movies)});
         return;
       }
       if (kind === 'tv' || kind === 'kdrama') {
         const tv = await buildKeylessTvList(kind, sort, genreName, page);
-        res.json({ok: true, results: tv});
+        res.json({ok: true, results: filterOutJapaneseAnime(tv)});
         return;
       }
       const [movies, tv] = await Promise.all([
@@ -1841,10 +1981,12 @@ async function startServer() {
         buildKeylessTvList('tv', sort, genreName, page),
       ]);
       const mixed: Record<string, unknown>[] = [];
-      const maxLen = Math.max(movies.length, tv.length);
+      const cleanM = filterOutJapaneseAnime(movies);
+      const cleanT = filterOutJapaneseAnime(tv);
+      const maxLen = Math.max(cleanM.length, cleanT.length);
       for (let i = 0; i < maxLen && mixed.length < 24; i += 1) {
-        if (movies[i]) mixed.push(movies[i]);
-        if (tv[i] && mixed.length < 24) mixed.push(tv[i]);
+        if (cleanM[i]) mixed.push(cleanM[i]);
+        if (cleanT[i] && mixed.length < 24) mixed.push(cleanT[i]);
       }
       res.json({ok: true, results: mixed});
     } catch (err) {
@@ -1961,6 +2103,14 @@ async function startServer() {
           // keep seeded/suggestion data
         }
 
+        const fallbackHint = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+        if (title === 'Untitled' && fallbackHint) title = fallbackHint;
+        if (title === 'Untitled') {
+          const sug = await lookupImdbSuggestion(ttId);
+          const hit = sug.find((r) => r.id === ttId) || sug[0];
+          if (hit?.l) title = hit.l;
+        }
+
         res.json({
           ok: true,
           detail: {
@@ -1983,14 +2133,28 @@ async function startServer() {
         return;
       }
 
-      const r = await fetchTmdbJson(
-        `/${mediaKind}/${Math.round(rawId)}?append_to_response=external_ids,videos`
+      const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
+      let resolvedKind: 'movie' | 'tv' = mediaKind;
+      let r = await fetchTmdbJson(
+        `/${resolvedKind}/${Math.round(rawId)}?append_to_response=external_ids,videos`,
+        userTmdbKey
       );
+      if (!r.ok && !r.missingKey && r.status === 404) {
+        const altKind: 'movie' | 'tv' = resolvedKind === 'tv' ? 'movie' : 'tv';
+        const altResp = await fetchTmdbJson(
+          `/${altKind}/${Math.round(rawId)}?append_to_response=external_ids,videos`,
+          userTmdbKey
+        );
+        if (altResp.ok) {
+          r = altResp;
+          resolvedKind = altKind;
+        }
+      }
       if (!r.ok) {
         res.status(r.missingKey ? 503 : r.status).json(r);
         return;
       }
-      res.json({ok: true, detail: {...(r.data as Record<string, unknown>), media_type: mediaKind}});
+      res.json({ok: true, detail: {...(r.data as Record<string, unknown>), media_type: resolvedKind}});
     } catch (err) {
       res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema detail error'});
     }
@@ -3371,6 +3535,488 @@ async function startServer() {
     } catch {
       res.status(502).send('Image proxy error');
     }
+  });
+
+  // Streaming Link Availability Checker (with 30-min cache)
+  const streamAvailabilityCache = new Map<string, {ts: number; available: boolean; status?: number}>();
+
+  app.post('/api/stream/check-availability', async (req, res) => {
+    const rawLinks = Array.isArray(req.body?.links) ? req.body.links.slice(0, 15) : [];
+    const results: Record<string, {available: boolean; status?: number}> = {};
+
+    await Promise.allSettled(
+      rawLinks.map(async (item: {id?: string; url?: string}) => {
+        const id = typeof item?.id === 'string' ? item.id.trim() : '';
+        const rawUrl = typeof item?.url === 'string' ? item.url.trim() : '';
+        if (!id || !rawUrl) return;
+
+        if (rawUrl.startsWith('tg://') || /(^|\.)t\.me\//i.test(rawUrl)) {
+          results[id] = {available: true, status: 200};
+          return;
+        }
+
+        const parsed = isPublicHttpUrl(rawUrl);
+        if (!parsed) {
+          results[id] = {available: false, status: 400};
+          return;
+        }
+
+        const cached = streamAvailabilityCache.get(parsed.toString());
+        if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
+          results[id] = {available: cached.available, status: cached.status};
+          return;
+        }
+
+        try {
+          let resp = await fetch(parsed.toString(), {
+            method: 'HEAD',
+            headers: {'User-Agent': BROWSER_UA},
+            signal: AbortSignal.timeout(4000),
+          });
+          if (resp.status === 405 || resp.status === 403 || resp.status === 501) {
+            resp = await fetch(parsed.toString(), {
+              method: 'GET',
+              headers: {'User-Agent': BROWSER_UA, Range: 'bytes=0-1024'},
+              signal: AbortSignal.timeout(4500),
+            });
+          }
+          const available = resp.status >= 200 && resp.status < 400;
+          streamAvailabilityCache.set(parsed.toString(), {ts: Date.now(), available, status: resp.status});
+          results[id] = {available, status: resp.status};
+        } catch {
+          streamAvailabilityCache.set(parsed.toString(), {ts: Date.now(), available: false, status: 504});
+          results[id] = {available: false, status: 504};
+        }
+      })
+    );
+
+    res.json({ok: true, results});
+  });
+
+  // 7-Day Cached Anime Episode Titles & Story Arcs (via Jikan v4 + Curated Long-Running Arcs)
+  type CachedEpisodeInfo = {
+    number: number;
+    title: string;
+    filler: boolean;
+    recap: boolean;
+    aired?: string | null;
+  };
+  type CachedStoryArc = {
+    name: string;
+    start: number;
+    end: number;
+    type: 'canon' | 'filler' | 'mixed';
+  };
+  const CURATED_STORY_ARCS: Record<string, CachedStoryArc[]> = {
+    'one piece': [
+      {name: 'Romance Dawn & East Blue', start: 1, end: 53, type: 'canon'},
+      {name: 'Loguetown & Warship Island', start: 54, end: 61, type: 'mixed'},
+      {name: 'Arabasta Saga', start: 62, end: 135, type: 'canon'},
+      {name: 'Skypiea & G-8', start: 136, end: 206, type: 'mixed'},
+      {name: 'Water 7 & Enies Lobby', start: 207, end: 325, type: 'canon'},
+      {name: 'Thriller Bark', start: 337, end: 381, type: 'canon'},
+      {name: 'Summit War & Marineford', start: 385, end: 516, type: 'canon'},
+      {name: 'Fish-Man Island & Punk Hazard', start: 517, end: 628, type: 'canon'},
+      {name: 'Dressrosa', start: 629, end: 746, type: 'canon'},
+      {name: 'Zou & Whole Cake Island', start: 751, end: 877, type: 'canon'},
+      {name: 'Wano Country', start: 890, end: 1085, type: 'canon'},
+      {name: 'Egghead Island', start: 1086, end: 1300, type: 'canon'},
+    ],
+    'naruto': [
+      {name: 'Land of Waves', start: 1, end: 19, type: 'canon'},
+      {name: 'Chunin Exams', start: 20, end: 67, type: 'canon'},
+      {name: 'Konoha Crush', start: 68, end: 80, type: 'canon'},
+      {name: 'Search for Tsunade', start: 81, end: 100, type: 'canon'},
+      {name: 'Sasuke Recovery Mission', start: 107, end: 135, type: 'canon'},
+      {name: 'Post-Valley Filler Saga', start: 136, end: 220, type: 'filler'},
+    ],
+    'naruto shippuden': [
+      {name: 'Kazekage Rescue & Tenchi Bridge', start: 1, end: 53, type: 'canon'},
+      {name: 'Akatsuki Suppression & Itachi Pursuit', start: 72, end: 143, type: 'canon'},
+      {name: 'Pain Assault', start: 152, end: 175, type: 'canon'},
+      {name: 'Five Kage Summit', start: 197, end: 222, type: 'canon'},
+      {name: 'Fourth Shinobi World War', start: 261, end: 375, type: 'mixed'},
+      {name: 'Kaguya & Final Valley', start: 414, end: 479, type: 'canon'},
+    ],
+    'bleach': [
+      {name: 'Substitute Shinigami & Soul Society', start: 1, end: 63, type: 'canon'},
+      {name: 'Bount Arc (Filler)', start: 64, end: 109, type: 'filler'},
+      {name: 'Arrancar & Hueco Mundo', start: 110, end: 229, type: 'mixed'},
+      {name: 'Fake Karakura Town', start: 266, end: 310, type: 'canon'},
+      {name: 'The Lost Agent (Fullbring)', start: 343, end: 366, type: 'canon'},
+    ],
+  };
+  const animeEpisodesCache = new Map<
+    string,
+    {ts: number; episodes: CachedEpisodeInfo[]; arcs: CachedStoryArc[]}
+  >();
+
+  app.get('/api/anime/:malId/episodes', async (req, res) => {
+    const malId = Math.round(Number(req.params.malId));
+    const totalHint = Math.max(0, Math.min(3000, Number(req.query.total) || 0));
+    const titleHint = typeof req.query.title === 'string' ? req.query.title.trim().toLowerCase() : '';
+    if (!Number.isFinite(malId) || malId <= 0) {
+      res.status(400).json({ok: false, error: 'Valid MAL ID is required.'});
+      return;
+    }
+
+    const cacheKey = `${malId}_${totalHint}`;
+    const cached = animeEpisodesCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 7 * 24 * 60 * 60 * 1000) {
+      res.json({ok: true, episodes: cached.episodes, arcs: cached.arcs});
+      return;
+    }
+
+    try {
+      const episodes: CachedEpisodeInfo[] = [];
+      let page = 1;
+      let hasNext = true;
+      const maxPages = 12;
+
+      while (hasNext && page <= maxPages) {
+        const resp = await fetch(`https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}`, {
+          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(7000),
+        });
+        if (!resp.ok) break;
+        const json = (await resp.json()) as {
+          pagination?: {has_next_page?: boolean};
+          data?: {
+            mal_id?: number;
+            title?: string;
+            title_romanji?: string;
+            filler?: boolean;
+            recap?: boolean;
+            aired?: string | null;
+          }[];
+        };
+        const rows = json.data ?? [];
+        for (const row of rows) {
+          const epNum = Number(row.mal_id);
+          if (!Number.isFinite(epNum) || epNum <= 0) continue;
+          episodes.push({
+            number: epNum,
+            title: String(row.title || row.title_romanji || `Episode ${epNum}`).trim(),
+            filler: Boolean(row.filler),
+            recap: Boolean(row.recap),
+            aired: row.aired || null,
+          });
+        }
+        hasNext = Boolean(json.pagination?.has_next_page) && rows.length > 0;
+        page += 1;
+        if (hasNext && page <= maxPages) {
+          await new Promise((resolve) => setTimeout(resolve, 260));
+        }
+      }
+
+      const maxEp = Math.max(
+        totalHint,
+        episodes.length > 0 ? episodes[episodes.length - 1].number : 0
+      );
+
+      let arcs: CachedStoryArc[] = [];
+      const matchedKey = Object.keys(CURATED_STORY_ARCS).find((k) => titleHint.includes(k));
+      if (matchedKey) {
+        arcs = CURATED_STORY_ARCS[matchedKey]
+          .filter((a) => maxEp === 0 || a.start <= maxEp)
+          .map((a) => ({
+            ...a,
+            end: maxEp > 0 ? Math.min(a.end, maxEp) : a.end,
+          }));
+      } else if (maxEp > 0) {
+        const chunkSize = maxEp > 100 ? 25 : maxEp > 40 ? 12 : Math.max(1, maxEp);
+        for (let start = 1; start <= maxEp; start += chunkSize) {
+          const end = Math.min(maxEp, start + chunkSize - 1);
+          const slice = episodes.filter((e) => e.number >= start && e.number <= end);
+          const fillerCount = slice.filter((e) => e.filler).length;
+          const arcType: 'canon' | 'filler' | 'mixed' =
+            slice.length > 0 && fillerCount === slice.length
+              ? 'filler'
+              : fillerCount > 0
+              ? 'mixed'
+              : 'canon';
+          arcs.push({
+            name: maxEp <= 26 && start === 1 && end === maxEp ? 'Main Story' : `Part ${arcs.length + 1} (Ep ${start}–${end})`,
+            start,
+            end,
+            type: arcType,
+          });
+        }
+      }
+
+      animeEpisodesCache.set(cacheKey, {ts: Date.now(), episodes, arcs});
+      res.json({ok: true, episodes, arcs});
+    } catch {
+      res.json({ok: true, episodes: [], arcs: []});
+    }
+  });
+
+  // Suwayomi-Server GraphQL & Image Proxies (ryuxy-suwayomi.onrender.com)
+  const SUWAYOMI_BASE_URL = (
+    process.env.SUWAYOMI_URL || 'https://ryuxy-suwayomi.onrender.com'
+  ).replace(/\/+$/, '');
+
+  app.get('/api/suwayomi/ping', async (_req, res) => {
+    try {
+      const resp = await fetch(`${SUWAYOMI_BASE_URL}/api/graphql`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+        body: JSON.stringify({query: '{ __typename }'}),
+        signal: AbortSignal.timeout(10000),
+      });
+      res.json({ok: resp.ok, status: resp.status});
+    } catch {
+      res.json({ok: false, wakingUp: true});
+    }
+  });
+
+  app.post('/api/suwayomi/graphql', async (req, res) => {
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    if (!query || query.length > 16000) {
+      res.status(400).json({ok: false, error: 'Valid GraphQL query is required.'});
+      return;
+    }
+    const payload: Record<string, unknown> = {query};
+    if (req.body?.variables && typeof req.body.variables === 'object') {
+      payload.variables = req.body.variables;
+    }
+    if (typeof req.body?.operationName === 'string' && req.body.operationName.trim()) {
+      payload.operationName = req.body.operationName.trim();
+    }
+
+    try {
+      const upstream = await fetch(`${SUWAYOMI_BASE_URL}/api/graphql`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'Ryuxy/1.0',
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(22000),
+      });
+      const text = await upstream.text();
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          wakingUp: upstream.status === 502 || upstream.status === 503,
+          error: `Suwayomi returned ${upstream.status}`,
+        });
+        return;
+      }
+      res.setHeader('Content-Type', 'application/json');
+      res.send(text);
+    } catch (err) {
+      res.status(504).json({
+        ok: false,
+        wakingUp: true,
+        error: err instanceof Error ? err.message : 'Waking up Suwayomi server...',
+      });
+    }
+  });
+
+  app.get('/api/suwayomi/image', async (req, res) => {
+    const rawPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
+    if (!rawPath || !rawPath.startsWith('/api/')) {
+      res.status(400).send('Invalid Suwayomi image path');
+      return;
+    }
+    if (rawPath.includes('..') || rawPath.includes('://')) {
+      res.status(400).send('Invalid Suwayomi image path');
+      return;
+    }
+
+    const suwayomiUrl = isPublicHttpUrl(`${SUWAYOMI_BASE_URL}${rawPath}`);
+    if (!suwayomiUrl) {
+      res.status(400).send('Invalid Suwayomi image URL');
+      return;
+    }
+
+    try {
+      const upstream = await fetch(suwayomiUrl.toString(), {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status).send('Failed to fetch Suwayomi image');
+        return;
+      }
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      if (buffer.length > 15 * 1024 * 1024) {
+        res.status(413).send('Image exceeds size limit');
+        return;
+      }
+      const rawContentType = upstream.headers.get('content-type') || '';
+      const resolvedMime = detectImageMime(buffer, rawContentType);
+      if (!resolvedMime) {
+        res.status(415).send('Upstream response is not an image');
+        return;
+      }
+      res.setHeader('Content-Type', resolvedMime);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buffer);
+    } catch {
+      res.status(502).send('Suwayomi image proxy error');
+    }
+  });
+
+  const dubInfoCache = new Map<
+    string,
+    {ts: number; hasEnglishDub: boolean; dubEpisodes: number; source: string}
+  >();
+  const ENGLISH_LICENSORS = new Set([
+    'funimation',
+    'crunchyroll',
+    'sentai filmworks',
+    'viz media',
+    'aniplex of america',
+    'gkids',
+    'netflix',
+    'disney platform distribution',
+    'amazon',
+    'hidive',
+    'discotek media',
+    'eleven arts',
+    'nyav post',
+    'bang zoom! entertainment',
+    'studiopolis',
+    'mediablasters',
+    'adv films',
+    'bandai entertainment',
+    'geneon entertainment usa',
+    'tokyopop',
+    'manga entertainment',
+  ]);
+
+  app.get('/api/anime/dub-info', async (req, res) => {
+    const anilistId = Math.max(0, Math.round(Number(req.query.anilistId) || 0));
+    let malId = Math.max(0, Math.round(Number(req.query.malId) || 0));
+    const airedEps = Math.max(0, Math.round(Number(req.query.airedEps) || 0));
+    const status = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+
+    if (!anilistId && !malId) {
+      res.status(400).json({ok: false, error: 'anilistId or malId is required'});
+      return;
+    }
+
+    const cacheKey = `${anilistId || 0}_${malId || 0}_${airedEps}_${status}`;
+    const cached = dubInfoCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 24 * 3600 * 1000) {
+      res.json({
+        ok: true,
+        hasEnglishDub: cached.hasEnglishDub,
+        dubEpisodes: cached.dubEpisodes,
+        source: cached.source,
+      });
+      return;
+    }
+
+    let hasEnglishDub = false;
+    let source = 'none';
+    let resolvedEps = airedEps;
+
+    try {
+      // Step 1: Resolve malId / episode count via ani.zip if needed
+      if (!malId && anilistId > 0) {
+        const zipResp = await fetch(
+          `https://api.ani.zip/mappings?anilist_id=${encodeURIComponent(String(anilistId))}`,
+          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(3500)}
+        ).catch(() => null);
+        if (zipResp?.ok) {
+          const zipData = (await zipResp.json()) as {
+            mappings?: {mal_id?: number};
+            episodeCount?: number;
+          };
+          if (zipData.mappings?.mal_id) {
+            malId = Number(zipData.mappings.mal_id) || 0;
+          }
+          if (!resolvedEps && zipData.episodeCount && zipData.episodeCount > 0) {
+            resolvedEps = zipData.episodeCount;
+          }
+        }
+      }
+
+      // Step 2: Check MALSync for explicit (Dub) site listings
+      if (malId > 0) {
+        const msResp = await fetch(
+          `https://api.malsync.moe/mal/anime/${encodeURIComponent(String(malId))}`,
+          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4000)}
+        ).catch(() => null);
+        if (msResp?.ok) {
+          const msJson = (await msResp.json()) as {
+            Sites?: Record<
+              string,
+              Record<string, {title?: string; identifier?: string; url?: string}>
+            >;
+          };
+          const sites = msJson.Sites ?? {};
+          for (const providerMap of Object.values(sites)) {
+            for (const entry of Object.values(providerMap || {})) {
+              const combined = `${entry?.title || ''} ${entry?.identifier || ''} ${entry?.url || ''}`.toLowerCase();
+              if (/\(dub\)|-dub\b|\bdubbed\b/.test(combined)) {
+                hasEnglishDub = true;
+                source = 'malsync';
+                break;
+              }
+            }
+            if (hasEnglishDub) break;
+          }
+        }
+      }
+
+      // Step 3: Fallback to Jikan licensors & streaming metadata if not yet confirmed
+      if (!hasEnglishDub && malId > 0) {
+        const jResp = await fetch(
+          `https://api.jikan.moe/v4/anime/${encodeURIComponent(String(malId))}/full`,
+          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+        ).catch(() => null);
+        if (jResp?.ok) {
+          const jJson = (await jResp.json()) as {
+            data?: {
+              licensors?: {name?: string}[];
+              streaming?: {name?: string}[];
+              episodes?: number | null;
+            };
+          };
+          const licensors = (jJson.data?.licensors ?? []).map((l) =>
+            String(l.name || '').toLowerCase()
+          );
+          if (licensors.some((name) => ENGLISH_LICENSORS.has(name))) {
+            hasEnglishDub = true;
+            source = 'jikan_licensors';
+          }
+          if (!resolvedEps && jJson.data?.episodes && jJson.data.episodes > 0) {
+            resolvedEps = jJson.data.episodes;
+          }
+        }
+      }
+    } catch {
+      // keep fallback values
+    }
+
+    let dubEpisodes = 0;
+    if (hasEnglishDub) {
+      if (status === 'NOT_YET_RELEASED') {
+        dubEpisodes = 0;
+      } else if (resolvedEps > 0) {
+        dubEpisodes =
+          status === 'RELEASING' && resolvedEps >= 4 ? resolvedEps - 2 : resolvedEps;
+      } else {
+        dubEpisodes = 1;
+      }
+    }
+
+    const result = {ts: Date.now(), hasEnglishDub, dubEpisodes, source};
+    dubInfoCache.set(cacheKey, result);
+    res.json({
+      ok: true,
+      hasEnglishDub: result.hasEnglishDub,
+      dubEpisodes: result.dubEpisodes,
+      source: result.source,
+    });
   });
 
   const httpServer = http.createServer(app);

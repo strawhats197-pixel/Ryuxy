@@ -1,4 +1,5 @@
 import React, {useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Camera,
   Check,
@@ -121,9 +122,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[75] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
-      <div className="rx-glass-panel w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden">
+  return createPortal(
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm pb-24 px-3 pt-4 sm:pb-8 sm:items-center"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[78dvh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border border-white/15"
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
           <div className="flex items-center gap-3">
@@ -342,6 +349,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

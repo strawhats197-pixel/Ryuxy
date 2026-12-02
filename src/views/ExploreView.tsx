@@ -1,4 +1,5 @@
 import React, {useEffect, useMemo, useState} from 'react';
+import {createPortal} from 'react-dom';
 import {
   Calendar,
   Clapperboard,
@@ -332,8 +333,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   return (
     <div className="space-y-4 pt-1 pb-8">
-      {/* Top Mode Switcher: Anime | Cinema + Customize Popover */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      {/* Sticky Top Mode Switcher: Anime | Cinema + Customize Popover */}
+      <div className="sticky top-[56px] sm:top-[64px] z-20 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)]/85 backdrop-blur-md rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
@@ -368,99 +369,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </button>
         </div>
 
-        {/* Customize Grid / Badges Popover Trigger */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setCustomizeOpen((v) => !v)}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-              customizeOpen || displayPrefs.hideSaved
-                ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
-                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-            }`}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Customize</span>
-          </button>
-
-          {customizeOpen && (
-            <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl p-3.5 space-y-3 z-40">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[var(--rx-text)]">Display &amp; Badges</span>
-                <button
-                  type="button"
-                  onClick={() => setCustomizeOpen(false)}
-                  className="text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-medium text-[var(--rx-text-muted)]">Layout</div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      {id: '2col', label: '2-Col'},
-                      {id: '3col', label: '3-Col'},
-                      {id: 'detailed', label: 'Detail'},
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updateDisplayPrefs({density: opt.id})}
-                      className={`min-h-[32px] rounded-lg text-[11px] font-semibold border ${
-                        displayPrefs.density === opt.id
-                          ? 'rx-pill-cta border-transparent text-white'
-                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                {(
-                  [
-                    {key: 'showImdb', label: 'IMDb Rating Badges'},
-                    {key: 'showSeasons', label: 'Seasons Count Pill'},
-                    {key: 'showAudio', label: 'Audio (Sub / Eng / Hindi)'},
-                    {key: 'hideSaved', label: 'Hide Titles Already in My List'},
-                  ] as const
-                ).map((item) => {
-                  const checked = Boolean(displayPrefs[item.key]);
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => updateDisplayPrefs({[item.key]: !checked})}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-left"
-                    >
-                      <span className="text-[11px] font-medium text-[var(--rx-text)] flex items-center gap-1.5">
-                        {item.key === 'hideSaved' && <EyeOff className="w-3 h-3 text-[var(--rx-accent-text)]" />}
-                        {item.label}
-                      </span>
-                      <span
-                        className={`w-8 h-4 rounded-full p-0.5 transition-colors shrink-0 ${
-                          checked ? 'bg-[var(--rx-accent)]' : 'bg-slate-600'
-                        }`}
-                      >
-                        <span
-                          className={`block w-3 h-3 rounded-full bg-white transition-transform ${
-                            checked ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
+        {/* Customize Grid / Badges Sheet Trigger */}
+        <button
+          type="button"
+          onClick={() => setCustomizeOpen((v) => !v)}
+          className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+            customizeOpen || displayPrefs.hideSaved
+              ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
+              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Customize</span>
+        </button>
       </div>
 
       {/* Unified Search + Sort + Filter Button */}
@@ -468,7 +389,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
-            type="search"
+            type="text"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -483,6 +404,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
               className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
@@ -540,8 +462,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
       </div>
 
-      {/* Mode Quick Action Chips (No duplicate Wallpapers button) */}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Mode Quick Action Chips (Single Horizontal Scrollable Row) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
           type="button"
           onClick={() => {
@@ -661,7 +583,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div className={gridClass}>
           {Array.from({length: 12}).map((_, idx) => (
             <div key={idx} className="space-y-2">
-              <div className="aspect-[3/4] rounded-2xl bg-white/5 animate-pulse" />
+              <div className="aspect-[2/3] rounded-2xl bg-white/5 animate-pulse" />
               <div className="h-4 w-3/4 rounded bg-white/5 animate-pulse" />
             </div>
           ))}
@@ -724,178 +646,282 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </>
       )}
 
-      {/* Filters Bottom Sheet / Modal */}
-      {filtersOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Explore filters"
-        >
-          <div className="w-full sm:max-w-lg max-h-[85vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Filter className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
-                  {exploreMode === 'cinema' ? 'Cinema Filters' : 'Anime Filters'}
-                </h2>
+      {/* Customize Display Sheet (Portal z-[100]) */}
+      {customizeOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setCustomizeOpen(false)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Customize Explore display"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-display text-base font-bold text-[var(--rx-text)]">
+                  Display &amp; Badges
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCustomizeOpen(false)}
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setFiltersOpen(false)}
-                className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            {exploreMode === 'anime' ? (
-              <>
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Format</div>
-                  <div className="flex flex-wrap gap-2">
-                    {FORMAT_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setFormat(opt.value)}
-                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
-                          format === opt.value
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Status</div>
-                  <div className="flex flex-wrap gap-2">
-                    {STATUS_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setStatus(opt.value)}
-                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
-                          status === opt.value
-                            ? 'bg-[var(--rx-secondary)] border-transparent text-white'
-                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
-                  <div className="flex flex-wrap gap-1.5">
+              <div className="space-y-1.5">
+                <div className="text-xs font-medium text-[var(--rx-text-muted)]">Layout</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      {id: '2col', label: '2-Col'},
+                      {id: '3col', label: '3-Col'},
+                      {id: 'detailed', label: 'Detail'},
+                    ] as const
+                  ).map((opt) => (
                     <button
+                      key={opt.id}
                       type="button"
-                      onClick={() => setGenre('')}
-                      className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
-                        genre === ''
+                      onClick={() => updateDisplayPrefs({density: opt.id})}
+                      className={`min-h-[36px] rounded-xl text-xs font-semibold border ${
+                        displayPrefs.density === opt.id
                           ? 'rx-pill-cta border-transparent text-white'
-                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)]'
                       }`}
                     >
-                      All Genres
+                      {opt.label}
                     </button>
-                    {ANILIST_GENRES.map((g) => (
-                      <button
-                        key={g}
-                        type="button"
-                        onClick={() => setGenre(genre === g ? '' : g)}
-                        className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
-                          genre === g
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                        }`}
-                      >
-                        {g}
-                      </button>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Category</div>
-                  <div className="flex flex-wrap gap-2">
-                    {CINEMA_KIND_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setCinemaKind(opt.value)}
-                        className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
-                          cinemaKind === opt.value
-                            ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              </div>
 
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
-                  <div className="flex flex-wrap gap-1.5">
+              <div className="space-y-2">
+                {(
+                  [
+                    {key: 'showImdb', label: 'IMDb Rating Badges'},
+                    {key: 'showSeasons', label: 'Seasons Count Pill'},
+                    {key: 'showAudio', label: 'Audio (Sub / Eng / Hindi)'},
+                    {key: 'hideSaved', label: 'Hide Titles Already in My List'},
+                  ] as const
+                ).map((item) => {
+                  const checked = Boolean(displayPrefs[item.key]);
+                  return (
                     <button
+                      key={item.key}
                       type="button"
-                      onClick={() => setCinemaGenreId('')}
-                      className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
-                        cinemaGenreId === ''
-                          ? 'rx-pill-cta border-transparent text-white'
-                          : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                      }`}
+                      onClick={() => updateDisplayPrefs({[item.key]: !checked})}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-left"
                     >
-                      All Genres
+                      <span className="text-xs font-medium text-[var(--rx-text)] flex items-center gap-1.5">
+                        {item.key === 'hideSaved' && (
+                          <EyeOff className="w-3.5 h-3.5 text-[var(--rx-accent-text)]" />
+                        )}
+                        {item.label}
+                      </span>
+                      <span
+                        className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
+                          checked ? 'bg-[var(--rx-accent)]' : 'bg-slate-600'
+                        }`}
+                      >
+                        <span
+                          className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                            checked ? 'translate-x-4' : 'translate-x-0'
+                          }`}
+                        />
+                      </span>
                     </button>
-                    {TMDB_GENRES.map((g) => (
+                  );
+                })}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Filters Bottom Sheet / Modal (Portal z-[100]) */}
+      {filtersOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setFiltersOpen(false)}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Explore filters"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Filter className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
+                    {exploreMode === 'cinema' ? 'Cinema Filters' : 'Anime Filters'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen(false)}
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {exploreMode === 'anime' ? (
+                <>
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Format</div>
+                    <div className="flex flex-wrap gap-2">
+                      {FORMAT_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setFormat(opt.value)}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                            format === opt.value
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Status</div>
+                    <div className="flex flex-wrap gap-2">
+                      {STATUS_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setStatus(opt.value)}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                            status === opt.value
+                              ? 'bg-[var(--rx-secondary)] border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
+                    <div className="flex flex-wrap gap-1.5">
                       <button
-                        key={g.id}
                         type="button"
-                        onClick={() => setCinemaGenreId(cinemaGenreId === g.id ? '' : g.id)}
+                        onClick={() => setGenre('')}
                         className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
-                          cinemaGenreId === g.id
+                          genre === ''
                             ? 'rx-pill-cta border-transparent text-white'
                             : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
                         }`}
                       >
-                        {g.name}
+                        All Genres
                       </button>
-                    ))}
+                      {ANILIST_GENRES.map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setGenre(genre === g ? '' : g)}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                            genre === g
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {g}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
+                </>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Category</div>
+                    <div className="flex flex-wrap gap-2">
+                      {CINEMA_KIND_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setCinemaKind(opt.value)}
+                          className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium border ${
+                            cinemaKind === opt.value
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--rx-border)]">
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="min-h-[42px] px-4 rounded-xl border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text-muted)]"
-              >
-                Clear All
-              </button>
-              <button
-                type="button"
-                onClick={() => setFiltersOpen(false)}
-                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white"
-              >
-                Apply Filters
-              </button>
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--rx-text-muted)]">Genre</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setCinemaGenreId('')}
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                          cinemaGenreId === ''
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                        }`}
+                      >
+                        All Genres
+                      </button>
+                      {TMDB_GENRES.map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => setCinemaGenreId(cinemaGenreId === g.id ? '' : g.id)}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border ${
+                            cinemaGenreId === g.id
+                              ? 'rx-pill-cta border-transparent text-white'
+                              : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {g.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--rx-border)]">
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="min-h-[42px] px-4 rounded-xl border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text-muted)]"
+                >
+                  Clear All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen(false)}
+                  className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white"
+                >
+                  Apply Filters
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -12,6 +12,7 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.view.View;
 import android.widget.RemoteViews;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -22,6 +23,8 @@ import java.util.concurrent.Executors;
 public class RyuxyWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "com.ryuxy.app.ACTION_REFRESH_WIDGET";
     public static final String ACTION_INCREMENT_EPISODE = "com.ryuxy.app.ACTION_INCREMENT_EPISODE";
+    public static final String ACTION_PREV_ITEM = "com.ryuxy.app.ACTION_PREV_ITEM";
+    public static final String ACTION_NEXT_ITEM = "com.ryuxy.app.ACTION_NEXT_ITEM";
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String WIDGET_KEY = "ryuxy_widget_data";
     private static final String PENDING_INC_KEY = "ryuxy_widget_pending_inc";
@@ -38,13 +41,58 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         String action = intent.getAction();
         if (ACTION_INCREMENT_EPISODE.equals(action)) {
             handleIncrementEpisode(context);
-            AppWidgetManager manager = AppWidgetManager.getInstance(context);
-            int[] ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
-            updateAllWidgets(context, manager, ids);
+            refreshNow(context);
+        } else if (ACTION_PREV_ITEM.equals(action)) {
+            handleCycleItem(context, -1);
+            refreshNow(context);
+        } else if (ACTION_NEXT_ITEM.equals(action)) {
+            handleCycleItem(context, 1);
+            refreshNow(context);
         } else if (ACTION_REFRESH.equals(action)) {
-            AppWidgetManager manager = AppWidgetManager.getInstance(context);
-            int[] ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
-            updateAllWidgets(context, manager, ids);
+            refreshNow(context);
+        }
+    }
+
+    private static void refreshNow(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        int[] ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
+        updateAllWidgets(context, manager, ids);
+    }
+
+    private static void handleCycleItem(Context context, int delta) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String rawJson = prefs.getString(WIDGET_KEY, null);
+        if (rawJson == null || rawJson.isEmpty()) return;
+
+        try {
+            JSONObject data = new JSONObject(rawJson);
+            JSONArray items = data.optJSONArray("items");
+            if (items == null || items.length() <= 1) return;
+
+            int count = items.length();
+            int currentIdx = data.optInt("activeIndex", 0);
+            int nextIdx = ((currentIdx + delta) % count + count) % count;
+            JSONObject selected = items.optJSONObject(nextIdx);
+            if (selected == null) return;
+
+            data.put("activeIndex", nextIdx);
+            data.put("anilistId", selected.optInt("anilistId", 0));
+            data.put("title", selected.optString("title", "Open Ryuxy"));
+            data.put("coverImage", selected.optString("coverImage", ""));
+            data.put("episodesWatched", selected.optInt("episodesWatched", 0));
+            if (selected.isNull("totalEpisodes")) {
+                data.put("totalEpisodes", JSONObject.NULL);
+            } else {
+                data.put("totalEpisodes", selected.optInt("totalEpisodes", 0));
+            }
+            data.put("progressLabel", selected.optString("progressLabel", "Ep 0"));
+            data.put("nextEpisodeAlert", selected.optString("nextEpisodeAlert", ""));
+            data.put("seasonStatus", selected.optString("seasonStatus", ""));
+            data.put("mediaType", selected.optString("mediaType", "ANIME"));
+            data.put("updatedAt", System.currentTimeMillis());
+
+            prefs.edit().putString(WIDGET_KEY, data.toString()).apply();
+        } catch (Exception ignored) {
         }
     }
 
@@ -63,10 +111,24 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             int nextEp = (total > 0 && current >= total) ? total : current + 1;
             if (nextEp == current) return;
 
-            data.put("episodesWatched", nextEp);
+            String mediaType = data.optString("mediaType", "ANIME");
+            String unit = "MANGA".equalsIgnoreCase(mediaType) ? "Ch " : "Ep ";
             String totalStr = total > 0 ? " / " + total : "";
-            data.put("progressLabel", "Episode " + nextEp + totalStr);
+            String nextLabel = unit + nextEp + totalStr;
+
+            data.put("episodesWatched", nextEp);
+            data.put("progressLabel", nextLabel);
             data.put("updatedAt", System.currentTimeMillis());
+
+            JSONArray items = data.optJSONArray("items");
+            int activeIdx = data.optInt("activeIndex", 0);
+            if (items != null && activeIdx >= 0 && activeIdx < items.length()) {
+                JSONObject itemObj = items.optJSONObject(activeIdx);
+                if (itemObj != null && itemObj.optInt("anilistId", 0) == anilistId) {
+                    itemObj.put("episodesWatched", nextEp);
+                    itemObj.put("progressLabel", nextLabel);
+                }
+            }
 
             String pendingRaw = prefs.getString(PENDING_INC_KEY, "{}");
             JSONObject pendingMap = new JSONObject(pendingRaw != null && !pendingRaw.isEmpty() ? pendingRaw : "{}");
@@ -86,24 +148,35 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String rawJson = prefs.getString(WIDGET_KEY, null);
 
+        int anilistId = 0;
         String title = "Open Ryuxy";
-        String progressText = "Track your currently watching anime";
+        String progressText = "Ep 0 · Track anime or manga";
         String statusAlert = "Tap to continue watching";
         String coverImage = "";
+        String mediaType = "ANIME";
         int progressPct = 0;
         boolean hasAnime = false;
+        boolean canCycle = false;
 
         if (rawJson != null && !rawJson.isEmpty()) {
             try {
                 JSONObject data = new JSONObject(rawJson);
-                int anilistId = data.optInt("anilistId", 0);
+                anilistId = data.optInt("anilistId", 0);
                 hasAnime = anilistId > 0;
                 title = data.optString("title", title);
-                progressText = data.optString("progressLabel", progressText);
-                statusAlert = data.optString("seasonStatus", data.optString("nextEpisodeAlert", statusAlert));
-                coverImage = data.optString("coverImage", "");
+                mediaType = data.optString("mediaType", "ANIME");
                 int watched = data.optInt("episodesWatched", 0);
                 int total = data.isNull("totalEpisodes") ? 0 : data.optInt("totalEpisodes", 0);
+                String fallbackUnit = "MANGA".equalsIgnoreCase(mediaType) ? "Ch " : "Ep ";
+                String fallbackTotal = total > 0 ? " / " + total : "";
+                progressText = data.optString("progressLabel", fallbackUnit + watched + fallbackTotal);
+                if (progressText.trim().isEmpty()) {
+                    progressText = fallbackUnit + watched + fallbackTotal;
+                }
+                statusAlert = data.optString("seasonStatus", data.optString("nextEpisodeAlert", statusAlert));
+                coverImage = data.optString("coverImage", "");
+                JSONArray items = data.optJSONArray("items");
+                canCycle = items != null && items.length() > 1;
                 if (total > 0) {
                     progressPct = Math.min(100, Math.max(0, (int) Math.round((watched * 100.0) / total)));
                 } else if (watched > 0) {
@@ -113,15 +186,28 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             }
         }
 
+        final int finalId = anilistId;
         final String finalTitle = title;
         final String finalProgress = progressText;
         final String finalAlert = statusAlert;
         final String finalCover = coverImage;
+        final String finalMediaType = mediaType;
         final int finalPct = progressPct;
         final boolean finalHasAnime = hasAnime;
+        final boolean finalCanCycle = canCycle;
 
         for (int widgetId : appWidgetIds) {
-            RemoteViews views = buildBaseViews(context, finalTitle, finalProgress, finalAlert, finalPct, finalHasAnime);
+            RemoteViews views = buildBaseViews(
+                    context,
+                    finalId,
+                    finalTitle,
+                    finalProgress,
+                    finalAlert,
+                    finalPct,
+                    finalHasAnime,
+                    finalCanCycle,
+                    finalMediaType
+            );
             manager.updateAppWidget(widgetId, views);
         }
 
@@ -130,7 +216,17 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                 Bitmap bitmap = downloadPoster(finalCover);
                 if (bitmap == null) return;
                 for (int widgetId : appWidgetIds) {
-                    RemoteViews views = buildBaseViews(context, finalTitle, finalProgress, finalAlert, finalPct, finalHasAnime);
+                    RemoteViews views = buildBaseViews(
+                            context,
+                            finalId,
+                            finalTitle,
+                            finalProgress,
+                            finalAlert,
+                            finalPct,
+                            finalHasAnime,
+                            finalCanCycle,
+                            finalMediaType
+                    );
                     views.setImageViewBitmap(R.id.widget_poster, bitmap);
                     views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
                     manager.updateAppWidget(widgetId, views);
@@ -141,16 +237,22 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
 
     private static RemoteViews buildBaseViews(
             Context context,
+            int anilistId,
             String title,
             String progress,
             String alertText,
             int progressPct,
-            boolean hasAnime
+            boolean hasAnime,
+            boolean canCycle,
+            String mediaType
     ) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.ryuxy_widget);
         views.setTextViewText(R.id.widget_title, title);
         views.setTextViewText(R.id.widget_progress, progress);
         views.setProgressBar(R.id.widget_progressbar, 100, progressPct, false);
+
+        String plusLabel = "MANGA".equalsIgnoreCase(mediaType) ? "+1 Ch" : "+1 Ep";
+        views.setTextViewText(R.id.widget_plus_btn, plusLabel);
 
         if (alertText != null && !alertText.trim().isEmpty()) {
             views.setTextViewText(R.id.widget_alert, alertText.trim());
@@ -160,6 +262,8 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         }
 
         views.setViewVisibility(R.id.widget_plus_btn, hasAnime ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_prev_btn, canCycle ? View.VISIBLE : View.GONE);
+        views.setViewVisibility(R.id.widget_next_btn, canCycle ? View.VISIBLE : View.GONE);
 
         Intent incIntent = new Intent(context, RyuxyWidgetProvider.class);
         incIntent.setAction(ACTION_INCREMENT_EPISODE);
@@ -171,14 +275,40 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_plus_btn, incPending);
 
-        Intent launchIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
-        if (launchIntent == null) {
-            launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://ryuxy.app"));
+        Intent prevIntent = new Intent(context, RyuxyWidgetProvider.class);
+        prevIntent.setAction(ACTION_PREV_ITEM);
+        PendingIntent prevPending = PendingIntent.getBroadcast(
+                context,
+                102,
+                prevIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.widget_prev_btn, prevPending);
+
+        Intent nextIntent = new Intent(context, RyuxyWidgetProvider.class);
+        nextIntent.setAction(ACTION_NEXT_ITEM);
+        PendingIntent nextPending = PendingIntent.getBroadcast(
+                context,
+                103,
+                nextIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(R.id.widget_next_btn, nextPending);
+
+        Intent launchIntent;
+        if (anilistId > 0) {
+            launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://media/" + anilistId));
+            launchIntent.setPackage(context.getPackageName());
+        } else {
+            launchIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (launchIntent == null) {
+                launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://home"));
+            }
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                100,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );

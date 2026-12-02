@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Award, CheckCircle2, Clock, Flame, Play, RotateCcw, Sparkles, Swords, Trophy, XCircle} from 'lucide-react';
+import {Award, CheckCircle2, Clock, Flame, Play, RotateCcw, ShieldCheck, Sparkles, Swords, Trophy, XCircle} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {GroupWatchlistEntry, WatchlistEntry} from '../types/anime';
+import {WatchlistEntry} from '../types/anime';
 
 type ArenaCategory = 'all' | 'ANIME' | 'CINEMA';
 
@@ -139,46 +139,42 @@ function seededShuffle<T>(arr: T[], seed: number): T[] {
 function buildDailyQuestions(
   category: ArenaCategory,
   dateKey: string,
-  groupWatchlist: GroupWatchlistEntry[],
   myWatchlist: WatchlistEntry[]
-): TriviaQuestion[] {
+): {questions: TriviaQuestion[]; spoilerSafeTitleCount: number} {
   const baseSeed = hashSeed(`${dateKey}:${category}`);
 
-  const squadRaw = [
-    ...groupWatchlist.map((g) => ({
-      title: g.title,
-      mediaType: (g.mediaType || 'ANIME') as 'ANIME' | 'MANGA' | 'CINEMA',
-      format: g.format === 'MOVIE' ? 'Movie' : g.countryOfOrigin === 'KR' ? 'K-Drama / Manhwa' : 'Series',
-      genres: g.genres ?? [],
-      userName: g.userName,
-      rating: g.rating ?? null,
-      episodes: g.episodesWatched ?? 0,
-    })),
-    ...myWatchlist.map((w) => ({
+  // Spoiler-safe filter: strictly completed titles OR titles with watched progress (> 0 episodes/chapters)
+  const eligibleRaw = myWatchlist
+    .filter((w) => w.status === 'completed' || (w.episodesWatched ?? 0) >= 1)
+    .map((w) => ({
       title: w.title,
       mediaType: (w.mediaType || 'ANIME') as 'ANIME' | 'MANGA' | 'CINEMA',
-      format: w.format === 'MOVIE' ? 'Movie' : w.countryOfOrigin === 'KR' ? 'K-Drama / Manhwa' : 'Series',
+      format:
+        w.format === 'MOVIE'
+          ? 'Movie'
+          : w.countryOfOrigin === 'KR'
+          ? 'K-Drama / Manhwa'
+          : 'Series',
       genres: w.genres ?? [],
-      userName: 'You',
       rating: w.rating ?? null,
       episodes: w.episodesWatched ?? 0,
-    })),
-  ];
+      completed: w.status === 'completed',
+    }));
 
-  const filteredSquad = squadRaw.filter((item) => {
+  const filteredEligible = eligibleRaw.filter((item) => {
     if (category === 'ANIME') return item.mediaType === 'ANIME' || item.mediaType === 'MANGA';
     if (category === 'CINEMA') return item.mediaType === 'CINEMA';
     return true;
   });
 
-  // Deduplicate by title
-  const uniqueMap = new Map<string, (typeof filteredSquad)[number]>();
-  for (const item of filteredSquad) {
+  // Deduplicate by title and always prioritize user's own spoiler-safe titles
+  const uniqueMap = new Map<string, (typeof filteredEligible)[number]>();
+  for (const item of filteredEligible) {
     if (!uniqueMap.has(item.title)) {
       uniqueMap.set(item.title, item);
     }
   }
-  const uniqueSquad = seededShuffle(Array.from(uniqueMap.values()), baseSeed);
+  const uniqueSafePool = seededShuffle(Array.from(uniqueMap.values()), baseSeed);
 
   const fallbackFiltered = seededShuffle(
     FALLBACK_POOL.filter((f) => (category === 'all' ? true : f.mediaType === category)),
@@ -187,7 +183,7 @@ function buildDailyQuestions(
 
   const allGenres = Array.from(
     new Set([
-      ...uniqueSquad.flatMap((u) => u.genres),
+      ...uniqueSafePool.flatMap((u) => u.genres),
       ...fallbackFiltered.flatMap((f) => f.genres),
       'Action',
       'Drama',
@@ -201,7 +197,7 @@ function buildDailyQuestions(
   );
 
   const pickWithGenres =
-    uniqueSquad.find((u) => u.genres.length > 0) ?? fallbackFiltered[0];
+    uniqueSafePool.find((u) => u.genres.length > 0) ?? fallbackFiltered[0];
   const primaryGenre = pickWithGenres.genres[0] || 'Action';
   const wrongGenres = seededShuffle(
     allGenres.filter((g) => !pickWithGenres.genres.includes(g)),
@@ -210,7 +206,11 @@ function buildDailyQuestions(
   const q1Opts = seededShuffle([primaryGenre, ...wrongGenres], baseSeed + 41);
 
   // Q2: Format / Category match
-  const pick2 = uniqueSquad[1] ?? fallbackFiltered[1] ?? fallbackFiltered[0];
+  const pick2 =
+    uniqueSafePool[1] ??
+    (uniqueSafePool[0] && uniqueSafePool[0].title !== pickWithGenres.title
+      ? uniqueSafePool[0]
+      : fallbackFiltered[1] ?? fallbackFiltered[0]);
   const formatCandidates = ['Movie', 'TV Series', 'K-Drama Series', 'Manga / Webtoon'];
   const trueFormat = pick2.format.includes('Movie')
     ? 'Movie'
@@ -224,30 +224,30 @@ function buildDailyQuestions(
     baseSeed + 53
   );
 
-  // Q3: Squad Member / Progress or Classic Fact
-  const ratedEntries = uniqueSquad.filter((u) => (u.rating ?? 0) >= 7);
-  const q3Target = ratedEntries[0];
+  // Q3: Spoiler-safe Progress Milestone (strictly capped at or below episodesWatched)
+  const q3Target =
+    uniqueSafePool.find((u) => !u.completed && u.episodes >= 5) ??
+    uniqueSafePool.find((u) => u.episodes >= 5);
   let q3: TriviaQuestion;
-  if (q3Target && groupWatchlist.some((g) => g.title === q3Target.title && g.rating)) {
-    const tracker = groupWatchlist.find((g) => g.title === q3Target.title && g.rating)!;
-    const otherMembers = Array.from(
-      new Set(groupWatchlist.map((g) => g.userName).filter((n) => n !== tracker.userName))
-    );
+  if (q3Target && q3Target.episodes >= 5) {
+    const unit = q3Target.mediaType === 'MANGA' ? 'Ch' : 'Ep';
+    const safeCap = q3Target.episodes;
     const distractors = seededShuffle(
-      [...otherMembers, 'Gojo Satoru', 'Lelouch', 'Sung Jinwoo', 'Walter White'],
+      [safeCap + 12, safeCap + 25, safeCap + 48].map((n) => `${unit} ${n}`),
       baseSeed + 67
-    ).slice(0, 3);
-    const opts = seededShuffle([tracker.userName, ...distractors], baseSeed + 71);
+    );
+    const ansLabel = `Up to ${unit} ${safeCap}`;
+    const opts = seededShuffle([ansLabel, ...distractors.slice(0, 3)], baseSeed + 71);
     q3 = {
       id: 'q3',
       tier: 'Medium',
-      xpReward: 20,
+      xpReward: 10,
       points: 200,
-      prompt: `Who in your Ryuxy squad gave "${tracker.title}" a ${tracker.rating}/10 rating?`,
-      subtitle: 'Squad Activity Memory Check',
+      prompt: `For "${q3Target.title}", which milestone is safely within your recorded progress?`,
+      subtitle: 'Spoiler-Safe Progress Check',
       options: opts,
-      correctIndex: opts.indexOf(tracker.userName),
-      explanation: `${tracker.userName} logged ${tracker.rating}/10 for ${tracker.title}.`,
+      correctIndex: opts.indexOf(ansLabel),
+      explanation: `Questions stay strictly capped at or below your recorded progress (${unit} ${safeCap}).`,
     };
   } else {
     const f = fallbackFiltered[2] ?? fallbackFiltered[0];
@@ -259,10 +259,10 @@ function buildDailyQuestions(
     q3 = {
       id: 'q3',
       tier: 'Medium',
-      xpReward: 20,
+      xpReward: 10,
       points: 200,
-      prompt: `Which title matches this clue: "${f.fact}"`,
-      subtitle: 'Medium Challenge',
+      prompt: `Which title matches this non-spoiler premise: "${f.fact}"`,
+      subtitle: 'Medium Challenge · +10 XP',
       options: opts,
       correctIndex: opts.indexOf(f.title),
       explanation: `${f.title}: ${f.fact}`,
@@ -270,11 +270,15 @@ function buildDailyQuestions(
   }
 
   // Q4: Hard — Progress / Genre Intersection
-  const pick4 = uniqueSquad[2] ?? fallbackFiltered[3] ?? fallbackFiltered[0];
+  const pick4 =
+    uniqueSafePool.find((u) => u.title !== pickWithGenres.title && u.genres.length > 0) ??
+    uniqueSafePool[2] ??
+    fallbackFiltered[3] ??
+    fallbackFiltered[0];
   const secondaryGenre = pick4.genres[1] || pick4.genres[0] || 'Drama';
   const wrongTitles4 = seededShuffle(
     [
-      ...uniqueSquad.filter((u) => u.title !== pick4.title && !u.genres.includes(secondaryGenre)).map((u) => u.title),
+      ...uniqueSafePool.filter((u) => u.title !== pick4.title && !u.genres.includes(secondaryGenre)).map((u) => u.title),
       ...FALLBACK_POOL.filter((f) => f.title !== pick4.title && !f.genres.includes(secondaryGenre)).map((f) => f.title),
     ],
     baseSeed + 89
@@ -289,14 +293,14 @@ function buildDailyQuestions(
   ).slice(0, 3);
   const q5Opts = seededShuffle([bossPool.yearTag, ...bossDistractors], baseSeed + 113);
 
-  return [
+  const questions: TriviaQuestion[] = [
     {
       id: 'q1',
       tier: 'Easy',
-      xpReward: 10,
+      xpReward: 5,
       points: 100,
       prompt: `Which genre best matches "${pickWithGenres.title}"?`,
-      subtitle: 'Warmup Round · +10 XP',
+      subtitle: 'Warmup Round · +5 XP',
       options: q1Opts,
       correctIndex: q1Opts.indexOf(primaryGenre),
       explanation: `${pickWithGenres.title} is tagged under ${pickWithGenres.genres.slice(0, 3).join(', ') || primaryGenre}.`,
@@ -304,10 +308,10 @@ function buildDailyQuestions(
     {
       id: 'q2',
       tier: 'Easy',
-      xpReward: 10,
+      xpReward: 5,
       points: 100,
       prompt: `What format is "${pick2.title}" listed as?`,
-      subtitle: 'Format Check · +10 XP',
+      subtitle: 'Format Check · +5 XP',
       options: q2Opts,
       correctIndex: q2Opts.indexOf(trueFormat),
       explanation: `${pick2.title} is tracked as ${trueFormat}.`,
@@ -316,10 +320,10 @@ function buildDailyQuestions(
     {
       id: 'q4',
       tier: 'Hard',
-      xpReward: 30,
+      xpReward: 15,
       points: 300,
       prompt: `Which of these belongs to the "${secondaryGenre}" genre?`,
-      subtitle: 'Hard Round · +30 XP',
+      subtitle: 'Hard Round · +15 XP',
       options: q4Opts,
       correctIndex: q4Opts.indexOf(pick4.title),
       explanation: `${pick4.title} features ${secondaryGenre}.`,
@@ -327,20 +331,21 @@ function buildDailyQuestions(
     {
       id: 'q5',
       tier: 'Boss',
-      xpReward: 50,
+      xpReward: 15,
       points: 500,
       timedSeconds: 15,
       prompt: `BOSS ROUND: Who produced or defines "${bossPool.title}"?`,
-      subtitle: '15s Timed Boss Question · +50 XP',
+      subtitle: '15s Timed Boss Question · +15 XP',
       options: q5Opts,
       correctIndex: q5Opts.indexOf(bossPool.yearTag),
       explanation: `${bossPool.title} — ${bossPool.yearTag}.`,
     },
   ];
+  return {questions, spoilerSafeTitleCount: uniqueMap.size};
 }
 
 export const TriviaArenaPanel: React.FC = () => {
-  const {groupWatchlist, watchlistArray, arenaScores, submitArenaScore} = useVault();
+  const {watchlistArray, arenaScores, submitArenaScore, triviaDaily, openPublicProfile} = useVault();
   const [category, setCategory] = useState<ArenaCategory>('all');
   const [phase, setPhase] = useState<'lobby' | 'playing' | 'summary'>('lobby');
   const [qIdx, setQIdx] = useState(0);
@@ -354,10 +359,13 @@ export const TriviaArenaPanel: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
 
   const todayKey = useMemo(() => getTodayKey(), []);
-  const questions = useMemo(
-    () => buildDailyQuestions(category, todayKey, groupWatchlist, watchlistArray),
-    [category, todayKey, groupWatchlist, watchlistArray]
+  const {questions, spoilerSafeTitleCount} = useMemo(
+    () => buildDailyQuestions(category, todayKey, watchlistArray),
+    [category, todayKey, watchlistArray]
   );
+
+  const alreadyPlayedToday = triviaDaily.dateKey === todayKey && triviaDaily.completedRuns >= 1;
+  const xpToday = triviaDaily.dateKey === todayKey ? triviaDaily.xpEarnedToday : 0;
 
   const currentQ = questions[qIdx];
 
@@ -382,6 +390,7 @@ export const TriviaArenaPanel: React.FC = () => {
   }, [phase, currentQ, selectedOpt, timedOut, timeLeft]);
 
   const startRound = () => {
+    if (alreadyPlayedToday) return;
     setPhase('playing');
     setQIdx(0);
     setSelectedOpt(null);
@@ -452,10 +461,17 @@ export const TriviaArenaPanel: React.FC = () => {
             </div>
             <div>
               <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
-                Daily Squad Trivia Arena
+                Daily Trivia Arena
               </h2>
-              <p className="text-xs text-[var(--rx-text-muted)]">
-                5 dynamic questions from your squad library · Up to +120 XP per run
+              <p className="text-xs text-[var(--rx-text-muted)] flex flex-wrap items-center gap-1.5">
+                <span>Tailored strictly to your watched &amp; completed progress</span>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Spoiler-Safe ({spoilerSafeTitleCount > 0 ? `${spoilerSafeTitleCount} eligible` : 'Starter Pool'})
+                </span>
+                <span>·</span>
+                <span className="font-mono">{xpToday} / 50 XP today (1 run/day)</span>
               </p>
             </div>
           </div>
@@ -490,31 +506,36 @@ export const TriviaArenaPanel: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
               <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
                 <div className="text-[10px] text-[var(--rx-text-muted)]">Q1–Q2 Easy</div>
-                <div className="font-mono text-xs font-bold text-emerald-400 mt-0.5">+10 XP ea</div>
+                <div className="font-mono text-xs font-bold text-emerald-400 mt-0.5">+5 XP ea</div>
               </div>
               <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
                 <div className="text-[10px] text-[var(--rx-text-muted)]">Q3 Medium</div>
-                <div className="font-mono text-xs font-bold text-sky-400 mt-0.5">+20 XP</div>
+                <div className="font-mono text-xs font-bold text-sky-400 mt-0.5">+10 XP</div>
               </div>
               <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
                 <div className="text-[10px] text-[var(--rx-text-muted)]">Q4 Hard</div>
-                <div className="font-mono text-xs font-bold text-amber-400 mt-0.5">+30 XP</div>
+                <div className="font-mono text-xs font-bold text-amber-400 mt-0.5">+15 XP</div>
               </div>
               <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
                 <div className="text-[10px] text-[var(--rx-text-muted)]">Q5 Boss (15s)</div>
                 <div className="font-mono text-xs font-bold text-[var(--rx-accent-bright)] mt-0.5">
-                  +50 XP
+                  +15 XP
                 </div>
               </div>
             </div>
 
             <button
               type="button"
+              disabled={alreadyPlayedToday}
               onClick={startRound}
-              className="rx-pill-cta w-full min-h-[46px] rounded-xl text-white font-semibold text-sm flex items-center justify-center gap-2"
+              className="rx-pill-cta w-full min-h-[46px] rounded-xl text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-55"
             >
               <Play className="w-4 h-4 fill-current" />
-              <span>Start Today&apos;s Challenge ({todayKey})</span>
+              <span>
+                {alreadyPlayedToday
+                  ? `Daily Run Completed (${xpToday}/50 XP)`
+                  : `Start Today's Challenge (${todayKey})`}
+              </span>
             </button>
           </div>
         )}
@@ -662,7 +683,7 @@ export const TriviaArenaPanel: React.FC = () => {
               className="min-h-[42px] px-5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-2"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Play Another Category</span>
+              <span>Back to Lobby</span>
             </button>
           </div>
         )}
@@ -707,21 +728,35 @@ export const TriviaArenaPanel: React.FC = () => {
                     #{idx + 1}
                   </span>
                   {entry.photoURL ? (
-                    <img
-                      src={entry.photoURL}
-                      alt={entry.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 rounded-full object-cover shrink-0 border border-[var(--rx-border)]"
-                    />
+                    <button
+                      type="button"
+                      onClick={() => openPublicProfile(entry.uid)}
+                      className="shrink-0"
+                    >
+                      <img
+                        src={entry.photoURL}
+                        alt={entry.displayName}
+                        referrerPolicy="no-referrer"
+                        className="w-8 h-8 rounded-full object-cover border border-[var(--rx-border)]"
+                      />
+                    </button>
                   ) : (
-                    <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openPublicProfile(entry.uid)}
+                      className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0"
+                    >
                       {entry.displayName.charAt(0).toUpperCase()}
-                    </div>
+                    </button>
                   )}
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
+                    <button
+                      type="button"
+                      onClick={() => openPublicProfile(entry.uid)}
+                      className="text-xs font-semibold text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] truncate block text-left"
+                    >
                       {entry.displayName}
-                    </div>
+                    </button>
                     <div className="text-[10px] text-[var(--rx-text-muted)]">
                       {entry.correctCount}/{entry.totalQuestions} · {entry.category} · +{entry.xpEarned} XP
                     </div>

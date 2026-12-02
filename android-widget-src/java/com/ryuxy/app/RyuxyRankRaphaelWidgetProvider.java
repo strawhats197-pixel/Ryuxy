@@ -15,6 +15,7 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "com.ryuxy.app.ACTION_REFRESH_RANK_WIDGET";
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String RANK_KEY = "ryuxy_rank_data";
+    private static final int EMBER_XP_THRESHOLD = 1000;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -38,8 +39,8 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
         String raw = prefs.getString(RANK_KEY, null);
 
         String rankTier = "SPARK";
-        String levelTitle = "Level 1 · Newcomer";
-        String xpLabel = "0 XP · Season";
+        String levelTitle = "Level 1 · Member";
+        String xpLabel = "0 / " + EMBER_XP_THRESHOLD + " XP → Ember";
         String streakLabel = "0d Streak";
         int xpPct = 10;
 

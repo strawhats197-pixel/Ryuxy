@@ -140,6 +140,16 @@
           "type": "string",
           "maxLength": 16
         },
+        "friendCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "contentMix": {
+          "type": "object"
+        },
+        "currentlyWatching": {
+          "type": "array"
+        },
         "pastSeasonTrophies": {
           "type": "array"
         },
@@ -612,7 +622,7 @@
     },
     "PublicAppSettings": {
       "title": "PublicAppSettings",
-      "description": "Global auto-search templates, manga extensions, and global home announcement.",
+      "description": "Global auto-search templates, cinema templates, manga extensions, community links, and global home announcement.",
       "type": "object",
       "properties": {
         "sheetCsvUrl": {
@@ -622,11 +632,22 @@
         "searchTemplates": {
           "type": "array"
         },
+        "cinemaSearchTemplates": {
+          "type": "array"
+        },
         "mangaExtensions": {
           "type": "array"
         },
         "announcement": {
           "type": "object"
+        },
+        "communityLinks": {
+          "type": "object",
+          "properties": {
+            "instagram": {"type": "string", "maxLength": 300},
+            "discord": {"type": "string", "maxLength": 300},
+            "telegram": {"type": "string", "maxLength": 300}
+          }
         },
         "updatedBy": {
           "type": "string",
@@ -687,6 +708,10 @@
         "platformType": {
           "type": "string",
           "enum": ["telegram", "website"]
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["ANIME", "MANGA", "CINEMA"]
         },
         "languageCategory": {
           "type": "string",
@@ -1076,12 +1101,66 @@
         }
       },
       "required": ["id", "uid", "displayName", "dateKey", "category", "score", "xpEarned", "correctCount", "totalQuestions", "visibility", "updatedAt"]
+    },
+    "UserAppSettings": {
+      "title": "UserAppSettings",
+      "description": "Owner-only per-user app settings including Suwayomi extension repos, installed packages, optional cinema API keys, XP ledger, daily trivia state, hidden sites, and onboarding flag.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "extensionRepos": { "type": "array" },
+        "installedExtPkgs": { "type": "array" },
+        "optionalTmdbKey": { "type": "string", "maxLength": 256 },
+        "optionalOmdbKey": { "type": "string", "maxLength": 128 },
+        "xpLedger": { "type": "object" },
+        "triviaDaily": { "type": "object" },
+        "hiddenStreamSites": { "type": "object" },
+        "onboardingDone": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "updatedAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request between two Ryuxy users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fromUsername": { "type": "string", "maxLength": 32 },
+        "fromPhoto": { "type": "string", "maxLength": 150000 },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "toUsername": { "type": "string", "maxLength": 32 },
+        "toPhoto": { "type": "string", "maxLength": 150000 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromUid", "fromName", "toUid", "toName", "status", "createdAt", "updatedAt"]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Confirmed bidirectional friendship pairing two Ryuxy user UIDs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uids", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
       "description": "Owner-only user account record containing email, phone number, linked providers, and profile metadata."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/UserAppSettings" },
+      "description": "Owner-only per-user app configuration, extension repos, installed extensions, XP ledger, and API keys."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameClaim" },
@@ -1094,6 +1173,14 @@
     "/friendProfiles/{userId}": {
       "schema": { "$ref": "#/entities/FriendProfile" },
       "description": "Public friend group stats, XP/Astral ranks, bio mood, and 3x3 favorites."
+    },
+    "/friend_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Incoming and outgoing Ryuxy friend requests."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Confirmed friendships between two Ryuxy users."
     },
     "/groupWatchlist/{entryId}": {
       "schema": { "$ref": "#/entities/GroupWatchlistEntry" },
