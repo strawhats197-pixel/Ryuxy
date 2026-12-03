@@ -110,7 +110,7 @@ jobs:
 
       - name: Configure Google Services Gradle plugin
         run: |
-          grep -q "org.jetbrains.kotlin:kotlin-gradle-plugin" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0'/" android/&& grep -q "kotlin-android" android/app/build.gradle || printf "\napply plugin: 'kotlin-android'\n" >> android/app/build.gradle 
+         grep -q "org.jetbrains.kotlin" android/build.gradle || sed -i "s/plugins {/plugins {\n    id 'org.jetbrains.kotlin.android' version '2.1.0' apply false/" android/build.gradle && sed -i "s/dependencies {/dependencies {\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0'/" android/build.gradle 
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
             grep -q "com.google.gms:google-services" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
