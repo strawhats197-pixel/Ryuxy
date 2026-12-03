@@ -12,6 +12,7 @@ import {
   isNativeAndroidUpdaterAvailable,
   isReleaseDismissed,
   RyuxyUpdater,
+  sanitizeUpdateErrorMessage,
 } from '../services/appMeta';
 import {GitHubReleaseInfo} from '../types/anime';
 
@@ -113,8 +114,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         setModalOpen(true);
       }
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to check GitHub releases right now.';
+      const message = sanitizeUpdateErrorMessage(
+        err instanceof Error ? err.message : undefined,
+        'Unable to check for updates right now.'
+      );
       setCheckError(message);
     } finally {
       checkingRef.current = false;
@@ -172,7 +175,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       } catch (err) {
         setDownloadPhase('error');
         setDownloadError(
-          err instanceof Error ? err.message : 'Failed to open Android package installer.'
+          sanitizeUpdateErrorMessage(
+            err instanceof Error ? err.message : undefined,
+            'Failed to open Android package installer.'
+          )
         );
       }
     },
@@ -195,7 +201,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     } catch (err) {
       setDownloadPhase('needs_permission');
       setDownloadError(
-        err instanceof Error ? err.message : 'Unable to open Android install permission settings.'
+        sanitizeUpdateErrorMessage(
+          err instanceof Error ? err.message : undefined,
+          'Unable to open Android install permission settings.'
+        )
       );
     }
   }, [installDownloadedApk]);
@@ -249,9 +258,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       } catch (err) {
         setDownloadPhase('error');
         setDownloadError(
-          err instanceof Error
-            ? err.message
-            : 'Download interrupted. Check your connection and try again.'
+          sanitizeUpdateErrorMessage(
+            err instanceof Error ? err.message : undefined,
+            'Download interrupted. Check your connection and try again.'
+          )
         );
       } finally {
         if (listener) {

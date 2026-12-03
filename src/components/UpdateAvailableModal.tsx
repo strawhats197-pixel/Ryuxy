@@ -12,7 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import {useAppUpdater} from '../context/AppUpdateContext';
-import {isNativeAndroidUpdaterAvailable} from '../services/appMeta';
+import {
+  getReadableReleaseNotes,
+  isNativeAndroidUpdaterAvailable,
+} from '../services/appMeta';
 
 function formatBytesMb(bytes: number): string {
   if (!bytes || bytes <= 0) return '';
@@ -90,8 +93,7 @@ export const UpdateAvailableModal: React.FC = () => {
             <div className="space-y-1.5">
               <div className="text-xs font-semibold text-[var(--rx-text)]">Release Notes</div>
               <div className="max-h-44 overflow-y-auto rounded-2xl bg-[var(--rx-bg)]/70 border border-[var(--rx-border)] p-3.5 text-xs text-[var(--rx-text-muted)] whitespace-pre-wrap leading-relaxed">
-                {release.body.trim() ||
-                  'Stability improvements, UI refinements, and bug fixes for Ryuxy.'}
+                {getReadableReleaseNotes(release.body)}
               </div>
             </div>
           )}

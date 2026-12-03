@@ -1050,13 +1050,163 @@ export function selectApkAssetFromRelease(
   return candidates[0];
 }
 
+const RELEASE_NOTES_FALLBACK =
+  'Stability improvements, UI refinements, and bug fixes for Ryuxy.';
+
+export function sanitizeUpdateErrorMessage(
+  rawMessage?: string,
+  fallback: string = 'Unable to complete the update request right now.'
+): string {
+  if (!rawMessage || typeof rawMessage !== 'string') return fallback;
+  const cleaned = rawMessage
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '')
+    .replace(/https?:\/\/[^\s)\]]+/gi, '')
+    .replace(/\bstrawhats197(?:-pixel)?\b/gi, '')
+    .replace(/@[A-Za-z0-9_-]+/g, '')
+    .replace(/\s+\b(?:from|for|at|to|in|on|by)\s*$/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/[:\-–—\s]+$/, '')
+    .trim();
+  return cleaned || fallback;
+}
+
+export function sanitizeGithubReleaseNotes(rawBody?: string): string {
+  if (!rawBody || typeof rawBody !== 'string') return '';
+
+  const normalized = rawBody.replace(/\r\n?/g, '\n');
+  const lines = normalized.split('\n');
+
+  const filteredLines: string[] = [];
+  let skippingNewContributors = false;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+
+    // Skip "New Contributors" section (always contains @username and PR URLs)
+    if (/^#{1,6}\s*new contributors\b/i.test(trimmed)) {
+      skippingNewContributors = true;
+      continue;
+    }
+    if (skippingNewContributors) {
+      if (/^#{1,6}\s+\S/.test(trimmed)) {
+        skippingNewContributors = false;
+      } else {
+        continue;
+      }
+    }
+
+    // Remove auto-generated Full Changelog / Compare lines
+    if (
+      /^\s*(?:[-*•]\s*)?(?:\*\*|__)?\s*full\s+changelog\s*(?:\*\*|__)?\s*:?/i.test(trimmed) ||
+      /github\.com\/[^\s]+\/compare\//i.test(trimmed)
+    ) {
+      continue;
+    }
+
+    // Skip contributor intro bullets if encountered outside the heading
+    if (/made their first contribution/i.test(trimmed)) {
+      continue;
+    }
+
+    let line = rawLine;
+
+    // Strip markdown links: keep readable non-URL labels unless they expose PR/commit/user identifiers
+    line = line.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/gi, (_match, label: string, url: string) => {
+      const cleanLabel = label.trim();
+      const lowerLabel = cleanLabel.toLowerCase();
+      if (
+        !cleanLabel ||
+        /^https?:\/\//i.test(cleanLabel) ||
+        /^#\d+$/.test(cleanLabel) ||
+        /^[0-9a-f]{7,40}$/i.test(cleanLabel) ||
+        lowerLabel.includes('github.com') ||
+        lowerLabel.includes('strawhats197') ||
+        url.toLowerCase().includes('/compare/')
+      ) {
+        return '';
+      }
+      return cleanLabel;
+    });
+
+    // Remove email addresses and personal GitHub handles/usernames
+    line = line.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '');
+    line = line.replace(/\s+by\s+@[\w.-]+(?:\s+in\s+https?:\/\/\S+)?/gi, '');
+    line = line.replace(/\s+in\s+https?:\/\/(?:www\.)?github\.com\/\S+/gi, '');
+    line = line.replace(/https?:\/\/(?:www\.|api\.)?(?:github\.com|githubusercontent\.com|github\.io)\S*/gi, '');
+    line = line.replace(/https?:\/\/[^\s)\]]*strawhats197[^\s)\]]*/gi, '');
+    line = line.replace(/@[A-Za-z0-9_-]+/g, '');
+    line = line.replace(/\bstrawhats197(?:-pixel)?\b/gi, '');
+    line = line.replace(/\(\s*(?:#\d+)?\s*\)/g, '');
+
+    // Clean markdown formatting for crisp, readable text
+    const isHeading = /^#{1,6}\s+/.test(line.trim());
+    if (isHeading) {
+      line = line.trim().replace(/^#{1,6}\s+/, '').replace(/\*\*|__/g, '').trim();
+      if (!line || /^full\s+changelog$/i.test(line) || /^new\s+contributors$/i.test(line)) {
+        continue;
+      }
+      filteredLines.push(line);
+      continue;
+    }
+
+    const isBullet = /^\s*[-*•]\s+/.test(line);
+    if (isBullet) {
+      line = line.replace(/^\s*[-*•]\s+/, '').trim();
+    } else {
+      line = line.trim();
+    }
+
+    line = line
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/__([^_]+)__/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\s+\b(?:in|by)\s*$/i, '')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\s+([,.;:!])/g, '$1')
+      .trim();
+
+    if (!line || /^[:\-–—•*]+$/.test(line)) {
+      if (!isBullet && filteredLines.length > 0 && filteredLines[filteredLines.length - 1] !== '') {
+        filteredLines.push('');
+      }
+      continue;
+    }
+
+    filteredLines.push(isBullet ? `• ${line}` : line);
+  }
+
+  // Drop headings that ended up with no content underneath them
+  const resultLines: string[] = [];
+  for (let i = 0; i < filteredLines.length; i += 1) {
+    const current = filteredLines[i];
+    if (
+      current &&
+      !current.startsWith('• ') &&
+      /^what['’]s changed$/i.test(current)
+    ) {
+      const hasContentAfter = filteredLines.slice(i + 1).some((next) => next.trim().length > 0);
+      if (!hasContentAfter) continue;
+    }
+    resultLines.push(current);
+  }
+
+  return resultLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export function getReadableReleaseNotes(rawBody?: string): string {
+  return sanitizeGithubReleaseNotes(rawBody) || RELEASE_NOTES_FALLBACK;
+}
+
 export async function fetchLatestGithubRelease(
   repo: string = GITHUB_RELEASE_REPO,
   installedVersionOverride?: string
 ): Promise<GitHubReleaseInfo> {
   const cleanRepo = repo.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(cleanRepo)) {
-    throw new Error('Enter a valid GitHub repository in owner/repo format.');
+    throw new Error('Release repository configuration is invalid.');
   }
 
   const installedVersion =
@@ -1082,7 +1232,7 @@ export async function fetchLatestGithubRelease(
     };
   }
   if (!res.ok) {
-    throw new Error(`GitHub check failed (${res.status}).`);
+    throw new Error(`Update check failed (${res.status}).`);
   }
 
   const data = (await res.json()) as {
@@ -1112,13 +1262,15 @@ export async function fetchLatestGithubRelease(
 
   const tagName = normalizeVersionLabel(data.tag_name || data.name || '0.0.0');
   const apkAsset = selectApkAssetFromRelease(data.assets);
+  const cleanName = sanitizeUpdateErrorMessage(data.name || tagName, tagName);
+  const cleanBody = sanitizeGithubReleaseNotes(data.body);
 
   return {
     tagName,
-    name: (data.name || tagName).trim(),
+    name: cleanName,
     htmlUrl: data.html_url || `https://github.com/${cleanRepo}/releases`,
     publishedAt: data.published_at || '',
-    body: data.body || '',
+    body: cleanBody,
     hasUpdate: compareSemver(tagName, installedVersion) > 0,
     installedVersion,
     apkAsset,

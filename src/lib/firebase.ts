@@ -329,9 +329,26 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string}): void
   }
 }
 
+async function nativeSignInWithGoogleCompat() {
+  if (!Capacitor.isPluginAvailable('FirebaseAuthentication')) {
+    throw new Error(
+      'Native FirebaseAuthentication plugin is unavailable on this Android build. Please update or reinstall the APK.'
+    );
+  }
+  try {
+    return await FirebaseAuthentication.signInWithGoogle();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err || '');
+    if (/cancel|dismiss|abort/i.test(msg)) {
+      throw err;
+    }
+    return FirebaseAuthentication.signInWithGoogle({useCredentialManager: false});
+  }
+}
+
 export async function signInWithGooglePopup(): Promise<UserCredential> {
   if (Capacitor.isNativePlatform()) {
-    const result = await FirebaseAuthentication.signInWithGoogle();
+    const result = await nativeSignInWithGoogleCompat();
     const idToken = result.credential?.idToken ?? null;
     const accessToken = result.credential?.accessToken ?? null;
     if (!idToken && !accessToken) {
@@ -501,7 +518,7 @@ export async function reauthenticateWithGoogle(): Promise<UserCredential> {
     throw new Error('No active session to re-authenticate.');
   }
   if (Capacitor.isNativePlatform()) {
-    const result = await FirebaseAuthentication.signInWithGoogle();
+    const result = await nativeSignInWithGoogleCompat();
     const idToken = result.credential?.idToken ?? null;
     const accessToken = result.credential?.accessToken ?? null;
     if (!idToken && !accessToken) {

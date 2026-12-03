@@ -674,6 +674,66 @@ function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase().replace(/^@+/, '').replace(/[^a-z0-9_]/g, '');
 }
 
+function isPermissionDeniedError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as {code?: unknown}).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return (
+    code === 'permission-denied' ||
+    code === 'firestore/permission-denied' ||
+    /missing or insufficient permissions/i.test(msg)
+  );
+}
+
+async function resolveFirestoreWritableRole(
+  firebaseUser: User,
+  desiredRole: 'owner' | 'admin' | 'member',
+  userDocData: {role?: string; isOwner?: boolean} | null | undefined,
+  isSentinelVerifiedInDb: boolean
+): Promise<'owner' | 'admin' | 'member'> {
+  if (desiredRole === 'member') return 'member';
+
+  const docRole = String(userDocData?.role || '').trim().toLowerCase();
+  const dbIsMonarch = Boolean(
+    userDocData && (userDocData.isOwner === true || docRole === 'owner' || docRole === 'monarch')
+  );
+  if (dbIsMonarch) {
+    return desiredRole;
+  }
+
+  if (desiredRole === 'owner') {
+    try {
+      const tokenResult = await firebaseUser.getIdTokenResult();
+      const claimEmail =
+        typeof tokenResult.claims?.email === 'string'
+          ? tokenResult.claims.email.trim().toLowerCase()
+          : (firebaseUser.email || '').trim().toLowerCase();
+      const emailVerified =
+        tokenResult.claims?.email_verified === true || firebaseUser.emailVerified;
+      const signInProvider = tokenResult.signInProvider || '';
+      if (
+        claimEmail === ADMIN_OWNER_EMAIL.toLowerCase() &&
+        (emailVerified || signInProvider === 'google.com')
+      ) {
+        return 'owner';
+      }
+    } catch {
+      // ignore token inspection errors
+    }
+    if (isSentinelVerifiedInDb || docRole === 'admin' || docRole === 'sentinel') {
+      return 'admin';
+    }
+    return 'member';
+  }
+
+  if (isSentinelVerifiedInDb || docRole === 'admin' || docRole === 'sentinel') {
+    return 'admin';
+  }
+  return 'member';
+}
+
 function getTodayDateString(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -1233,12 +1293,33 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const isListPublicRef = useRef<boolean>(isListPublic);
   isListPublicRef.current = isListPublic;
 
+  const isSentinelVerifiedInDb = useMemo(() => {
+    if (!user) return false;
+    return Boolean(
+      systemRoles.sentinels.includes(user.uid) ||
+        toSafeArray<string>(staffSettings.sentinelUids).includes(user.uid) ||
+        (staffSettings.sentinelUid && staffSettings.sentinelUid === user.uid) ||
+        (myAdminRecord &&
+          (!myAdminRecord.role ||
+            myAdminRecord.role === 'admin' ||
+            myAdminRecord.role === 'sentinel'))
+    );
+  }, [
+    user,
+    systemRoles.sentinels,
+    staffSettings.sentinelUids,
+    staffSettings.sentinelUid,
+    myAdminRecord,
+  ]);
+
   const syncProfileContextRef = useRef({
     isBanned,
     xpStats,
     customAvatarUrl: activeAvatarUrl,
     userRole,
     isListPublic,
+    userPrivateDoc,
+    isSentinelVerifiedInDb,
   });
   syncProfileContextRef.current = {
     isBanned,
@@ -1246,6 +1327,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     customAvatarUrl: activeAvatarUrl,
     userRole,
     isListPublic,
+    userPrivateDoc,
+    isSentinelVerifiedInDb,
   };
 
   const currentUserProfile: EditableProfileData = useMemo(() => {
@@ -1484,12 +1567,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const linkedProviders = getSanitizedLinkedProviders(user);
 
+      let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = userPrivateDoc;
       const userPath = `users/${user.uid}`;
       try {
         const userRef = doc(db, 'users', user.uid);
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
-          const existingUser = userSnap.data() as {email?: string; phoneNumber?: string};
+          const existingUser = userSnap.data() as {
+            email?: string;
+            phoneNumber?: string;
+            role?: string;
+            isOwner?: boolean;
+          };
+          resolvedUserDoc = existingUser;
           const updatePayload: Record<string, unknown> = {
             displayName: nextDisplayName,
             username: nextUsername,
@@ -1516,20 +1606,38 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const friendSnap = await getDoc(friendRef);
         const lvInfo = computeLifetimeLevel(xpStats.lifetimeXP);
         const rkInfo = computeSeasonalRank(xpStats.seasonalXP);
+        const writableRole = await resolveFirestoreWritableRole(
+          user,
+          userRole,
+          resolvedUserDoc,
+          isSentinelVerifiedInDb
+        );
         if (friendSnap.exists()) {
-          await updateDoc(friendRef, {
+          const baseUpdate = {
             displayName: nextDisplayName,
             username: nextUsername,
             photoURL: nextPhoto,
             mood: nextMood,
             favoriteCharacter: nextFavChar,
             topFavorites: nextTopFavorites,
-            role: userRole,
             isListPublic: isListPublicRef.current,
             updatedAt: serverTimestamp(),
-          });
+          };
+          const includeRole = writableRole !== 'member' || userRole === 'member';
+          try {
+            await updateDoc(friendRef, {
+              ...baseUpdate,
+              ...(includeRole ? {role: writableRole} : {}),
+            });
+          } catch (updateErr) {
+            if (isPermissionDeniedError(updateErr) && includeRole) {
+              await updateDoc(friendRef, baseUpdate);
+            } else {
+              throw updateErr;
+            }
+          }
         } else {
-          await setDoc(friendRef, {
+          const baseCreate = {
             uid: user.uid,
             displayName: nextDisplayName,
             username: nextUsername,
@@ -1537,7 +1645,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             mood: nextMood,
             favoriteCharacter: nextFavChar,
             topFavorites: nextTopFavorites,
-            role: userRole,
             episodesWatched: 0,
             chaptersRead: 0,
             moviesWatched: 0,
@@ -1555,13 +1662,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             isListPublic: isListPublicRef.current,
             visibility: 'friends',
             updatedAt: serverTimestamp(),
-          });
+          };
+          try {
+            await setDoc(friendRef, {...baseCreate, role: writableRole});
+          } catch (createErr) {
+            if (isPermissionDeniedError(createErr) && writableRole !== 'member') {
+              await setDoc(friendRef, {...baseCreate, role: 'member'});
+            } else {
+              throw createErr;
+            }
+          }
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, friendPath);
       }
     },
-    [user, isBanned, userRole, xpStats, currentUserProfile, checkUsernameAvailable]
+    [
+      user,
+      isBanned,
+      userRole,
+      userPrivateDoc,
+      isSentinelVerifiedInDb,
+      xpStats,
+      currentUserProfile,
+      checkUsernameAvailable,
+    ]
   );
 
   const setCustomAvatar = useCallback(
@@ -2022,7 +2147,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
-          await setDoc(userRef, initialDoc).catch(() => undefined);
+          await setDoc(userRef, initialDoc).catch(async () => {
+            if (ownerNow) {
+              await setDoc(userRef, {
+                ...initialDoc,
+                role: 'member',
+                isOwner: false,
+              }).catch(() => undefined);
+            }
+          });
         } else {
           const basePatch: Record<string, unknown> = {
             linkedProviders,
@@ -2278,6 +2411,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         customAvatarUrl: customAvatarNow,
         userRole: roleNow,
         isListPublic: isPublicFromState,
+        userPrivateDoc: userPrivateFromRef,
+        isSentinelVerifiedInDb: sentinelFromRef,
       } = syncProfileContextRef.current;
       if (bannedNow) return;
       const isPublicNow =
@@ -2371,6 +2506,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       let mergedLastDate = safeLastDate;
       let mergedStreak = safeStreak;
 
+      let resolvedUserDoc = userPrivateFromRef;
+      if (!resolvedUserDoc) {
+        const uSnap = await getDoc(doc(db, 'users', firebaseUser.uid)).catch(() => null);
+        if (uSnap?.exists()) {
+          resolvedUserDoc = uSnap.data() as {
+            role?: string;
+            isOwner?: boolean;
+            email?: string;
+            username?: string;
+            displayName?: string;
+            isListPublic?: boolean;
+          };
+        }
+      }
+
+      const writableRole = await resolveFirestoreWritableRole(
+        firebaseUser,
+        roleNow,
+        resolvedUserDoc,
+        sentinelFromRef
+      );
+
       try {
         const ref = doc(db, 'friendProfiles', firebaseUser.uid);
         const snap = await getDoc(ref);
@@ -2422,11 +2579,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           );
           const lvInfo = computeLifetimeLevel(mergedLifetime);
           const rkInfo = computeSeasonalRank(mergedSeasonal);
-          await setDoc(ref, {
+          const baseCreatePayload = {
             uid: firebaseUser.uid,
             displayName: safeName,
             ...(safePhoto ? {photoURL: safePhoto} : {}),
-            role: roleNow,
             episodesWatched: safeEpCount,
             chaptersRead: safeChapterCount,
             moviesWatched: safeMovieCount,
@@ -2448,7 +2604,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             pastSeasonTrophies: safeTrophies,
             visibility: 'friends',
             updatedAt: serverTimestamp(),
-          });
+          };
+          try {
+            await setDoc(ref, {...baseCreatePayload, role: writableRole});
+          } catch (createErr) {
+            if (isPermissionDeniedError(createErr) && writableRole !== 'member') {
+              await setDoc(ref, {...baseCreatePayload, role: 'member'});
+            } else {
+              throw createErr;
+            }
+          }
         } else {
           const existingData = snap.data() as Record<string, unknown>;
           const existingLifetime =
@@ -2459,7 +2624,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             typeof existingData.activeSeasonKey === 'string' ? existingData.activeSeasonKey : '';
           const today = getTodayDateString();
           const existingLastDate =
-            typeof existingData.lastActiveDate === 'string' ? existingData.lastActiveDate : '';
+            typeof existingData.lastActiveDate === 'string'
+              ? existingData.lastActiveDate.slice(0, 16)
+              : '';
           const existingStreak =
             typeof existingData.dailyStreak === 'number' ? existingData.dailyStreak : 0;
 
@@ -2469,10 +2636,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             : existingSeasonKey === safeSeasonKey
             ? Math.max(safeSeasonalXp, existingSeasonal)
             : safeSeasonalXp;
-          mergedLastDate =
+          mergedLastDate = (
             safeLastDate === today || existingLastDate === today
               ? today
-              : safeLastDate || existingLastDate;
+              : safeLastDate || existingLastDate
+          ).slice(0, 16);
           mergedStreak =
             safeLastDate === existingLastDate
               ? Math.max(safeStreak, existingStreak)
@@ -2485,11 +2653,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const lvInfo = computeLifetimeLevel(mergedLifetime);
           const rkInfo = computeSeasonalRank(mergedSeasonal);
 
+          const hasInvalidUsername =
+            typeof existingData.username === 'string' &&
+            existingData.username !== '' &&
+            !/^[a-z0-9_]{3,24}$/.test(existingData.username);
+          const hasInvalidPhoto =
+            typeof existingData.photoURL === 'string' && existingData.photoURL.length > 150000;
+
           const hasLegacyOrInvalidKeys =
             existingData.uid !== firebaseUser.uid ||
             existingData.visibility !== 'friends' ||
             typeof existingData.displayName !== 'string' ||
             !existingData.displayName.trim() ||
+            hasInvalidUsername ||
+            hasInvalidPhoto ||
             Object.keys(existingData).some((k) => !allowedKeys.has(k));
 
           if (hasLegacyOrInvalidKeys) {
@@ -2515,8 +2692,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               /^[a-z0-9_]{3,24}$/.test(existingData.username)
                 ? existingData.username
                 : '';
-            await deleteDoc(ref);
-            await setDoc(ref, {
+            const sanitizedTopFavorites = Array.isArray(existingData.topFavorites)
+              ? existingData.topFavorites
+                  .slice(0, 9)
+                  .filter(
+                    (item): item is Record<string, unknown> =>
+                      Boolean(item && typeof item === 'object' && 'anilistId' in item && 'title' in item)
+                  )
+                  .map((item) => ({
+                    anilistId: Number(item.anilistId) || 1,
+                    title: String(item.title || 'Untitled').slice(0, 160),
+                    ...(typeof item.coverImage === 'string' && item.coverImage
+                      ? {coverImage: item.coverImage.slice(0, 500)}
+                      : {}),
+                    ...(item.mediaType === 'ANIME' ||
+                    item.mediaType === 'MANGA' ||
+                    item.mediaType === 'CINEMA'
+                      ? {mediaType: item.mediaType}
+                      : {}),
+                  }))
+              : [];
+
+            const recreateBasePayload = {
               uid: firebaseUser.uid,
               displayName: preservedName,
               ...(preservedUsername ? {username: preservedUsername} : {}),
@@ -2528,10 +2725,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               existingData.favoriteCharacter
                 ? {favoriteCharacter: existingData.favoriteCharacter.slice(0, 80)}
                 : {}),
-              ...(Array.isArray(existingData.topFavorites) && existingData.topFavorites.length > 0
-                ? {topFavorites: existingData.topFavorites.slice(0, 9)}
-                : {}),
-              role: roleNow,
+              ...(sanitizedTopFavorites.length > 0 ? {topFavorites: sanitizedTopFavorites} : {}),
               episodesWatched: safeEpCount,
               chaptersRead: safeChapterCount,
               moviesWatched: safeMovieCount,
@@ -2553,12 +2747,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               pastSeasonTrophies: safeTrophies,
               visibility: 'friends',
               updatedAt: serverTimestamp(),
-            });
+            };
+            await deleteDoc(ref);
+            try {
+              await setDoc(ref, {...recreateBasePayload, role: writableRole});
+            } catch (recreateErr) {
+              if (isPermissionDeniedError(recreateErr) && writableRole !== 'member') {
+                await setDoc(ref, {...recreateBasePayload, role: 'member'});
+              } else {
+                throw recreateErr;
+              }
+            }
           } else {
+            const existingRoleStr =
+              typeof existingData.role === 'string' ? existingData.role : '';
+            const shouldWriteRole = writableRole !== 'member' || roleNow === 'member';
+            const roleAlreadyMatches = shouldWriteRole
+              ? existingData.role === writableRole
+              : true;
+
             const alreadyInSync =
               !overrideXp &&
               overrideIsListPublic === undefined &&
-              existingData.role === roleNow &&
+              roleAlreadyMatches &&
               existingData.episodesWatched === safeEpCount &&
               existingData.chaptersRead === safeChapterCount &&
               existingData.moviesWatched === safeMovieCount &&
@@ -2576,8 +2787,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               (!mergedLastDate || existingLastDate === mergedLastDate);
 
             if (!alreadyInSync) {
-              await updateDoc(ref, {
-                role: roleNow,
+              const baseUpdatePayload = {
                 episodesWatched: safeEpCount,
                 chaptersRead: safeChapterCount,
                 moviesWatched: safeMovieCount,
@@ -2598,7 +2808,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 currentlyWatching,
                 pastSeasonTrophies: safeTrophies,
                 updatedAt: serverTimestamp(),
-              });
+              };
+              const updateWithRole =
+                shouldWriteRole && existingRoleStr !== writableRole
+                  ? {...baseUpdatePayload, role: writableRole}
+                  : baseUpdatePayload;
+
+              try {
+                await updateDoc(ref, updateWithRole);
+              } catch (updateErr) {
+                if (isPermissionDeniedError(updateErr) && 'role' in updateWithRole) {
+                  await updateDoc(ref, baseUpdatePayload);
+                } else {
+                  throw updateErr;
+                }
+              }
             }
           }
         }
@@ -2651,15 +2875,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             (safeEmail ? safeEmail.split('@')[0] : '') ||
             'Ryuxy Member'
           ).slice(0, 80);
-          await setDoc(userRef, {
+          const userBaseDoc = {
             uid: firebaseUser.uid,
             displayName: safeName,
             linkedProviders: getSanitizedLinkedProviders(firebaseUser),
-            role: roleNow === 'owner' ? 'owner' : 'member',
-            isOwner: roleNow === 'owner',
+            role: writableRole === 'owner' ? 'owner' : 'member',
+            isOwner: writableRole === 'owner',
             ...statsPayload,
             createdAt: serverTimestamp(),
-          }).catch(() => undefined);
+          };
+          await setDoc(userRef, userBaseDoc).catch(async () => {
+            if (writableRole === 'owner') {
+              await setDoc(userRef, {
+                ...userBaseDoc,
+                role: 'member',
+                isOwner: false,
+              }).catch(() => undefined);
+            }
+          });
         }
       } catch {
         // non-blocking user doc stats mirror

@@ -19,6 +19,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+          fetch-tags: true
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -229,77 +232,51 @@ jobs:
           '
           fi
 
-      - name: Sync Capacitor Android plugins & register FirebaseAuthenticationPlugin
+      - name: Sync Capacitor Android plugins & verify FirebaseAuthentication registration
         run: |
           npx cap sync android
           python3 - <<'EOF'
+          import json
           from pathlib import Path
           import re
+
+          plugins_json = Path("android/app/src/main/assets/capacitor.plugins.json")
+          if not plugins_json.exists():
+              raise SystemExit("capacitor.plugins.json missing after npx cap sync android")
+          plugins = json.loads(plugins_json.read_text(encoding="utf-8"))
+          expected_cls = "io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin"
+          if not any(p.get("classpath") == expected_cls for p in plugins):
+              raise SystemExit(f"FirebaseAuthenticationPlugin missing from {plugins_json}")
+
+          settings_gradle = Path("android/capacitor.settings.gradle").read_text(encoding="utf-8")
+          if ":capacitor-firebase-authentication" not in settings_gradle:
+              raise SystemExit(":capacitor-firebase-authentication missing from android/capacitor.settings.gradle")
+
+          app_cap_gradle = Path("android/app/capacitor.build.gradle").read_text(encoding="utf-8")
+          if ":capacitor-firebase-authentication" not in app_cap_gradle:
+              raise SystemExit(":capacitor-firebase-authentication missing from android/app/capacitor.build.gradle")
+
+          vars_gradle = Path("android/variables.gradle").read_text(encoding="utf-8")
+          if not re.search(r"rgcfaIncludeGoogle\s*=\s*true", vars_gradle):
+              raise SystemExit("rgcfaIncludeGoogle = true missing from android/variables.gradle")
+
+          if not Path("android/app/google-services.json").exists():
+              raise SystemExit("android/app/google-services.json missing")
+
+          strings_xml = Path("android/app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
+          if "default_web_client_id" not in strings_xml:
+              raise SystemExit("default_web_client_id missing from strings.xml")
 
           java_root = Path("android/app/src/main/java")
           candidates = list(java_root.rglob("MainActivity.java")) if java_root.exists() else []
           if not candidates:
               raise SystemExit("MainActivity.java not found under android/app/src/main/java")
 
-          plugin_import = "import io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;"
-          bundle_import = "import android.os.Bundle;"
-
           for p in candidates:
               src = p.read_text(encoding="utf-8")
-              if plugin_import not in src:
-                  src = re.sub(
-                      r"(package\s+[^;]+;\s*)",
-                      r"\1\n" + plugin_import + "\n",
-                      src,
-                      count=1,
-                  )
-              if "super.onCreate(savedInstanceState);" in src:
-                  if bundle_import not in src:
-                      src = re.sub(
-                          r"(package\s+[^;]+;\s*)",
-                          r"\1\n" + bundle_import + "\n",
-                          src,
-                          count=1,
-                      )
-                  if "registerPlugin(FirebaseAuthenticationPlugin.class);" not in src:
-                      src = src.replace(
-                          "super.onCreate(savedInstanceState);",
-                          "registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);",
-                          1,
-                      )
-                  else:
-                      reg_idx = src.find("registerPlugin(FirebaseAuthenticationPlugin.class);")
-                      sup_idx = src.find("super.onCreate(savedInstanceState);")
-                      if reg_idx > sup_idx:
-                          src = src.replace("registerPlugin(FirebaseAuthenticationPlugin.class);", "", 1)
-                          src = src.replace(
-                              "super.onCreate(savedInstanceState);",
-                              "registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);",
-                              1,
-                          )
-              else:
-                  if bundle_import not in src:
-                      src = re.sub(
-                          r"(package\s+[^;]+;\s*)",
-                          r"\1\n" + bundle_import + "\n",
-                          src,
-                          count=1,
-                      )
-                  on_create_block = (
-                      "\n    @Override\n"
-                      "    public void onCreate(Bundle savedInstanceState) {\n"
-                      "        registerPlugin(FirebaseAuthenticationPlugin.class);\n"
-                      "        super.onCreate(savedInstanceState);\n"
-                      "    }\n"
-                  )
-                  src = re.sub(
-                      r"(class\s+MainActivity\s+extends\s+BridgeActivity\s*\{)",
-                      r"\1" + on_create_block,
-                      src,
-                      count=1,
-                  )
-              p.write_text(src, encoding="utf-8")
-              print(f"Verified FirebaseAuthenticationPlugin registration in {p}")
+              if "registerPlugin(RyuxyUpdaterPlugin.class);" not in src:
+                  raise SystemExit(f"RyuxyUpdaterPlugin registration missing in {p}")
+              print(f"Verified Capacitor plugin & MainActivity registration in {p}")
           EOF
           cat android/app/src/main/assets/capacitor.plugins.json || true
 
@@ -334,10 +311,69 @@ jobs:
             release-apk/debug.keystore
           retention-days: 30
 
+      - name: Generate privacy-safe release notes
+        env:
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          python3 - << 'PYEOF'
+          import os, re, subprocess
+          from pathlib import Path
+
+          tag = os.environ.get("RELEASE_TAG", "").strip()
+          prev_tag = ""
+          try:
+              res = subprocess.run(
+                  ["git", "describe", "--tags", "--abbrev=0", "HEAD^"],
+                  capture_output=True, text=True, check=False
+              )
+              if res.returncode == 0:
+                  prev_tag = res.stdout.strip()
+          except Exception:
+              prev_tag = ""
+
+          git_range = f"{prev_tag}..HEAD" if prev_tag else "-n 8"
+          args = ["git", "log"] + ([git_range] if prev_tag else ["-n", "8"]) + ["--pretty=format:%s"]
+          log_res = subprocess.run(args, capture_output=True, text=True, check=False)
+          raw_subjects = log_res.stdout.splitlines() if log_res.returncode == 0 else []
+
+          bullets = []
+          seen = set()
+          for subj in raw_subjects:
+              s = subj.strip()
+              if not s:
+                  continue
+              if re.match(r"^merge\b", s, re.I) or "[skip ci]" in s.lower():
+                  continue
+              s = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "", s, flags=re.I)
+              s = re.sub(r"https?://\S+", "", s, flags=re.I)
+              s = re.sub(r"@[A-Za-z0-9_-]+", "", s)
+              s = re.sub(r"\bstrawhats197(?:-pixel)?\b", "", s, flags=re.I)
+              s = re.sub(r"\(\s*(?:#\d+)?\s*\)", "", s)
+              s = re.sub(r"\s{2,}", " ", s).strip(" :-")
+              if not s or "full changelog" in s.lower():
+                  continue
+              key = s.lower()
+              if key not in seen:
+                  seen.add(key)
+                  bullets.append(f"- {s}")
+              if len(bullets) >= 8:
+                  break
+
+          if not bullets:
+              bullets = [
+                  "- Stability improvements, UI refinements, and bug fixes for Ryuxy."
+              ]
+
+          header = f"What's New in Ryuxy {tag}".strip()
+          content = f"{header}\n\n" + "\n".join(bullets) + "\n"
+          Path("release-notes.md").write_text(content, encoding="utf-8")
+          PYEOF
+
       - name: Auto-Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Ryuxy ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           files: release-apk/Ryuxy-debug.apk
