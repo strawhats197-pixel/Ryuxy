@@ -114,6 +114,7 @@ import {
   MediaType,
   MonthlyActivityEntry,
   PollVote,
+  ProfileReport,
   SearchSiteTemplate,
   SeasonTrophy,
   SharedWatchlist,
@@ -121,6 +122,7 @@ import {
   StaffRole,
   StaffSettings,
   SuwayomiExtensionRepo,
+  SystemRolesConfig,
   TopGenresByMedium,
   TriviaDailyState,
   UserPreferences,
@@ -213,6 +215,7 @@ interface VaultContextValue {
   polls: WatchPoll[];
   pollVotes: Record<string, PollVote[]>;
   brokenLinkReports: BrokenLinkReport[];
+  profileReports: ProfileReport[];
   searchTemplates: SearchSiteTemplate[];
   cinemaSearchTemplates: SearchSiteTemplate[];
   communityLinks: CommunityLinks;
@@ -229,6 +232,7 @@ interface VaultContextValue {
   arenaScores: ArenaHighScore[];
   hasMoreChatMessages: boolean;
   staffSettings: StaffSettings;
+  sentinelUids: string[];
   adminRecords: AdminRecord[];
   staffLogs: StaffLog[];
   preferences: UserPreferences;
@@ -354,9 +358,19 @@ interface VaultContextValue {
   ) => Promise<void>;
   saveAnnouncement: (announcement: GlobalAnnouncement) => Promise<void>;
   saveCommunityLinks: (links: CommunityLinks) => Promise<void>;
-  assignSentinel: (uid: string, label: string) => Promise<void>;
+  assignSentinel: (uid: string, label: string, slotIndex?: 0 | 1) => Promise<void>;
   revokeStaffRole: (uid: string) => Promise<void>;
   toggleBanUid: (uid: string, ban: boolean) => Promise<void>;
+  adminDeleteUserAccount: (uid: string) => Promise<void>;
+  reportUserProfile: (
+    target: {uid: string; displayName: string; mood?: string},
+    reason: string
+  ) => Promise<boolean>;
+  moderateUserProfile: (
+    targetUid: string,
+    options: {resetName?: boolean; clearBio?: boolean; reportId?: string}
+  ) => Promise<void>;
+  resolveProfileReport: (reportId: string) => Promise<void>;
   pinHeroSpotlight: (input: {
     anilistId: number;
     title: string;
@@ -713,9 +727,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const [staffSettings, setStaffSettings] = useState<StaffSettings>({
     sentinelUid: '',
+    sentinelUids: [],
     bannedUids: [],
     updatedBy: '',
   });
+  const [systemRoles, setSystemRoles] = useState<SystemRolesConfig>({
+    sentinels: [],
+    updatedBy: '',
+  });
+  const [systemRolesLoaded, setSystemRolesLoaded] = useState(false);
+  const [myAdminLoaded, setMyAdminLoaded] = useState(false);
   const [adminRecords, setAdminRecords] = useState<AdminRecord[]>([]);
   const [myAdminRecord, setMyAdminRecord] = useState<AdminRecord | null>(null);
   const [userPrivateDoc, setUserPrivateDoc] = useState<{
@@ -852,6 +873,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [polls, setPolls] = useState<WatchPoll[]>([]);
   const [pollVotes, setPollVotes] = useState<Record<string, PollVote[]>>({});
   const [brokenLinkReports, setBrokenLinkReports] = useState<BrokenLinkReport[]>([]);
+  const [profileReports, setProfileReports] = useState<ProfileReport[]>([]);
 
   const [searchTemplates, setSearchTemplates] = useState<SearchSiteTemplate[]>(
     DEFAULT_SEARCH_TEMPLATES
@@ -947,8 +969,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const primaryEmail = useMemo(() => resolvePrimaryEmail(user), [user, authRefreshTick]);
 
+  const sentinelUids = useMemo(() => {
+    const fromRoles = toSafeArray<string>(systemRoles.sentinels).filter(Boolean);
+    if (fromRoles.length > 0) return Array.from(new Set(fromRoles)).slice(0, 2);
+    const fromStaffList = toSafeArray<string>(staffSettings.sentinelUids).filter(Boolean);
+    if (fromStaffList.length > 0) return Array.from(new Set(fromStaffList)).slice(0, 2);
+    const fromAdmins = adminRecords
+      .filter((r) => !r.role || r.role === 'admin' || r.role === 'sentinel')
+      .map((r) => r.uid)
+      .filter(Boolean);
+    if (fromAdmins.length > 0) return Array.from(new Set(fromAdmins)).slice(0, 2);
+    return staffSettings.sentinelUid ? [staffSettings.sentinelUid] : [];
+  }, [
+    systemRoles.sentinels,
+    staffSettings.sentinelUids,
+    staffSettings.sentinelUid,
+    adminRecords,
+  ]);
+
   // Derived 2-tier Staff Role (Monarch > Sentinel > Member)
-  // Never downgrade an already-confirmed Owner/Admin role for the active UID on listener/permission errors.
+  // Keep Owner sticky across transient errors, but allow Sentinel revocation to apply live once role docs resolve.
   const userRole: 'owner' | 'admin' | 'member' = useMemo(() => {
     if (!user) {
       stickyRoleRef.current = {uid: '', role: 'member'};
@@ -958,7 +998,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let derived: 'owner' | 'admin' | 'member' = 'member';
     if (isOwnerAuthUser(user, userPrivateDoc)) {
       derived = 'owner';
-    } else if (staffSettings.sentinelUid && staffSettings.sentinelUid === user.uid) {
+    } else if (
+      systemRoles.sentinels.includes(user.uid) ||
+      toSafeArray<string>(staffSettings.sentinelUids).includes(user.uid) ||
+      (staffSettings.sentinelUid && staffSettings.sentinelUid === user.uid)
+    ) {
       derived = 'admin';
     } else if (
       myAdminRecord &&
@@ -969,22 +1013,32 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       derived = normalizeStaffRole(userPrivateDoc.role, userPrivateDoc.isOwner);
     }
 
+    const rolesHydrated = systemRolesLoaded && myAdminLoaded;
     if (stickyRoleRef.current.uid === user.uid) {
       if (stickyRoleRef.current.role === 'owner') {
         derived = 'owner';
-      } else if (stickyRoleRef.current.role === 'admin' && derived === 'member') {
+      } else if (
+        stickyRoleRef.current.role === 'admin' &&
+        derived === 'member' &&
+        !rolesHydrated
+      ) {
         derived = 'admin';
       }
     }
 
-    if (derived === 'owner' || derived === 'admin') {
-      stickyRoleRef.current = {uid: user.uid, role: derived};
-    } else if (stickyRoleRef.current.uid !== user.uid) {
-      stickyRoleRef.current = {uid: user.uid, role: 'member'};
-    }
-
+    stickyRoleRef.current = {uid: user.uid, role: derived};
     return derived;
-  }, [user, authRefreshTick, userPrivateDoc, staffSettings.sentinelUid, myAdminRecord]);
+  }, [
+    user,
+    authRefreshTick,
+    userPrivateDoc,
+    systemRoles.sentinels,
+    staffSettings.sentinelUids,
+    staffSettings.sentinelUid,
+    myAdminRecord,
+    systemRolesLoaded,
+    myAdminLoaded,
+  ]);
 
   const isOwner = userRole === 'owner';
   const isAdmin = userRole === 'owner' || userRole === 'admin';
@@ -1240,7 +1294,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const writeStaffLog = useCallback(
     async (action: string, targetLabel?: string, details?: string) => {
       if (!user || !isAdmin || isBanned) return;
-      const actorRole: StaffLog['actorRole'] = userRole === 'owner' ? 'owner' : 'admin';
+      const actorRole: StaffLog['actorRole'] = userRole === 'owner' ? 'monarch' : 'sentinel';
       const id = makeReverseChronoId('log', user.uid);
       await setDoc(doc(db, 'staff_logs', id), {
         actorUid: user.uid,
@@ -1577,6 +1631,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setPolls([]);
     setPollVotes({});
     setBrokenLinkReports([]);
+    setProfileReports([]);
     setAllDirectLinks([]);
     setLinkSubmissions([]);
     streakCheckedDateRef.current = '';
@@ -1587,6 +1642,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setSharedWatchlists([]);
     setCommunityMessages([]);
     setArenaScores([]);
+    setSystemRoles({sentinels: [], updatedBy: ''});
+    setSystemRolesLoaded(false);
+    setMyAdminLoaded(false);
     setAdminRecords([]);
     setMyAdminRecord(null);
     setUserPrivateDoc(null);
@@ -2082,10 +2140,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
   }, []);
 
-  // Staff settings, private user role doc & admin record listeners (when signed in)
-  // Error callbacks never downgrade or wipe role state.
+  // Staff settings, system roles, private user role doc & admin record listeners (when signed in)
+  // Error callbacks never downgrade Owner role state.
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user) {
+      setSystemRoles({sentinels: [], updatedBy: ''});
+      setSystemRolesLoaded(false);
+      setMyAdminLoaded(false);
+      return;
+    }
     const unsubUserPrivate = onSnapshot(
       doc(db, 'users', user.uid),
       (snap) => {
@@ -2105,6 +2168,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       () => undefined
     );
 
+    const unsubSystemRoles = onSnapshot(
+      doc(db, 'systemConfig', 'roles'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() as Partial<SystemRolesConfig>;
+          setSystemRoles({
+            sentinels: toSafeArray<string>(d.sentinels).filter(Boolean).slice(0, 2),
+            updatedBy: d.updatedBy || '',
+            updatedAt: d.updatedAt,
+          });
+        } else {
+          setSystemRoles({sentinels: [], updatedBy: ''});
+        }
+        setSystemRolesLoaded(true);
+      },
+      () => {
+        setSystemRolesLoaded(true);
+      }
+    );
+
     const unsubStaff = onSnapshot(
       doc(db, 'settings', 'staff'),
       (snap) => {
@@ -2112,12 +2195,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const d = snap.data() as Partial<StaffSettings>;
           setStaffSettings({
             sentinelUid: d.sentinelUid || '',
+            sentinelUids: toSafeArray<string>(d.sentinelUids).filter(Boolean).slice(0, 2),
             bannedUids: Array.isArray(d.bannedUids) ? d.bannedUids : [],
             updatedBy: d.updatedBy || '',
             updatedAt: d.updatedAt,
           });
         } else {
-          setStaffSettings({sentinelUid: '', bannedUids: [], updatedBy: ''});
+          setStaffSettings({sentinelUid: '', sentinelUids: [], bannedUids: [], updatedBy: ''});
         }
       },
       () => undefined
@@ -2131,12 +2215,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         } else {
           setMyAdminRecord(null);
         }
+        setMyAdminLoaded(true);
       },
-      () => undefined
+      () => {
+        setMyAdminLoaded(true);
+      }
     );
 
     return () => {
       unsubUserPrivate();
+      unsubSystemRoles();
       unsubStaff();
       unsubMyAdmin();
     };
@@ -2818,6 +2906,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
     );
 
+    const unsubProfileReports = onSnapshot(
+      query(collection(db, 'profile_reports'), where('visibility', '==', 'friends')),
+      (snapshot) => {
+        const list: ProfileReport[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Omit<ProfileReport, 'id'>;
+          list.push({id: docSnap.id, ...data});
+        });
+        list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+        setProfileReports(list);
+      },
+      () => undefined
+    );
+
     setDirectLinksLoading(true);
     const unsubDirectLinks = onSnapshot(
       query(collection(db, 'direct_links'), where('visibility', '==', 'friends')),
@@ -3036,6 +3138,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubPolls();
       for (const fn of voteUnsubs.values()) fn();
       unsubReports();
+      unsubProfileReports();
       unsubDirectLinks();
       unsubOwnCustomLists();
       unsubFriendCustomLists();
@@ -5071,7 +5174,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       extensions?: MangaExtension[],
       cinemaTemplates?: SearchSiteTemplate[]
     ) => {
-      if (!user || !isAdmin || isBanned) return;
+      if (!user || !isOwner || isBanned) {
+        throw new Error('Only the Monarch (Owner) can modify global source templates.');
+      }
       const path = 'settings/public';
       const sanitizedTemplates = templates.slice(0, 25).map((t) => ({
         id: t.id.slice(0, 40),
@@ -5124,7 +5229,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     },
     [
       user,
-      isAdmin,
+      isOwner,
       isBanned,
       cinemaSearchTemplates,
       mangaExtensions,
@@ -5147,36 +5252,50 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedBy: currentUserProfile.displayName.slice(0, 80),
         updatedAt: serverTimestamp(),
       };
-      const existingTemplates = searchTemplates.slice(0, 25).map((t) => ({
-        id: t.id.slice(0, 40),
-        name: t.name.slice(0, 60),
-        urlTemplate: t.urlTemplate.slice(0, 300),
-        ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-        languageCategory: normalizeLanguageCategory(t.languageCategory),
-      }));
-      const existingCinemaTemplates = cinemaSearchTemplates.slice(0, 25).map((t) => ({
-        id: t.id.slice(0, 40),
-        name: t.name.slice(0, 60),
-        urlTemplate: t.urlTemplate.slice(0, 300),
-        ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-        languageCategory: normalizeLanguageCategory(t.languageCategory),
-      }));
-      const sanitizedExtensions = mangaExtensions.slice(0, 25).map((ext) => ({
-        id: ext.id.slice(0, 40),
-        name: ext.name.slice(0, 60),
-        urlTemplate: ext.urlTemplate.slice(0, 300),
-        enabled: Boolean(ext.enabled),
-      }));
       try {
-        await setDoc(doc(db, 'settings', 'public'), {
-          searchTemplates: existingTemplates,
-          cinemaSearchTemplates: existingCinemaTemplates,
-          mangaExtensions: sanitizedExtensions,
-          communityLinks,
-          announcement: payload,
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        const publicRef = doc(db, 'settings', 'public');
+        const publicSnap = await getDoc(publicRef);
+        if (publicSnap.exists()) {
+          // Scoped update allows both Sentinels (['announcement', 'updatedBy', 'updatedAt']) and Monarch
+          await updateDoc(publicRef, {
+            announcement: payload,
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          if (!isOwner) {
+            throw new Error('Public settings document must be initialized by the Monarch first.');
+          }
+          const existingTemplates = searchTemplates.slice(0, 25).map((t) => ({
+            id: t.id.slice(0, 40),
+            name: t.name.slice(0, 60),
+            urlTemplate: t.urlTemplate.slice(0, 300),
+            ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
+            languageCategory: normalizeLanguageCategory(t.languageCategory),
+          }));
+          const existingCinemaTemplates = cinemaSearchTemplates.slice(0, 25).map((t) => ({
+            id: t.id.slice(0, 40),
+            name: t.name.slice(0, 60),
+            urlTemplate: t.urlTemplate.slice(0, 300),
+            ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
+            languageCategory: normalizeLanguageCategory(t.languageCategory),
+          }));
+          const sanitizedExtensions = mangaExtensions.slice(0, 25).map((ext) => ({
+            id: ext.id.slice(0, 40),
+            name: ext.name.slice(0, 60),
+            urlTemplate: ext.urlTemplate.slice(0, 300),
+            enabled: Boolean(ext.enabled),
+          }));
+          await setDoc(publicRef, {
+            searchTemplates: existingTemplates,
+            cinemaSearchTemplates: existingCinemaTemplates,
+            mangaExtensions: sanitizedExtensions,
+            communityLinks,
+            announcement: payload,
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
         void writeStaffLog(
           payload.active ? 'Published global announcement' : 'Cleared global announcement',
           cleanMsg.slice(0, 80)
@@ -5188,6 +5307,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [
       user,
       isAdmin,
+      isOwner,
       isBanned,
       currentUserProfile.displayName,
       searchTemplates,
@@ -5200,8 +5320,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const saveCommunityLinks = useCallback(
     async (links: CommunityLinks) => {
-      if (!user || !isAdmin || isBanned) {
-        throw new Error('Only Monarch or Sentinel staff can update community links.');
+      if (!user || !isOwner || isBanned) {
+        throw new Error('Only the Monarch (Owner) can update community links.');
       }
       const sanitizeUrl = (raw: string) => {
         const clean = raw.trim().slice(0, 300);
@@ -5264,7 +5384,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     },
     [
       user,
-      isAdmin,
+      isOwner,
       isBanned,
       searchTemplates,
       cinemaSearchTemplates,
@@ -5274,62 +5394,139 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     ]
   );
 
-  // Monarch-only: assign max 1 Sentinel slot
+  // Monarch-only: assign up to 2 active Sentinel slots
   const assignSentinel = useCallback(
-    async (targetUid: string, label: string) => {
+    async (targetUid: string, label: string, slotIndex?: 0 | 1) => {
       if (!user || !isOwner) {
-        throw new Error('Only the Monarch (Owner) can assign the Sentinel slot.');
+        throw new Error('Only the Monarch (Owner) can assign Sentinel roles.');
       }
       const cleanUid = targetUid.trim();
       if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
-        throw new Error('Invalid UID format.');
+        throw new Error('Invalid Firebase UID format.');
       }
-      const prevSentinel = staffSettings.sentinelUid;
-      if (prevSentinel && prevSentinel !== cleanUid) {
-        await deleteDoc(doc(db, 'admins', prevSentinel)).catch(() => undefined);
+      if (cleanUid === user.uid) {
+        throw new Error('The Monarch already holds full permissions.');
       }
+
+      const currentSlots: (string | null)[] = [sentinelUids[0] ?? null, sentinelUids[1] ?? null];
+      let targetSlot: 0 | 1;
+      if (slotIndex === 0 || slotIndex === 1) {
+        targetSlot = slotIndex;
+      } else {
+        const existingIdx = currentSlots.indexOf(cleanUid);
+        if (existingIdx === 0 || existingIdx === 1) {
+          targetSlot = existingIdx;
+        } else if (!currentSlots[0]) {
+          targetSlot = 0;
+        } else if (!currentSlots[1]) {
+          targetSlot = 1;
+        } else {
+          throw new Error('Both Sentinel slots (2 / 2) are filled. Revoke a slot first.');
+        }
+      }
+
+      const previousInSlot = currentSlots[targetSlot];
+      const otherSlot = targetSlot === 0 ? 1 : 0;
+      if (currentSlots[otherSlot] === cleanUid) {
+        currentSlots[otherSlot] = null;
+      }
+      currentSlots[targetSlot] = cleanUid;
+      const nextSentinels = Array.from(
+        new Set(currentSlots.filter((id): id is string => Boolean(id)))
+      ).slice(0, 2);
+
+      if (previousInSlot && previousInSlot !== cleanUid && !nextSentinels.includes(previousInSlot)) {
+        await deleteDoc(doc(db, 'admins', previousInSlot)).catch(() => undefined);
+        await updateDoc(doc(db, 'users', previousInSlot), {
+          role: 'member',
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+        await updateDoc(doc(db, 'friendProfiles', previousInSlot), {
+          role: 'member',
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
+
+      await setDoc(doc(db, 'systemConfig', 'roles'), {
+        sentinels: nextSentinels,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
       await setDoc(doc(db, 'settings', 'staff'), {
-        sentinelUid: cleanUid,
+        sentinelUid: nextSentinels[0] || '',
+        sentinelUids: nextSentinels,
         bannedUids: staffSettings.bannedUids,
         updatedBy: user.uid,
         updatedAt: serverTimestamp(),
       });
       await setDoc(doc(db, 'admins', cleanUid), {
         uid: cleanUid,
-        role: 'admin',
-        label: label.trim().slice(0, 80) || 'Sentinel',
+        role: 'sentinel',
+        label: label.trim().slice(0, 80) || `Sentinel ${targetSlot + 1}`,
         grantedAt: serverTimestamp(),
       });
-      void writeStaffLog('Assigned Sentinel role', cleanUid, label);
+      await updateDoc(doc(db, 'users', cleanUid), {
+        role: 'sentinel',
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+      await updateDoc(doc(db, 'friendProfiles', cleanUid), {
+        role: 'sentinel',
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+
+      void writeStaffLog(
+        'Assigned Sentinel role',
+        label.trim() || cleanUid,
+        `Slot ${targetSlot + 1} · ${cleanUid}`
+      );
     },
-    [user, isOwner, staffSettings, writeStaffLog]
+    [user, isOwner, sentinelUids, staffSettings.bannedUids, writeStaffLog]
   );
 
   const revokeStaffRole = useCallback(
     async (targetUid: string) => {
       if (!user || !isOwner) {
-        throw new Error('Only the Monarch can remove the Sentinel.');
+        throw new Error('Only the Monarch can revoke Sentinel roles.');
       }
       const cleanUid = targetUid.trim();
-      if (staffSettings.sentinelUid === cleanUid) {
-        await setDoc(doc(db, 'settings', 'staff'), {
-          sentinelUid: '',
-          bannedUids: staffSettings.bannedUids,
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await deleteDoc(doc(db, 'admins', cleanUid));
+      const nextSentinels = sentinelUids.filter((id) => id !== cleanUid);
+
+      await setDoc(doc(db, 'systemConfig', 'roles'), {
+        sentinels: nextSentinels,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'settings', 'staff'), {
+        sentinelUid: nextSentinels[0] || '',
+        sentinelUids: nextSentinels,
+        bannedUids: staffSettings.bannedUids,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      await deleteDoc(doc(db, 'admins', cleanUid)).catch(() => undefined);
+      await updateDoc(doc(db, 'users', cleanUid), {
+        role: 'member',
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+      await updateDoc(doc(db, 'friendProfiles', cleanUid), {
+        role: 'member',
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+
       void writeStaffLog('Revoked Sentinel role', cleanUid);
     },
-    [user, isOwner, staffSettings, writeStaffLog]
+    [user, isOwner, sentinelUids, staffSettings.bannedUids, writeStaffLog]
   );
 
   const toggleBanUid = useCallback(
     async (targetUid: string, ban: boolean) => {
-      if (!user || !isAdmin) return;
+      if (!user || !isOwner) {
+        throw new Error('Only the Monarch (Owner) can permanently ban or unban accounts.');
+      }
       const cleanUid = targetUid.trim();
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || cleanUid === user.uid) return;
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || cleanUid === user.uid) {
+        throw new Error('Enter a valid non-owner Firebase UID.');
+      }
       const nextBanned = ban
         ? Array.from(new Set([...staffSettings.bannedUids, cleanUid])).slice(0, 500)
         : staffSettings.bannedUids.filter((id) => id !== cleanUid);
@@ -5342,9 +5539,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
         });
-      } else if (isOwner) {
+      } else {
         await setDoc(ref, {
-          sentinelUid: staffSettings.sentinelUid || '',
+          sentinelUid: sentinelUids[0] || '',
+          sentinelUids,
           bannedUids: nextBanned,
           updatedBy: user.uid,
           updatedAt: serverTimestamp(),
@@ -5352,7 +5550,185 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       void writeStaffLog(ban ? 'Banned member UID' : 'Unbanned member UID', cleanUid);
     },
-    [user, isAdmin, isOwner, staffSettings, writeStaffLog]
+    [user, isOwner, staffSettings.bannedUids, sentinelUids, writeStaffLog]
+  );
+
+  const adminDeleteUserAccount = useCallback(
+    async (targetUid: string) => {
+      if (!user || !isOwner) {
+        throw new Error('Only the Monarch (Owner) can permanently delete member accounts.');
+      }
+      const cleanUid = targetUid.trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid) || cleanUid === user.uid) {
+        throw new Error('Enter a valid non-owner Firebase UID.');
+      }
+
+      const [userSnap, friendSnap] = await Promise.all([
+        getDoc(doc(db, 'users', cleanUid)).catch(() => null),
+        getDoc(doc(db, 'friendProfiles', cleanUid)).catch(() => null),
+      ]);
+
+      const targetName =
+        (friendSnap?.exists() && (friendSnap.data() as {displayName?: string}).displayName) ||
+        (userSnap?.exists() && (userSnap.data() as {displayName?: string}).displayName) ||
+        cleanUid;
+
+      const usernamesToRelease = new Set<string>();
+      if (userSnap?.exists()) {
+        const handle = (userSnap.data() as {username?: string}).username;
+        if (handle) usernamesToRelease.add(handle);
+      }
+      if (friendSnap?.exists()) {
+        const handle = (friendSnap.data() as {username?: string}).username;
+        if (handle) usernamesToRelease.add(handle);
+      }
+
+      const nextSentinels = sentinelUids.filter((id) => id !== cleanUid);
+      const nextBanned = Array.from(new Set([...staffSettings.bannedUids, cleanUid])).slice(0, 500);
+
+      await Promise.allSettled([
+        deleteDoc(doc(db, 'friendProfiles', cleanUid)),
+        deleteDoc(doc(db, 'users', cleanUid)),
+        deleteDoc(doc(db, 'admins', cleanUid)),
+        ...Array.from(usernamesToRelease)
+          .filter((u) => /^[a-z0-9_]{3,24}$/.test(u))
+          .map((u) => deleteDoc(doc(db, 'usernames', u))),
+      ]);
+
+      await setDoc(doc(db, 'systemConfig', 'roles'), {
+        sentinels: nextSentinels,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, 'settings', 'staff'), {
+        sentinelUid: nextSentinels[0] || '',
+        sentinelUids: nextSentinels,
+        bannedUids: nextBanned,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+
+      void writeStaffLog('Permanently deleted user account', targetName, cleanUid);
+    },
+    [user, isOwner, sentinelUids, staffSettings.bannedUids, writeStaffLog]
+  );
+
+  const reportUserProfile = useCallback(
+    async (
+      target: {uid: string; displayName: string; mood?: string},
+      reason: string
+    ): Promise<boolean> => {
+      if (!user) {
+        requestSignIn('Sign in to report offensive profiles.');
+        return false;
+      }
+      if (isBanned || !target.uid || target.uid === user.uid) return false;
+      const id = makeReverseChronoId('prep', user.uid);
+      const path = `profile_reports/${id}`;
+      try {
+        await setDoc(doc(db, 'profile_reports', id), {
+          id,
+          reporterUid: user.uid,
+          reporterName: currentUserProfile.displayName.slice(0, 80),
+          targetUid: target.uid,
+          targetDisplayName: (target.displayName || 'Ryuxy Member').slice(0, 80),
+          ...(target.mood?.trim() ? {targetMood: target.mood.trim().slice(0, 120)} : {}),
+          reason: reason.trim().slice(0, 300) || 'Inappropriate display name or bio',
+          status: 'Open',
+          visibility: 'friends',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, path);
+      }
+    },
+    [user, isBanned, requestSignIn, currentUserProfile.displayName]
+  );
+
+  const resolveProfileReport = useCallback(
+    async (reportId: string) => {
+      if (!user || !isStaff || isBanned) return;
+      await updateDoc(doc(db, 'profile_reports', reportId), {
+        status: 'Resolved',
+        updatedAt: serverTimestamp(),
+      });
+      void writeStaffLog('Resolved profile report', reportId);
+    },
+    [user, isStaff, isBanned, writeStaffLog]
+  );
+
+  const moderateUserProfile = useCallback(
+    async (
+      targetUid: string,
+      options: {resetName?: boolean; clearBio?: boolean; reportId?: string}
+    ) => {
+      if (!user || !isStaff || isBanned) {
+        throw new Error('Only Monarch or Sentinel staff can moderate user profiles.');
+      }
+      const cleanUid = targetUid.trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanUid)) {
+        throw new Error('Invalid member UID.');
+      }
+      const targetFriend = friendProfiles.find((f) => f.uid === cleanUid);
+      if (
+        !isOwner &&
+        (targetFriend?.role === 'owner' || targetFriend?.role === 'monarch')
+      ) {
+        throw new Error('Sentinels cannot moderate the Monarch profile.');
+      }
+      if (!options.resetName && !options.clearBio) return;
+
+      const friendPatch: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      if (options.resetName) {
+        friendPatch.displayName = 'Ryuxy Member';
+      }
+      if (options.clearBio) {
+        friendPatch.mood = '';
+        friendPatch.favoriteCharacter = '';
+      }
+
+      const friendRef = doc(db, 'friendProfiles', cleanUid);
+      const friendSnap = await getDoc(friendRef);
+      if (friendSnap.exists()) {
+        await updateDoc(friendRef, friendPatch);
+      }
+
+      if (options.resetName) {
+        await updateDoc(doc(db, 'users', cleanUid), {
+          displayName: 'Ryuxy Member',
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
+
+      const matchingOpenReports = profileReports.filter(
+        (r) => r.status === 'Open' && (r.targetUid === cleanUid || r.id === options.reportId)
+      );
+      await Promise.allSettled(
+        matchingOpenReports.map((r) =>
+          updateDoc(doc(db, 'profile_reports', r.id), {
+            status: 'Resolved',
+            updatedAt: serverTimestamp(),
+          })
+        )
+      );
+
+      const actionLabel =
+        options.resetName && options.clearBio
+          ? 'Reset profile name & bio'
+          : options.resetName
+          ? 'Reset offensive profile name'
+          : 'Cleared offensive profile bio';
+      void writeStaffLog(
+        actionLabel,
+        targetFriend?.displayName || cleanUid,
+        cleanUid
+      );
+    },
+    [user, isStaff, isOwner, isBanned, friendProfiles, profileReports, writeStaffLog]
   );
 
   const pinHeroSpotlight = useCallback(
@@ -5975,6 +6351,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     polls,
     pollVotes,
     brokenLinkReports,
+    profileReports,
     searchTemplates,
     cinemaSearchTemplates,
     communityLinks,
@@ -5991,6 +6368,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     arenaScores,
     hasMoreChatMessages,
     staffSettings,
+    sentinelUids,
     adminRecords,
     staffLogs,
     preferences,
@@ -6082,6 +6460,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     assignSentinel,
     revokeStaffRole,
     toggleBanUid,
+    adminDeleteUserAccount,
+    reportUserProfile,
+    moderateUserProfile,
+    resolveProfileReport,
     pinHeroSpotlight,
     clearHeroSpotlight,
     fetchMonarchTelemetry,

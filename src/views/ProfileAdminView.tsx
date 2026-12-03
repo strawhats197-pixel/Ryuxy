@@ -188,7 +188,7 @@ const APP_GUIDE_ITEMS = [
   {
     id: 'staff',
     title: '2-Tier Governance (Monarch > Sentinel)',
-    body: 'Monarch holds sovereign workspace ownership and can appoint 1 Sentinel Admin to help moderate broken link reports, approve community submissions (+150 XP), and broadcast announcements.',
+    body: 'Monarch holds sovereign workspace ownership and can appoint up to 2 Sentinel Admins to help moderate broken link reports, reset offensive profile names/bios, monitor server health, and broadcast announcements.',
   },
 ];
 
@@ -258,6 +258,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     currentUserProfile,
     watchlistArray,
     brokenLinkReports,
+    profileReports,
+    friendProfiles,
     searchTemplates,
     cinemaSearchTemplates,
     communityLinks,
@@ -265,6 +267,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     directLinks,
     pendingLinkSubmissions,
     staffSettings,
+    sentinelUids,
     adminRecords,
     staffLogs,
     preferences,
@@ -302,6 +305,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     assignSentinel,
     revokeStaffRole,
     toggleBanUid,
+    adminDeleteUserAccount,
+    moderateUserProfile,
+    resolveProfileReport,
     pinHeroSpotlight,
     clearHeroSpotlight,
     fetchMonarchTelemetry,
@@ -451,7 +457,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [backupMsg, setBackupMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Direct links manager & System Console state
-  const [staffTab, setStaffTab] = useState<StaffTab>('links');
+  const [staffTab, setStaffTab] = useState<StaffTab>(() => (isOwner ? 'links' : 'moderation'));
   const [linkMediaTab, setLinkMediaTab] = useState<'ANIME' | 'CINEMA'>('ANIME');
   const [linkFilter, setLinkFilter] = useState('');
   const [linkLangFilter, setLinkLangFilter] = useState<'all' | LanguageCategory>('all');
@@ -476,11 +482,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     null
   );
 
-  // Staff role & ban state
-  const [sentinelUidDraft, setSentinelUidDraft] = useState(staffSettings.sentinelUid ?? '');
-  const [sentinelLabelDraft, setSentinelLabelDraft] = useState('');
+  // Staff role (2 Sentinel slots), ban, deletion & profile moderation state
+  const [sentinelSlotUids, setSentinelSlotUids] = useState<[string, string]>(['', '']);
+  const [sentinelSlotLabels, setSentinelSlotLabels] = useState<[string, string]>(['', '']);
+  const [savingSentinelSlot, setSavingSentinelSlot] = useState<0 | 1 | null>(null);
   const [banUidDraft, setBanUidDraft] = useState('');
+  const [deleteUserUidDraft, setDeleteUserUidDraft] = useState('');
+  const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
+  const [deletingTargetUser, setDeletingTargetUser] = useState(false);
   const [staffActionMsg, setStaffActionMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [profileModSearch, setProfileModSearch] = useState('');
+  const [profileModMsg, setProfileModMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [moderatingUid, setModeratingUid] = useState<string | null>(null);
 
   const [templatesDraft, setTemplatesDraft] = useState<SearchSiteTemplate[]>(searchTemplates);
   const [cinemaTemplatesDraft, setCinemaTemplatesDraft] =
@@ -548,11 +561,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [spotlightSearch]);
 
   useEffect(() => {
-    if (section !== 'admin' || !isOwner) return;
+    if (section !== 'admin' || !isStaff) return;
     let active = true;
     setLoadingTelemetry(true);
     Promise.all([
-      fetchMonarchTelemetry().catch(() => null),
+      isOwner ? fetchMonarchTelemetry().catch(() => null) : Promise.resolve(null),
       fetchAdminServerHealth().catch(() => null),
     ])
       .then(([tele, health]) => {
@@ -566,7 +579,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     return () => {
       active = false;
     };
-  }, [section, isOwner, fetchMonarchTelemetry]);
+  }, [section, isStaff, isOwner, fetchMonarchTelemetry]);
+
+  useEffect(() => {
+    if (!isOwner && staffTab === 'links') {
+      setStaffTab('moderation');
+    }
+  }, [isOwner, staffTab]);
 
   useEffect(() => {
     if (preferences.customHex) {
@@ -604,8 +623,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [announcement]);
 
   useEffect(() => {
-    setSentinelUidDraft(staffSettings.sentinelUid ?? '');
-  }, [staffSettings.sentinelUid]);
+    const slot0Uid = sentinelUids[0] ?? '';
+    const slot1Uid = sentinelUids[1] ?? '';
+    setSentinelSlotUids([slot0Uid, slot1Uid]);
+    setSentinelSlotLabels([
+      slot0Uid ? adminRecords.find((r) => r.uid === slot0Uid)?.label || '' : '',
+      slot1Uid ? adminRecords.find((r) => r.uid === slot1Uid)?.label || '' : '',
+    ]);
+  }, [sentinelUids, adminRecords]);
 
   useEffect(() => {
     if (!isStaff && section === 'admin') {
@@ -919,11 +944,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   };
 
   const handleRefreshTelemetry = async () => {
-    if (!isOwner) return;
+    if (!isStaff) return;
     setLoadingTelemetry(true);
     try {
       const [tele, health] = await Promise.all([
-        fetchMonarchTelemetry().catch(() => null),
+        isOwner ? fetchMonarchTelemetry().catch(() => null) : Promise.resolve(null),
         fetchAdminServerHealth().catch(() => null),
       ]);
       if (tele) setMonarchTelemetry(tele);
@@ -934,13 +959,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   };
 
   const handleWakeServers = async () => {
-    if (!isOwner) return;
+    if (!isStaff) return;
     setWakingServers(true);
     try {
       const health = await wakeAdminServers();
       setServerHealth(health);
-      const tele = await fetchMonarchTelemetry().catch(() => null);
-      if (tele) setMonarchTelemetry(tele);
+      if (isOwner) {
+        const tele = await fetchMonarchTelemetry().catch(() => null);
+        if (tele) setMonarchTelemetry(tele);
+      }
     } finally {
       setWakingServers(false);
     }
@@ -1360,29 +1387,57 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const handleAssignSentinel = async (e: React.FormEvent) => {
+  const handleAssignSentinelSlot = async (slotIndex: 0 | 1, e: React.FormEvent) => {
     e.preventDefault();
+    if (!isOwner) return;
     setStaffActionMsg(null);
+    setSavingSentinelSlot(slotIndex);
     try {
-      await assignSentinel(sentinelUidDraft, sentinelLabelDraft || 'Sentinel Admin');
-      setSentinelLabelDraft('');
-      setStaffActionMsg({ok: true, text: 'Sentinel Admin updated (max 1 active Sentinel).'});
+      const uid = sentinelSlotUids[slotIndex].trim();
+      const label = sentinelSlotLabels[slotIndex].trim() || `Sentinel ${slotIndex + 1}`;
+      await assignSentinel(uid, label, slotIndex);
+      setStaffActionMsg({
+        ok: true,
+        text: `Sentinel Slot ${slotIndex + 1} updated (${label}).`,
+      });
     } catch (err) {
       setStaffActionMsg({
         ok: false,
         text: err instanceof Error ? err.message : 'Unable to assign Sentinel.',
       });
+    } finally {
+      setSavingSentinelSlot(null);
+    }
+  };
+
+  const handleRevokeSentinelSlot = async (uid: string, slotIndex: 0 | 1) => {
+    if (!isOwner || !uid) return;
+    setStaffActionMsg(null);
+    setSavingSentinelSlot(slotIndex);
+    try {
+      await revokeStaffRole(uid);
+      setStaffActionMsg({
+        ok: true,
+        text: `Sentinel Slot ${slotIndex + 1} revoked.`,
+      });
+    } catch (err) {
+      setStaffActionMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to revoke Sentinel.',
+      });
+    } finally {
+      setSavingSentinelSlot(null);
     }
   };
 
   const handleBanUid = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!banUidDraft.trim()) return;
+    if (!isOwner || !banUidDraft.trim()) return;
     setStaffActionMsg(null);
     try {
       await toggleBanUid(banUidDraft.trim(), true);
       setBanUidDraft('');
-      setStaffActionMsg({ok: true, text: 'User UID added to ban list.'});
+      setStaffActionMsg({ok: true, text: 'User UID added to permanent ban list.'});
     } catch (err) {
       setStaffActionMsg({
         ok: false,
@@ -1391,9 +1446,67 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
+  const handleAdminDeleteUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner) return;
+    const clean = deleteUserUidDraft.trim();
+    if (!clean) return;
+    if (confirmDeleteUserUid !== clean) {
+      setConfirmDeleteUserUid(clean);
+      return;
+    }
+    setDeletingTargetUser(true);
+    setStaffActionMsg(null);
+    try {
+      await adminDeleteUserAccount(clean);
+      setDeleteUserUidDraft('');
+      setConfirmDeleteUserUid(null);
+      setStaffActionMsg({
+        ok: true,
+        text: `Permanently deleted profile & access for ${clean}.`,
+      });
+    } catch (err) {
+      setStaffActionMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to delete user account.',
+      });
+    } finally {
+      setDeletingTargetUser(false);
+    }
+  };
+
+  const handleModerateProfile = async (
+    targetUid: string,
+    options: {resetName?: boolean; clearBio?: boolean; reportId?: string}
+  ) => {
+    setModeratingUid(targetUid);
+    setProfileModMsg(null);
+    try {
+      await moderateUserProfile(targetUid, options);
+      setProfileModMsg({
+        ok: true,
+        text:
+          options.resetName && options.clearBio
+            ? 'Display name reset and bio cleared.'
+            : options.resetName
+            ? 'Display name reset to Ryuxy Member.'
+            : 'Offensive bio & favorite character cleared.',
+      });
+    } catch (err) {
+      setProfileModMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to moderate profile.',
+      });
+    } finally {
+      setModeratingUid(null);
+    }
+  };
+
   const safeBrokenReports = Array.isArray(brokenLinkReports) ? brokenLinkReports : [];
+  const safeProfileReports = Array.isArray(profileReports) ? profileReports : [];
+  const safeFriendProfiles = Array.isArray(friendProfiles) ? friendProfiles : [];
   const safePendingSubmissions = Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : [];
-  const safeAdminRecords = Array.isArray(adminRecords) ? adminRecords : [];
+  const safeSentinelUids = Array.isArray(sentinelUids) ? sentinelUids : [];
   const safeBannedUids = Array.isArray(staffSettings?.bannedUids) ? staffSettings.bannedUids : [];
   const safeStaffLogs = Array.isArray(staffLogs) ? staffLogs : [];
   const safeTrophies = Array.isArray(xpStats?.pastSeasonTrophies)
@@ -1401,6 +1514,22 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     : [];
 
   const openReportsCount = safeBrokenReports.filter((r) => r.status === 'Open').length;
+  const openProfileReportsCount = safeProfileReports.filter((r) => r.status === 'Open').length;
+  const moderatedMembersList = useMemo(() => {
+    const q = profileModSearch.trim().toLowerCase();
+    return safeFriendProfiles
+      .filter((fp) => {
+        if (!isOwner && (fp.role === 'owner' || fp.role === 'monarch')) return false;
+        if (!q) return Boolean(fp.mood?.trim() || fp.displayName);
+        return (
+          fp.displayName.toLowerCase().includes(q) ||
+          (fp.username || '').toLowerCase().includes(q) ||
+          fp.uid.toLowerCase().includes(q) ||
+          (fp.mood || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 12);
+  }, [safeFriendProfiles, profileModSearch, isOwner]);
 
   const sectionTabs: {
     key: ProfileSection;
@@ -1426,7 +1555,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       key: 'admin',
       label: 'System Console',
       icon: Shield,
-      badge: openReportsCount > 0 || safePendingSubmissions.length > 0,
+      badge:
+        openReportsCount > 0 ||
+        openProfileReportsCount > 0 ||
+        (isOwner && safePendingSubmissions.length > 0),
     });
   }
 
@@ -3569,120 +3701,159 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     System Console ({userRole === 'owner' ? 'Monarch' : 'Sentinel'})
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Manage Anime &amp; Cinema streams, broadcast alerts, community socials, and moderation.
+                    {isOwner
+                      ? 'Manage streams, Hero Spotlight, Sentinel roles, moderation, and live telemetry.'
+                      : 'Moderate broken link reports, offensive user profiles, announcements, and server health.'}
                   </p>
                 </div>
               </div>
 
               <div className="text-xs text-slate-400 font-mono tabular-nums">
-                {directLinks.length} links · {safePendingSubmissions.length} pending
+                {isOwner
+                  ? `${directLinks.length} links · ${safePendingSubmissions.length} pending`
+                  : `${openReportsCount} link reports · ${openProfileReportsCount} profile reports`}
               </div>
             </div>
 
-            {/* Monarch-Only Live System Telemetry & Server Health */}
-            {isOwner && (
-              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-amber-400/25 p-4 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-amber-300" />
-                    <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
-                      Monarch Telemetry &amp; Server Health
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={loadingTelemetry}
-                      onClick={() => void handleRefreshTelemetry()}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${loadingTelemetry ? 'animate-spin' : ''}`} />
-                      <span>Refresh</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={wakingServers}
-                      onClick={() => void handleWakeServers()}
-                      className="rx-pill-cta min-h-[32px] px-3 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {wakingServers ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Server className="w-3 h-3" />
-                      )}
-                      <span>{wakingServers ? 'Waking...' : 'Wake Servers'}</span>
-                    </button>
+            {/* Live Server Health (All Staff) + Full System Telemetry (Monarch Only) */}
+            <div
+              className={`rounded-2xl bg-[var(--rx-bg)]/75 border p-4 space-y-3.5 ${
+                isOwner ? 'border-amber-400/25' : 'border-cyan-400/25'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Activity
+                    className={`w-4 h-4 ${isOwner ? 'text-amber-300' : 'text-cyan-300'}`}
+                  />
+                  <span
+                    className={`text-xs font-bold uppercase tracking-wider ${
+                      isOwner ? 'text-amber-200' : 'text-cyan-200'
+                    }`}
+                  >
+                    {isOwner
+                      ? 'Monarch Telemetry & Server Health'
+                      : 'Server Health & Moderation Overview'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={loadingTelemetry}
+                    onClick={() => void handleRefreshTelemetry()}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${loadingTelemetry ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={wakingServers}
+                    onClick={() => void handleWakeServers()}
+                    className="rx-pill-cta min-h-[32px] px-3 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {wakingServers ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Server className="w-3 h-3" />
+                    )}
+                    <span>{wakingServers ? 'Waking...' : 'Wake Servers'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className={`grid gap-2.5 ${
+                  isOwner ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2'
+                }`}
+              >
+                {isOwner && (
+                  <>
+                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
+                      <div className="text-[11px] text-slate-400">Total Users</div>
+                      <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
+                        {monarchTelemetry ? monarchTelemetry.totalUsers : '—'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
+                      <div className="text-[11px] text-slate-400">Active Today</div>
+                      <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
+                        {monarchTelemetry ? monarchTelemetry.activeTodayCount : '—'}
+                      </div>
+                    </div>
+                  </>
+                )}
+                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
+                  <div className="text-[11px] text-slate-400">Pending Link Reports</div>
+                  <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">
+                    {isOwner && monarchTelemetry
+                      ? monarchTelemetry.pendingBrokenLinks
+                      : openReportsCount}
                   </div>
                 </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
-                    <div className="text-[11px] text-slate-400">Total Users</div>
-                    <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
-                      {monarchTelemetry ? monarchTelemetry.totalUsers : '—'}
-                    </div>
+                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 space-y-1">
+                  <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                    <HeartPulse className="w-3 h-3 text-rose-400" />
+                    <span>API / Suwayomi / AniList</span>
                   </div>
-                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
-                    <div className="text-[11px] text-slate-400">Active Today</div>
-                    <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
-                      {monarchTelemetry ? monarchTelemetry.activeTodayCount : '—'}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
-                    <div className="text-[11px] text-slate-400">Pending Link Reports</div>
-                    <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">
-                      {monarchTelemetry ? monarchTelemetry.pendingBrokenLinks : openReportsCount}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 space-y-1">
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                      <HeartPulse className="w-3 h-3 text-rose-400" />
-                      <span>Node / Suwayomi</span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
-                      <span
-                        className={`px-1.5 py-0.5 rounded ${
-                          serverHealth?.render.online
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-white/8 text-slate-400'
-                        }`}
-                      >
-                        API {serverHealth?.render.online ? 'ON' : '—'}
-                      </span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded ${
-                          serverHealth?.suwayomi.online
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-amber-500/15 text-amber-200'
-                        }`}
-                      >
-                        Suwayomi {serverHealth?.suwayomi.online ? 'ON' : 'SLEEP'}
-                      </span>
-                    </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${
+                        serverHealth?.render.online
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-white/8 text-slate-400'
+                      }`}
+                    >
+                      API {serverHealth?.render.online ? 'ON' : '—'}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${
+                        serverHealth?.suwayomi.online
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/15 text-amber-200'
+                      }`}
+                    >
+                      Suwayomi {serverHealth?.suwayomi.online ? 'ON' : 'SLEEP'}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded ${
+                        serverHealth?.anilist.online
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-white/8 text-slate-400'
+                      }`}
+                    >
+                      AniList {serverHealth?.anilist.online ? 'ON' : '—'}
+                    </span>
                   </div>
                 </div>
               </div>
-            )}
+            </div>
 
-            {/* 3 Clean Top Sub-Tabs */}
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10">
-              <button
-                type="button"
-                onClick={() => setStaffTab('links')}
-                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                  staffTab === 'links'
-                    ? 'rx-pill-cta text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Link2 className="w-3.5 h-3.5 shrink-0" />
-                <span>Streaming Links</span>
-                {safePendingSubmissions.length > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold">
-                    {safePendingSubmissions.length}
-                  </span>
-                )}
-              </button>
+            {/* Scoped Console Sub-Tabs (Monarch sees 3 tabs; Sentinel sees Moderation & Broadcast only) */}
+            <div
+              className={`grid gap-1.5 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10 ${
+                isOwner ? 'grid-cols-3' : 'grid-cols-2'
+              }`}
+            >
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setStaffTab('links')}
+                  className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                    staffTab === 'links'
+                      ? 'rx-pill-cta text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Streaming Links</span>
+                  {safePendingSubmissions.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold">
+                      {safePendingSubmissions.length}
+                    </span>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setStaffTab('broadcast')}
@@ -3706,16 +3877,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               >
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                 <span>Moderation</span>
-                {openReportsCount > 0 && (
+                {(openReportsCount > 0 || openProfileReportsCount > 0) && (
                   <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
-                    {openReportsCount}
+                    {openReportsCount + openProfileReportsCount}
                   </span>
                 )}
               </button>
             </div>
 
-            {/* SUB-TAB 1: STREAMING LINKS (Anime | Cinema Switcher) */}
-            {staffTab === 'links' && (
+            {/* SUB-TAB 1: STREAMING LINKS (Monarch Only) */}
+            {isOwner && staffTab === 'links' && (
               <div className="space-y-6">
                 {/* Anime | Cinema Media Switcher */}
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -4332,68 +4503,65 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </p>
                 )}
 
-                {/* Community & Support URLs Editor */}
-                <form
-                  onSubmit={(e) => void handleSaveCommunityLinks(e)}
-                  className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 space-y-3.5"
-                >
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                    <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                    <span>Community &amp; Support URLs (Displayed in User Account Screen)</span>
-                  </div>
+                {/* Community & Support URLs Editor (Monarch Only) */}
+                {isOwner && (
+                  <form
+                    onSubmit={(e) => void handleSaveCommunityLinks(e)}
+                    className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 space-y-3.5"
+                  >
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                      <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                      <span>Community &amp; Support URLs (Displayed in User Account Screen)</span>
+                    </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-slate-300">Instagram URL</label>
-                      <input
-                        type="url"
-                        disabled={!isAdmin}
-                        value={communityLinksDraft.instagram}
-                        onChange={(e) =>
-                          setCommunityLinksDraft((prev) => ({
-                            ...prev,
-                            instagram: e.target.value,
-                          }))
-                        }
-                        placeholder="https://instagram.com/ryuxy.app"
-                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white disabled:opacity-65"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-slate-300">Instagram URL</label>
+                        <input
+                          type="url"
+                          value={communityLinksDraft.instagram}
+                          onChange={(e) =>
+                            setCommunityLinksDraft((prev) => ({
+                              ...prev,
+                              instagram: e.target.value,
+                            }))
+                          }
+                          placeholder="https://instagram.com/ryuxy.app"
+                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-slate-300">Discord Invite URL</label>
+                        <input
+                          type="url"
+                          value={communityLinksDraft.discord}
+                          onChange={(e) =>
+                            setCommunityLinksDraft((prev) => ({
+                              ...prev,
+                              discord: e.target.value,
+                            }))
+                          }
+                          placeholder="https://discord.gg/..."
+                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-slate-300">Telegram URL</label>
+                        <input
+                          type="url"
+                          value={communityLinksDraft.telegram}
+                          onChange={(e) =>
+                            setCommunityLinksDraft((prev) => ({
+                              ...prev,
+                              telegram: e.target.value,
+                            }))
+                          }
+                          placeholder="https://t.me/..."
+                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                      </div>
                     </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-slate-300">Discord Invite URL</label>
-                      <input
-                        type="url"
-                        disabled={!isAdmin}
-                        value={communityLinksDraft.discord}
-                        onChange={(e) =>
-                          setCommunityLinksDraft((prev) => ({
-                            ...prev,
-                            discord: e.target.value,
-                          }))
-                        }
-                        placeholder="https://discord.gg/..."
-                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white disabled:opacity-65"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-slate-300">Telegram URL</label>
-                      <input
-                        type="url"
-                        disabled={!isAdmin}
-                        value={communityLinksDraft.telegram}
-                        onChange={(e) =>
-                          setCommunityLinksDraft((prev) => ({
-                            ...prev,
-                            telegram: e.target.value,
-                          }))
-                        }
-                        placeholder="https://t.me/..."
-                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white disabled:opacity-65"
-                      />
-                    </div>
-                  </div>
 
-                  {isAdmin && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div>
                         {communityLinksMsg && (
@@ -4420,48 +4588,110 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         <span>{savingCommunityLinks ? 'Saving...' : 'Save Community Links'}</span>
                       </button>
                     </div>
-                  )}
-                </form>
+                  </form>
+                )}
               </div>
             )}
 
-            {/* SUB-TAB 3: MODERATION (Roles, Bans, Broken Link Reports, Audit Log) */}
+            {/* SUB-TAB 3: MODERATION (Roles, Bans/Deletions, Profile Name/Bio Moderation, Broken Link Reports, Audit Log) */}
             {staffTab === 'moderation' && (
               <div className="space-y-6">
-                {/* 2-Tier Staff Role Manager (Monarch Only) */}
+                {/* 2-Tier Staff Role Manager — Up to 2 Sentinels (Monarch Only) */}
                 {isOwner && (
                   <div className="space-y-4">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                      <Crown className="w-4 h-4 text-amber-400" />
-                      <span>Monarch Hierarchy Controls (Max 1 Active Sentinel Admin)</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                        <Crown className="w-4 h-4 text-amber-400" />
+                        <span>
+                          Monarch Hierarchy Controls — Sentinels ({safeSentinelUids.length} / 2)
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-cyan-300">
+                        Sentinels ({safeSentinelUids.length} / 2)
+                      </span>
                     </div>
 
-                    <form
-                      onSubmit={(e) => void handleAssignSentinel(e)}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2"
-                    >
-                      <input
-                        type="text"
-                        value={sentinelUidDraft}
-                        onChange={(e) => setSentinelUidDraft(e.target.value)}
-                        placeholder="Sentinel Firebase UID (replaces previous)"
-                        required
-                        className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
-                      />
-                      <input
-                        type="text"
-                        value={sentinelLabelDraft}
-                        onChange={(e) => setSentinelLabelDraft(e.target.value)}
-                        placeholder="Sentinel Name / Label"
-                        className="sm:col-span-4 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                      />
-                      <button
-                        type="submit"
-                        className="sm:col-span-3 min-h-[42px] rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100"
-                      >
-                        Assign Sentinel
-                      </button>
-                    </form>
+                    <div className="grid grid-cols-1 gap-3">
+                      {([0, 1] as const).map((slotIndex) => {
+                        const assignedUid = safeSentinelUids[slotIndex] || '';
+                        const assignedProfile = assignedUid
+                          ? safeFriendProfiles.find((fp) => fp.uid === assignedUid)
+                          : undefined;
+                        const slotBusy = savingSentinelSlot === slotIndex;
+                        return (
+                          <form
+                            key={`sentinel-slot-${slotIndex}`}
+                            onSubmit={(e) => void handleAssignSentinelSlot(slotIndex, e)}
+                            className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/35 text-[10px] font-bold text-cyan-200">
+                                  Slot {slotIndex + 1}
+                                </span>
+                                {assignedUid ? (
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {sentinelSlotLabels[slotIndex] ||
+                                      assignedProfile?.displayName ||
+                                      assignedUid}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-slate-400">Empty Slot</span>
+                                )}
+                              </div>
+                              {assignedUid && (
+                                <span className="text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
+                                  Active: {assignedUid}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                              <input
+                                type="text"
+                                value={sentinelSlotUids[slotIndex]}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setSentinelSlotUids((prev) =>
+                                    slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
+                                  );
+                                }}
+                                placeholder={`Slot ${slotIndex + 1} Firebase UID`}
+                                required
+                                className="sm:col-span-5 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
+                              />
+                              <input
+                                type="text"
+                                value={sentinelSlotLabels[slotIndex]}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setSentinelSlotLabels((prev) =>
+                                    slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
+                                  );
+                                }}
+                                placeholder={`Sentinel ${slotIndex + 1} Label`}
+                                className="sm:col-span-3 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                              />
+                              <button
+                                type="submit"
+                                disabled={slotBusy}
+                                className="sm:col-span-2 min-h-[40px] px-3 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100 disabled:opacity-60"
+                              >
+                                {slotBusy ? 'Saving...' : 'Assign Sentinel'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={slotBusy || !assignedUid}
+                                onClick={() => void handleRevokeSentinelSlot(assignedUid, slotIndex)}
+                                className="sm:col-span-2 min-h-[40px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200 disabled:opacity-40"
+                              >
+                                Revoke
+                              </button>
+                            </div>
+                          </form>
+                        );
+                      })}
+                    </div>
 
                     {staffActionMsg && (
                       <p
@@ -4472,92 +4702,283 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         {staffActionMsg.text}
                       </p>
                     )}
+                  </div>
+                )}
 
-                    {safeAdminRecords.length > 0 && (
-                      <div className="space-y-1.5">
-                        <div className="text-[11px] font-semibold text-slate-400">
-                          Active Sentinel Roster
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {safeAdminRecords.map((rec) => (
-                            <div
-                              key={rec.uid}
-                              className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
+                {/* Permanent Account Bans & Account Deletions (Monarch Only) */}
+                {isOwner && (
+                  <div className="pt-4 border-t border-white/8 space-y-4">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                        <Ban className="w-4 h-4 text-rose-400" />
+                        <span>Permanent Account Bans ({safeBannedUids.length} banned)</span>
+                      </div>
+                      <form
+                        onSubmit={(e) => void handleBanUid(e)}
+                        className="flex flex-col sm:flex-row gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={banUidDraft}
+                          onChange={(e) => setBanUidDraft(e.target.value)}
+                          placeholder="Firebase UID to permanently ban..."
+                          className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                        <button
+                          type="submit"
+                          className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
+                        >
+                          Ban UID
+                        </button>
+                      </form>
+                      {safeBannedUids.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {safeBannedUids.map((uid) => (
+                            <span
+                              key={uid}
+                              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
                             >
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-cyan-500/20 text-cyan-200">
-                                    Sentinel
-                                  </span>
-                                  <span className="text-xs font-semibold text-white truncate">
-                                    {rec.label || rec.uid}
-                                  </span>
-                                </div>
-                                <div className="text-[10px] font-mono text-slate-500 truncate">
-                                  {rec.uid}
-                                </div>
-                              </div>
+                              <span>{uid}</span>
                               <button
                                 type="button"
-                                onClick={() => void revokeStaffRole(rec.uid)}
-                                className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold shrink-0"
+                                onClick={() => void toggleBanUid(uid, false)}
+                                className="text-emerald-300 hover:underline font-sans font-semibold"
                               >
-                                Revoke
+                                Unban
                               </button>
-                            </div>
+                            </span>
                           ))}
                         </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl bg-rose-950/20 border border-rose-500/25 p-3.5 space-y-2.5">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                        <Trash2 className="w-4 h-4 text-rose-400" />
+                        <span>Permanent Account Deletion (Monarch Only)</span>
                       </div>
-                    )}
+                      <p className="text-[11px] text-slate-400">
+                        Erases the member&apos;s profile, releases their @username handle, revokes staff access, and permanently bans their UID from writing back.
+                      </p>
+                      <form
+                        onSubmit={(e) => void handleAdminDeleteUser(e)}
+                        className="flex flex-col sm:flex-row gap-2"
+                      >
+                        <input
+                          type="text"
+                          value={deleteUserUidDraft}
+                          onChange={(e) => {
+                            setDeleteUserUidDraft(e.target.value);
+                            setConfirmDeleteUserUid(null);
+                          }}
+                          placeholder="Target Firebase UID to permanently delete..."
+                          className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-rose-400/25 px-3 text-xs font-mono text-white"
+                        />
+                        {confirmDeleteUserUid === deleteUserUidDraft.trim() &&
+                        deleteUserUidDraft.trim() ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="submit"
+                              disabled={deletingTargetUser}
+                              className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-60"
+                            >
+                              {deletingTargetUser ? 'Deleting...' : 'Confirm Delete Forever'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteUserUid(null)}
+                              className="min-h-[40px] px-3 rounded-xl bg-white/10 text-xs text-slate-200"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="submit"
+                            className="min-h-[40px] px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-semibold text-rose-200 shrink-0"
+                          >
+                            Delete Account
+                          </button>
+                        )}
+                      </form>
+                    </div>
                   </div>
                 )}
 
-                {/* UID Ban Controls (Monarch / Sentinel) */}
-                {isAdmin && (
-                  <div className={`${isOwner ? 'pt-4 border-t border-white/8' : ''} space-y-3`}>
-                    <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
-                      <Ban className="w-4 h-4 text-rose-400" />
-                      <span>Account Ban Controls ({safeBannedUids.length} banned)</span>
+                {/* User Profile Name / Bio Moderation (Sentinel + Monarch) */}
+                <div className={`${isOwner ? 'pt-4 border-t border-white/8' : ''} space-y-3`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                      <UserCircle2 className="w-4 h-4 text-cyan-300" />
+                      <span>
+                        User Profile Name &amp; Bio Moderation ({openProfileReportsCount} open)
+                      </span>
                     </div>
-                    <form
-                      onSubmit={(e) => void handleBanUid(e)}
-                      className="flex flex-col sm:flex-row gap-2"
+                  </div>
+
+                  {profileModMsg && (
+                    <p
+                      className={`text-xs ${
+                        profileModMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
                     >
+                      {profileModMsg.text}
+                    </p>
+                  )}
+
+                  {safeProfileReports.length > 0 && (
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {safeProfileReports.map((rep) => {
+                        const isOpen = rep.status === 'Open';
+                        const isBusy = moderatingUid === rep.targetUid;
+                        return (
+                          <div
+                            key={rep.id}
+                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-semibold text-white truncate">
+                                  {rep.targetDisplayName}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                    isOpen
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'bg-emerald-500/20 text-emerald-300'
+                                  }`}
+                                >
+                                  {rep.status}
+                                </span>
+                              </div>
+                              {rep.targetMood && (
+                                <div className="text-[11px] text-slate-300 italic truncate">
+                                  Bio: “{rep.targetMood}”
+                                </div>
+                              )}
+                              <div className="text-[11px] text-slate-400 truncate">
+                                Reason: {rep.reason} · reported by {rep.reporterName}
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleModerateProfile(rep.targetUid, {
+                                      resetName: true,
+                                      reportId: rep.id,
+                                    })
+                                  }
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] font-semibold disabled:opacity-50"
+                                >
+                                  Reset Name
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleModerateProfile(rep.targetUid, {
+                                      clearBio: true,
+                                      reportId: rep.id,
+                                    })
+                                  }
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 text-[11px] font-semibold disabled:opacity-50"
+                                >
+                                  Clear Bio
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void resolveProfileReport(rep.id)}
+                                  className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 text-[11px] font-semibold disabled:opacity-50"
+                                >
+                                  Dismiss
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        value={banUidDraft}
-                        onChange={(e) => setBanUidDraft(e.target.value)}
-                        placeholder="Firebase UID to suspend..."
-                        className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
+                        value={profileModSearch}
+                        onChange={(e) => setProfileModSearch(e.target.value)}
+                        placeholder="Search member profiles by name, @username, bio, or UID to moderate..."
+                        className="w-full min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500"
                       />
-                      <button
-                        type="submit"
-                        className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
-                      >
-                        Ban UID
-                      </button>
-                    </form>
-                    {safeBannedUids.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {safeBannedUids.map((uid) => (
-                          <span
-                            key={uid}
-                            className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
-                          >
-                            <span>{uid}</span>
-                            <button
-                              type="button"
-                              onClick={() => void toggleBanUid(uid, false)}
-                              className="text-emerald-300 hover:underline font-sans font-semibold"
+                    </div>
+
+                    {moderatedMembersList.length === 0 ? (
+                      <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 text-xs text-slate-400">
+                        No matching member profiles found.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                        {moderatedMembersList.map((member) => {
+                          const isBusy = moderatingUid === member.uid;
+                          return (
+                            <div
+                              key={`mod-member-${member.uid}`}
+                              className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                             >
-                              Unban
-                            </button>
-                          </span>
-                        ))}
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {member.displayName}
+                                  </span>
+                                  {member.username && (
+                                    <span className="text-[11px] font-mono text-slate-400 truncate">
+                                      @{member.username}
+                                    </span>
+                                  )}
+                                </div>
+                                {member.mood && (
+                                  <div className="text-[11px] text-slate-300 italic truncate">
+                                    “{member.mood}”
+                                  </div>
+                                )}
+                                <div className="text-[10px] font-mono text-slate-500 truncate">
+                                  {member.uid}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleModerateProfile(member.uid, {resetName: true})
+                                  }
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[11px] font-semibold text-amber-200 disabled:opacity-50"
+                                >
+                                  Reset Name
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleModerateProfile(member.uid, {clearBio: true})
+                                  }
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[11px] font-semibold text-cyan-200 disabled:opacity-50"
+                                >
+                                  Clear Bio
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
-                )}
+                </div>
 
                 {/* Broken Link Reports Moderation Queue */}
                 <div className="pt-4 border-t border-white/8 space-y-3">
@@ -4602,7 +5023,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               </div>
                             </div>
 
-                            {isAdmin && isOpen && (
+                            {isStaff && isOpen && (
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"

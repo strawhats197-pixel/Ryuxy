@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Copy,
+  Flag,
   Flame,
   Heart,
   Lock,
@@ -146,14 +147,22 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     acceptFriendRequest,
     removeFriend,
     requestSignIn,
+    reportUserProfile,
   } = useVault();
 
   const [busyAction, setBusyAction] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [shelfFilter, setShelfFilter] = useState<'all' | 'watching' | 'completed'>('all');
   const [userProfileDoc, setUserProfileDoc] = useState<PublicUserDoc | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
+  const [reportMsg, setReportMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setReportOpen(false);
+    setReportReason('');
+    setReportMsg(null);
     if (!publicProfileUid) {
       setUserProfileDoc(null);
       return;
@@ -501,44 +510,120 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
 
               {!isSelf && friendTarget && (
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    disabled={busyAction || Boolean(outgoingReq)}
-                    onClick={() => void handleFriendAction()}
-                    className={`min-h-[34px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-65 ${
-                      isFriend
-                        ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 hover:bg-rose-500/20 hover:border-rose-400/40 hover:text-rose-200'
-                        : incomingReq
-                        ? 'rx-pill-cta text-white'
-                        : outgoingReq
-                        ? 'bg-white/10 border border-white/15 text-slate-300'
-                        : 'rx-pill-cta text-white'
-                    }`}
-                  >
-                    {isFriend ? (
-                      <>
-                        <UserCheck className="w-3.5 h-3.5" />
-                        <span>Friends ✓</span>
-                        <UserMinus className="w-3 h-3 opacity-75" />
-                      </>
-                    ) : incomingReq ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Accept Request</span>
-                      </>
-                    ) : outgoingReq ? (
-                      <>
-                        <Clock className="w-3.5 h-3.5" />
-                        <span>Request Pending</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>Add Friend</span>
-                      </>
+                <div className="pt-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busyAction || Boolean(outgoingReq)}
+                      onClick={() => void handleFriendAction()}
+                      className={`min-h-[34px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-65 ${
+                        isFriend
+                          ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 hover:bg-rose-500/20 hover:border-rose-400/40 hover:text-rose-200'
+                          : incomingReq
+                          ? 'rx-pill-cta text-white'
+                          : outgoingReq
+                          ? 'bg-white/10 border border-white/15 text-slate-300'
+                          : 'rx-pill-cta text-white'
+                      }`}
+                    >
+                      {isFriend ? (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>Friends ✓</span>
+                          <UserMinus className="w-3 h-3 opacity-75" />
+                        </>
+                      ) : incomingReq ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Accept Request</span>
+                        </>
+                      ) : outgoingReq ? (
+                        <>
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Request Pending</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Add Friend</span>
+                        </>
+                      )}
+                    </button>
+
+                    {profile?.role !== 'owner' && profile?.role !== 'monarch' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportOpen((v) => !v);
+                          setReportMsg(null);
+                        }}
+                        className="min-h-[34px] px-3 rounded-xl bg-white/6 hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/35 text-[11px] font-semibold text-slate-300 hover:text-rose-200 inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Flag className="w-3 h-3" />
+                        <span>Report Name/Bio</span>
+                      </button>
                     )}
-                  </button>
+                  </div>
+
+                  {reportOpen && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!publicProfileUid) return;
+                        setSubmittingReport(true);
+                        setReportMsg(null);
+                        try {
+                          const ok = await reportUserProfile(
+                            {
+                              uid: publicProfileUid,
+                              displayName,
+                              mood: profile?.mood,
+                            },
+                            reportReason || 'Inappropriate display name or bio'
+                          );
+                          if (ok) {
+                            setReportOpen(false);
+                            setReportReason('');
+                            setReportMsg('Profile reported to moderation team.');
+                          }
+                        } catch {
+                          setReportMsg('Could not submit report right now.');
+                        } finally {
+                          setSubmittingReport(false);
+                        }
+                      }}
+                      className="rounded-xl bg-[var(--rx-bg)]/85 border border-rose-400/25 p-2.5 space-y-2"
+                    >
+                      <input
+                        type="text"
+                        value={reportReason}
+                        onChange={(e) => setReportReason(e.target.value)}
+                        placeholder="Reason (e.g., offensive name or bio)..."
+                        maxLength={200}
+                        className="w-full min-h-[34px] rounded-lg bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs text-white focus:outline-none focus:border-rose-400"
+                      />
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setReportOpen(false)}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-white/8 text-[11px] text-slate-300"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={submittingReport}
+                          className="min-h-[30px] px-3 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-[11px] font-semibold text-white disabled:opacity-60"
+                        >
+                          {submittingReport ? 'Sending...' : 'Submit Report'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {reportMsg && (
+                    <p className="text-[11px] text-emerald-300">{reportMsg}</p>
+                  )}
                 </div>
               )}
             </div>

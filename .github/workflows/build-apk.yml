@@ -110,20 +110,7 @@ jobs:
 
       - name: Configure Google Services Gradle plugin
         run: |
-          grep -q "org.jetbrains.kotlin:kotlin-gradle-plugin" android/build.gradle || python3 - <<'EOF'
-          from pathlib import Path
-          import re
-          p = Path("android/build.gradle")
-          txt = p.read_text(encoding="utf-8")
-          if "org.jetbrains.kotlin:kotlin-gradle-plugin" not in txt:
-              txt = re.sub(
-                  r"(buildscript\s*\{[\s\S]*?dependencies\s*\{)",
-                  r"\1\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0'",
-                  txt,
-                  count=1,
-              )
-              p.write_text(txt, encoding="utf-8")
-          EOF
+          grep -q "org.jetbrains.kotlin:kotlin-gradle-plugin" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0'/" android/build.gradle
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
             grep -q "com.google.gms:google-services" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle

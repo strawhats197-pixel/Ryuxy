@@ -24,17 +24,21 @@ function withAiTimeout<T>(promise: Promise<T>, ms = 15000): Promise<T> {
   ]);
 }
 
-function loadFirebaseProjectId(): string {
+function loadFirebaseConfig(): {projectId: string; firestoreDatabaseId: string} {
   try {
     const raw = fs.readFileSync(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
-    const parsed = JSON.parse(raw) as {projectId?: string};
-    return (parsed.projectId || '').trim();
+    const parsed = JSON.parse(raw) as {projectId?: string; firestoreDatabaseId?: string};
+    return {
+      projectId: (parsed.projectId || '').trim(),
+      firestoreDatabaseId: (parsed.firestoreDatabaseId || '(default)').trim(),
+    };
   } catch {
-    return '';
+    return {projectId: '', firestoreDatabaseId: '(default)'};
   }
 }
 
-const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const {projectId: FIREBASE_PROJECT_ID, firestoreDatabaseId: FIREBASE_DATABASE_ID} =
+  loadFirebaseConfig();
 const adminApp =
   FIREBASE_PROJECT_ID && FIREBASE_PROJECT_ID !== 'remixed-project-id'
     ? getApps().length
@@ -44,6 +48,7 @@ const adminApp =
 
 interface AuthedRequest extends express.Request {
   uid?: string;
+  idToken?: string;
   isMonarch?: boolean;
 }
 
@@ -84,6 +89,7 @@ async function requireFirebaseAuth(
   try {
     const decoded = await getAuth(adminApp).verifyIdToken(token);
     req.uid = decoded.uid;
+    req.idToken = token;
     const identityEmails = (decoded.firebase?.identities?.email as unknown[] | undefined) ?? [];
     const allEmails = [decoded.email, ...identityEmails]
       .filter((e): e is string => typeof e === 'string' && e.length > 0)
@@ -100,6 +106,67 @@ async function requireFirebaseAuth(
   } catch {
     res.status(401).json({ok: false, error: 'Invalid or expired sign-in session. Please sign in again.'});
   }
+}
+
+interface FirestoreRestDoc {
+  fields?: Record<
+    string,
+    {
+      stringValue?: string;
+      arrayValue?: {values?: Array<{stringValue?: string}>};
+    }
+  >;
+}
+
+function readStringArrayField(docData: FirestoreRestDoc | null, field: string): string[] {
+  const vals = docData?.fields?.[field]?.arrayValue?.values;
+  if (!Array.isArray(vals)) return [];
+  return vals.map((v) => v?.stringValue || '').filter(Boolean);
+}
+
+async function isSentinelUser(uid: string, idToken: string): Promise<boolean> {
+  if (!FIREBASE_PROJECT_ID || !uid || !idToken) return false;
+  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIREBASE_PROJECT_ID
+  )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID || '(default)')}/documents`;
+
+  const fetchDoc = async (docPath: string): Promise<FirestoreRestDoc | null> => {
+    try {
+      const resp = await fetch(`${baseUrl}/${docPath}`, {
+        headers: {Authorization: `Bearer ${idToken}`},
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!resp.ok) return null;
+      return (await resp.json()) as FirestoreRestDoc;
+    } catch {
+      return null;
+    }
+  };
+
+  const [rolesDoc, staffDoc, adminDoc, userDoc] = await Promise.all([
+    fetchDoc('systemConfig/roles'),
+    fetchDoc('settings/staff'),
+    fetchDoc(`admins/${encodeURIComponent(uid)}`),
+    fetchDoc(`users/${encodeURIComponent(uid)}`),
+  ]);
+
+  const bannedUids = readStringArrayField(staffDoc, 'bannedUids');
+  if (bannedUids.includes(uid)) return false;
+
+  const sentinels = readStringArrayField(rolesDoc, 'sentinels');
+  if (sentinels.includes(uid)) return true;
+
+  const userRole = (userDoc?.fields?.role?.stringValue || '').toLowerCase();
+  if (userRole === 'admin' || userRole === 'sentinel') return true;
+
+  if (adminDoc) {
+    const adminRole = (adminDoc.fields?.role?.stringValue || '').toLowerCase();
+    if (!adminRole || adminRole === 'admin' || adminRole === 'sentinel') return true;
+  }
+
+  const legacySingle = staffDoc?.fields?.sentinelUid?.stringValue || '';
+  const legacyList = readStringArrayField(staffDoc, 'sentinelUids');
+  return legacySingle === uid || legacyList.includes(uid);
 }
 
 function isAllowedCorsOrigin(origin: string | undefined): string | null {
@@ -444,12 +511,20 @@ async function startServer() {
   });
 
   app.use('/api/admin', (req, res, next) => {
-    void requireFirebaseAuth(req as AuthedRequest, res, () => {
-      if (!(req as AuthedRequest).isMonarch) {
-        res.status(403).json({ok: false, error: 'Monarch access required.'});
+    void requireFirebaseAuth(req as AuthedRequest, res, async () => {
+      const authed = req as AuthedRequest;
+      if (authed.isMonarch) {
+        next();
         return;
       }
-      next();
+      if (req.path === '/health' || req.path === '/wake') {
+        const allowed = await isSentinelUser(authed.uid || '', authed.idToken || '');
+        if (allowed) {
+          next();
+          return;
+        }
+      }
+      res.status(403).json({ok: false, error: 'Monarch or Sentinel staff access required.'});
     });
   });
 

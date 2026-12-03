@@ -528,6 +528,20 @@ export interface BrokenLinkReport {
   updatedAt?: unknown;
 }
 
+export interface ProfileReport {
+  id: string;
+  reporterUid: string;
+  reporterName: string;
+  targetUid: string;
+  targetDisplayName: string;
+  targetMood?: string;
+  reason: string;
+  status: 'Open' | 'Resolved';
+  visibility: 'friends';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface SearchSiteTemplate {
   id: string;
   name: string;
@@ -571,7 +585,14 @@ export interface PublicAppSettings {
 
 export interface StaffSettings {
   sentinelUid?: string;
+  sentinelUids?: string[];
   bannedUids: string[];
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+
+export interface SystemRolesConfig {
+  sentinels: string[];
   updatedBy: string;
   updatedAt?: unknown;
 }

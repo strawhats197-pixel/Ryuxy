@@ -736,12 +736,15 @@
     },
     "StaffSettings": {
       "title": "StaffSettings",
-      "description": "Strict Monarch-controlled staff settings enforcing max-1 Sentinel and banned UID list.",
+      "description": "Strict Monarch-controlled staff settings enforcing banned UID list and legacy Sentinel UID slots.",
       "type": "object",
       "properties": {
         "sentinelUid": {
           "type": "string",
           "maxLength": 128
+        },
+        "sentinelUids": {
+          "type": "array"
         },
         "bannedUids": {
           "type": "array"
@@ -1212,6 +1215,36 @@
       },
       "required": ["anilistId", "title", "mediaType", "active", "updatedBy", "updatedAt"]
     },
+    "SystemRolesConfig": {
+      "title": "SystemRolesConfig",
+      "description": "Monarch-controlled Sentinel role registry under /systemConfig/roles supporting up to 2 Sentinel Admins.",
+      "type": "object",
+      "properties": {
+        "sentinels": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sentinels", "updatedBy", "updatedAt"]
+    },
+    "ProfileReport": {
+      "title": "ProfileReport",
+      "description": "Reported user display name or bio queued for Sentinel and Monarch moderation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetMood": { "type": "string", "maxLength": 120 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["Open", "Resolved"] },
+        "visibility": { "type": "string", "enum": ["friends"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reporterUid", "reporterName", "targetUid", "targetDisplayName", "reason", "status", "visibility", "createdAt", "updatedAt"]
+    },
     "FriendRequest": {
       "title": "FriendRequest",
       "description": "Friend request between two Ryuxy users.",
@@ -1308,7 +1341,7 @@
     },
     "/settings/staff": {
       "schema": { "$ref": "#/entities/StaffSettings" },
-      "description": "Monarch-managed single Sentinel UID slot and banned UID list."
+      "description": "Monarch-managed banned UID list and legacy Sentinel slot metadata."
     },
     "/direct_links/{linkId}": {
       "schema": { "$ref": "#/entities/DirectLink" },
@@ -1320,7 +1353,7 @@
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Designated Sentinel UID registry."
+      "description": "Designated Sentinel UID registry (up to 2 Sentinels)."
     },
     "/custom_lists/{listId}": {
       "schema": { "$ref": "#/entities/CustomList" },
@@ -1342,9 +1375,17 @@
       "schema": { "$ref": "#/entities/ArenaScore" },
       "description": "Daily Trivia Arena squad high scores keyed by dateKey_uid."
     },
-    "/systemConfig/{configId}": {
+    "/profile_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProfileReport" },
+      "description": "Reported user profile names or bios queued for Sentinel and Monarch moderation."
+    },
+    "/systemConfig/spotlight": {
       "schema": { "$ref": "#/entities/SystemSpotlightConfig" },
       "description": "Monarch-only featured hero spotlight override."
+    },
+    "/systemConfig/roles": {
+      "schema": { "$ref": "#/entities/SystemRolesConfig" },
+      "description": "Monarch-only Sentinel Admin role registry (max 2 Sentinels)."
     }
   }
 }

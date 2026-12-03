@@ -76,9 +76,14 @@ service cloud.firestore {
     function isSentinel() {
       return isVerifiedUser() && (
         (
-          exists(/databases/$(database)/documents/settings/staff) &&
-          'sentinelUid' in get(/databases/$(database)/documents/settings/staff).data &&
-          get(/databases/$(database)/documents/settings/staff).data.sentinelUid == request.auth.uid
+          exists(/databases/$(database)/documents/systemConfig/roles) &&
+          'sentinels' in get(/databases/$(database)/documents/systemConfig/roles).data &&
+          get(/databases/$(database)/documents/systemConfig/roles).data.sentinels is list &&
+          request.auth.uid in get(/databases/$(database)/documents/systemConfig/roles).data.sentinels
+        ) || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'sentinel']
         ) || (
           exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
           (
@@ -86,9 +91,14 @@ service cloud.firestore {
             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'sentinel']
           )
         ) || (
-          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-          'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'sentinel']
+          exists(/databases/$(database)/documents/settings/staff) &&
+          (
+            ('sentinelUid' in get(/databases/$(database)/documents/settings/staff).data &&
+              get(/databases/$(database)/documents/settings/staff).data.sentinelUid == request.auth.uid) ||
+            ('sentinelUids' in get(/databases/$(database)/documents/settings/staff).data &&
+              get(/databases/$(database)/documents/settings/staff).data.sentinelUids is list &&
+              request.auth.uid in get(/databases/$(database)/documents/settings/staff).data.sentinelUids)
+          )
         )
       );
     }
@@ -443,8 +453,14 @@ service cloud.firestore {
     // Validation blueprint: StaffSettings
     function isValidStaffSettings(data) {
       return data.keys().hasAll(['bannedUids', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['sentinelUid', 'bannedUids', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['sentinelUid', 'sentinelUids', 'bannedUids', 'updatedBy', 'updatedAt'])
         && (!('sentinelUid' in data) || data.sentinelUid == '' || isValidId(data.sentinelUid))
+        && (!('sentinelUids' in data) || (
+          data.sentinelUids is list &&
+          data.sentinelUids.size() <= 2 &&
+          (data.sentinelUids.size() == 0 || isValidId(data.sentinelUids[0])) &&
+          (data.sentinelUids.size() < 2 || (isValidId(data.sentinelUids[1]) && data.sentinelUids[0] != data.sentinelUids[1]))
+        ))
         && data.bannedUids is list && data.bannedUids.size() <= 500
         && (data.bannedUids.size() == 0 || isValidId(data.bannedUids[0]))
         && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
@@ -624,6 +640,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: SystemRolesConfig (max 2 Sentinels)
+    function isValidSystemRolesConfig(data) {
+      return data.keys().hasAll(['sentinels', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['sentinels', 'updatedBy', 'updatedAt'])
+        && data.sentinels is list
+        && data.sentinels.size() <= 2
+        && (data.sentinels.size() == 0 || isValidId(data.sentinels[0]))
+        && (data.sentinels.size() < 2 || (isValidId(data.sentinels[1]) && data.sentinels[0] != data.sentinels[1]))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: ProfileReport
+    function isValidProfileReport(data, reportId) {
+      return data.keys().hasAll(['id', 'reporterUid', 'reporterName', 'targetUid', 'targetDisplayName', 'reason', 'status', 'visibility', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'reporterUid', 'reporterName', 'targetUid', 'targetDisplayName', 'targetMood', 'reason', 'status', 'visibility', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == reportId && isValidId(data.id)
+        && data.reporterUid is string && isValidId(data.reporterUid)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && data.targetUid is string && isValidId(data.targetUid)
+        && data.targetDisplayName is string && data.targetDisplayName.size() >= 1 && data.targetDisplayName.size() <= 80
+        && (!('targetMood' in data) || (data.targetMood is string && data.targetMood.size() <= 120))
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.status in ['Open', 'Resolved']
+        && data.visibility is string && data.visibility == 'friends'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Validation blueprint: FriendRequest
     function isValidFriendRequest(data, requestId) {
       return data.keys().hasAll(['id', 'fromUid', 'fromName', 'toUid', 'toName', 'status', 'createdAt', 'updatedAt'])
@@ -670,18 +715,32 @@ service cloud.firestore {
             (!('isOwner' in incoming()) || incoming().isOwner == false)
           )
         );
-      allow update: if isValidId(userId) && isOwner(userId)
+      allow update: if isValidId(userId)
         && isValidUserPrivateProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           (
-            isVerifiedMonarchToken() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'email', 'phoneNumber', 'linkedProviders', 'photoURL', 'role', 'isOwner', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'updatedAt'])
+            isOwner(userId) && (
+              (
+                isVerifiedMonarchToken() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'photoURL', 'role', 'isOwner', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'updatedAt'])
+              ) || (
+                !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'photoURL', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'updatedAt'])
+              )
+            )
           ) || (
-            !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner']) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'email', 'phoneNumber', 'linkedProviders', 'photoURL', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'updatedAt'])
+            isMonarch() && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            )
+          ) || (
+            isSentinel()
+            && (!('isOwner' in existing()) || existing().isOwner == false)
+            && (!('role' in existing()) || !(existing().role in ['owner', 'monarch']))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isMonarch());
@@ -724,7 +783,7 @@ service cloud.firestore {
         && isValidUsernameClaim(incoming(), username)
         && incoming().updatedAt == request.time;
       allow update: if false;
-      allow delete: if isValidUsername(username) && isOwner(existing().uid);
+      allow delete: if isValidUsername(username) && (isOwner(existing().uid) || isMonarch());
     }
 
     // /groupWatchlist/{entryId} - Non-PII shared friend-group watchlist trends
@@ -773,7 +832,12 @@ service cloud.firestore {
           (isSentinelOrMonarch()
             && incoming().diff(existing()).affectedKeys().hasOnly(['lifetimeXP', 'seasonalXP', 'updatedAt'])
             && incoming().lifetimeXP == (('lifetimeXP' in existing() ? existing().lifetimeXP : 0) + 150)
-            && incoming().seasonalXP == (('seasonalXP' in existing() ? existing().seasonalXP : 0) + 150))
+            && incoming().seasonalXP == (('seasonalXP' in existing() ? existing().seasonalXP : 0) + 150)) ||
+          (isSentinelOrMonarch()
+            && (isMonarch() || (!('role' in existing()) || !(existing().role in ['owner', 'monarch'])))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mood', 'favoriteCharacter', 'updatedAt'])) ||
+          (isMonarch()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']))
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isMonarch());
     }
@@ -975,7 +1039,7 @@ service cloud.firestore {
     match /settings/{settingId} {
       allow get: if settingId == 'public' || (settingId == 'staff' && isSignedIn());
       allow create: if (
-        settingId == 'public' && isSentinelOrMonarch()
+        settingId == 'public' && isMonarch()
         && isValidPublicAppSettings(incoming())
         && incoming().updatedAt == request.time
       ) || (
@@ -984,22 +1048,21 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
       );
       allow update: if (
-        settingId == 'public' && isSentinelOrMonarch()
-        && isValidPublicAppSettings(incoming())
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'cinemaSearchTemplates', 'mangaExtensions', 'announcement', 'communityLinks', 'updatedBy', 'updatedAt'])
-      ) || (
-        settingId == 'staff' && isValidStaffSettings(incoming())
+        settingId == 'public' && isValidPublicAppSettings(incoming())
         && incoming().updatedAt == request.time
         && (
-          isMonarch() ||
-          (isSentinel() && incoming().diff(existing()).affectedKeys().hasOnly(['bannedUids', 'updatedBy', 'updatedAt']))
+          (isMonarch() && incoming().diff(existing()).affectedKeys().hasOnly(['sheetCsvUrl', 'searchTemplates', 'cinemaSearchTemplates', 'mangaExtensions', 'announcement', 'communityLinks', 'updatedBy', 'updatedAt'])) ||
+          (isSentinel() && incoming().diff(existing()).affectedKeys().hasOnly(['announcement', 'updatedBy', 'updatedAt']))
         )
+      ) || (
+        settingId == 'staff' && isMonarch()
+        && isValidStaffSettings(incoming())
+        && incoming().updatedAt == request.time
       );
       allow delete: if false;
     }
 
-    // /admins/{adminId} - Designated Sentinel UID record (strictly Monarch-controlled, max 1 Sentinel)
+    // /admins/{adminId} - Designated Sentinel UID records (strictly Monarch-controlled, max 2 Sentinels)
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isSentinelOrMonarch());
       allow list: if isSentinelOrMonarch();
@@ -1090,15 +1153,42 @@ service cloud.firestore {
       allow delete: if isValidId(scoreId) && (isOwner(existing().uid) || isSentinelOrMonarch());
     }
 
-    // /systemConfig/{configId} - Monarch-only featured hero spotlight override
-    match /systemConfig/{configId} {
-      allow get: if isValidId(configId);
-      allow list: if false;
-      allow create, update: if isValidId(configId) && configId == 'spotlight' && isMonarch()
-        && isValidSystemConfig(incoming())
-        && incoming().updatedBy == request.auth.uid
+    // /profile_reports/{reportId} - Offensive user profile name/bio reports for Sentinel & Monarch moderation
+    match /profile_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().visibility == 'friends';
+      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow create: if isValidId(reportId) && isVerifiedUser()
+        && isValidProfileReport(incoming(), reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'Open'
+        && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(configId) && configId == 'spotlight' && isMonarch();
+      allow update: if isValidId(reportId) && isStaff()
+        && isValidProfileReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().targetUid == existing().targetUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isSentinelOrMonarch();
+    }
+
+    // /systemConfig/{configId} - Monarch-only hero spotlight override and Sentinel role registry
+    match /systemConfig/{configId} {
+      allow get: if isValidId(configId) && (
+        configId == 'spotlight' ||
+        (configId == 'roles' && isSignedIn())
+      );
+      allow list: if false;
+      allow create, update: if isValidId(configId) && isMonarch()
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (configId == 'spotlight' && isValidSystemConfig(incoming())) ||
+          (configId == 'roles' && isValidSystemRolesConfig(incoming()))
+        );
+      allow delete: if isValidId(configId) && configId in ['spotlight', 'roles'] && isMonarch();
     }
   }
 }
