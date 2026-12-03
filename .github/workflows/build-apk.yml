@@ -170,10 +170,7 @@ jobs:
 
       - name: Sync Capacitor Android plugins & register FirebaseAuthenticationPlugin
         run: |
-         npx cap sync android
-       cat android/app/src/main/assets/capacitor.plugins.json || true
-       MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
-       [ -n "$MAIN_JAVA" ] && PKG=$(grep "^package " "$MAIN_JAVA") && printf '%s\nimport android.os.Bundle;\nimport com.getcapacitor.BridgeActivity;\nimport io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;\npublic class MainActivity extends BridgeActivity {\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n}\n' "$PKG" > "$MAIN_JAVA" && cat "$MAIN_JAVA"
+                npx cap sync android && cat android/app/src/main/assets/capacitor.plugins.json || true
 
 
       - name: Apply Ryuxy Android launcher icons
