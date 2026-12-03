@@ -96,11 +96,11 @@ function matchesStrictTitle(queries: string[], candidateTitle: string): boolean 
 export async function pingSuwayomiServer(): Promise<boolean> {
   try {
     const res = await fetch(apiUrl('/api/suwayomi/ping'), {
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return false;
     const json = (await res.json()) as {ok?: boolean; online?: boolean};
-    return Boolean(json.ok && json.online);
+    return Boolean(json.ok && (json.online ?? true));
   } catch {
     return false;
   }
@@ -161,13 +161,100 @@ export function suwayomiImageProxyUrl(rawPathOrUrl: string): string {
   return apiUrl(`/api/suwayomi/image?path=${encodeURIComponent(normalizedPath)}`);
 }
 
+function getRepoBaseUrl(repoUrl: string): string {
+  return repoUrl
+    .trim()
+    .replace(/\/index(\.min)?\.json(\?.*)?$/i, '')
+    .replace(/\/+$/, '');
+}
+
 function repoBaseIconUrl(repoUrl: string, pkgName: string): string {
   try {
-    const clean = repoUrl.replace(/\/index(\.min)?\.json$/i, '');
-    return `${clean}/icon/${pkgName}.png`;
+    const clean = getRepoBaseUrl(repoUrl);
+    return clean ? `${clean}/icon/${pkgName}.png` : '';
   } catch {
     return '';
   }
+}
+
+function repoApkUrl(repoUrl: string, apkName: string): string {
+  const cleanApk = apkName.trim().replace(/^\/+/, '');
+  if (!cleanApk) return '';
+  if (/^https?:\/\//i.test(cleanApk)) return cleanApk;
+  const cleanBase = getRepoBaseUrl(repoUrl);
+  return cleanBase ? `${cleanBase}/apk/${cleanApk}` : '';
+}
+
+export function deriveExtensionRepoName(rawUrl: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return 'Custom Repo';
+  if (trimmed === DEFAULT_KEIYOUSHI_REPO.url) {
+    return DEFAULT_KEIYOUSHI_REPO.name;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const segments = parsed.pathname
+      .replace(/\/index(\.min)?\.json$/i, '')
+      .split('/')
+      .filter(Boolean);
+
+    if (parsed.hostname === 'raw.githubusercontent.com' && segments.length >= 2) {
+      const [owner, repo, branchOrRest] = segments;
+      if (
+        branchOrRest &&
+        !['main', 'master', 'repo', 'builds'].includes(branchOrRest.toLowerCase())
+      ) {
+        return `${owner}/${repo} (${branchOrRest})`.slice(0, 60);
+      }
+      return `${owner}/${repo}`.slice(0, 60);
+    }
+
+    if (parsed.hostname === 'github.com' && segments.length >= 2) {
+      return `${segments[0]}/${segments[1]}`.slice(0, 60);
+    }
+
+    if (segments.length > 0) {
+      return `${parsed.hostname}/${segments.slice(0, 2).join('/')}`.slice(0, 60);
+    }
+
+    return parsed.hostname.slice(0, 60);
+  } catch {
+    return 'Custom Repo';
+  }
+}
+
+async function fetchSingleRepoEntries(repoUrl: string): Promise<RawKeiyoushiEntry[]> {
+  // Try direct fetch first (works on GitHub raw & permissive CORS repos), then proxy via Render backend
+  try {
+    const directRes = await fetch(repoUrl, {
+      headers: {Accept: 'application/json'},
+      signal: AbortSignal.timeout(9000),
+    });
+    if (directRes.ok) {
+      const json = (await directRes.json()) as unknown;
+      if (Array.isArray(json)) return json as RawKeiyoushiEntry[];
+    }
+  } catch {
+    // Fall back to server proxy (bypasses CORS / mobile WebView origin restrictions)
+  }
+
+  try {
+    const proxyRes = await fetch(
+      apiUrl(`/api/suwayomi/repo-index?url=${encodeURIComponent(repoUrl)}`),
+      {
+        headers: {Accept: 'application/json'},
+        signal: AbortSignal.timeout(15000),
+      }
+    );
+    if (!proxyRes.ok) return [];
+    const payload = (await proxyRes.json()) as {ok?: boolean; entries?: RawKeiyoushiEntry[]} | RawKeiyoushiEntry[];
+    if (Array.isArray(payload)) return payload;
+    if (payload && Array.isArray(payload.entries)) return payload.entries;
+  } catch {
+    // ignore unreachable custom repo
+  }
+
+  return [];
 }
 
 export async function fetchExtensionRepoCatalog(
@@ -176,40 +263,47 @@ export async function fetchExtensionRepoCatalog(
   const activeRepos = repos.length > 0 ? repos : [DEFAULT_KEIYOUSHI_REPO];
   const merged = new Map<string, SuwayomiExtension>();
 
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     activeRepos.map(async (repo) => {
-      try {
-        const res = await fetch(repo.url, {signal: AbortSignal.timeout(9000)});
-        if (!res.ok) return;
-        const raw = (await res.json()) as RawKeiyoushiEntry[];
-        if (!Array.isArray(raw)) return;
-        for (const item of raw) {
-          if (item.obs || item.obsolete) continue;
-          const pkgName = (item.pkg || item.p || '').trim();
-          const name = (item.name || item.n || '').trim();
-          if (!pkgName || !name) continue;
-          if (/^(outdated app|update to mihon)/i.test(name)) continue;
-          const cleanName = name.replace(/^Tachiyomi:\s*/i, '');
-          const srcList = item.sources ?? item.s ?? [];
-          merged.set(pkgName, {
-            pkgName,
-            name: cleanName,
-            lang: (item.lang || item.l || 'en').toLowerCase(),
-            versionName: item.version || item.v || '',
-            apkName: item.apk || item.a || '',
-            iconUrl: repoBaseIconUrl(repo.url, pkgName),
-            repoUrl: repo.url,
-            isNsfw: Boolean(item.nsfw && item.nsfw > 0),
-            sourceIds: srcList
-              .map((s) => (s.id || s.i ? String(s.id || s.i) : ''))
-              .filter(Boolean),
-          });
-        }
-      } catch {
-        // ignore unreachable custom repo
-      }
+      const raw = await fetchSingleRepoEntries(repo.url);
+      return {repo, raw};
     })
   );
+
+  for (const res of results) {
+    if (res.status !== 'fulfilled') continue;
+    const {repo, raw} = res.value;
+    for (const item of raw) {
+      if (!item || item.obs || item.obsolete) continue;
+      const pkgName = (item.pkg || item.p || '').trim();
+      const rawName = (item.name || item.n || '').trim();
+      if (!pkgName || !rawName) continue;
+      if (/^(outdated app|update to mihon)/i.test(rawName)) continue;
+
+      const cleanName = rawName.replace(/^Tachiyomi:\s*/i, '').trim();
+      const apkName = (item.apk || item.a || '').trim();
+      const apkUrl = repoApkUrl(repo.url, apkName);
+      const srcList = item.sources ?? item.s ?? [];
+      const parsedEntry: SuwayomiExtension = {
+        pkgName,
+        name: cleanName,
+        lang: (item.lang || item.l || 'en').toLowerCase(),
+        versionName: item.version || item.v || '',
+        apkName,
+        apkUrl,
+        iconUrl: repoBaseIconUrl(repo.url, pkgName),
+        repoUrl: repo.url,
+        isNsfw: Boolean(item.nsfw && Number(item.nsfw) > 0),
+        sourceIds: Array.isArray(srcList)
+          ? srcList
+              .map((s) => (s && (s.id || s.i) ? String(s.id || s.i) : ''))
+              .filter(Boolean)
+          : [],
+      };
+      // Preserve custom repo entries or newer versions if duplicate pkg exists across repos
+      merged.set(pkgName, parsedEntry);
+    }
+  }
 
   return Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -321,32 +415,45 @@ export async function ensureSuwayomiRepoAdded(repoUrl: string): Promise<void> {
 export async function installSuwayomiExtension(
   pkgName: string,
   repoUrl?: string,
-  onStatus?: (msg: string) => void
+  onStatus?: (msg: string) => void,
+  apkUrl?: string
 ): Promise<boolean> {
-  const awake = await pingSuwayomiServer();
-  if (!awake) {
-    onStatus?.('Waking up extension server...');
-    await new Promise((r) => setTimeout(r, 1500));
-    await pingSuwayomiServer();
-  }
-  await ensureSuwayomiRepoAdded(repoUrl || DEFAULT_KEIYOUSHI_REPO.url);
-  const data = await querySuwayomiGraphQL<{
-    updateExtension?: {extension?: {pkgName: string; isInstalled: boolean}};
-  }>(
-    `
-    mutation InstallExtension($pkgName: String!) {
-      updateExtension(input: { id: $pkgName, patch: { install: true } }) {
-        extension {
-          pkgName
-          isInstalled
-        }
-      }
+  onStatus?.('Waking Suwayomi server...');
+  try {
+    const res = await fetch(apiUrl('/api/suwayomi/install'), {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        pkgName,
+        repoUrl: repoUrl || DEFAULT_KEIYOUSHI_REPO.url,
+        ...(apkUrl ? {apkUrl} : {}),
+      }),
+      signal: AbortSignal.timeout(45000),
+    });
+
+    const json = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      installed?: boolean;
+      wakingUp?: boolean;
+      error?: string;
+    };
+
+    if (res.ok && json.ok && json.installed) {
+      return true;
     }
-    `,
-    {pkgName},
-    {timeoutMs: 14000, onStatus}
-  );
-  return Boolean(data?.updateExtension?.extension?.isInstalled);
+
+    throw new Error(
+      json.error ||
+        (json.wakingUp
+          ? 'Suwayomi server is still waking up. Wait a few seconds and tap Install again.'
+          : 'Suwayomi could not confirm installation for this extension.')
+    );
+  } catch (err) {
+    if (err instanceof Error && /failed to fetch|networkerror|load failed/i.test(err.message)) {
+      throw new Error('Could not reach Ryuxy backend proxy to wake Suwayomi. Please retry in a moment.');
+    }
+    throw err;
+  }
 }
 
 export async function uninstallSuwayomiExtension(

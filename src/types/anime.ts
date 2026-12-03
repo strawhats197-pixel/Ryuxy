@@ -92,6 +92,32 @@ export interface ContentMix {
   totalTracked: number;
 }
 
+export interface GenreStat {
+  name: string;
+  count: number;
+}
+
+export interface TopGenresByMedium {
+  anime?: GenreStat[];
+  manga?: GenreStat[];
+  cinema?: GenreStat[];
+}
+
+export interface UserWatchlistSummaryItem {
+  anilistId: number;
+  tmdbId?: number | null;
+  title: string;
+  coverImage?: string;
+  format: MediaFormat;
+  mediaType?: MediaType;
+  countryOfOrigin?: CountryCode;
+  status: WatchStatus;
+  episodesWatched: number;
+  totalEpisodes?: number | null;
+  rating?: number | null;
+  genres?: string[];
+}
+
 export interface CurrentlyWatchingSummary {
   anilistId: number;
   title: string;
@@ -144,6 +170,7 @@ export interface AnimeRelationEdge {
     episodes: number | null;
     chapters?: number | null;
     countryOfOrigin?: CountryCode | null;
+    nextAiringEpisode?: {episode: number} | null;
     seasonYear: number | null;
     startDate: FuzzyDate | null;
     title: AnimeTitle;
@@ -343,18 +370,55 @@ export interface FriendProfile {
   topFavorites?: FavoriteSlot[];
   role?: StaffRole;
   episodesWatched: number;
+  chaptersRead?: number;
   moviesWatched: number;
   completedCount: number;
+  xp?: number;
   lifetimeXP?: number;
   seasonalXP?: number;
   activeSeasonKey?: string;
+  level?: number;
+  rankTitle?: string;
+  streak?: number;
   dailyStreak?: number;
   lastActiveDate?: string;
   friendCode?: string;
   contentMix?: ContentMix;
+  topGenres?: TopGenresByMedium;
+  isListPublic?: boolean;
+  watchlistItems?: UserWatchlistSummaryItem[];
   currentlyWatching?: CurrentlyWatchingSummary[];
   pastSeasonTrophies?: SeasonTrophy[];
   visibility: 'friends';
+  updatedAt?: unknown;
+}
+
+export interface PublicUserDoc {
+  uid: string;
+  displayName: string;
+  username?: string;
+  photoURL?: string;
+  linkedProviders?: string[];
+  role?: StaffRole;
+  isOwner?: boolean;
+  isListPublic?: boolean;
+  episodesWatched?: number;
+  chaptersRead?: number;
+  moviesWatched?: number;
+  completedCount?: number;
+  xp?: number;
+  lifetimeXP?: number;
+  seasonalXP?: number;
+  activeSeasonKey?: string;
+  level?: number;
+  rankTitle?: string;
+  streak?: number;
+  dailyStreak?: number;
+  lastActiveDate?: string;
+  contentMix?: ContentMix;
+  topGenres?: TopGenresByMedium;
+  watchlistItems?: UserWatchlistSummaryItem[];
+  createdAt?: unknown;
   updatedAt?: unknown;
 }
 
@@ -653,6 +717,26 @@ export interface UserPreferences {
   aiBaseUrl?: string;
   githubRepo: string;
   customAvatarUrl?: string;
+  airingAlertsEnabled?: boolean;
+}
+
+export interface HeroSpotlightOverride {
+  anilistId: number;
+  title: string;
+  mediaType: MediaType;
+  coverImage?: string;
+  bannerImage?: string;
+  customTagline?: string;
+  active: boolean;
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+
+export interface MonthlyActivityEntry {
+  episodes: number;
+  chapters: number;
+  movies: number;
+  completedIds: number[];
 }
 
 export interface ArenaHighScore {
@@ -752,6 +836,7 @@ export interface SuwayomiExtension {
   versionName?: string;
   iconUrl?: string;
   apkName?: string;
+  apkUrl?: string;
   repoUrl?: string;
   isInstalled?: boolean;
   hasUpdate?: boolean;
@@ -779,6 +864,7 @@ export interface AnimeEpisodeInfo {
   title: string;
   filler: boolean;
   recap: boolean;
+  kind?: 'canon' | 'mixed' | 'filler';
   aired?: string | null;
 }
 

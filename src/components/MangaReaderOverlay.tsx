@@ -21,6 +21,7 @@ import {
   fetchMangaPages,
   loadReaderSettings,
   openExternalReaderUrl,
+  prefetchMangaPages,
   saveReaderSettings,
 } from '../services/mangaReader';
 import {getOfflineChapter, saveOfflineChapter} from '../services/offlineManga';
@@ -60,7 +61,9 @@ interface MangaReaderOverlayProps {
     suwayomiSourceId?: string
   ) => void;
   onClose: () => void;
-  onAutoTrackChapter: (chapterNumber: number) => void;
+  onAutoTrackChapter: (
+    chapterNumber: number
+  ) => Promise<{xpEarned?: number; completedSeries?: boolean} | void> | void;
 }
 
 const READING_MODES: {value: MangaReadingMode; label: string}[] = [
@@ -114,6 +117,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const [isOfflineCached, setIsOfflineCached] = useState(false);
   const [downloadingChapter, setDownloadingChapter] = useState(false);
   const [downloadMsg, setDownloadMsg] = useState('');
+  const [chapterToast, setChapterToast] = useState('');
   const [settings, setSettings] = useState<MangaReaderSettings>(() => {
     const saved = loadReaderSettings();
     const isWebtoonOrigin = origin === 'KR' || origin === 'CN' || origin === 'TW';
@@ -121,6 +125,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   });
 
   const trackedChaptersRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartRef = useRef<{x: number; y: number; dist: number | null}>({
     x: 0,
@@ -198,6 +203,9 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
         cleanupFn = res.cleanup;
         setPages(res.pages);
         setFallbackUrl(res.fallbackExternalUrl);
+        if (res.pages.length > 0 && chapters[chapterIndex + 1]) {
+          prefetchMangaPages(chapters[chapterIndex + 1], dataSaver, anilistId);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -207,7 +215,13 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       active = false;
       cleanupFn?.();
     };
-  }, [currentChapter, dataSaver, anilistId]);
+  }, [currentChapter, chapterIndex, chapters, dataSaver, anilistId]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const handleDownloadCurrentChapter = useCallback(async () => {
     if (!anilistId || !currentChapter || pages.length === 0 || downloadingChapter) return;
@@ -240,8 +254,24 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     if (trackedChaptersRef.current.has(currentChapter.id)) return;
     const num = currentChapter.numericChapter;
     if (num !== null && num > 0) {
+      const chInt = Math.floor(num);
       trackedChaptersRef.current.add(currentChapter.id);
-      onAutoTrackChapter(Math.floor(num));
+      void Promise.resolve(onAutoTrackChapter(chInt))
+        .then((res) => {
+          const xp = res && typeof res.xpEarned === 'number' ? res.xpEarned : 0;
+          const completed = Boolean(res && res.completedSeries);
+          const msg = completed
+            ? `Chapter ${chInt} · Series Completed${xp > 0 ? ` +${xp} XP` : ''}`
+            : `Chapter ${chInt} Marked Read${xp > 0 ? ` +${xp} XP` : ''}`;
+          setChapterToast(msg);
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setChapterToast(''), 3200);
+        })
+        .catch(() => {
+          setChapterToast(`Chapter ${chInt} Marked Read`);
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setChapterToast(''), 3200);
+        });
     }
   }, [settings.autoTrackProgress, currentChapter, onAutoTrackChapter]);
 
@@ -628,6 +658,36 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
           </div>
         )}
       </div>
+
+      {chapterToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed top-[max(calc(env(safe-area-inset-top)+4.5rem),5.25rem)] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-emerald-500/95 text-white text-xs font-bold shadow-xl border border-emerald-300/50 flex items-center gap-1.5 whitespace-nowrap pointer-events-none"
+        >
+          <Check className="w-3.5 h-3.5 shrink-0" />
+          <span>{chapterToast}</span>
+        </div>
+      )}
+
+      {!loading && pages.length > 0 && currentPageIdx >= pages.length - 1 && hasNextChapter && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed bottom-16 left-1/2 -translate-x-1/2 z-25"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              markChapterCompleted();
+              setChapterIndex((i) => Math.min(chapters.length - 1, i + 1));
+            }}
+            className="rx-pill-cta min-h-[42px] px-5 rounded-full text-white text-xs sm:text-sm font-bold shadow-2xl border border-white/25 inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span>Next Chapter</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {settings.showPageIndicator && pages.length > 0 && (
         <div className="fixed bottom-16 right-3 z-20 rounded-lg bg-black/75 border border-white/15 px-2.5 py-1 text-[11px] font-mono text-white pointer-events-none">

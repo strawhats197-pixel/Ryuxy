@@ -153,6 +153,10 @@ jobs:
               xml = mp.read_text()
               if "REQUEST_INSTALL_PACKAGES" not in xml:
                   xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />", 1)
+              if "POST_NOTIFICATIONS" not in xml:
+                  xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />", 1)
+              if "SCHEDULE_EXACT_ALARM" not in xml:
+                  xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" />", 1)
               if "android:scheme=\"ryuxy\"" not in xml:
                   xml = xml.replace("</activity>", "            <intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"ryuxy\" /></intent-filter>\n        </activity>", 1)
               rec = ""
@@ -170,7 +174,77 @@ jobs:
 
       - name: Sync Capacitor Android plugins & register FirebaseAuthenticationPlugin
         run: |
-                npx cap sync android && cat android/app/src/main/assets/capacitor.plugins.json || true
+          npx cap sync android
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          java_root = Path("android/app/src/main/java")
+          candidates = list(java_root.rglob("MainActivity.java")) if java_root.exists() else []
+          if not candidates:
+              raise SystemExit("MainActivity.java not found under android/app/src/main/java")
+
+          plugin_import = "import io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin;"
+          bundle_import = "import android.os.Bundle;"
+
+          for p in candidates:
+              src = p.read_text(encoding="utf-8")
+              if plugin_import not in src:
+                  src = re.sub(
+                      r"(package\s+[^;]+;\s*)",
+                      r"\1\n" + plugin_import + "\n",
+                      src,
+                      count=1,
+                  )
+              if "super.onCreate(savedInstanceState);" in src:
+                  if bundle_import not in src:
+                      src = re.sub(
+                          r"(package\s+[^;]+;\s*)",
+                          r"\1\n" + bundle_import + "\n",
+                          src,
+                          count=1,
+                      )
+                  if "registerPlugin(FirebaseAuthenticationPlugin.class);" not in src:
+                      src = src.replace(
+                          "super.onCreate(savedInstanceState);",
+                          "registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);",
+                          1,
+                      )
+                  else:
+                      reg_idx = src.find("registerPlugin(FirebaseAuthenticationPlugin.class);")
+                      sup_idx = src.find("super.onCreate(savedInstanceState);")
+                      if reg_idx > sup_idx:
+                          src = src.replace("registerPlugin(FirebaseAuthenticationPlugin.class);", "", 1)
+                          src = src.replace(
+                              "super.onCreate(savedInstanceState);",
+                              "registerPlugin(FirebaseAuthenticationPlugin.class);\n        super.onCreate(savedInstanceState);",
+                              1,
+                          )
+              else:
+                  if bundle_import not in src:
+                      src = re.sub(
+                          r"(package\s+[^;]+;\s*)",
+                          r"\1\n" + bundle_import + "\n",
+                          src,
+                          count=1,
+                      )
+                  on_create_block = (
+                      "\n    @Override\n"
+                      "    public void onCreate(Bundle savedInstanceState) {\n"
+                      "        registerPlugin(FirebaseAuthenticationPlugin.class);\n"
+                      "        super.onCreate(savedInstanceState);\n"
+                      "    }\n"
+                  )
+                  src = re.sub(
+                      r"(class\s+MainActivity\s+extends\s+BridgeActivity\s*\{)",
+                      r"\1" + on_create_block,
+                      src,
+                      count=1,
+                  )
+              p.write_text(src, encoding="utf-8")
+              print(f"Verified FirebaseAuthenticationPlugin registration in {p}")
+          EOF
+          cat android/app/src/main/assets/capacitor.plugins.json || true
 
 
       - name: Apply Ryuxy Android launcher icons

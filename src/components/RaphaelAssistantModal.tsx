@@ -7,13 +7,14 @@ import {
   Plus,
   Send,
   Sparkles,
+  Square,
   Trash2,
   Wand2,
   X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
-import {askRaphaelAi} from '../services/appMeta';
+import {streamRaphaelAi} from '../services/appMeta';
 import {AnimeMedia, MediaType} from '../types/anime';
 
 interface RaphaelAssistantModalProps {
@@ -47,6 +48,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [results, setResults] = useState<EnrichedSuggestion[]>([]);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   if (!open) return null;
 
@@ -63,6 +65,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handleStop = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setStatusMsg('');
+  };
+
   const handleAsk = async (presetPrompt?: string) => {
     const activePrompt = (presetPrompt ?? queryText).trim();
     if (!activePrompt && !imageDataUrl) {
@@ -71,12 +80,19 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     }
     if (presetPrompt) setQueryText(presetPrompt);
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setErrorMsg('');
-    setStatusMsg('Connecting to Raphael...');
+    setReplyText('');
+    setDetectedTitle('');
+    setResults([]);
+    setStatusMsg('Streaming from Raphael...');
 
     try {
-      const res = await askRaphaelAi({
+      const res = await streamRaphaelAi({
         query: activePrompt,
         imageBase64: imageDataUrl || undefined,
         imageMimeType: imageMime,
@@ -85,35 +101,57 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         aiProvider: preferences.aiProvider,
         aiModel: preferences.aiModel,
         aiBaseUrl: preferences.aiBaseUrl,
-        onStatusChange: (m) => setStatusMsg(m),
+        onDelta: (partialReply) => {
+          if (!controller.signal.aborted) {
+            setReplyText(partialReply);
+          }
+        },
+        onStatusChange: (m) => {
+          if (!controller.signal.aborted) setStatusMsg(m);
+        },
+        signal: controller.signal,
       });
+
+      if (controller.signal.aborted) return;
 
       setReplyText(res.reply);
       setDetectedTitle(res.detectedTitle);
-      setStatusMsg('Resolving AniList cards...');
-
-      const enriched = await Promise.all(
-        res.suggestions.map(async (s) => {
-          try {
-            const found =
-              s.mediaType === 'MANGA'
-                ? await searchManga({search: s.title, page: 1, perPage: 1})
-                : await searchAnime({search: s.title, page: 1, perPage: 1});
-            return {
-              ...s,
-              media: found[0] ?? null,
-            };
-          } catch {
-            return {...s, media: null};
-          }
-        })
-      );
-      setResults(enriched);
+      if (res.suggestions.length > 0) {
+        setStatusMsg('Resolving AniList cards...');
+        const enriched = await Promise.all(
+          res.suggestions.map(async (s) => {
+            try {
+              const found =
+                s.mediaType === 'MANGA'
+                  ? await searchManga({search: s.title, page: 1, perPage: 1})
+                  : await searchAnime({search: s.title, page: 1, perPage: 1});
+              return {
+                ...s,
+                media: found[0] ?? null,
+              };
+            } catch {
+              return {...s, media: null};
+            }
+          })
+        );
+        if (!controller.signal.aborted) {
+          setResults(enriched);
+        }
+      }
       setStatusMsg('');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Raphael could not process that request.');
+      const isAbort =
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError');
+      if (!isAbort) {
+        setErrorMsg(err instanceof Error ? err.message : 'Raphael could not process that request.');
+      }
       setStatusMsg('');
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setLoading(false);
     }
   };
@@ -232,24 +270,36 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 </button>
               </div>
 
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => void handleAsk()}
-                className="rx-pill-cta min-h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-60"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Thinking...
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    Ask Raphael
-                  </>
+              <div className="flex items-center gap-2">
+                {loading && (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="min-h-10 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-semibold text-rose-200 flex items-center gap-1.5"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Stop</span>
+                  </button>
                 )}
-              </button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void handleAsk()}
+                  className="rx-pill-cta min-h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Streaming...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      Ask Raphael
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 

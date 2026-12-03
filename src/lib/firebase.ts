@@ -21,6 +21,7 @@ import {
   signInWithPopup,
   signOut,
   unlink,
+  updatePassword,
   updateProfile,
   User,
   UserCredential,
@@ -536,6 +537,121 @@ export async function reauthenticateWithPhonePin(
   const {syntheticEmail, password} = formatPhonePinCredentials(countryCode, phoneNumber, pin);
   const credential = EmailAuthProvider.credential(syntheticEmail, password);
   return reauthenticateWithCredential(current, credential);
+}
+
+export async function changeAccountPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('Sign in first to change your password.');
+  }
+  const email = resolvePrimaryEmail(current);
+  if (!email) {
+    throw new Error('No email address is linked to this account.');
+  }
+  if (newPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters.');
+  }
+  const credential = EmailAuthProvider.credential(email, currentPassword);
+  await reauthenticateWithCredential(current, credential);
+  await updatePassword(current, newPassword);
+}
+
+export async function changeAccountPhonePin(
+  countryCode: string,
+  phoneNumber: string,
+  currentPin: string,
+  newPin: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('Sign in first to change your 6-digit PIN.');
+  }
+  const cleanNewPin = newPin.trim();
+  if (!/^\d{6}$/.test(cleanNewPin)) {
+    throw new Error('New PIN must be exactly 6 digits.');
+  }
+  await reauthenticateWithPhonePin(countryCode, phoneNumber, currentPin);
+  await updatePassword(current, `RYUXY_PIN_${cleanNewPin}`);
+}
+
+export interface AppLockConfig {
+  enabled: boolean;
+  pinHash: string;
+}
+
+function appLockStorageKey(uid?: string | null): string {
+  return `ryuxy_app_lock_v1_${uid || 'guest'}`;
+}
+
+export async function hashAppLockPin(pin: string): Promise<string> {
+  const clean = pin.trim();
+  if (!/^\d{6}$/.test(clean)) {
+    throw new Error('App Lock PIN must be 6 digits.');
+  }
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const bytes = new TextEncoder().encode(`ryuxy_lock_salt_${clean}`);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i += 1) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv_${hash >>> 0}`;
+}
+
+export function getAppLockConfig(uid?: string | null): AppLockConfig {
+  try {
+    const raw =
+      localStorage.getItem(appLockStorageKey(uid)) ||
+      localStorage.getItem(appLockStorageKey('guest'));
+    if (!raw) return {enabled: false, pinHash: ''};
+    const parsed = JSON.parse(raw) as Partial<AppLockConfig>;
+    return {
+      enabled: Boolean(parsed.enabled && parsed.pinHash),
+      pinHash: String(parsed.pinHash || ''),
+    };
+  } catch {
+    return {enabled: false, pinHash: ''};
+  }
+}
+
+export async function setAppLockConfig(
+  uid: string | null | undefined,
+  enabled: boolean,
+  pin?: string
+): Promise<AppLockConfig> {
+  const existing = getAppLockConfig(uid);
+  let pinHash = existing.pinHash;
+  if (pin !== undefined && pin.trim().length > 0) {
+    pinHash = await hashAppLockPin(pin);
+  }
+  if (enabled && !pinHash) {
+    throw new Error('Enter a 6-digit PIN to enable App Lock.');
+  }
+  const next: AppLockConfig = {enabled, pinHash: enabled ? pinHash : pinHash};
+  try {
+    localStorage.setItem(appLockStorageKey(uid), JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+export async function verifyAppLockPin(
+  uid: string | null | undefined,
+  pin: string
+): Promise<boolean> {
+  const cfg = getAppLockConfig(uid);
+  if (!cfg.enabled || !cfg.pinHash) return true;
+  const candidate = await hashAppLockPin(pin);
+  return candidate === cfg.pinHash;
 }
 
 export async function deleteCurrentFirebaseUser(): Promise<void> {

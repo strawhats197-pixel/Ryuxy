@@ -12,8 +12,33 @@ import {
   Trash2,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {fetchExtensionRepoCatalog, pingSuwayomiServer} from '../services/suwayomi';
+import {
+  deriveExtensionRepoName,
+  fetchExtensionRepoCatalog,
+  pingSuwayomiServer,
+} from '../services/suwayomi';
 import {SuwayomiExtension} from '../types/anime';
+
+const ExtensionIcon: React.FC<{src?: string; name: string}> = ({src, name}) => {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
+        <Puzzle className="w-4 h-4 text-slate-400" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={name}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="w-9 h-9 rounded-lg object-cover bg-white/5 shrink-0"
+    />
+  );
+};
 
 export const MangaExtensionsManager: React.FC = () => {
   const {
@@ -81,12 +106,12 @@ export const MangaExtensionsManager: React.FC = () => {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 8)
       .map(([l]) => l);
-    return ['all', ...Array.from(new Set(['en', 'all', ...top])).filter((l) => l !== 'all' || true)];
+    return ['all', ...Array.from(new Set(['en', 'all', ...top]))];
   }, [catalog]);
 
-  const filteredExtensions = useMemo(() => {
+  const matchedExtensions = useMemo(() => {
     const q = extSearch.trim().toLowerCase();
-    const matches = catalog
+    return catalog
       .filter((e) => !e.isObsolete && !e.isNsfw)
       .filter((e) => (langFilter === 'all' ? true : e.lang === langFilter || e.lang === 'all'))
       .filter((e) =>
@@ -98,8 +123,12 @@ export const MangaExtensionsManager: React.FC = () => {
         if (ai !== bi) return ai - bi;
         return a.name.localeCompare(b.name);
       });
-    return matches.slice(0, 80);
   }, [catalog, extSearch, langFilter, installedSet]);
+
+  const filteredExtensions = useMemo(
+    () => matchedExtensions.slice(0, 120),
+    [matchedExtensions]
+  );
 
   const handleAddRepo = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,7 +143,7 @@ export const MangaExtensionsManager: React.FC = () => {
       await addExtensionRepo(cleanUrl, repoName.trim() || undefined);
       setRepoName('');
       setRepoUrl('');
-      setExtActionMsg({ok: true, text: 'Extension repository added.'});
+      setExtActionMsg({ok: true, text: 'Extension repository added. Merging catalog...'});
     } catch (err) {
       setRepoErr(err instanceof Error ? err.message : 'Unable to add repository.');
     }
@@ -133,7 +162,12 @@ export const MangaExtensionsManager: React.FC = () => {
             : `Could not uninstall ${ext.name} on server.`,
         });
       } else {
-        const installed = await installUserExtension(ext.pkgName, ext.repoUrl);
+        setServerWaking(true);
+        setExtActionMsg({
+          ok: true,
+          text: `Waking Suwayomi server & installing ${ext.name}...`,
+        });
+        const installed = await installUserExtension(ext.pkgName, ext.repoUrl, ext.apkUrl);
         if (installed) setServerOnline(true);
         setExtActionMsg({
           ok: installed,
@@ -149,6 +183,7 @@ export const MangaExtensionsManager: React.FC = () => {
       });
     } finally {
       setBusyPkg(null);
+      setServerWaking(false);
     }
   };
 
@@ -182,7 +217,7 @@ export const MangaExtensionsManager: React.FC = () => {
                 Suwayomi / Keiyoushi Extensions ({installedExtPkgs.length} installed)
               </h3>
               <p className="text-xs text-slate-400">
-                Per-account Keiyoushi-compatible repos &amp; 1-tap extension installs
+                Mihon-compatible repos &amp; 1-tap extension installs ({catalog.length} cataloged)
               </p>
             </div>
           </div>
@@ -191,7 +226,7 @@ export const MangaExtensionsManager: React.FC = () => {
             {serverWaking ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-400/30">
                 <Loader2 className="w-3 h-3 animate-spin" />
-                Waking up server...
+                Waking Suwayomi server...
               </span>
             ) : serverOnline ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
@@ -199,7 +234,7 @@ export const MangaExtensionsManager: React.FC = () => {
               </span>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 text-slate-400 border border-white/10">
-                Server Sleeping (Auto-wakes on read)
+                Server Sleeping (Auto-wakes on install/read)
               </span>
             )}
           </div>
@@ -212,24 +247,31 @@ export const MangaExtensionsManager: React.FC = () => {
             <span>Extension Repos ({extensionRepos.length})</span>
           </div>
           <div className="flex flex-wrap gap-2">
-            {extensionRepos.map((r) => (
-              <span
-                key={r.id}
-                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--rx-surface)] border border-white/10 text-xs text-slate-200"
-              >
-                <span className="truncate max-w-[200px]">{r.name}</span>
-                {!r.isDefault && (
-                  <button
-                    type="button"
-                    onClick={() => void removeExtensionRepo(r.id)}
-                    aria-label={`Remove repo ${r.name}`}
-                    className="text-slate-400 hover:text-rose-400"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                )}
-              </span>
-            ))}
+            {extensionRepos.map((r) => {
+              const displayLabel =
+                !r.name || r.name === 'raw.githubusercontent.com'
+                  ? deriveExtensionRepoName(r.url)
+                  : r.name;
+              return (
+                <span
+                  key={r.id}
+                  title={r.url}
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[var(--rx-surface)] border border-white/10 text-xs text-slate-200"
+                >
+                  <span className="truncate max-w-[220px]">{displayLabel}</span>
+                  {!r.isDefault && (
+                    <button
+                      type="button"
+                      onClick={() => void removeExtensionRepo(r.id)}
+                      aria-label={`Remove repo ${displayLabel}`}
+                      className="text-slate-400 hover:text-rose-400"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </span>
+              );
+            })}
           </div>
           <form onSubmit={(e) => void handleAddRepo(e)} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
             <input
@@ -302,69 +344,68 @@ export const MangaExtensionsManager: React.FC = () => {
         {loadingCatalog ? (
           <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
-            <span>Loading Keiyoushi extension catalog...</span>
+            <span>Loading Mihon / Keiyoushi extension catalog...</span>
           </div>
         ) : filteredExtensions.length === 0 ? (
           <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-5 text-center text-xs text-slate-400">
             No extensions matched &ldquo;{extSearch}&rdquo;.
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-96 overflow-y-auto pr-0.5">
-            {filteredExtensions.map((ext) => {
-              const isInstalled = installedSet.has(ext.pkgName);
-              const isBusy = busyPkg === ext.pkgName;
-              return (
-                <div
-                  key={ext.pkgName}
-                  className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2.5 flex items-center justify-between gap-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {ext.iconUrl ? (
-                      <img
-                        src={ext.iconUrl}
-                        alt={ext.name}
-                        loading="lazy"
-                        className="w-9 h-9 rounded-lg object-cover bg-white/5 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-9 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
-                        <Puzzle className="w-4 h-4 text-slate-400" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-white truncate">{ext.name}</div>
-                      <div className="text-[10px] font-mono text-slate-400 uppercase truncate">
-                        {ext.lang} {ext.versionName ? `· v${ext.versionName}` : ''}
+          <div className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-96 overflow-y-auto pr-0.5">
+              {filteredExtensions.map((ext) => {
+                const isInstalled = installedSet.has(ext.pkgName);
+                const isBusy = busyPkg === ext.pkgName;
+                return (
+                  <div
+                    key={ext.pkgName}
+                    className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2.5 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ExtensionIcon src={ext.iconUrl} name={ext.name} />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">{ext.name}</div>
+                        <div className="text-[10px] font-mono text-slate-400 uppercase truncate">
+                          {ext.lang} {ext.versionName ? `· v${ext.versionName}` : ''}
+                        </div>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleToggleInstall(ext)}
+                      className={`min-h-[34px] px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition disabled:opacity-65 ${
+                        isInstalled
+                          ? 'bg-emerald-500/20 hover:bg-rose-500/25 border border-emerald-400/35 hover:border-rose-400/40 text-emerald-200 hover:text-rose-200'
+                          : 'bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white'
+                      }`}
+                    >
+                      {isBusy ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>{isInstalled ? 'Removing...' : 'Installing...'}</span>
+                        </>
+                      ) : isInstalled ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Installed ✓</span>
+                        </>
+                      ) : (
+                        <>
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Install</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleToggleInstall(ext)}
-                    className={`min-h-[34px] px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition disabled:opacity-60 ${
-                      isInstalled
-                        ? 'bg-emerald-500/20 hover:bg-rose-500/25 border border-emerald-400/35 hover:border-rose-400/40 text-emerald-200 hover:text-rose-200'
-                        : 'bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white'
-                    }`}
-                  >
-                    {isBusy ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : isInstalled ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Installed</span>
-                      </>
-                    ) : (
-                      <>
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Install</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            {matchedExtensions.length > filteredExtensions.length && (
+              <p className="text-[11px] text-slate-400 text-center">
+                Showing {filteredExtensions.length} of {matchedExtensions.length} matching extensions — search to narrow results
+              </p>
+            )}
           </div>
         )}
       </div>

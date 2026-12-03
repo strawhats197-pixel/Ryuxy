@@ -1,8 +1,11 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  Activity,
   Award,
   Ban,
+  Bell,
+  BellRing,
   BookOpenCheck,
   Camera,
   Check,
@@ -23,10 +26,13 @@ import {
   Globe,
   HardDriveDownload,
   Headphones,
+  HeartPulse,
   History,
+  Image as ImageIcon,
   KeyRound,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   Mail,
   Megaphone,
@@ -43,6 +49,8 @@ import {
   Save,
   Search,
   Send,
+  Server,
+  Share2,
   Shield,
   ShieldAlert,
   Smartphone,
@@ -58,8 +66,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AstralRankBadge} from '../components/AstralRankBadge';
+import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {PWAInstallButton} from '../components/PWAInstallButton';
@@ -67,32 +75,44 @@ import {RanksXpGuideModal} from '../components/RanksXpGuideModal';
 import {RyuxyWrappedModal} from '../components/RyuxyWrappedModal';
 import {WatchlistImporterModal} from '../components/WatchlistImporterModal';
 import {useAppUpdater} from '../context/AppUpdateContext';
-import {useVault} from '../context/VaultContext';
+import {MonarchTelemetry, useVault} from '../context/VaultContext';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 import {
+  changeAccountPassword,
+  changeAccountPhonePin,
   formatAuthErrorMessage,
+  getAppLockConfig,
   linkEmailPasswordToCurrentUser,
   linkPhonePinToCurrentUser,
   reauthenticateWithEmailPassword,
   reauthenticateWithGoogle,
   reauthenticateWithPhonePin,
+  setAppLockConfig,
 } from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime} from '../services/anilist';
 import {
+  AdminServerHealth,
   AI_PROVIDER_CONFIGS,
   BUILD_DATE,
   computeLifetimeLevel,
   computeSeasonalRank,
   detectAiProviderFromKey,
+  fetchAdminServerHealth,
   FONT_OPTIONS,
   isNativeAndroidUpdaterAvailable,
   resolveAiModelName,
   testAiApiKey,
-  testCinemaApiKeys,
   THEME_OPTIONS,
+  wakeAdminServers,
 } from '../services/appMeta';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
+import {requestAiringNotificationPermission} from '../services/notifications';
+import {
+  generateRankShareCardBlob,
+  generateWrappedShareCardBlob,
+  shareOrDownloadCardBlob,
+} from '../services/shareCard';
 import {
   CINEMA_SEARCH_TEMPLATES,
   DEFAULT_SEARCH_TEMPLATES,
@@ -108,6 +128,7 @@ import {
   DirectLinkInput,
   FavoriteSlot,
   LanguageCategory,
+  MediaType,
   SearchSiteTemplate,
 } from '../types/anime';
 
@@ -225,7 +246,7 @@ async function compressImageToDataUrl(file: File): Promise<string> {
 }
 
 export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
-  onSelectMedia,
+  onSelectMedia: _onSelectMedia,
 }) => {
   const {
     user,
@@ -251,9 +272,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     hasServerAiKey,
     friendCode,
     contentMix,
-    optionalTmdbKey,
-    optionalOmdbKey,
-    saveCinemaApiKeys,
+    monthlyWrappedStats,
+    spotlightOverride,
+    isListPublic,
+    setIsListPublic,
     requestSignIn,
     signOut,
     linkedProviderStatus,
@@ -280,6 +302,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     assignSentinel,
     revokeStaffRole,
     toggleBanUid,
+    pinHeroSpotlight,
+    clearHeroSpotlight,
+    fetchMonarchTelemetry,
   } = useVault();
 
   const {isInstalled} = usePWAInstall();
@@ -307,6 +332,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     message?: string;
   }>({});
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ok: boolean; text: string} | null>(null);
   const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
@@ -345,7 +371,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   );
 
-  // AI & Optional Cinema keys management
+  // AI key management
   const [apiKeyDraft, setApiKeyDraft] = useState(preferences.aiApiKey);
   const [aiProviderDraft, setAiProviderDraft] = useState<AIProviderId>(
     preferences.aiProvider || 'auto'
@@ -356,11 +382,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [showApiKey, setShowApiKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiStatusMsg, setAiStatusMsg] = useState<{ok: boolean; text: string} | null>(null);
-  const [tmdbKeyDraft, setTmdbKeyDraft] = useState(optionalTmdbKey);
-  const [omdbKeyDraft, setOmdbKeyDraft] = useState(optionalOmdbKey);
-  const [showCinemaKeys, setShowCinemaKeys] = useState(false);
-  const [testingCinemaKeys, setTestingCinemaKeys] = useState(false);
-  const [cinemaKeysMsg, setCinemaKeysMsg] = useState<{ok: boolean; text: string} | null>(null);
+
+  // Security (PIN, Password, App Lock), Airing Alerts & Share Cards
+  const [sharingRankCard, setSharingRankCard] = useState(false);
+  const [sharingWrappedCard, setSharingWrappedCard] = useState(false);
+  const [showChangePinForm, setShowChangePinForm] = useState(false);
+  const [pinCountryCode, setPinCountryCode] = useState('+91');
+  const [pinPhone, setPinPhone] = useState('');
+  const [currentPinDraft, setCurrentPinDraft] = useState('');
+  const [newPinDraft, setNewPinDraft] = useState('');
+  const [savingPin, setSavingPin] = useState(false);
+  const [showChangePasswordForm, setShowChangePasswordForm] = useState(false);
+  const [currentPasswordDraft, setCurrentPasswordDraft] = useState('');
+  const [newPasswordDraft, setNewPasswordDraft] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [appLockEnabled, setAppLockEnabled] = useState(() => getAppLockConfig(user?.uid).enabled);
+  const [appLockSetupOpen, setAppLockSetupOpen] = useState(false);
+  const [appLockPinDraft, setAppLockPinDraft] = useState('');
+  const [securityMsg, setSecurityMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [alertsStatusMsg, setAlertsStatusMsg] = useState<string | null>(null);
+
+  // Monarch-only System Telemetry, Server Health & Featured Spotlight Override
+  const [monarchTelemetry, setMonarchTelemetry] = useState<MonarchTelemetry | null>(null);
+  const [serverHealth, setServerHealth] = useState<AdminServerHealth | null>(null);
+  const [loadingTelemetry, setLoadingTelemetry] = useState(false);
+  const [wakingServers, setWakingServers] = useState(false);
+  const [spotlightSearch, setSpotlightSearch] = useState('');
+  const [spotlightMatches, setSpotlightMatches] = useState<AnimeMedia[]>([]);
+  const [spotlightIdDraft, setSpotlightIdDraft] = useState(
+    spotlightOverride?.anilistId ? String(spotlightOverride.anilistId) : ''
+  );
+  const [spotlightTitleDraft, setSpotlightTitleDraft] = useState(spotlightOverride?.title ?? '');
+  const [spotlightMediaTypeDraft, setSpotlightMediaTypeDraft] = useState<MediaType>(
+    spotlightOverride?.mediaType ?? 'ANIME'
+  );
+  const [spotlightCoverDraft, setSpotlightCoverDraft] = useState(spotlightOverride?.coverImage ?? '');
+  const [spotlightBannerDraft, setSpotlightBannerDraft] = useState(spotlightOverride?.bannerImage ?? '');
+  const [spotlightTaglineDraft, setSpotlightTaglineDraft] = useState(spotlightOverride?.customTagline ?? '');
+  const [savingSpotlight, setSavingSpotlight] = useState(false);
+  const [spotlightMsg, setSpotlightMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Unified app & APK update state
   const {
@@ -452,9 +512,61 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [preferences.aiApiKey, preferences.aiProvider, preferences.aiModel, preferences.aiBaseUrl]);
 
   useEffect(() => {
-    setTmdbKeyDraft(optionalTmdbKey);
-    setOmdbKeyDraft(optionalOmdbKey);
-  }, [optionalTmdbKey, optionalOmdbKey]);
+    setAppLockEnabled(getAppLockConfig(user?.uid).enabled);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!spotlightOverride) {
+      setSpotlightIdDraft('');
+      setSpotlightTitleDraft('');
+      setSpotlightMediaTypeDraft('ANIME');
+      setSpotlightCoverDraft('');
+      setSpotlightBannerDraft('');
+      setSpotlightTaglineDraft('');
+      return;
+    }
+    setSpotlightIdDraft(String(spotlightOverride.anilistId));
+    setSpotlightTitleDraft(spotlightOverride.title);
+    setSpotlightMediaTypeDraft(spotlightOverride.mediaType);
+    setSpotlightCoverDraft(spotlightOverride.coverImage || '');
+    setSpotlightBannerDraft(spotlightOverride.bannerImage || '');
+    setSpotlightTaglineDraft(spotlightOverride.customTagline || '');
+  }, [spotlightOverride]);
+
+  useEffect(() => {
+    const q = spotlightSearch.trim();
+    if (q.length < 2) {
+      setSpotlightMatches([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
+        .then(setSpotlightMatches)
+        .catch(() => setSpotlightMatches([]));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [spotlightSearch]);
+
+  useEffect(() => {
+    if (section !== 'admin' || !isOwner) return;
+    let active = true;
+    setLoadingTelemetry(true);
+    Promise.all([
+      fetchMonarchTelemetry().catch(() => null),
+      fetchAdminServerHealth().catch(() => null),
+    ])
+      .then(([tele, health]) => {
+        if (!active) return;
+        if (tele) setMonarchTelemetry(tele);
+        if (health) setServerHealth(health);
+      })
+      .finally(() => {
+        if (active) setLoadingTelemetry(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [section, isOwner, fetchMonarchTelemetry]);
 
   useEffect(() => {
     if (preferences.customHex) {
@@ -664,61 +776,220 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
-  const handleSaveCinemaKeys = async () => {
-    await saveCinemaApiKeys({
-      tmdbKey: tmdbKeyDraft.trim(),
-      omdbKey: omdbKeyDraft.trim(),
-    });
-    setCinemaKeysMsg({
-      ok: true,
-      text:
-        tmdbKeyDraft.trim() || omdbKeyDraft.trim()
-          ? 'Optional Cinema API keys saved.'
-          : 'Optional Cinema API keys cleared (using zero-key TVmaze & IMDb catalogs).',
-    });
-  };
-
-  const handleClearCinemaKeys = async () => {
-    setTmdbKeyDraft('');
-    setOmdbKeyDraft('');
-    await saveCinemaApiKeys({tmdbKey: '', omdbKey: ''});
-    setCinemaKeysMsg({
-      ok: true,
-      text: 'Cleared optional keys. Explore Cinema still works out-of-the-box.',
-    });
-  };
-
-  const handleTestCinemaKeys = async () => {
-    setTestingCinemaKeys(true);
-    setCinemaKeysMsg(null);
+  const handleShareRankCard = async () => {
+    setSharingRankCard(true);
     try {
-      const res = await testCinemaApiKeys({
-        tmdbKey: tmdbKeyDraft.trim(),
-        omdbKey: omdbKeyDraft.trim(),
+      const blob = await generateRankShareCardBlob({
+        displayName,
+        seasonalRank: seasonalInfo.rank,
+        lifetimeLevel: lifetimeInfo.level,
+        lifetimeXP: xpStats.lifetimeXP,
+        seasonalXP: xpStats.seasonalXP,
+        dailyStreak: xpStats.dailyStreak,
+        episodesWatched: stats.episodes,
+        chaptersRead: stats.chapters,
+        moviesWatched: stats.movies,
+        completedCount: stats.completed,
       });
-      if (res.ok) {
-        const parts: string[] = [];
-        if (res.tmdbValid !== undefined && res.tmdbValid !== null) {
-          parts.push(`TMDB: ${res.tmdbValid ? 'Valid' : 'Invalid'}`);
-        }
-        if (res.omdbValid !== undefined && res.omdbValid !== null) {
-          parts.push(`OMDb: ${res.omdbValid ? 'Valid' : 'Invalid'}`);
-        }
-        const allGood = res.tmdbValid !== false && res.omdbValid !== false;
-        setCinemaKeysMsg({
-          ok: allGood,
-          text: parts.length > 0 ? parts.join(' · ') : 'Zero-key Cinema APIs active.',
-        });
-      } else {
-        setCinemaKeysMsg({ok: false, text: res.error || 'Cinema API key test failed.'});
-      }
-    } catch (err) {
-      setCinemaKeysMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Unable to test Cinema keys.',
+      await shareOrDownloadCardBlob({
+        blob,
+        fileName: `ryuxy-rank-${seasonalInfo.rank.toLowerCase()}.png`,
+        title: `${displayName} — ${seasonalInfo.rank} Rank on Ryuxy`,
+        text: `Lvl ${lifetimeInfo.level} · ${seasonalInfo.rank} Tier (${xpStats.seasonalXP} XP) on Ryuxy!`,
       });
     } finally {
-      setTestingCinemaKeys(false);
+      setSharingRankCard(false);
+    }
+  };
+
+  const handleShareWrappedCard = async () => {
+    setSharingWrappedCard(true);
+    try {
+      const blob = await generateWrappedShareCardBlob({
+        displayName,
+        monthLabel: monthlyWrappedStats.monthLabel,
+        titlesCompleted: monthlyWrappedStats.titlesCompleted,
+        episodesLogged: monthlyWrappedStats.episodesLogged,
+        chaptersLogged: monthlyWrappedStats.chaptersLogged,
+        moviesLogged: monthlyWrappedStats.moviesLogged,
+        topGenre: monthlyWrappedStats.topGenre,
+        streak: monthlyWrappedStats.streak,
+      });
+      await shareOrDownloadCardBlob({
+        blob,
+        fileName: `ryuxy-wrapped-${monthlyWrappedStats.monthKey}.png`,
+        title: `${displayName} — ${monthlyWrappedStats.monthLabel} Wrapped`,
+        text: `My ${monthlyWrappedStats.monthLabel} Wrapped on Ryuxy!`,
+      });
+    } finally {
+      setSharingWrappedCard(false);
+    }
+  };
+
+  const handleChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPin(true);
+    setSecurityMsg(null);
+    try {
+      await changeAccountPhonePin(pinCountryCode, pinPhone, currentPinDraft, newPinDraft);
+      setPinPhone('');
+      setCurrentPinDraft('');
+      setNewPinDraft('');
+      setShowChangePinForm(false);
+      setSecurityMsg({ok: true, text: 'Your 6-digit login PIN has been updated.'});
+    } catch (err) {
+      setSecurityMsg({
+        ok: false,
+        text: formatAuthErrorMessage(err, 'Unable to update 6-digit PIN.'),
+      });
+    } finally {
+      setSavingPin(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPassword(true);
+    setSecurityMsg(null);
+    try {
+      await changeAccountPassword(currentPasswordDraft, newPasswordDraft);
+      setCurrentPasswordDraft('');
+      setNewPasswordDraft('');
+      setShowChangePasswordForm(false);
+      setSecurityMsg({ok: true, text: 'Account password updated successfully.'});
+    } catch (err) {
+      setSecurityMsg({
+        ok: false,
+        text: formatAuthErrorMessage(err, 'Unable to change password.'),
+      });
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleToggleAppLock = async () => {
+    setSecurityMsg(null);
+    if (appLockEnabled) {
+      await setAppLockConfig(user?.uid, false);
+      setAppLockEnabled(false);
+      setAppLockSetupOpen(false);
+      setSecurityMsg({ok: true, text: 'Startup App Lock turned off.'});
+      return;
+    }
+    const existing = getAppLockConfig(user?.uid);
+    if (existing.pinHash) {
+      await setAppLockConfig(user?.uid, true);
+      setAppLockEnabled(true);
+      setSecurityMsg({ok: true, text: 'Startup App Lock enabled using your saved 6-digit PIN.'});
+    } else {
+      setAppLockSetupOpen((v) => !v);
+    }
+  };
+
+  const handleSaveAppLockPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecurityMsg(null);
+    try {
+      await setAppLockConfig(user?.uid, true, appLockPinDraft);
+      setAppLockEnabled(true);
+      setAppLockSetupOpen(false);
+      setAppLockPinDraft('');
+      setSecurityMsg({ok: true, text: 'Startup App Lock enabled with your 6-digit PIN.'});
+    } catch (err) {
+      setSecurityMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Enter a valid 6-digit PIN.',
+      });
+    }
+  };
+
+  const handleToggleAiringAlerts = async () => {
+    const next = !preferences.airingAlertsEnabled;
+    updatePreferences({airingAlertsEnabled: next});
+    if (next) {
+      const granted = await requestAiringNotificationPermission();
+      setAlertsStatusMsg(
+        granted
+          ? 'Airing episode notifications enabled.'
+          : 'Preference saved. Allow notification permissions in device settings for local alerts.'
+      );
+    } else {
+      setAlertsStatusMsg('Airing episode alerts paused.');
+    }
+  };
+
+  const handleRefreshTelemetry = async () => {
+    if (!isOwner) return;
+    setLoadingTelemetry(true);
+    try {
+      const [tele, health] = await Promise.all([
+        fetchMonarchTelemetry().catch(() => null),
+        fetchAdminServerHealth().catch(() => null),
+      ]);
+      if (tele) setMonarchTelemetry(tele);
+      if (health) setServerHealth(health);
+    } finally {
+      setLoadingTelemetry(false);
+    }
+  };
+
+  const handleWakeServers = async () => {
+    if (!isOwner) return;
+    setWakingServers(true);
+    try {
+      const health = await wakeAdminServers();
+      setServerHealth(health);
+      const tele = await fetchMonarchTelemetry().catch(() => null);
+      if (tele) setMonarchTelemetry(tele);
+    } finally {
+      setWakingServers(false);
+    }
+  };
+
+  const handlePinSpotlight = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwner) return;
+    const parsedId = Number(spotlightIdDraft.trim());
+    if (!Number.isFinite(parsedId) || parsedId <= 0 || !spotlightTitleDraft.trim()) {
+      setSpotlightMsg({ok: false, text: 'Search for a title or enter a valid ID & title first.'});
+      return;
+    }
+    setSavingSpotlight(true);
+    setSpotlightMsg(null);
+    try {
+      await pinHeroSpotlight({
+        anilistId: parsedId,
+        title: spotlightTitleDraft.trim(),
+        mediaType: spotlightMediaTypeDraft,
+        coverImage: spotlightCoverDraft.trim() || undefined,
+        bannerImage: spotlightBannerDraft.trim() || undefined,
+        customTagline: spotlightTaglineDraft.trim() || undefined,
+      });
+      setSpotlightMsg({ok: true, text: 'Featured Hero Spotlight pinned to Home Slide #1!'});
+    } catch (err) {
+      setSpotlightMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to pin Featured Spotlight.',
+      });
+    } finally {
+      setSavingSpotlight(false);
+    }
+  };
+
+  const handleClearSpotlight = async () => {
+    if (!isOwner) return;
+    setSavingSpotlight(true);
+    setSpotlightMsg(null);
+    try {
+      await clearHeroSpotlight();
+      setSpotlightMsg({ok: true, text: 'Featured Hero Spotlight override cleared.'});
+    } catch (err) {
+      setSpotlightMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to clear spotlight.',
+      });
+    } finally {
+      setSavingSpotlight(false);
     }
   };
 
@@ -1162,7 +1433,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
   return (
-    <div className="space-y-5 px-1 sm:px-0 pb-28 lg:pb-10 max-w-4xl">
+    <div className="space-y-5 px-1 sm:px-0 pb-32 lg:pb-12 max-w-4xl">
       {/* Profile Header & Internal Settings Tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         {sectionTabs.map((tab) => {
@@ -1613,6 +1884,65 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Account Privacy: Public Watchlist Shelf Toggle */}
+            <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                    isListPublic
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                      : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                  }`}
+                >
+                  {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs sm:text-sm font-semibold text-white">
+                      Public Watchlist Shelf
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                        isListPublic
+                          ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                      }`}
+                    >
+                      {isListPublic ? 'Public' : 'Private'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
+                    {isListPublic
+                      ? 'Friends can view your tracked anime, manga, and cinema list on your profile card.'
+                      : 'Your tracked list is hidden from friends. Rank, level, streak, and content mix stay visible.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isListPublic}
+                aria-label="Toggle Public Watchlist Shelf"
+                disabled={savingPrivacy}
+                onClick={() => {
+                  setSavingPrivacy(true);
+                  void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
+                }}
+                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus:outline-none disabled:opacity-60 ${
+                  isListPublic
+                    ? 'bg-emerald-500/80 border-emerald-400/60'
+                    : 'bg-white/10 border-white/20'
+                }`}
+              >
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    isListPublic ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           </section>
 
           {/* Astral Rank & Lifetime XP Card */}
@@ -1629,7 +1959,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={sharingRankCard}
+                  onClick={() => void handleShareRankCard()}
+                  className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+                >
+                  {sharingRankCard ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Share2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>Share Rank Card</span>
+                </button>
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-500/15 border border-orange-400/35 text-xs font-bold text-orange-200">
                   <Flame className="w-3.5 h-3.5" />
                   {xpStats.dailyStreak}d streak
@@ -1720,82 +2063,74 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             )}
 
-            {contentMix.totalTracked > 0 &&
-              (() => {
-                const total = contentMix.totalTracked;
-                const cinemaPct =
-                  typeof contentMix.cinemaPct === 'number'
-                    ? contentMix.cinemaPct
-                    : Math.min(
-                        100,
-                        (contentMix.moviePct ?? 0) +
-                          (contentMix.seriesPct ?? 0) +
-                          (contentMix.kdramaPct ?? 0)
-                      );
-                const animeCount =
-                  contentMix.animeCount ?? Math.round((contentMix.animePct / 100) * total);
-                const mangaCount =
-                  contentMix.mangaCount ?? Math.round((contentMix.mangaPct / 100) * total);
-                const cinemaCount =
-                  contentMix.cinemaCount ?? Math.round((cinemaPct / 100) * total);
-                const segments = [
-                  {
-                    key: 'anime',
-                    label: 'Anime',
-                    pct: contentMix.animePct,
-                    count: animeCount,
-                    colorClass: 'bg-rose-500',
-                  },
-                  {
-                    key: 'manga',
-                    label: 'Manga',
-                    pct: contentMix.mangaPct,
-                    count: mangaCount,
-                    colorClass: 'bg-violet-500',
-                  },
-                  {
-                    key: 'cinema',
-                    label: 'Cinema',
-                    pct: cinemaPct,
-                    count: cinemaCount,
-                    colorClass: 'bg-cyan-400',
-                  },
-                ].filter((s) => s.pct > 0 || s.count > 0);
+            {contentMix.totalTracked > 0 && (
+              <ContentMixDonut contentMix={contentMix} entries={watchlistArray} />
+            )}
 
-                return (
-                  <div className="space-y-2.5 pt-2 border-t border-white/8">
-                    <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      <span>Content Mix Breakdown</span>
-                      <span className="font-mono text-slate-300 tabular-nums">
-                        {contentMix.totalTracked} titles
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 h-2.5 w-full">
-                      {segments.map((seg) => (
-                        <div
-                          key={seg.key}
-                          style={{width: `${Math.max(seg.pct, 4)}%`}}
-                          className={`h-full rounded-full transition-all duration-300 ${seg.colorClass}`}
-                          title={`${seg.label} ${seg.pct}% (${seg.count})`}
-                        />
-                      ))}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-slate-200 tabular-nums">
-                      {segments.map((seg) => (
-                        <span
-                          key={seg.key}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10"
-                        >
-                          <span className={`w-2 h-2 rounded-full ${seg.colorClass}`} />
-                          <span>
-                            {seg.label} {seg.pct}% • {seg.count}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
+            {/* Monthly Wrapped Highlight Card */}
+            <div className="rounded-2xl bg-gradient-to-br from-rose-950/35 via-[var(--rx-bg)]/90 to-violet-950/30 border border-[var(--rx-accent)]/35 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <div>
+                    <h3 className="font-display text-sm font-bold text-white">
+                      {monthlyWrappedStats.monthLabel} Wrapped
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Your monthly pace, top genre, and longest active streak
+                    </p>
                   </div>
-                );
-              })()}
+                </div>
+                <button
+                  type="button"
+                  disabled={sharingWrappedCard}
+                  onClick={() => void handleShareWrappedCard()}
+                  className="min-h-[34px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {sharingWrappedCard ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
+                  )}
+                  <span>Share Wrapped</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Titles Completed
+                  </div>
+                  <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
+                    {monthlyWrappedStats.titlesCompleted}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Episodes Logged
+                  </div>
+                  <div className="font-mono text-lg font-bold text-rose-300 tabular-nums mt-0.5">
+                    {monthlyWrappedStats.episodesLogged}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Chapters Read
+                  </div>
+                  <div className="font-mono text-lg font-bold text-violet-300 tabular-nums mt-0.5">
+                    {monthlyWrappedStats.chaptersLogged}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    Top Genre · Streak
+                  </div>
+                  <div className="text-xs font-bold text-amber-200 truncate mt-1">
+                    {monthlyWrappedStats.topGenre} · {monthlyWrappedStats.streak}d
+                  </div>
+                </div>
+              </div>
+            </div>
           </section>
 
           {/* Account Linking Card (Google + Email & Password + Mobile + PIN) */}
@@ -2156,6 +2491,303 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 );
               })}
+            </div>
+          </section>
+
+          {/* Security, App Lock, Airing Alerts & Backup Card (Cleanly above Delete Account) */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex items-center gap-2.5">
+              <Lock className="w-5 h-5 text-[var(--rx-accent-bright)]" />
+              <div>
+                <h2 className="font-display text-base font-semibold text-white">
+                  Security, Airing Alerts &amp; Backup
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Manage your login PIN/password, startup App Lock, episode release reminders, and JSON backup
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* App Lock on Startup Toggle */}
+              <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <Shield className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="text-sm font-semibold text-white">App Lock on Startup</div>
+                      <p className="text-xs text-slate-400">
+                        Require a 6-digit PIN before opening your Ryuxy vault.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={appLockEnabled}
+                    aria-label="Toggle App Lock on Startup"
+                    onClick={() => void handleToggleAppLock()}
+                    className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                      appLockEnabled ? 'bg-emerald-500' : 'bg-white/15'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                        appLockEnabled ? 'translate-x-6' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {appLockSetupOpen && !appLockEnabled && (
+                  <form
+                    onSubmit={(e) => void handleSaveAppLockPin(e)}
+                    className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/8"
+                  >
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={appLockPinDraft}
+                      onChange={(e) => setAppLockPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Set 6-digit App Lock PIN"
+                      required
+                      className="flex-1 min-w-[180px] min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white"
+                    >
+                      Enable Lock
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAppLockSetupOpen(false);
+                        setAppLockPinDraft('');
+                      }}
+                      className="min-h-[38px] px-3 rounded-xl bg-white/8 text-xs text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Airing Episode Alerts Toggle */}
+              <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    {preferences.airingAlertsEnabled ? (
+                      <BellRing className="w-5 h-5 text-[var(--rx-secondary)] shrink-0 mt-0.5" />
+                    ) : (
+                      <Bell className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" />
+                    )}
+                    <div>
+                      <div className="text-sm font-semibold text-white">Airing Episode Alerts</div>
+                      <p className="text-xs text-slate-400">
+                        Get local notifications when a new episode drops for shows you are watching.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(preferences.airingAlertsEnabled)}
+                    aria-label="Toggle Airing Episode Alerts"
+                    onClick={() => void handleToggleAiringAlerts()}
+                    className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                      preferences.airingAlertsEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                        preferences.airingAlertsEnabled ? 'translate-x-6' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {alertsStatusMsg && (
+                  <p className="text-[11px] text-emerald-300 pl-8">{alertsStatusMsg}</p>
+                )}
+              </div>
+
+              {/* Action Row: Change PIN, Change Password, Export JSON Backup */}
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                {user && linkedProviderStatus.phonePinLinked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowChangePinForm((v) => !v);
+                      setShowChangePasswordForm(false);
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                    <span>Change 6-Digit PIN</span>
+                  </button>
+                )}
+
+                {user && linkedProviderStatus.emailPasswordLinked && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowChangePasswordForm((v) => !v);
+                      setShowChangePinForm(false);
+                    }}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                    <span>Change Password</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Export Watchlist Backup (.json)</span>
+                </button>
+              </div>
+
+              {/* Change 6-Digit PIN Form */}
+              {showChangePinForm && user && linkedProviderStatus.phonePinLinked && (
+                <form
+                  onSubmit={(e) => void handleChangePin(e)}
+                  className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-semibold text-white">Change Mobile + 6-Digit PIN</div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={pinCountryCode}
+                      onChange={(e) => setPinCountryCode(e.target.value)}
+                      placeholder="+91"
+                      maxLength={5}
+                      required
+                      aria-label="Country code"
+                      className="w-20 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2 text-xs font-mono text-white text-center"
+                    />
+                    <input
+                      type="tel"
+                      value={pinPhone}
+                      onChange={(e) => setPinPhone(e.target.value)}
+                      placeholder="Registered mobile number"
+                      required
+                      className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      value={currentPinDraft}
+                      onChange={(e) => setCurrentPinDraft(e.target.value)}
+                      placeholder="Current 6-digit PIN"
+                      required
+                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                    />
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={newPinDraft}
+                      onChange={(e) => setNewPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="New 6-digit PIN"
+                      required
+                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePinForm(false)}
+                      className="min-h-[36px] px-3 rounded-xl bg-white/5 text-xs text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingPin}
+                      className="rx-pill-cta min-h-[36px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
+                    >
+                      {savingPin ? 'Updating...' : 'Update PIN'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Change Password Form */}
+              {showChangePasswordForm && user && linkedProviderStatus.emailPasswordLinked && (
+                <form
+                  onSubmit={(e) => void handleChangePassword(e)}
+                  className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3.5 space-y-2.5"
+                >
+                  <div className="text-xs font-semibold text-white">Change Account Password</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="password"
+                      value={currentPasswordDraft}
+                      onChange={(e) => setCurrentPasswordDraft(e.target.value)}
+                      placeholder="Current password"
+                      required
+                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                    />
+                    <input
+                      type="password"
+                      value={newPasswordDraft}
+                      onChange={(e) => setNewPasswordDraft(e.target.value)}
+                      placeholder="New password (6+ chars)"
+                      minLength={6}
+                      required
+                      className="min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePasswordForm(false)}
+                      className="min-h-[36px] px-3 rounded-xl bg-white/5 text-xs text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingPassword}
+                      className="rx-pill-cta min-h-[36px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
+                    >
+                      {savingPassword ? 'Updating...' : 'Update Password'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {securityMsg && (
+                <p
+                  className={`text-xs flex items-center gap-1.5 ${
+                    securityMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  {securityMsg.ok ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{securityMsg.text}</span>
+                </p>
+              )}
+              {backupMsg && (
+                <p
+                  className={`text-xs flex items-center gap-1.5 ${
+                    backupMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{backupMsg.text}</span>
+                </p>
+              )}
             </div>
           </section>
 
@@ -2660,102 +3292,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </p>
             )}
           </section>
-
-          {/* Optional Cinema API Keys (TMDB & OMDb) */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Globe className="w-5 h-5 text-[var(--rx-secondary)]" />
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Optional Cinema Key Override (TMDB &amp; OMDb)
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Cinema runs out-of-the-box via Ryuxy&apos;s server-side TMDB &amp; OMDb proxy. Only enter keys below if you want a personal override.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCinemaKeys((v) => !v)}
-                className="min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
-              >
-                {showCinemaKeys ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span>{showCinemaKeys ? 'Hide' : 'Show'}</span>
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">
-                  TMDB API Key (Optional)
-                </label>
-                <input
-                  type={showCinemaKeys ? 'text' : 'password'}
-                  value={tmdbKeyDraft}
-                  onChange={(e) => setTmdbKeyDraft(e.target.value)}
-                  placeholder="Optional TMDB v3 API key..."
-                  autoComplete="off"
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">
-                  OMDb API Key (Optional)
-                </label>
-                <input
-                  type={showCinemaKeys ? 'text' : 'password'}
-                  value={omdbKeyDraft}
-                  onChange={(e) => setOmdbKeyDraft(e.target.value)}
-                  placeholder="Optional OMDb API key..."
-                  autoComplete="off"
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleSaveCinemaKeys()}
-                className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-white text-xs font-semibold"
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleTestCinemaKeys()}
-                disabled={testingCinemaKeys}
-                className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold disabled:opacity-60"
-              >
-                {testingCinemaKeys ? 'Testing...' : 'Test'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleClearCinemaKeys()}
-                className="min-h-[42px] px-3.5 rounded-xl bg-white/5 hover:bg-[var(--rx-secondary-soft)] border border-white/10 text-xs font-medium text-slate-300 hover:text-white"
-              >
-                Clear
-              </button>
-            </div>
-
-            {cinemaKeysMsg && (
-              <p
-                className={`text-xs flex items-center gap-1.5 ${
-                  cinemaKeysMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                }`}
-              >
-                {cinemaKeysMsg.ok ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <XCircle className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>{cinemaKeysMsg.text}</span>
-              </p>
-            )}
-          </section>
-
-          <AIRecommenderPanel onSelectMedia={onSelectMedia} />
         </div>
       )}
 
@@ -3042,6 +3578,91 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 {directLinks.length} links · {safePendingSubmissions.length} pending
               </div>
             </div>
+
+            {/* Monarch-Only Live System Telemetry & Server Health */}
+            {isOwner && (
+              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-amber-400/25 p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-amber-300" />
+                    <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
+                      Monarch Telemetry &amp; Server Health
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={loadingTelemetry}
+                      onClick={() => void handleRefreshTelemetry()}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingTelemetry ? 'animate-spin' : ''}`} />
+                      <span>Refresh</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={wakingServers}
+                      onClick={() => void handleWakeServers()}
+                      className="rx-pill-cta min-h-[32px] px-3 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {wakingServers ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Server className="w-3 h-3" />
+                      )}
+                      <span>{wakingServers ? 'Waking...' : 'Wake Servers'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
+                    <div className="text-[11px] text-slate-400">Total Users</div>
+                    <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
+                      {monarchTelemetry ? monarchTelemetry.totalUsers : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
+                    <div className="text-[11px] text-slate-400">Active Today</div>
+                    <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
+                      {monarchTelemetry ? monarchTelemetry.activeTodayCount : '—'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
+                    <div className="text-[11px] text-slate-400">Pending Link Reports</div>
+                    <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">
+                      {monarchTelemetry ? monarchTelemetry.pendingBrokenLinks : openReportsCount}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 space-y-1">
+                    <div className="text-[11px] text-slate-400 flex items-center gap-1">
+                      <HeartPulse className="w-3 h-3 text-rose-400" />
+                      <span>Node / Suwayomi</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                      <span
+                        className={`px-1.5 py-0.5 rounded ${
+                          serverHealth?.render.online
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-white/8 text-slate-400'
+                        }`}
+                      >
+                        API {serverHealth?.render.online ? 'ON' : '—'}
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded ${
+                          serverHealth?.suwayomi.online
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-200'
+                        }`}
+                      >
+                        Suwayomi {serverHealth?.suwayomi.online ? 'ON' : 'SLEEP'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* 3 Clean Top Sub-Tabs */}
             <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10">
@@ -3533,9 +4154,126 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             )}
 
-            {/* SUB-TAB 2: BROADCAST (Global Announcement + Community & Support URLs) */}
+            {/* SUB-TAB 2: BROADCAST (Global Announcement + Monarch Hero Spotlight + Community & Support URLs) */}
             {staffTab === 'broadcast' && (
               <div className="space-y-6">
+                {/* Monarch-Only Featured Hero Spotlight Override */}
+                {isOwner && (
+                  <form
+                    onSubmit={(e) => void handlePinSpotlight(e)}
+                    className="rounded-2xl bg-[var(--rx-bg)]/60 border border-amber-400/25 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                        <Crown className="w-4 h-4 text-amber-400" />
+                        <span>Featured Hero Spotlight Override (Pins Home Slide #1)</span>
+                      </div>
+                      {spotlightOverride && (
+                        <button
+                          type="button"
+                          disabled={savingSpotlight}
+                          onClick={() => void handleClearSpotlight()}
+                          className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200"
+                        >
+                          Clear Override
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={spotlightSearch}
+                        onChange={(e) => setSpotlightSearch(e.target.value)}
+                        placeholder="Search AniList title to auto-fill spotlight..."
+                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-xs text-white"
+                      />
+                    </div>
+
+                    {spotlightMatches.length > 0 && (
+                      <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-44 overflow-y-auto">
+                        {spotlightMatches.map((m) => (
+                          <button
+                            key={`spot-${m.id}`}
+                            type="button"
+                            onClick={() => {
+                              setSpotlightIdDraft(String(m.id));
+                              setSpotlightTitleDraft(getPreferredTitle(m.title));
+                              setSpotlightMediaTypeDraft(m.type || 'ANIME');
+                              setSpotlightCoverDraft(m.coverImage?.extraLarge || m.coverImage?.large || '');
+                              setSpotlightBannerDraft(m.bannerImage || m.coverImage?.extraLarge || '');
+                              setSpotlightSearch('');
+                              setSpotlightMatches([]);
+                            }}
+                            className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-white/5"
+                          >
+                            {m.coverImage?.large && (
+                              <img
+                                src={m.coverImage.large}
+                                alt={getPreferredTitle(m.title)}
+                                referrerPolicy="no-referrer"
+                                className="w-7 h-10 rounded object-cover shrink-0"
+                              />
+                            )}
+                            <span className="text-xs text-white truncate flex-1">
+                              {getPreferredTitle(m.title)}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-400">#{m.id}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        value={spotlightIdDraft}
+                        onChange={(e) => setSpotlightIdDraft(e.target.value)}
+                        placeholder="AniList / Media ID"
+                        className="sm:col-span-3 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                      />
+                      <input
+                        type="text"
+                        value={spotlightTitleDraft}
+                        onChange={(e) => setSpotlightTitleDraft(e.target.value)}
+                        placeholder="Spotlight Title"
+                        className="sm:col-span-5 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        value={spotlightTaglineDraft}
+                        onChange={(e) => setSpotlightTaglineDraft(e.target.value)}
+                        placeholder="Custom Tagline (optional)"
+                        maxLength={120}
+                        className="sm:col-span-4 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        {spotlightMsg && (
+                          <p
+                            className={`text-xs ${
+                              spotlightMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {spotlightMsg.text}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={savingSpotlight}
+                        className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{savingSpotlight ? 'Pinning...' : 'Pin Hero Spotlight'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 {isAdmin ? (
                   <form
                     onSubmit={(e) => void handleSaveAnnouncement(e)}

@@ -15,6 +15,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   limit,
@@ -26,6 +27,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import {syncAiringNotifications} from '../services/notifications';
 import {useOnlineStatus} from '../hooks/useOnlineStatus';
 import {
   ADMIN_OWNER_EMAIL,
@@ -64,10 +66,12 @@ import {
 } from '../services/appMeta';
 import {
   DEFAULT_KEIYOUSHI_REPO,
+  deriveExtensionRepoName,
   installSuwayomiExtension,
   syncSavedExtensionsOnBoot,
   uninstallSuwayomiExtension,
 } from '../services/suwayomi';
+import {computeTopGenresByMedium} from '../components/ContentMixDonut';
 import {
   CINEMA_SEARCH_TEMPLATES,
   DEFAULT_MANGA_EXTENSIONS,
@@ -103,10 +107,12 @@ import {
   FriendshipRecord,
   GlobalAnnouncement,
   GroupWatchlistEntry,
+  HeroSpotlightOverride,
   LinkSubmission,
   MangaExtension,
   MediaFormat,
   MediaType,
+  MonthlyActivityEntry,
   PollVote,
   SearchSiteTemplate,
   SeasonTrophy,
@@ -115,8 +121,10 @@ import {
   StaffRole,
   StaffSettings,
   SuwayomiExtensionRepo,
+  TopGenresByMedium,
   TriviaDailyState,
   UserPreferences,
+  UserWatchlistSummaryItem,
   WatchPoll,
   WatchPollOption,
   WatchStatus,
@@ -166,6 +174,23 @@ export interface BulkImportItem {
   rating: number | null;
 }
 
+export interface MonthlyWrappedStats {
+  monthKey: string;
+  monthLabel: string;
+  titlesCompleted: number;
+  episodesLogged: number;
+  chaptersLogged: number;
+  moviesLogged: number;
+  topGenre: string;
+  streak: number;
+}
+
+export interface MonarchTelemetry {
+  totalUsers: number;
+  activeTodayCount: number;
+  pendingBrokenLinks: number;
+}
+
 interface VaultContextValue {
   user: User | null;
   authReady: boolean;
@@ -211,12 +236,17 @@ interface VaultContextValue {
   hasServerAiKey: boolean;
   friendCode: string;
   contentMix: ContentMix;
+  isListPublic: boolean;
+  setIsListPublic: (isPublic: boolean) => Promise<void>;
   extensionRepos: SuwayomiExtensionRepo[];
   installedExtPkgs: string[];
   optionalTmdbKey: string;
   optionalOmdbKey: string;
   hiddenStreamSites: string[];
   triviaDaily: TriviaDailyState;
+  monthlyActivity: Record<string, MonthlyActivityEntry>;
+  monthlyWrappedStats: MonthlyWrappedStats;
+  spotlightOverride: HeroSpotlightOverride | null;
   onboardingDone: boolean;
   publicProfileUid: string | null;
   openPublicProfile: (uid: string) => void;
@@ -240,7 +270,7 @@ interface VaultContextValue {
   saveCinemaApiKeys: (keys: {tmdbKey: string; omdbKey: string}) => Promise<void>;
   addExtensionRepo: (url: string, name?: string) => Promise<void>;
   removeExtensionRepo: (id: string) => Promise<void>;
-  installUserExtension: (pkgName: string, repoUrl?: string) => Promise<boolean>;
+  installUserExtension: (pkgName: string, repoUrl?: string, apkUrl?: string) => Promise<boolean>;
   uninstallUserExtension: (pkgName: string) => Promise<boolean>;
   toggleHiddenStreamSite: (siteName: string) => Promise<void>;
   completeOnboarding: () => Promise<void>;
@@ -277,6 +307,10 @@ interface VaultContextValue {
     logActivity?: boolean
   ) => Promise<boolean>;
   incrementEpisode: (entry: WatchlistEntry, options?: {isReleasing?: boolean}) => Promise<void>;
+  trackMangaChapterCompletion: (
+    anime: AnimeMedia,
+    chapterNumber: number
+  ) => Promise<{xpEarned: number; completedSeries: boolean}>;
   toggleEpisodeNumber: (anime: AnimeMedia, episodeNumber: number) => Promise<void>;
   recordLastUsedSite: (media: AnimeMedia, siteName: string, siteUrl: string) => Promise<void>;
   updateWatchlistTags: (media: AnimeMedia, tags: string[]) => Promise<boolean>;
@@ -323,6 +357,16 @@ interface VaultContextValue {
   assignSentinel: (uid: string, label: string) => Promise<void>;
   revokeStaffRole: (uid: string) => Promise<void>;
   toggleBanUid: (uid: string, ban: boolean) => Promise<void>;
+  pinHeroSpotlight: (input: {
+    anilistId: number;
+    title: string;
+    mediaType: MediaType;
+    coverImage?: string;
+    bannerImage?: string;
+    customTagline?: string;
+  }) => Promise<void>;
+  clearHeroSpotlight: () => Promise<void>;
+  fetchMonarchTelemetry: () => Promise<MonarchTelemetry>;
   createCustomList: (input: {
     name: string;
     emoji: string;
@@ -382,6 +426,7 @@ interface LocalUserAppSettingsState {
   optionalOmdbKey: string;
   xpLedger: Record<string, XpLedgerEntry>;
   triviaDaily: TriviaDailyState;
+  monthlyActivity: Record<string, MonthlyActivityEntry>;
   hiddenStreamSites: string[];
   onboardingDone: boolean;
 }
@@ -393,9 +438,46 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   optionalOmdbKey: getStoredCinemaKeys().omdbKey,
   xpLedger: {},
   triviaDaily: {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
+  monthlyActivity: {},
   hiddenStreamSites: [],
   onboardingDone: false,
 });
+
+function getCurrentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function getMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map((n) => parseInt(n, 10));
+  if (!y || !m) return 'This Month';
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
+}
+
+function applyMonthlyActivityDelta(
+  prevMap: Record<string, MonthlyActivityEntry> | undefined,
+  delta: {episodes?: number; chapters?: number; movies?: number; completedId?: number}
+): Record<string, MonthlyActivityEntry> {
+  const monthKey = getCurrentMonthKey();
+  const baseMap: Record<string, MonthlyActivityEntry> = {...(prevMap || {})};
+  const existing = baseMap[monthKey] || {episodes: 0, chapters: 0, movies: 0, completedIds: []};
+  const nextCompleted = new Set(toSafeArray<number>(existing.completedIds));
+  if (delta.completedId && delta.completedId > 0) {
+    nextCompleted.add(delta.completedId);
+  }
+  baseMap[monthKey] = {
+    episodes: Math.max(0, Math.round((existing.episodes || 0) + (delta.episodes || 0))),
+    chapters: Math.max(0, Math.round((existing.chapters || 0) + (delta.chapters || 0))),
+    movies: Math.max(0, Math.round((existing.movies || 0) + (delta.movies || 0))),
+    completedIds: Array.from(nextCompleted).slice(-250),
+  };
+  const sortedKeys = Object.keys(baseMap).sort().slice(-6);
+  const pruned: Record<string, MonthlyActivityEntry> = {};
+  for (const k of sortedKeys) {
+    pruned[k] = baseMap[k];
+  }
+  return pruned;
+}
 
 function deriveFriendCode(uid?: string | null): string {
   if (!uid) return 'RYX-0000';
@@ -642,7 +724,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     email?: string;
     username?: string;
     displayName?: string;
+    isListPublic?: boolean;
   } | null>(null);
+  const [localListPublic, setLocalListPublic] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('ryuxy_public_shelf_v1') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [authRefreshTick, setAuthRefreshTick] = useState(0);
   const stickyRoleRef = useRef<{uid: string; role: 'owner' | 'admin' | 'member'}>({
     uid: '',
@@ -771,6 +861,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   );
   const [communityLinks, setCommunityLinks] = useState<CommunityLinks>(DEFAULT_COMMUNITY_LINKS);
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
+  const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>([]);
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
@@ -791,7 +882,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const raw = localStorage.getItem(LOCAL_USER_SETTINGS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<LocalUserAppSettingsState>;
-        const repos = toSafeArray<SuwayomiExtensionRepo>(parsed.extensionRepos);
+        const repos = toSafeArray<SuwayomiExtensionRepo>(parsed.extensionRepos).map((r) => ({
+          ...r,
+          name:
+            !r.name || r.name === 'raw.githubusercontent.com'
+              ? deriveExtensionRepoName(r.url)
+              : r.name,
+        }));
         return {
           extensionRepos: repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
             ? repos
@@ -804,6 +901,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           triviaDaily: parsed.triviaDaily?.dateKey
             ? parsed.triviaDaily
             : {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
+          monthlyActivity:
+            parsed.monthlyActivity && typeof parsed.monthlyActivity === 'object'
+              ? parsed.monthlyActivity
+              : {},
           hiddenStreamSites: toSafeArray<string>(parsed.hiddenStreamSites),
           onboardingDone: Boolean(parsed.onboardingDone),
         };
@@ -974,6 +1075,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           optionalOmdbKey: next.optionalOmdbKey.slice(0, 128),
           xpLedger: next.xpLedger,
           triviaDaily: next.triviaDaily,
+          monthlyActivity: next.monthlyActivity || {},
           hiddenStreamSites: next.hiddenStreamSites.reduce<Record<string, boolean>>((acc, s) => {
             acc[s] = true;
             return acc;
@@ -1068,17 +1170,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
   }, [user, localAvatarUrl, myFriendDoc?.photoURL, localProfileMeta.photoURL]);
 
+  const isListPublic = useMemo(() => {
+    if (typeof userPrivateDoc?.isListPublic === 'boolean') return userPrivateDoc.isListPublic;
+    if (typeof myFriendDoc?.isListPublic === 'boolean') return myFriendDoc.isListPublic;
+    return localListPublic;
+  }, [userPrivateDoc?.isListPublic, myFriendDoc?.isListPublic, localListPublic]);
+
+  const isListPublicRef = useRef<boolean>(isListPublic);
+  isListPublicRef.current = isListPublic;
+
   const syncProfileContextRef = useRef({
     isBanned,
     xpStats,
     customAvatarUrl: activeAvatarUrl,
     userRole,
+    isListPublic,
   });
   syncProfileContextRef.current = {
     isBanned,
     xpStats,
     customAvatarUrl: activeAvatarUrl,
     userRole,
+    isListPublic,
   };
 
   const currentUserProfile: EditableProfileData = useMemo(() => {
@@ -1316,7 +1429,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
 
       const linkedProviders = getSanitizedLinkedProviders(user);
-      const resolvedEmail = isOwner ? ADMIN_OWNER_EMAIL : resolvePrimaryEmail(user).slice(0, 160);
 
       const userPath = `users/${user.uid}`;
       try {
@@ -1329,14 +1441,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             username: nextUsername,
             linkedProviders,
             photoURL: nextPhoto || '',
+            isListPublic: isListPublicRef.current,
             updatedAt: serverTimestamp(),
           };
-          if (resolvedEmail) {
-            updatePayload.email = resolvedEmail;
-          } else if (isSyntheticPhoneEmail(existingUser.email)) {
+          if (existingUser.email !== undefined) {
             updatePayload.email = deleteField();
           }
-          if (existingUser.phoneNumber) {
+          if (existingUser.phoneNumber !== undefined) {
             updatePayload.phoneNumber = deleteField();
           }
           await updateDoc(userRef, updatePayload);
@@ -1349,6 +1460,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       try {
         const friendRef = doc(db, 'friendProfiles', user.uid);
         const friendSnap = await getDoc(friendRef);
+        const lvInfo = computeLifetimeLevel(xpStats.lifetimeXP);
+        const rkInfo = computeSeasonalRank(xpStats.seasonalXP);
         if (friendSnap.exists()) {
           await updateDoc(friendRef, {
             displayName: nextDisplayName,
@@ -1358,6 +1471,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             favoriteCharacter: nextFavChar,
             topFavorites: nextTopFavorites,
             role: userRole,
+            isListPublic: isListPublicRef.current,
             updatedAt: serverTimestamp(),
           });
         } else {
@@ -1371,14 +1485,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             topFavorites: nextTopFavorites,
             role: userRole,
             episodesWatched: 0,
+            chaptersRead: 0,
             moviesWatched: 0,
             completedCount: 0,
+            xp: xpStats.lifetimeXP,
             lifetimeXP: xpStats.lifetimeXP,
             seasonalXP: xpStats.seasonalXP,
             activeSeasonKey: xpStats.activeSeasonKey,
+            level: lvInfo.level,
+            rankTitle: rkInfo.rank,
+            streak: xpStats.dailyStreak,
             dailyStreak: xpStats.dailyStreak,
             ...(xpStats.lastActiveDate ? {lastActiveDate: xpStats.lastActiveDate} : {}),
             pastSeasonTrophies: xpStats.pastSeasonTrophies,
+            isListPublic: isListPublicRef.current,
             visibility: 'friends',
             updatedAt: serverTimestamp(),
           });
@@ -1470,6 +1590,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setAdminRecords([]);
     setMyAdminRecord(null);
     setUserPrivateDoc(null);
+    setLocalListPublic(true);
+    try {
+      localStorage.removeItem('ryuxy_public_shelf_v1');
+    } catch {
+      // ignore
+    }
     stickyRoleRef.current = {uid: '', role: 'member'};
     setStaffLogs([]);
     setFriendships([]);
@@ -1502,7 +1628,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (!active) return;
 
     const linkedProviders = getSanitizedLinkedProviders(active);
-    const safeEmail = resolvePrimaryEmail(active).slice(0, 160);
     const ownerNow = isOwnerAuthUser(active, userPrivateDoc);
 
     try {
@@ -1519,14 +1644,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           linkedProviders,
           updatedAt: serverTimestamp(),
         };
-        if (ownerNow) {
-          patch.email = ADMIN_OWNER_EMAIL;
-        } else if (safeEmail && existingData.email !== safeEmail) {
-          patch.email = safeEmail;
-        } else if (!safeEmail && isSyntheticPhoneEmail(existingData.email)) {
+        if (existingData.email !== undefined) {
           patch.email = deleteField();
         }
-        if (existingData.phoneNumber) {
+        if (existingData.phoneNumber !== undefined) {
           patch.phoneNumber = deleteField();
         }
         if (ownerNow && (existingData.role !== 'owner' || existingData.isOwner !== true)) {
@@ -1783,11 +1904,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               phoneNumber?: string;
               role?: string;
               isOwner?: boolean;
+              isListPublic?: boolean;
             })
           : null;
 
         if (existingData) {
           setUserPrivateDoc(existingData);
+          if (typeof existingData.isListPublic === 'boolean') {
+            setLocalListPublic(existingData.isListPublic);
+          }
         }
 
         const ownerNow = isOwnerAuthUser(firebaseUser, existingData);
@@ -1831,11 +1956,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const initialDoc = {
             uid: firebaseUser.uid,
             displayName: safeName,
-            ...(resolvedEmail ? {email: resolvedEmail} : {}),
             linkedProviders,
             ...(safePhoto ? {photoURL: safePhoto} : {}),
             role: ownerNow ? 'owner' : 'member',
             isOwner: ownerNow,
+            isListPublic: isListPublicRef.current,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           };
@@ -1844,16 +1969,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const basePatch: Record<string, unknown> = {
             linkedProviders,
             ...(!existingData?.photoURL && safePhoto ? {photoURL: safePhoto} : {}),
+            ...(existingData?.isListPublic === undefined ? {isListPublic: true} : {}),
             updatedAt: serverTimestamp(),
           };
 
-          if (resolvedEmail && existingData?.email !== resolvedEmail) {
-            basePatch.email = resolvedEmail;
-          } else if (!resolvedEmail && isSyntheticPhoneEmail(existingData?.email)) {
+          if (existingData?.email !== undefined) {
             basePatch.email = deleteField();
           }
-
-          if (existingData?.phoneNumber) {
+          if (existingData?.phoneNumber !== undefined) {
             basePatch.phoneNumber = deleteField();
           }
 
@@ -1862,7 +1985,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ...basePatch,
               role: 'owner',
               isOwner: true,
-              email: ADMIN_OWNER_EMAIL,
             }).catch(async () => {
               await updateDoc(userRef, basePatch).catch(() => undefined);
             });
@@ -1942,7 +2064,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         handleFirestoreError(err, OperationType.GET, settingsPath);
       }
     );
-    return () => unsub();
+    const unsubSpotlight = onSnapshot(
+      doc(db, 'systemConfig', 'spotlight'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() as HeroSpotlightOverride;
+          setSpotlightOverride(d && d.active !== false ? d : null);
+        } else {
+          setSpotlightOverride(null);
+        }
+      },
+      () => undefined
+    );
+    return () => {
+      unsub();
+      unsubSpotlight();
+    };
   }, []);
 
   // Staff settings, private user role doc & admin record listeners (when signed in)
@@ -1960,6 +2097,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               email?: string;
               username?: string;
               displayName?: string;
+              isListPublic?: boolean;
             }
           );
         }
@@ -2040,20 +2178,33 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   }, [authReady, user, isStaff]);
 
   const syncFriendProfileStats = useCallback(
-    async (firebaseUser: User, entries: WatchlistEntry[], overrideXp?: XpStats) => {
+    async (
+      firebaseUser: User,
+      entries: WatchlistEntry[],
+      overrideXp?: XpStats,
+      overrideIsListPublic?: boolean
+    ) => {
       const {
         isBanned: bannedNow,
         xpStats: xpNow,
         customAvatarUrl: customAvatarNow,
         userRole: roleNow,
+        isListPublic: isPublicFromState,
       } = syncProfileContextRef.current;
       if (bannedNow) return;
+      const isPublicNow =
+        overrideIsListPublic !== undefined ? overrideIsListPublic : isPublicFromState;
+
       let episodesWatched = 0;
+      let chaptersRead = 0;
       let moviesWatched = 0;
       let completedCount = 0;
 
       for (const item of entries) {
-        if (item.format === 'MOVIE') {
+        const isManga = isMangaMedia({type: item.mediaType, format: item.format});
+        if (isManga) {
+          chaptersRead += Math.max(0, item.episodesWatched || 0);
+        } else if (item.format === 'MOVIE') {
           if (item.status === 'completed' || item.episodesWatched >= 1) {
             moviesWatched += 1;
           }
@@ -2074,6 +2225,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           xp: Math.max(0, Math.round(Number(t.xp) || 0)),
         }));
       const safeEpCount = Math.min(100000, Math.max(0, Math.round(episodesWatched)));
+      const safeChapterCount = Math.min(200000, Math.max(0, Math.round(chaptersRead)));
       const safeMovieCount = Math.min(10000, Math.max(0, Math.round(moviesWatched)));
       const safeCompleted = Math.min(20000, Math.max(0, Math.round(completedCount)));
       const safeLifetimeXp = Math.min(100000000, Math.max(0, Math.round(activeXp.lifetimeXP || 0)));
@@ -2082,6 +2234,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const safeStreak = Math.min(10000, Math.max(0, Math.round(activeXp.dailyStreak || 0)));
       const safeLastDate = activeXp.lastActiveDate ? String(activeXp.lastActiveDate).slice(0, 16) : '';
       const computedMix = computeContentMix(entries);
+      const computedTopGenres: TopGenresByMedium = computeTopGenresByMedium(entries);
       const computedCode = deriveFriendCode(firebaseUser.uid);
       const currentlyWatching: CurrentlyWatchingSummary[] = entries
         .filter((e) => e.status === 'watching')
@@ -2100,7 +2253,36 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               : `Ep ${e.episodesWatched}${e.totalEpisodes ? ` / ${e.totalEpisodes}` : ''}`,
         }));
 
+      const sortedEntries = [...entries].sort(
+        (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
+      );
+      const watchlistSummary: UserWatchlistSummaryItem[] = isPublicNow
+        ? sortedEntries.slice(0, 120).map((e) => ({
+            anilistId: e.anilistId,
+            ...(e.tmdbId ? {tmdbId: e.tmdbId} : {}),
+            title: e.title.slice(0, 160),
+            ...(e.coverImage ? {coverImage: e.coverImage.slice(0, 500)} : {}),
+            format: e.format,
+            ...(e.mediaType ? {mediaType: e.mediaType} : {}),
+            ...(e.countryOfOrigin ? {countryOfOrigin: e.countryOfOrigin} : {}),
+            status: e.status,
+            episodesWatched: Math.max(0, Math.min(5000, Math.round(e.episodesWatched || 0))),
+            ...(e.totalEpisodes !== undefined && e.totalEpisodes !== null
+              ? {totalEpisodes: e.totalEpisodes}
+              : {}),
+            ...(typeof e.rating === 'number' && e.rating >= 1 && e.rating <= 10
+              ? {rating: Math.round(e.rating)}
+              : {}),
+            genres: toSafeArray<string>(e.genres).slice(0, 8),
+          }))
+        : [];
+
       const profilePath = `friendProfiles/${firebaseUser.uid}`;
+      let mergedLifetime = safeLifetimeXp;
+      let mergedSeasonal = safeSeasonalXp;
+      let mergedLastDate = safeLastDate;
+      let mergedStreak = safeStreak;
+
       try {
         const ref = doc(db, 'friendProfiles', firebaseUser.uid);
         const snap = await getDoc(ref);
@@ -2114,15 +2296,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           'topFavorites',
           'role',
           'episodesWatched',
+          'chaptersRead',
           'moviesWatched',
           'completedCount',
+          'xp',
           'lifetimeXP',
           'seasonalXP',
           'activeSeasonKey',
+          'level',
+          'rankTitle',
+          'streak',
           'dailyStreak',
           'lastActiveDate',
           'friendCode',
           'contentMix',
+          'topGenres',
+          'isListPublic',
           'currentlyWatching',
           'pastSeasonTrophies',
           'visibility',
@@ -2143,164 +2332,268 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const safePhoto = sanitizeAvatarString(
             customAvatarNow || firebaseUser.photoURL || ''
           );
+          const lvInfo = computeLifetimeLevel(mergedLifetime);
+          const rkInfo = computeSeasonalRank(mergedSeasonal);
           await setDoc(ref, {
             uid: firebaseUser.uid,
             displayName: safeName,
             ...(safePhoto ? {photoURL: safePhoto} : {}),
             role: roleNow,
             episodesWatched: safeEpCount,
+            chaptersRead: safeChapterCount,
             moviesWatched: safeMovieCount,
             completedCount: safeCompleted,
-            lifetimeXP: safeLifetimeXp,
-            seasonalXP: safeSeasonalXp,
+            xp: mergedLifetime,
+            lifetimeXP: mergedLifetime,
+            seasonalXP: mergedSeasonal,
             activeSeasonKey: safeSeasonKey,
-            dailyStreak: safeStreak,
-            ...(safeLastDate ? {lastActiveDate: safeLastDate} : {}),
+            level: lvInfo.level,
+            rankTitle: rkInfo.rank,
+            streak: mergedStreak,
+            dailyStreak: mergedStreak,
+            ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
             friendCode: computedCode,
             contentMix: computedMix,
+            topGenres: computedTopGenres,
+            isListPublic: isPublicNow,
             currentlyWatching,
             pastSeasonTrophies: safeTrophies,
             visibility: 'friends',
             updatedAt: serverTimestamp(),
           });
+        } else {
+          const existingData = snap.data() as Record<string, unknown>;
+          const existingLifetime =
+            typeof existingData.lifetimeXP === 'number' ? existingData.lifetimeXP : 0;
+          const existingSeasonal =
+            typeof existingData.seasonalXP === 'number' ? existingData.seasonalXP : 0;
+          const existingSeasonKey =
+            typeof existingData.activeSeasonKey === 'string' ? existingData.activeSeasonKey : '';
+          const today = getTodayDateString();
+          const existingLastDate =
+            typeof existingData.lastActiveDate === 'string' ? existingData.lastActiveDate : '';
+          const existingStreak =
+            typeof existingData.dailyStreak === 'number' ? existingData.dailyStreak : 0;
+
+          mergedLifetime = overrideXp ? safeLifetimeXp : Math.max(safeLifetimeXp, existingLifetime);
+          mergedSeasonal = overrideXp
+            ? safeSeasonalXp
+            : existingSeasonKey === safeSeasonKey
+            ? Math.max(safeSeasonalXp, existingSeasonal)
+            : safeSeasonalXp;
+          mergedLastDate =
+            safeLastDate === today || existingLastDate === today
+              ? today
+              : safeLastDate || existingLastDate;
+          mergedStreak =
+            safeLastDate === existingLastDate
+              ? Math.max(safeStreak, existingStreak)
+              : safeLastDate === today
+              ? safeStreak
+              : existingLastDate === today
+              ? existingStreak
+              : Math.max(safeStreak, existingStreak);
+
+          const lvInfo = computeLifetimeLevel(mergedLifetime);
+          const rkInfo = computeSeasonalRank(mergedSeasonal);
+
+          const hasLegacyOrInvalidKeys =
+            existingData.uid !== firebaseUser.uid ||
+            existingData.visibility !== 'friends' ||
+            typeof existingData.displayName !== 'string' ||
+            !existingData.displayName.trim() ||
+            Object.keys(existingData).some((k) => !allowedKeys.has(k));
+
+          if (hasLegacyOrInvalidKeys) {
+            const safeEmail = resolvePrimaryEmail(firebaseUser);
+            const safeAuthName =
+              firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
+                ? firebaseUser.displayName
+                : '';
+            const preservedName = (
+              (typeof existingData.displayName === 'string' && existingData.displayName.trim()) ||
+              safeAuthName ||
+              (safeEmail ? safeEmail.split('@')[0] : '') ||
+              'Friend'
+            ).slice(0, 80);
+            const preservedPhoto = sanitizeAvatarString(
+              (typeof existingData.photoURL === 'string' && existingData.photoURL) ||
+                customAvatarNow ||
+                firebaseUser.photoURL ||
+                ''
+            );
+            const preservedUsername =
+              typeof existingData.username === 'string' &&
+              /^[a-z0-9_]{3,24}$/.test(existingData.username)
+                ? existingData.username
+                : '';
+            await deleteDoc(ref);
+            await setDoc(ref, {
+              uid: firebaseUser.uid,
+              displayName: preservedName,
+              ...(preservedUsername ? {username: preservedUsername} : {}),
+              ...(preservedPhoto ? {photoURL: preservedPhoto} : {}),
+              ...(typeof existingData.mood === 'string' && existingData.mood
+                ? {mood: existingData.mood.slice(0, 120)}
+                : {}),
+              ...(typeof existingData.favoriteCharacter === 'string' &&
+              existingData.favoriteCharacter
+                ? {favoriteCharacter: existingData.favoriteCharacter.slice(0, 80)}
+                : {}),
+              ...(Array.isArray(existingData.topFavorites) && existingData.topFavorites.length > 0
+                ? {topFavorites: existingData.topFavorites.slice(0, 9)}
+                : {}),
+              role: roleNow,
+              episodesWatched: safeEpCount,
+              chaptersRead: safeChapterCount,
+              moviesWatched: safeMovieCount,
+              completedCount: safeCompleted,
+              xp: mergedLifetime,
+              lifetimeXP: mergedLifetime,
+              seasonalXP: mergedSeasonal,
+              activeSeasonKey: safeSeasonKey,
+              level: lvInfo.level,
+              rankTitle: rkInfo.rank,
+              streak: mergedStreak,
+              dailyStreak: mergedStreak,
+              ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
+              friendCode: computedCode,
+              contentMix: computedMix,
+              topGenres: computedTopGenres,
+              isListPublic: isPublicNow,
+              currentlyWatching,
+              pastSeasonTrophies: safeTrophies,
+              visibility: 'friends',
+              updatedAt: serverTimestamp(),
+            });
           } else {
-            const existingData = snap.data() as Record<string, unknown>;
-            const existingLifetime =
-              typeof existingData.lifetimeXP === 'number' ? existingData.lifetimeXP : 0;
-            const existingSeasonal =
-              typeof existingData.seasonalXP === 'number' ? existingData.seasonalXP : 0;
-            const existingSeasonKey =
-              typeof existingData.activeSeasonKey === 'string' ? existingData.activeSeasonKey : '';
-            const today = getTodayDateString();
-            const existingLastDate =
-              typeof existingData.lastActiveDate === 'string' ? existingData.lastActiveDate : '';
-            const existingStreak =
-              typeof existingData.dailyStreak === 'number' ? existingData.dailyStreak : 0;
+            const alreadyInSync =
+              !overrideXp &&
+              overrideIsListPublic === undefined &&
+              existingData.role === roleNow &&
+              existingData.episodesWatched === safeEpCount &&
+              existingData.chaptersRead === safeChapterCount &&
+              existingData.moviesWatched === safeMovieCount &&
+              existingData.completedCount === safeCompleted &&
+              existingLifetime === mergedLifetime &&
+              existingSeasonal === mergedSeasonal &&
+              existingData.activeSeasonKey === safeSeasonKey &&
+              existingData.level === lvInfo.level &&
+              existingData.rankTitle === rkInfo.rank &&
+              existingStreak === mergedStreak &&
+              existingData.friendCode === computedCode &&
+              existingData.isListPublic === isPublicNow &&
+              Boolean(existingData.contentMix) &&
+              Boolean(existingData.topGenres) &&
+              (!mergedLastDate || existingLastDate === mergedLastDate);
 
-            const mergedLifetime = overrideXp ? safeLifetimeXp : Math.max(safeLifetimeXp, existingLifetime);
-            const mergedSeasonal = overrideXp
-              ? safeSeasonalXp
-              : existingSeasonKey === safeSeasonKey
-              ? Math.max(safeSeasonalXp, existingSeasonal)
-              : safeSeasonalXp;
-            const mergedLastDate =
-              safeLastDate === today || existingLastDate === today
-                ? today
-                : safeLastDate || existingLastDate;
-            const mergedStreak =
-              safeLastDate === existingLastDate
-                ? Math.max(safeStreak, existingStreak)
-                : safeLastDate === today
-                ? safeStreak
-                : existingLastDate === today
-                ? existingStreak
-                : Math.max(safeStreak, existingStreak);
-
-            const hasLegacyOrInvalidKeys =
-              existingData.uid !== firebaseUser.uid ||
-              existingData.visibility !== 'friends' ||
-              typeof existingData.displayName !== 'string' ||
-              !existingData.displayName.trim() ||
-              Object.keys(existingData).some((k) => !allowedKeys.has(k));
-
-            if (hasLegacyOrInvalidKeys) {
-              const safeEmail = resolvePrimaryEmail(firebaseUser);
-              const safeAuthName =
-                firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
-                  ? firebaseUser.displayName
-                  : '';
-              const preservedName = (
-                (typeof existingData.displayName === 'string' && existingData.displayName.trim()) ||
-                safeAuthName ||
-                (safeEmail ? safeEmail.split('@')[0] : '') ||
-                'Friend'
-              ).slice(0, 80);
-              const preservedPhoto = sanitizeAvatarString(
-                (typeof existingData.photoURL === 'string' && existingData.photoURL) ||
-                  customAvatarNow ||
-                  firebaseUser.photoURL ||
-                  ''
-              );
-              const preservedUsername =
-                typeof existingData.username === 'string' &&
-                /^[a-z0-9_]{3,24}$/.test(existingData.username)
-                  ? existingData.username
-                  : '';
-              await deleteDoc(ref);
-              await setDoc(ref, {
-                uid: firebaseUser.uid,
-                displayName: preservedName,
-                ...(preservedUsername ? {username: preservedUsername} : {}),
-                ...(preservedPhoto ? {photoURL: preservedPhoto} : {}),
-                ...(typeof existingData.mood === 'string' && existingData.mood
-                  ? {mood: existingData.mood.slice(0, 120)}
-                  : {}),
-                ...(typeof existingData.favoriteCharacter === 'string' &&
-                existingData.favoriteCharacter
-                  ? {favoriteCharacter: existingData.favoriteCharacter.slice(0, 80)}
-                  : {}),
-                ...(Array.isArray(existingData.topFavorites) && existingData.topFavorites.length > 0
-                  ? {topFavorites: existingData.topFavorites.slice(0, 9)}
-                  : {}),
-                role: roleNow,
-                episodesWatched: safeEpCount,
-                moviesWatched: safeMovieCount,
-                completedCount: safeCompleted,
-                lifetimeXP: mergedLifetime,
-                seasonalXP: mergedSeasonal,
-                activeSeasonKey: safeSeasonKey,
-                dailyStreak: mergedStreak,
-                ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
-                friendCode: computedCode,
-                contentMix: computedMix,
-                currentlyWatching,
-                pastSeasonTrophies: safeTrophies,
-                visibility: 'friends',
-                updatedAt: serverTimestamp(),
-              });
-            } else {
-              const alreadyInSync =
-                !overrideXp &&
-                existingData.role === roleNow &&
-                existingData.episodesWatched === safeEpCount &&
-                existingData.moviesWatched === safeMovieCount &&
-                existingData.completedCount === safeCompleted &&
-                existingLifetime === mergedLifetime &&
-                existingSeasonal === mergedSeasonal &&
-                existingData.activeSeasonKey === safeSeasonKey &&
-                existingStreak === mergedStreak &&
-                existingData.friendCode === computedCode &&
-                Boolean(existingData.contentMix) &&
-                (!mergedLastDate || existingLastDate === mergedLastDate);
-
-              if (alreadyInSync) {
-                return;
-              }
-
+            if (!alreadyInSync) {
               await updateDoc(ref, {
                 role: roleNow,
                 episodesWatched: safeEpCount,
+                chaptersRead: safeChapterCount,
                 moviesWatched: safeMovieCount,
                 completedCount: safeCompleted,
+                xp: mergedLifetime,
                 lifetimeXP: mergedLifetime,
                 seasonalXP: mergedSeasonal,
                 activeSeasonKey: safeSeasonKey,
+                level: lvInfo.level,
+                rankTitle: rkInfo.rank,
+                streak: mergedStreak,
                 dailyStreak: mergedStreak,
                 ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
                 friendCode: computedCode,
                 contentMix: computedMix,
+                topGenres: computedTopGenres,
+                isListPublic: isPublicNow,
                 currentlyWatching,
                 pastSeasonTrophies: safeTrophies,
                 updatedAt: serverTimestamp(),
               });
             }
           }
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, profilePath);
         }
-      },
-      []
-    );
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, profilePath);
+      }
+
+      // Sync live stats, contentMix, topGenres, privacy & watchlist summary onto users/{uid}
+      try {
+        const lvInfo = computeLifetimeLevel(mergedLifetime);
+        const rkInfo = computeSeasonalRank(mergedSeasonal);
+        const userRef = doc(db, 'users', firebaseUser.uid);
+        const userSnap = await getDoc(userRef);
+        const statsPayload = {
+          isListPublic: isPublicNow,
+          episodesWatched: safeEpCount,
+          chaptersRead: safeChapterCount,
+          moviesWatched: safeMovieCount,
+          completedCount: safeCompleted,
+          xp: mergedLifetime,
+          lifetimeXP: mergedLifetime,
+          seasonalXP: mergedSeasonal,
+          activeSeasonKey: safeSeasonKey,
+          level: lvInfo.level,
+          rankTitle: rkInfo.rank,
+          streak: mergedStreak,
+          dailyStreak: mergedStreak,
+          ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
+          contentMix: computedMix,
+          topGenres: computedTopGenres,
+          watchlistItems: watchlistSummary,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (userSnap.exists()) {
+          const existingUserData = userSnap.data() as {email?: string; phoneNumber?: string};
+          await updateDoc(userRef, {
+            ...statsPayload,
+            ...(existingUserData.email !== undefined ? {email: deleteField()} : {}),
+            ...(existingUserData.phoneNumber !== undefined ? {phoneNumber: deleteField()} : {}),
+          }).catch(() => undefined);
+        } else {
+          const safeEmail = resolvePrimaryEmail(firebaseUser);
+          const safeAuthName =
+            firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
+              ? firebaseUser.displayName
+              : '';
+          const safeName = (
+            safeAuthName ||
+            (safeEmail ? safeEmail.split('@')[0] : '') ||
+            'Ryuxy Member'
+          ).slice(0, 80);
+          await setDoc(userRef, {
+            uid: firebaseUser.uid,
+            displayName: safeName,
+            linkedProviders: getSanitizedLinkedProviders(firebaseUser),
+            role: roleNow === 'owner' ? 'owner' : 'member',
+            isOwner: roleNow === 'owner',
+            ...statsPayload,
+            createdAt: serverTimestamp(),
+          }).catch(() => undefined);
+        }
+      } catch {
+        // non-blocking user doc stats mirror
+      }
+    },
+    []
+  );
+
+  const setIsListPublic = useCallback(
+    async (nextPublic: boolean) => {
+      setLocalListPublic(nextPublic);
+      isListPublicRef.current = nextPublic;
+      try {
+        localStorage.setItem('ryuxy_public_shelf_v1', nextPublic ? 'true' : 'false');
+      } catch {
+        // ignore
+      }
+      if (!user || isBanned) return;
+      await syncFriendProfileStats(user, Object.values(watchlistRef.current), undefined, nextPublic);
+    },
+    [user, isBanned, syncFriendProfileStats]
+  );
 
   // Sync top watching anime & manga to Android Home Screen Widget via @capacitor/preferences
   useEffect(() => {
@@ -2643,10 +2936,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           optionalOmdbKey?: string;
           xpLedger?: Record<string, XpLedgerEntry>;
           triviaDaily?: TriviaDailyState;
+          monthlyActivity?: Record<string, MonthlyActivityEntry>;
           hiddenStreamSites?: Record<string, boolean>;
           onboardingDone?: boolean;
         };
-        const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos);
+        const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
+          ...r,
+          name:
+            !r.name || r.name === 'raw.githubusercontent.com'
+              ? deriveExtensionRepoName(r.url)
+              : r.name,
+        }));
         const normalizedRepos = repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
           ? repos
           : [DEFAULT_KEIYOUSHI_REPO, ...repos];
@@ -2665,6 +2965,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           xpLedger:
             raw.xpLedger && typeof raw.xpLedger === 'object' ? raw.xpLedger : prev.xpLedger,
           triviaDaily: raw.triviaDaily?.dateKey ? raw.triviaDaily : prev.triviaDaily,
+          monthlyActivity:
+            raw.monthlyActivity && typeof raw.monthlyActivity === 'object'
+              ? raw.monthlyActivity
+              : prev.monthlyActivity,
           hiddenStreamSites: hiddenSites,
           onboardingDone: Boolean(raw.onboardingDone),
         }));
@@ -3110,10 +3414,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       );
       const nextXp = xpDelta > 0 ? computeNextXpStats(xpDelta) : undefined;
 
+      const unitDelta = Math.max(0, nextEps - (existing?.episodesWatched ?? 0));
+      const newlyCompleted = nextStatus === 'completed' && existing?.status !== 'completed';
+      const movieIncrement = isCinemaMovie && (newlyCompleted || (!existing && nextEps >= 1)) ? 1 : 0;
+      const shouldRecordMonthly = unitDelta > 0 || newlyCompleted || movieIncrement > 0;
+      const nextMonthlyActivity = shouldRecordMonthly
+        ? applyMonthlyActivityDelta(userSettings.monthlyActivity, {
+            episodes: !isManga && !isCinemaMovie ? unitDelta : 0,
+            chapters: isManga ? unitDelta : 0,
+            movies: movieIncrement,
+            completedId: newlyCompleted ? anime.id : undefined,
+          })
+        : userSettings.monthlyActivity;
+
       if (
         desiredProgressXp !== prevProgressXp ||
         desiredCompletionXp !== prevCompletionXp ||
-        existingLedger?.removedAt
+        existingLedger?.removedAt ||
+        shouldRecordMonthly
       ) {
         const nextLedger: Record<string, XpLedgerEntry> = {
           ...userSettings.xpLedger,
@@ -3127,7 +3445,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: Date.now(),
           },
         };
-        void persistUserSettings({...userSettings, xpLedger: nextLedger}, firebaseUser);
+        void persistUserSettings(
+          {...userSettings, xpLedger: nextLedger, monthlyActivity: nextMonthlyActivity},
+          firebaseUser
+        );
       }
 
       const ref = doc(db, 'users', firebaseUser.uid, 'watchlist', String(anime.id));
@@ -3226,9 +3547,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         });
       }
 
-      if (nextXp) {
-        void syncFriendProfileStats(firebaseUser, Object.values(watchlist), nextXp);
-      }
+      void syncFriendProfileStats(firebaseUser, Object.values(watchlistRef.current), nextXp);
 
       const becameWatching =
         nextStatus === 'watching' && (!existing || existing.status !== 'watching');
@@ -3542,7 +3861,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           updatedAt: Date.now(),
         },
       };
-      void persistUserSettings({...userSettings, xpLedger: nextLedger}, user);
+      const newlyCompleted = nextStatus === 'completed' && entry.status !== 'completed';
+      const nextMonthlyActivity = applyMonthlyActivityDelta(userSettings.monthlyActivity, {
+        episodes: !isManga && !isCinemaMovie ? delta : 0,
+        chapters: isManga ? delta : 0,
+        movies: isCinemaMovie && newlyCompleted ? 1 : 0,
+        completedId: newlyCompleted ? entry.anilistId : undefined,
+      });
+      void persistUserSettings(
+        {...userSettings, xpLedger: nextLedger, monthlyActivity: nextMonthlyActivity},
+        user
+      );
 
       // Optimistic update with snapshot lock guard
       const latestEntry = watchlistRef.current[entry.anilistId] ?? entry;
@@ -3624,9 +3953,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             updatedAt: serverTimestamp(),
           });
         }
-        if (nextXp) {
-          void syncFriendProfileStats(user, Object.values(watchlist), nextXp);
-        }
+        void syncFriendProfileStats(
+          user,
+          Object.values({...watchlistRef.current, [entry.anilistId]: optimisticEntry}),
+          nextXp
+        );
         if (delta > 0 || nextStatus !== entry.status) {
           const actId = makeReverseChronoId('act', user.uid);
           const autoActionType: ActivityItem['actionType'] =
@@ -3672,6 +4003,53 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       enqueueOfflineMutation,
       syncFriendProfileStats,
     ]
+  );
+
+  const trackMangaChapterCompletion = useCallback(
+    async (
+      anime: AnimeMedia,
+      chapterNumber: number
+    ): Promise<{xpEarned: number; completedSeries: boolean}> => {
+      if (!user || isBanned) return {xpEarned: 0, completedSeries: false};
+      const chNum = Math.max(1, Math.round(chapterNumber));
+      const existing = watchlistRef.current[anime.id] ?? watchlist[anime.id];
+      const prevWatched = existing?.episodesWatched ?? 0;
+
+      // Only increment forward if untracked or reading a higher chapter
+      if (existing && chNum <= prevWatched && existing.status !== 'watch_later') {
+        return {xpEarned: 0, completedSeries: false};
+      }
+
+      const totalChapters = anime.chapters ?? existing?.totalEpisodes ?? null;
+      const isReleasing = anime.status === 'RELEASING' || releasingIdsRef.current.has(anime.id);
+      const completedSeries =
+        !isReleasing && Boolean(totalChapters && totalChapters > 0 && chNum >= totalChapters);
+      const nextStatus: WatchStatus = completedSeries ? 'completed' : 'watching';
+      const nextEps = Math.max(prevWatched, chNum);
+
+      const watchedSet = new Set(existing?.watchedEpisodeNumbers ?? []);
+      watchedSet.add(chNum);
+      const watchedEpisodeNumbers = Array.from(watchedSet)
+        .sort((a, b) => a - b)
+        .slice(0, 2000);
+
+      const deltaCh = Math.max(0, nextEps - prevWatched);
+      const completionXp = completedSeries && !existing?.completionXpAwarded ? 100 : 0;
+      const xpEarned = deltaCh * 20 + completionXp;
+
+      await upsertWatchlist(
+        anime,
+        {
+          status: nextStatus,
+          episodesWatched: nextEps,
+          watchedEpisodeNumbers,
+        },
+        false
+      );
+
+      return {xpEarned, completedSeries};
+    },
+    [user, isBanned, watchlist, upsertWatchlist]
   );
 
   // Apply pending +1 Ep increments triggered from the native Android Widget
@@ -3885,15 +4263,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('Repository URL must start with https:// and point to index.min.json.');
       }
       if (userSettings.extensionRepos.some((r) => r.url === url)) return;
-      const derivedName =
-        (rawName || '').trim() ||
-        (() => {
-          try {
-            return new URL(url).hostname;
-          } catch {
-            return 'Custom Repo';
-          }
-        })();
+      const derivedName = (rawName || '').trim() || deriveExtensionRepoName(url);
       const next: LocalUserAppSettingsState = {
         ...userSettings,
         extensionRepos: [
@@ -3918,8 +4288,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   );
 
   const installUserExtension = useCallback(
-    async (pkgName: string, repoUrl?: string): Promise<boolean> => {
-      const ok = await installSuwayomiExtension(pkgName, repoUrl);
+    async (pkgName: string, repoUrl?: string, apkUrl?: string): Promise<boolean> => {
+      const ok = await installSuwayomiExtension(pkgName, repoUrl, undefined, apkUrl);
       if (!ok) {
         throw new Error('Suwayomi did not confirm installation for this extension. Please wake Suwayomi and try again.');
       }
@@ -4179,6 +4549,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         await batch.commit();
       }
 
+      watchlistRef.current = nextWatchlist;
       setWatchlist(nextWatchlist);
       try {
         localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(nextWatchlist));
@@ -4984,6 +5355,78 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [user, isAdmin, isOwner, staffSettings, writeStaffLog]
   );
 
+  const pinHeroSpotlight = useCallback(
+    async (input: {
+      anilistId: number;
+      title: string;
+      mediaType: MediaType;
+      coverImage?: string;
+      bannerImage?: string;
+      customTagline?: string;
+    }) => {
+      if (!user || !isOwner) {
+        throw new Error('Only the Monarch can pin the Featured Hero Spotlight.');
+      }
+      const cleanId = Math.max(1, Math.round(Number(input.anilistId) || 0));
+      const cleanTitle = input.title.trim().slice(0, 240);
+      if (!cleanId || !cleanTitle) {
+        throw new Error('Valid AniList ID and title are required.');
+      }
+      await setDoc(doc(db, 'systemConfig', 'spotlight'), {
+        anilistId: cleanId,
+        title: cleanTitle,
+        mediaType: input.mediaType,
+        ...(input.coverImage ? {coverImage: input.coverImage.slice(0, 500)} : {}),
+        ...(input.bannerImage ? {bannerImage: input.bannerImage.slice(0, 500)} : {}),
+        ...(input.customTagline?.trim()
+          ? {customTagline: input.customTagline.trim().slice(0, 200)}
+          : {}),
+        active: true,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      void writeStaffLog('Pinned Featured Hero Spotlight', cleanTitle);
+    },
+    [user, isOwner, writeStaffLog]
+  );
+
+  const clearHeroSpotlight = useCallback(async () => {
+    if (!user || !isOwner) {
+      throw new Error('Only the Monarch can clear the Featured Hero Spotlight.');
+    }
+    await deleteDoc(doc(db, 'systemConfig', 'spotlight')).catch(() => undefined);
+    void writeStaffLog('Cleared Featured Hero Spotlight');
+  }, [user, isOwner, writeStaffLog]);
+
+  const fetchMonarchTelemetry = useCallback(async (): Promise<MonarchTelemetry> => {
+    const pendingBrokenLinks = brokenLinkReports.filter((r) => r.status === 'Open').length;
+    if (!user || !isOwner) {
+      return {
+        totalUsers: friendProfiles.length,
+        activeTodayCount: 0,
+        pendingBrokenLinks,
+      };
+    }
+    const today = getTodayDateString();
+    let totalUsers = friendProfiles.length;
+    let activeTodayCount = friendProfiles.filter((f) => f.lastActiveDate === today).length;
+    try {
+      const [totalSnap, activeSnap] = await Promise.all([
+        getCountFromServer(collection(db, 'users')),
+        getCountFromServer(query(collection(db, 'users'), where('lastActiveDate', '==', today))),
+      ]);
+      totalUsers = Math.max(totalUsers, totalSnap.data().count);
+      activeTodayCount = Math.max(activeTodayCount, activeSnap.data().count);
+    } catch {
+      // fallback to friendProfiles snapshot count
+    }
+    return {
+      totalUsers,
+      activeTodayCount,
+      pendingBrokenLinks,
+    };
+  }, [user, isOwner, brokenLinkReports, friendProfiles]);
+
   // Custom colored emoji lists
   const createCustomList = useCallback(
     async (input: {
@@ -5214,10 +5657,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (xpDelta <= 0) return;
       const nextXp = computeNextXpStats(xpDelta);
       if (user && !isBanned) {
-        await syncFriendProfileStats(user, Object.values(watchlist), nextXp);
+        await syncFriendProfileStats(user, Object.values(watchlistRef.current), nextXp);
       }
     },
-    [user, isBanned, watchlist, computeNextXpStats, syncFriendProfileStats]
+    [user, isBanned, computeNextXpStats, syncFriendProfileStats]
   );
 
   const submitArenaScore = useCallback(
@@ -5277,7 +5720,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           });
         }
         if (nextXp) {
-          void syncFriendProfileStats(user, Object.values(watchlist), nextXp);
+          void syncFriendProfileStats(user, Object.values(watchlistRef.current), nextXp);
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `arena_scores/${scoreId}`);
@@ -5287,7 +5730,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       user,
       isBanned,
       currentUserProfile,
-      watchlist,
       userSettings,
       computeNextXpStats,
       persistUserSettings,
@@ -5302,6 +5744,61 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       ),
     [watchlist]
   );
+
+  const monthlyWrappedStats = useMemo<MonthlyWrappedStats>(() => {
+    const monthKey = getCurrentMonthKey();
+    const monthLabel = getMonthLabel(monthKey);
+    const entry = userSettings.monthlyActivity?.[monthKey];
+
+    // Also inspect entries updated during current calendar month for top genre & seed counts
+    const [curYear, curMonth] = monthKey.split('-').map((n) => parseInt(n, 10));
+    const updatedThisMonth = watchlistArray.filter((w) => {
+      const ms = getTimestampMillis(w.updatedAt);
+      if (!ms) return false;
+      const d = new Date(ms);
+      return d.getFullYear() === curYear && d.getMonth() + 1 === curMonth;
+    });
+
+    const completedFromMonth = updatedThisMonth.filter((w) => w.status === 'completed').length;
+    const genreCounts = new Map<string, number>();
+    const sourceForGenres = updatedThisMonth.length > 0 ? updatedThisMonth : watchlistArray;
+    for (const item of sourceForGenres) {
+      for (const g of toSafeArray<string>(item.genres)) {
+        genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+      }
+    }
+    let topGenre = 'Action';
+    let topCount = 0;
+    for (const [g, count] of genreCounts.entries()) {
+      if (count > topCount) {
+        topCount = count;
+        topGenre = g;
+      }
+    }
+
+    return {
+      monthKey,
+      monthLabel,
+      titlesCompleted: Math.max(entry?.completedIds?.length || 0, completedFromMonth),
+      episodesLogged: entry?.episodes || 0,
+      chaptersLogged: entry?.chapters || 0,
+      moviesLogged: entry?.movies || 0,
+      topGenre,
+      streak: xpStats.dailyStreak || 0,
+    };
+  }, [userSettings.monthlyActivity, watchlistArray, xpStats.dailyStreak]);
+
+  // Sync local airing episode notifications when preference or watchlist changes
+  useEffect(() => {
+    if (!authReady) return;
+    const timer = setTimeout(() => {
+      void syncAiringNotifications({
+        watchlist: watchlistArray,
+        enabled: Boolean(preferences.airingAlertsEnabled),
+      });
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [authReady, preferences.airingAlertsEnabled, watchlistArray]);
 
   const exportBackupJson = useCallback((): string => {
     const {aiApiKey: _omit, ...safePrefs} = preferences;
@@ -5501,12 +5998,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     hasServerAiKey,
     friendCode,
     contentMix,
+    isListPublic,
+    setIsListPublic,
     extensionRepos: userSettings.extensionRepos,
     installedExtPkgs: userSettings.installedExtPkgs,
     optionalTmdbKey: userSettings.optionalTmdbKey,
     optionalOmdbKey: userSettings.optionalOmdbKey,
     hiddenStreamSites: userSettings.hiddenStreamSites,
     triviaDaily: userSettings.triviaDaily,
+    monthlyActivity: userSettings.monthlyActivity || {},
+    monthlyWrappedStats,
+    spotlightOverride,
     onboardingDone: userSettings.onboardingDone,
     publicProfileUid,
     openPublicProfile,
@@ -5550,6 +6052,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     bulkImportWatchlist,
     upsertWatchlist,
     incrementEpisode,
+    trackMangaChapterCompletion,
     toggleEpisodeNumber,
     recordLastUsedSite,
     updateWatchlistTags,
@@ -5579,6 +6082,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     assignSentinel,
     revokeStaffRole,
     toggleBanUid,
+    pinHeroSpotlight,
+    clearHeroSpotlight,
+    fetchMonarchTelemetry,
     createCustomList,
     toggleItemInCustomList,
     deleteCustomList,

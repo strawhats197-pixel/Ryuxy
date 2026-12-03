@@ -44,6 +44,7 @@ const adminApp =
 
 interface AuthedRequest extends express.Request {
   uid?: string;
+  isMonarch?: boolean;
 }
 
 const aiRateBuckets = new Map<string, number[]>();
@@ -83,6 +84,11 @@ async function requireFirebaseAuth(
   try {
     const decoded = await getAuth(adminApp).verifyIdToken(token);
     req.uid = decoded.uid;
+    const identityEmails = (decoded.firebase?.identities?.email as unknown[] | undefined) ?? [];
+    const allEmails = [decoded.email, ...identityEmails]
+      .filter((e): e is string => typeof e === 'string' && e.length > 0)
+      .map((e) => e.trim().toLowerCase());
+    req.isMonarch = allEmails.includes('strawhats197@gmail.com');
     if (!checkAiRateLimit(decoded.uid)) {
       res.status(429).json({
         ok: false,
@@ -206,7 +212,7 @@ function resolveAiConfig(req: express.Request): ResolvedAiConfig | null {
   const model =
     rawModel ||
     (provider === 'openrouter'
-      ? 'google/gemini-2.5-flash'
+      ? 'openrouter/free'
       : provider === 'custom'
       ? 'gpt-4o-mini'
       : GEMINI_MODEL);
@@ -437,6 +443,16 @@ async function startServer() {
     void requireFirebaseAuth(req as AuthedRequest, res, next);
   });
 
+  app.use('/api/admin', (req, res, next) => {
+    void requireFirebaseAuth(req as AuthedRequest, res, () => {
+      if (!(req as AuthedRequest).isMonarch) {
+        res.status(403).json({ok: false, error: 'Monarch access required.'});
+        return;
+      }
+      next();
+    });
+  });
+
   function readServerVersion(): string {
     try {
       const metaPath = path.resolve(__dirname, 'src', 'services', 'appMeta.ts');
@@ -471,6 +487,64 @@ async function startServer() {
       version: readServerVersion(),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  async function probeAdminInfraHealth(timeoutMs = 5500) {
+    const suwayomiUrl = (
+      process.env.SUWAYOMI_URL || 'https://ryuxy-suwayomi.onrender.com'
+    ).replace(/\/+$/, '');
+
+    const probeAniList = async () => {
+      const start = Date.now();
+      try {
+        const resp = await fetch('https://graphql.anilist.co', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+          body: JSON.stringify({query: '{ Page(page: 1, perPage: 1) { media { id } } }'}),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        return {online: resp.ok, latencyMs: Date.now() - start};
+      } catch {
+        return {online: false, latencyMs: Date.now() - start};
+      }
+    };
+
+    const probeSuwayomi = async () => {
+      const start = Date.now();
+      try {
+        const resp = await fetch(`${suwayomiUrl}/api/graphql`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+          body: JSON.stringify({query: '{ __typename }'}),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        return {online: resp.ok, status: resp.status, latencyMs: Date.now() - start};
+      } catch {
+        return {online: false, status: 503, latencyMs: Date.now() - start, wakingUp: true};
+      }
+    };
+
+    const [anilist, suwayomi] = await Promise.all([probeAniList(), probeSuwayomi()]);
+    return {
+      ok: true,
+      render: {
+        online: true,
+        uptimeSeconds: Math.round(process.uptime()),
+        version: readServerVersion(),
+      },
+      anilist,
+      suwayomi,
+    };
+  }
+
+  app.get('/api/admin/health', async (_req, res) => {
+    const result = await probeAdminInfraHealth(5500);
+    res.json(result);
+  });
+
+  app.post('/api/admin/wake', async (_req, res) => {
+    const result = await probeAdminInfraHealth(12000);
+    res.json(result);
   });
 
   app.post('/api/ai/test', async (req, res) => {
@@ -1035,6 +1109,261 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Raphael AI could not process the request.';
       res.status(500).json({ok: false, error: msg});
+    }
+  });
+
+  // SSE Streaming Raphael AI Assistant
+  app.post('/api/ai/raphael/stream', async (req, res) => {
+    let cfg: ResolvedAiConfig | null = null;
+    try {
+      cfg = resolveAiConfig(req);
+    } catch (err) {
+      res.status(400).json({ok: false, error: err instanceof Error ? err.message : 'Invalid AI config.'});
+      return;
+    }
+    if (!cfg) {
+      res.status(400).json({
+        ok: false,
+        error: 'No AI API key configured. Add your key in Profile → AI & Key.',
+      });
+      return;
+    }
+
+    const queryText = typeof req.body?.query === 'string' ? req.body.query.trim().slice(0, 600) : '';
+    const imageBase64 =
+      typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim().slice(0, 5_000_000) : '';
+    const imageMimeType =
+      typeof req.body?.imageMimeType === 'string' &&
+      /^image\/(png|jpeg|jpg|webp)$/i.test(req.body.imageMimeType.trim())
+        ? req.body.imageMimeType.trim()
+        : 'image/jpeg';
+    const watchlistSummary = Array.isArray(req.body?.watchlistSummary)
+      ? req.body.watchlistSummary.slice(0, 25)
+      : [];
+
+    if (!queryText && !imageBase64) {
+      res.status(400).json({ok: false, error: 'Provide a prompt or screenshot image.'});
+      return;
+    }
+
+    const historyText =
+      watchlistSummary.length > 0
+        ? watchlistSummary
+            .map(
+              (item: {title?: string; format?: string; status?: string; rating?: number | null}) =>
+                `- ${String(item.title || 'Title')} (${String(item.format || 'TV')}, ${String(
+                  item.status || 'watching'
+                )}${item.rating ? `, ${item.rating}/10` : ''})`
+            )
+            .join('\n')
+        : 'No tracked titles yet.';
+
+    const MARKER = '---SUGGESTIONS_JSON---';
+    const streamPrompt = [
+      'You are Raphael, the concise, razor-sharp anime, manga & cinema strategist inside Ryuxy.',
+      queryText
+        ? `User prompt: ${queryText}`
+        : 'Identify the anime/manga/film or character in the uploaded image and suggest similar titles.',
+      `User watchlist snapshot:\n${historyText}`,
+      'Formatting instructions:',
+      '1. First, write your direct conversational answer in 2 to 4 concise plain sentences (no markdown JSON here).',
+      `2. Immediately after the explanation, output a newline with the exact marker ${MARKER}`,
+      '3. On the next line, output strict valid JSON matching: {"detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME"|"MANGA"|"CINEMA","reason":"string","matchScore":92}]} (3 to 5 suggestions).',
+    ].join('\n\n');
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      if (res.writableEnded) return;
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    let clientAborted = false;
+    req.on('close', () => {
+      clientAborted = true;
+    });
+
+    let fullText = '';
+    let streamedProseLen = 0;
+    let markerReached = false;
+
+    const pushChunkText = (chunkText: string) => {
+      if (!chunkText || clientAborted) return;
+      fullText += chunkText;
+      if (markerReached) return;
+      const idx = fullText.indexOf(MARKER);
+      if (idx >= 0) {
+        markerReached = true;
+        const proseFinal = fullText.slice(0, idx);
+        if (proseFinal.length > streamedProseLen) {
+          sendEvent({type: 'delta', text: proseFinal.slice(streamedProseLen)});
+          streamedProseLen = proseFinal.length;
+        }
+      } else {
+        const safeLimit = Math.max(0, fullText.length - MARKER.length);
+        if (safeLimit > streamedProseLen) {
+          sendEvent({type: 'delta', text: fullText.slice(streamedProseLen, safeLimit)});
+          streamedProseLen = safeLimit;
+        }
+      }
+    };
+
+    try {
+      if (cfg.provider === 'gemini') {
+        const ai = createGenAIClient(cfg.apiKey);
+        const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
+          {text: streamPrompt},
+        ];
+        if (imageBase64) {
+          parts.push({
+            inlineData: {
+              data: imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
+              mimeType: imageMimeType,
+            },
+          });
+        }
+        const streamResp = await withAiTimeout(
+          ai.models.generateContentStream({
+            model: cfg.model || GEMINI_MODEL,
+            contents: [{role: 'user', parts}],
+          }),
+          20000
+        );
+        for await (const chunk of streamResp) {
+          if (clientAborted) break;
+          pushChunkText(chunk.text || '');
+        }
+      } else {
+        const base = (
+          cfg.baseUrl ||
+          (cfg.provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1')
+        ).replace(/\/+$/, '');
+        const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.apiKey}`,
+        };
+        if (cfg.provider === 'openrouter') {
+          headers['HTTP-Referer'] = 'https://ryuxy.app';
+          headers['X-Title'] = 'Ryuxy';
+        }
+        const userContent = imageBase64
+          ? [
+              {type: 'text', text: streamPrompt},
+              {
+                type: 'image_url',
+                image_url: {
+                  url: `data:${imageMimeType};base64,${imageBase64.replace(
+                    /^data:image\/[a-zA-Z+]+;base64,/,
+                    ''
+                  )}`,
+                },
+              },
+            ]
+          : streamPrompt;
+        const upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model: cfg.model,
+            messages: [{role: 'user', content: userContent}],
+            temperature: 0.5,
+            stream: true,
+          }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (!upstream.ok || !upstream.body) {
+          const errBody = await upstream.text().catch(() => '');
+          throw new Error(errBody || `AI provider returned HTTP ${upstream.status}`);
+        }
+        const reader = upstream.body.getReader();
+        const decoder = new TextDecoder();
+        let sseBuf = '';
+        while (!clientAborted) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          sseBuf += decoder.decode(value, {stream: true});
+          const lines = sseBuf.split('\n');
+          sseBuf = lines.pop() ?? '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            const dataStr = line.slice(5).trim();
+            if (!dataStr || dataStr === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(dataStr) as {
+                choices?: {delta?: {content?: string}}[];
+              };
+              const deltaText = parsed.choices?.[0]?.delta?.content || '';
+              if (deltaText) pushChunkText(deltaText);
+            } catch {
+              // ignore keepalive/partial SSE comments
+            }
+          }
+        }
+      }
+
+      if (clientAborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+
+      const markerIdx = fullText.indexOf(MARKER);
+      const replyRaw = (markerIdx >= 0 ? fullText.slice(0, markerIdx) : fullText).trim();
+      if (!markerReached && replyRaw.length > streamedProseLen) {
+        sendEvent({type: 'delta', text: replyRaw.slice(streamedProseLen)});
+      }
+
+      let detectedTitle = '';
+      let suggestions: {
+        title: string;
+        mediaType: 'ANIME' | 'MANGA' | 'CINEMA';
+        reason: string;
+        matchScore: number;
+      }[] = [];
+
+      if (markerIdx >= 0) {
+        const jsonPart = fullText.slice(markerIdx + MARKER.length).trim();
+        try {
+          const parsed = extractJsonObject(jsonPart) as {
+            detectedTitle?: string;
+            suggestions?: {title?: string; mediaType?: string; reason?: string; matchScore?: number}[];
+          };
+          detectedTitle = typeof parsed.detectedTitle === 'string' ? parsed.detectedTitle : '';
+          suggestions = (Array.isArray(parsed.suggestions) ? parsed.suggestions : [])
+            .filter((s) => typeof s?.title === 'string' && s.title.trim())
+            .slice(0, 6)
+            .map((s) => ({
+              title: String(s.title).trim(),
+              mediaType:
+                s.mediaType === 'MANGA'
+                  ? 'MANGA'
+                  : s.mediaType === 'CINEMA'
+                  ? 'CINEMA'
+                  : 'ANIME',
+              reason: String(s.reason || ''),
+              matchScore: Math.min(100, Math.max(1, Number(s.matchScore) || 86)),
+            }));
+        } catch {
+          // prose already delivered cleanly
+        }
+      }
+
+      sendEvent({
+        type: 'done',
+        reply: replyRaw || 'Here is what I found for you.',
+        detectedTitle,
+        suggestions,
+      });
+      res.write('data: [DONE]\n\n');
+      res.end();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Raphael AI streaming failed.';
+      sendEvent({type: 'error', error: msg});
+      if (!res.writableEnded) res.end();
     }
   });
 
@@ -2761,6 +3090,13 @@ async function startServer() {
 
   const STRICT_TITLE_MATCH_THRESHOLD = 65;
 
+  function withSourceTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+    return Promise.race([
+      promise,
+      new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
+  }
+
   async function tryMangaDexChapters(titles: string[]): Promise<{
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
@@ -2777,10 +3113,13 @@ async function startServer() {
       relationships?: {type: string; attributes?: {name?: string}}[];
     };
 
+    const deadline = Date.now() + 3900;
+    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
     const checkedIds = new Set<string>();
     let bestFallbackUrl: string | undefined;
 
-    for (const qTitle of titles.slice(0, 3)) {
+    for (const qTitle of titles.slice(0, 2)) {
+      if (Date.now() >= deadline - 300) break;
       try {
         const searchResp = await fetch(
           `https://api.mangadex.org/manga?title=${encodeURIComponent(
@@ -2788,7 +3127,7 @@ async function startServer() {
           )}&limit=8&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc`,
           {
             headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-            signal: AbortSignal.timeout(6500),
+            signal: sig(),
           }
         );
         if (!searchResp.ok) continue;
@@ -2815,36 +3154,58 @@ async function startServer() {
           .filter((item) => item.manga?.id && item.score >= STRICT_TITLE_MATCH_THRESHOLD)
           .sort((a, b) => b.score - a.score);
 
-        for (const {manga} of scoredCandidates.slice(0, 4)) {
-          if (!manga?.id || checkedIds.has(manga.id)) continue;
+        for (const {manga} of scoredCandidates.slice(0, 2)) {
+          if (!manga?.id || checkedIds.has(manga.id) || Date.now() >= deadline - 300) continue;
           checkedIds.add(manga.id);
           if (!bestFallbackUrl) bestFallbackUrl = `https://mangadex.org/title/${manga.id}`;
 
-          const allFeedRows: MangaDexFeedRow[] = [];
-          let offset = 0;
           const pageLimit = 100;
-          let total = 100;
+          const firstResp = await fetch(
+            `https://api.mangadex.org/manga/${encodeURIComponent(
+              manga.id
+            )}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=0&includes[]=scanlation_group`,
+            {
+              headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+              signal: sig(),
+            }
+          );
+          if (!firstResp.ok) continue;
+          const firstJson = (await firstResp.json()) as {
+            data?: MangaDexFeedRow[];
+            total?: number;
+          };
+          const allFeedRows: MangaDexFeedRow[] = [...(firstJson.data ?? [])];
+          const total = Math.min(2500, typeof firstJson.total === 'number' ? firstJson.total : allFeedRows.length);
 
-          while (offset < total && offset < 5000) {
-            const feedResp = await fetch(
-              `https://api.mangadex.org/manga/${encodeURIComponent(
-                manga.id
-              )}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=${offset}&includes[]=scanlation_group`,
-              {
-                headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-                signal: AbortSignal.timeout(7000),
+          const remainingOffsets: number[] = [];
+          for (let off = pageLimit; off < total; off += pageLimit) {
+            remainingOffsets.push(off);
+          }
+
+          if (remainingOffsets.length > 0 && Date.now() < deadline - 350) {
+            for (let i = 0; i < remainingOffsets.length; i += 8) {
+              if (Date.now() >= deadline - 300) break;
+              const slice = remainingOffsets.slice(i, i + 8);
+              const results = await Promise.allSettled(
+                slice.map(async (off) => {
+                  const feedResp = await fetch(
+                    `https://api.mangadex.org/manga/${encodeURIComponent(
+                      manga.id
+                    )}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=${off}&includes[]=scanlation_group`,
+                    {
+                      headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+                      signal: sig(),
+                    }
+                  );
+                  if (!feedResp.ok) return [] as MangaDexFeedRow[];
+                  const feedJson = (await feedResp.json()) as {data?: MangaDexFeedRow[]};
+                  return feedJson.data ?? [];
+                })
+              );
+              for (const r of results) {
+                if (r.status === 'fulfilled') allFeedRows.push(...r.value);
               }
-            );
-            if (!feedResp.ok) break;
-            const feedJson = (await feedResp.json()) as {
-              data?: MangaDexFeedRow[];
-              total?: number;
-            };
-            const batch = feedJson.data ?? [];
-            allFeedRows.push(...batch);
-            total = typeof feedJson.total === 'number' ? feedJson.total : offset + batch.length;
-            if (batch.length < pageLimit) break;
-            offset += pageLimit;
+            }
           }
 
           const seenChapters = new Set<string>();
@@ -2893,9 +3254,12 @@ async function startServer() {
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
   }> {
+    const deadline = Date.now() + 3900;
+    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
     const hosts = ['https://api.comick.fun', 'https://api.comick.io'];
     for (const qTitle of titles.slice(0, 2)) {
       for (const host of hosts) {
+        if (Date.now() >= deadline - 300) break;
         try {
           const sResp = await fetch(
             `${host}/v1.0/search?q=${encodeURIComponent(qTitle)}&limit=6&t=false`,
@@ -2905,7 +3269,7 @@ async function startServer() {
                 'User-Agent': BROWSER_UA,
                 Referer: 'https://comick.io/',
               },
-              signal: AbortSignal.timeout(5500),
+              signal: sig(),
             }
           );
           if (!sResp.ok) continue;
@@ -2927,53 +3291,73 @@ async function startServer() {
             .sort((a, b) => b.score - a.score);
 
           for (const {comic} of ranked.slice(0, 2)) {
-            if (!comic?.hid) continue;
+            if (!comic?.hid || Date.now() >= deadline - 300) continue;
+            type CkChapterRow = {
+              hid?: string;
+              chap?: string | null;
+              title?: string | null;
+              group_name?: string[] | null;
+              created_at?: string;
+            };
+            const firstResp = await fetch(
+              `${host}/comic/${encodeURIComponent(comic.hid)}/chapters?lang=en&limit=300&page=1`,
+              {
+                headers: {
+                  Accept: 'application/json',
+                  'User-Agent': BROWSER_UA,
+                  Referer: 'https://comick.io/',
+                },
+                signal: sig(),
+              }
+            );
+            if (!firstResp.ok) continue;
+            const firstJson = (await firstResp.json()) as {chapters?: CkChapterRow[]};
+            const allRows: CkChapterRow[] = [...(firstJson.chapters ?? [])];
+            if ((firstJson.chapters ?? []).length >= 300 && Date.now() < deadline - 350) {
+              const extraPages = await Promise.allSettled(
+                [2, 3, 4, 5, 6].map(async (pg) => {
+                  const r = await fetch(
+                    `${host}/comic/${encodeURIComponent(comic.hid!)}/chapters?lang=en&limit=300&page=${pg}`,
+                    {
+                      headers: {
+                        Accept: 'application/json',
+                        'User-Agent': BROWSER_UA,
+                        Referer: 'https://comick.io/',
+                      },
+                      signal: sig(),
+                    }
+                  );
+                  if (!r.ok) return [] as CkChapterRow[];
+                  const j = (await r.json()) as {chapters?: CkChapterRow[]};
+                  return j.chapters ?? [];
+                })
+              );
+              for (const res of extraPages) {
+                if (res.status === 'fulfilled') allRows.push(...res.value);
+              }
+            }
+
             const collected: NormalizedServerChapter[] = [];
             const seenChap = new Set<string>();
-            for (let page = 1; page <= 10; page += 1) {
-              const cResp = await fetch(
-                `${host}/comic/${encodeURIComponent(comic.hid)}/chapters?lang=en&limit=300&page=${page}`,
-                {
-                  headers: {
-                    Accept: 'application/json',
-                    'User-Agent': BROWSER_UA,
-                    Referer: 'https://comick.io/',
-                  },
-                  signal: AbortSignal.timeout(6000),
-                }
-              );
-              if (!cResp.ok) break;
-              const cJson = (await cResp.json()) as {
-                chapters?: {
-                  hid?: string;
-                  chap?: string | null;
-                  title?: string | null;
-                  group_name?: string[] | null;
-                  created_at?: string;
-                }[];
-              };
-              const batch = cJson.chapters ?? [];
-              if (batch.length === 0) break;
-              for (const row of batch) {
-                if (!row.hid) continue;
-                const chNum = (row.chap ?? 'Oneshot').toString().trim() || 'Oneshot';
-                if (seenChap.has(chNum)) continue;
-                seenChap.add(chNum);
-                const titleSuffix = row.title ? ` — ${row.title}` : '';
-                const grp = Array.isArray(row.group_name) && row.group_name.length > 0
+            for (const row of allRows) {
+              if (!row.hid) continue;
+              const chNum = (row.chap ?? 'Oneshot').toString().trim() || 'Oneshot';
+              if (seenChap.has(chNum)) continue;
+              seenChap.add(chNum);
+              const titleSuffix = row.title ? ` — ${row.title}` : '';
+              const grp =
+                Array.isArray(row.group_name) && row.group_name.length > 0
                   ? row.group_name.join(', ')
                   : 'ComicK';
-                collected.push({
-                  id: row.hid,
-                  chapterNumber: chNum,
-                  label: `Chapter ${chNum}${titleSuffix}`,
-                  url: `https://comick.io/comic/${comic.slug || comic.hid}/${row.hid}-chapter-${chNum}-en`,
-                  scanlationGroup: grp,
-                  publishedAt: row.created_at || '',
-                  source: 'comick',
-                });
-              }
-              if (batch.length < 300) break;
+              collected.push({
+                id: row.hid,
+                chapterNumber: chNum,
+                label: `Chapter ${chNum}${titleSuffix}`,
+                url: `https://comick.io/comic/${comic.slug || comic.hid}/${row.hid}-chapter-${chNum}-en`,
+                scanlationGroup: grp,
+                publishedAt: row.created_at || '',
+                source: 'comick',
+              });
             }
             if (collected.length > 0) {
               return {
@@ -2994,7 +3378,10 @@ async function startServer() {
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
   }> {
+    const deadline = Date.now() + 3900;
+    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
     for (const qTitle of titles.slice(0, 2)) {
+      if (Date.now() >= deadline - 300) break;
       try {
         const searchResp = await fetch(
           `https://weebcentral.com/search/data?text=${encodeURIComponent(
@@ -3006,7 +3393,7 @@ async function startServer() {
               Accept: 'text/html,application/xhtml+xml',
               Referer: 'https://weebcentral.com/',
             },
-            signal: AbortSignal.timeout(6000),
+            signal: sig(),
           }
         );
         if (!searchResp.ok) continue;
@@ -3031,6 +3418,7 @@ async function startServer() {
         candidates.sort((a, b) => b.score - a.score);
 
         for (const cand of candidates.slice(0, 2)) {
+          if (Date.now() >= deadline - 300) break;
           const listResp = await fetch(
             `https://weebcentral.com/series/${encodeURIComponent(cand.id)}/full-chapter-list`,
             {
@@ -3039,7 +3427,7 @@ async function startServer() {
                 Accept: 'text/html,application/xhtml+xml',
                 Referer: cand.url,
               },
-              signal: AbortSignal.timeout(6500),
+              signal: sig(),
             }
           );
           if (!listResp.ok) continue;
@@ -3083,7 +3471,10 @@ async function startServer() {
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
   }> {
+    const deadline = Date.now() + 3900;
+    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
     for (const qTitle of titles.slice(0, 2)) {
+      if (Date.now() >= deadline - 300) break;
       try {
         const searchResp = await fetch(
           `https://mangapill.com/search?q=${encodeURIComponent(qTitle)}`,
@@ -3093,7 +3484,7 @@ async function startServer() {
               Accept: 'text/html,application/xhtml+xml',
               Referer: 'https://mangapill.com/',
             },
-            signal: AbortSignal.timeout(6000),
+            signal: sig(),
           }
         );
         if (!searchResp.ok) continue;
@@ -3116,13 +3507,14 @@ async function startServer() {
         candidates.sort((a, b) => b.score - a.score);
 
         for (const cand of candidates.slice(0, 2)) {
+          if (Date.now() >= deadline - 300) break;
           const seriesResp = await fetch(cand.url, {
             headers: {
               'User-Agent': BROWSER_UA,
               Accept: 'text/html,application/xhtml+xml',
               Referer: 'https://mangapill.com/',
             },
-            signal: AbortSignal.timeout(6000),
+            signal: sig(),
           });
           if (!seriesResp.ok) continue;
           const seriesHtml = await seriesResp.text();
@@ -3248,13 +3640,6 @@ async function startServer() {
     );
 
     const runMultiMangaCascade = async (fallbackUrl?: string) => {
-      const settled = await Promise.allSettled([
-        tryComicKChapters(candidateTitles).then((r) => ({source: 'comick' as const, priority: 4, ...r})),
-        tryMangaPillChapters(candidateTitles).then((r) => ({source: 'mangapill' as const, priority: 2, ...r})),
-        tryWeebCentralChapters(candidateTitles).then((r) => ({source: 'weebcentral' as const, priority: 3, ...r})),
-        tryMangaDexChapters(candidateTitles).then((r) => ({source: 'mangadex' as const, priority: 4, ...r})),
-      ]);
-
       type CascadeCandidate = {
         source: 'mangadex' | 'comick' | 'weebcentral' | 'mangapill';
         priority: number;
@@ -3262,15 +3647,45 @@ async function startServer() {
         fallbackExternalUrl?: string;
       };
 
+      const settled = await Promise.all([
+        withSourceTimeout(
+          tryComicKChapters(candidateTitles)
+            .then((r): CascadeCandidate => ({source: 'comick', priority: 4, ...r}))
+            .catch((): CascadeCandidate => ({source: 'comick', priority: 4, chapters: []})),
+          4000,
+          {source: 'comick', priority: 4, chapters: []}
+        ),
+        withSourceTimeout(
+          tryMangaPillChapters(candidateTitles)
+            .then((r): CascadeCandidate => ({source: 'mangapill', priority: 2, ...r}))
+            .catch((): CascadeCandidate => ({source: 'mangapill', priority: 2, chapters: []})),
+          4000,
+          {source: 'mangapill', priority: 2, chapters: []}
+        ),
+        withSourceTimeout(
+          tryWeebCentralChapters(candidateTitles)
+            .then((r): CascadeCandidate => ({source: 'weebcentral', priority: 3, ...r}))
+            .catch((): CascadeCandidate => ({source: 'weebcentral', priority: 3, chapters: []})),
+          4000,
+          {source: 'weebcentral', priority: 3, chapters: []}
+        ),
+        withSourceTimeout(
+          tryMangaDexChapters(candidateTitles)
+            .then((r): CascadeCandidate => ({source: 'mangadex', priority: 4, ...r}))
+            .catch((): CascadeCandidate => ({source: 'mangadex', priority: 4, chapters: []})),
+          4000,
+          {source: 'mangadex', priority: 4, chapters: []}
+        ),
+      ]);
+
       const validResults: CascadeCandidate[] = [];
       let anyFallbackUrl = '';
       for (const item of settled) {
-        if (item.status !== 'fulfilled') continue;
-        if (!anyFallbackUrl && item.value.fallbackExternalUrl) {
-          anyFallbackUrl = item.value.fallbackExternalUrl;
+        if (!anyFallbackUrl && item.fallbackExternalUrl) {
+          anyFallbackUrl = item.fallbackExternalUrl;
         }
-        if (item.value.chapters.length > 0) {
-          validResults.push(item.value);
+        if (item.chapters.length > 0) {
+          validResults.push(item);
         }
       }
 
@@ -4001,12 +4416,13 @@ async function startServer() {
     res.json({ok: true, results});
   });
 
-  // 7-Day Cached Anime Episode Titles & Story Arcs (via Jikan v4 + Curated Long-Running Arcs)
+  // 7-Day Cached Anime Episode Titles & Story Arcs (via Jikan v4 + AnimeFillerList + Curated Long-Running Arcs)
   type CachedEpisodeInfo = {
     number: number;
     title: string;
     filler: boolean;
     recap: boolean;
+    kind?: 'canon' | 'mixed' | 'filler';
     aired?: string | null;
   };
   type CachedStoryArc = {
@@ -4059,6 +4475,63 @@ async function startServer() {
     {ts: number; episodes: CachedEpisodeInfo[]; arcs: CachedStoryArc[]}
   >();
 
+  async function fetchAnimeFillerListTypes(
+    titleHint: string
+  ): Promise<Map<number, {kind: 'canon' | 'mixed' | 'filler'; title?: string}>> {
+    const result = new Map<number, {kind: 'canon' | 'mixed' | 'filler'; title?: string}>();
+    if (!titleHint) return result;
+    const baseSlug = titleHint
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[:!?,.'’"]/g, '')
+      .replace(/&/g, ' and ')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (!baseSlug) return result;
+
+    const slugCandidates = Array.from(
+      new Set([
+        baseSlug,
+        baseSlug.replace(/-season-\d+$/, ''),
+        baseSlug.replace(/-the-animation$/, ''),
+      ])
+    ).filter(Boolean);
+
+    for (const slug of slugCandidates.slice(0, 2)) {
+      try {
+        const resp = await fetch(`https://www.animefillerlist.com/shows/${encodeURIComponent(slug)}`, {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            Accept: 'text/html,application/xhtml+xml',
+          },
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!resp.ok) continue;
+        const html = await resp.text();
+        const rowRegex =
+          /<tr\s+class=["']([^"']+)["'][^>]*>[\s\S]*?<td[^>]*class=["']Number["'][^>]*>\s*(\d+)\s*<\/td>[\s\S]*?(?:<td[^>]*class=["']Title["'][^>]*>([\s\S]*?)<\/td>)?/gi;
+        let m: RegExpExecArray | null;
+        while ((m = rowRegex.exec(html)) !== null) {
+          const cls = m[1].toLowerCase();
+          const epNum = Number(m[2]);
+          if (!Number.isFinite(epNum) || epNum <= 0) continue;
+          const kind: 'canon' | 'mixed' | 'filler' = cls.includes('mixed')
+            ? 'mixed'
+            : cls.includes('filler')
+            ? 'filler'
+            : 'canon';
+          const epTitle = m[3] ? decodeHtmlEntities(m[3].replace(/<[^>]+>/g, ' ').trim()) : '';
+          result.set(epNum, {kind, title: epTitle || undefined});
+        }
+        if (result.size > 0) return result;
+      } catch {
+        // ignore AnimeFillerList failure
+      }
+    }
+    return result;
+  }
+
   app.get('/api/anime/:malId/episodes', async (req, res) => {
     const malId = Math.round(Number(req.params.malId));
     const totalHint = Math.max(0, Math.min(3000, Number(req.query.total) || 0));
@@ -4068,7 +4541,7 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = `${malId}_${totalHint}`;
+    const cacheKey = `${malId}_${totalHint}_${titleHint.slice(0, 40)}`;
     const cached = animeEpisodesCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 7 * 24 * 60 * 60 * 1000) {
       res.json({ok: true, episodes: cached.episodes, arcs: cached.arcs});
@@ -4076,51 +4549,90 @@ async function startServer() {
     }
 
     try {
-      const episodes: CachedEpisodeInfo[] = [];
-      let page = 1;
-      let hasNext = true;
-      const maxPages = 12;
-
-      while (hasNext && page <= maxPages) {
-        const resp = await fetch(`https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}`, {
-          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-          signal: AbortSignal.timeout(7000),
-        });
-        if (!resp.ok) break;
-        const json = (await resp.json()) as {
-          pagination?: {has_next_page?: boolean};
-          data?: {
-            mal_id?: number;
-            title?: string;
-            title_romanji?: string;
-            filler?: boolean;
-            recap?: boolean;
-            aired?: string | null;
-          }[];
-        };
-        const rows = json.data ?? [];
-        for (const row of rows) {
-          const epNum = Number(row.mal_id);
-          if (!Number.isFinite(epNum) || epNum <= 0) continue;
-          episodes.push({
-            number: epNum,
-            title: String(row.title || row.title_romanji || `Episode ${epNum}`).trim(),
-            filler: Boolean(row.filler),
-            recap: Boolean(row.recap),
-            aired: row.aired || null,
+      const fetchJikanEpisodes = async (): Promise<CachedEpisodeInfo[]> => {
+        const list: CachedEpisodeInfo[] = [];
+        let page = 1;
+        let hasNext = true;
+        const maxPages = 12;
+        while (hasNext && page <= maxPages) {
+          const resp = await fetch(`https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}`, {
+            headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+            signal: AbortSignal.timeout(6500),
           });
+          if (!resp.ok) break;
+          const json = (await resp.json()) as {
+            pagination?: {has_next_page?: boolean};
+            data?: {
+              mal_id?: number;
+              title?: string;
+              title_romanji?: string;
+              filler?: boolean;
+              recap?: boolean;
+              aired?: string | null;
+            }[];
+          };
+          const rows = json.data ?? [];
+          for (const row of rows) {
+            const epNum = Number(row.mal_id);
+            if (!Number.isFinite(epNum) || epNum <= 0) continue;
+            const isFiller = Boolean(row.filler);
+            list.push({
+              number: epNum,
+              title: String(row.title || row.title_romanji || `Episode ${epNum}`).trim(),
+              filler: isFiller,
+              recap: Boolean(row.recap),
+              kind: isFiller ? 'filler' : 'canon',
+              aired: row.aired || null,
+            });
+          }
+          hasNext = Boolean(json.pagination?.has_next_page) && rows.length > 0;
+          page += 1;
+          if (hasNext && page <= maxPages) {
+            await new Promise((resolve) => setTimeout(resolve, 260));
+          }
         }
-        hasNext = Boolean(json.pagination?.has_next_page) && rows.length > 0;
-        page += 1;
-        if (hasNext && page <= maxPages) {
-          await new Promise((resolve) => setTimeout(resolve, 260));
-        }
+        return list;
+      };
+
+      const [jikanEps, aflMap] = await Promise.all([
+        fetchJikanEpisodes(),
+        fetchAnimeFillerListTypes(titleHint),
+      ]);
+
+      const mergedByNum = new Map<number, CachedEpisodeInfo>();
+      for (const ep of jikanEps) {
+        const afl = aflMap.get(ep.number);
+        const kind = afl?.kind ?? (ep.filler ? 'filler' : 'canon');
+        mergedByNum.set(ep.number, {
+          ...ep,
+          kind,
+          filler: kind === 'filler',
+          title: ep.title && ep.title !== `Episode ${ep.number}` ? ep.title : afl?.title || ep.title,
+        });
       }
 
       const maxEp = Math.max(
         totalHint,
-        episodes.length > 0 ? episodes[episodes.length - 1].number : 0
+        jikanEps.length > 0 ? jikanEps[jikanEps.length - 1].number : 0,
+        aflMap.size > 0 ? Math.max(...aflMap.keys()) : 0
       );
+
+      for (let num = 1; num <= maxEp; num += 1) {
+        if (!mergedByNum.has(num)) {
+          const afl = aflMap.get(num);
+          const kind = afl?.kind ?? 'canon';
+          mergedByNum.set(num, {
+            number: num,
+            title: afl?.title || `Episode ${num}`,
+            filler: kind === 'filler',
+            recap: false,
+            kind,
+            aired: null,
+          });
+        }
+      }
+
+      const episodes = Array.from(mergedByNum.values()).sort((a, b) => a.number - b.number);
 
       let arcs: CachedStoryArc[] = [];
       const matchedKey = Object.keys(CURATED_STORY_ARCS).find((k) => titleHint.includes(k));
@@ -4136,11 +4648,12 @@ async function startServer() {
         for (let start = 1; start <= maxEp; start += chunkSize) {
           const end = Math.min(maxEp, start + chunkSize - 1);
           const slice = episodes.filter((e) => e.number >= start && e.number <= end);
-          const fillerCount = slice.filter((e) => e.filler).length;
+          const fillerCount = slice.filter((e) => e.kind === 'filler' || e.filler).length;
+          const mixedCount = slice.filter((e) => e.kind === 'mixed').length;
           const arcType: 'canon' | 'filler' | 'mixed' =
             slice.length > 0 && fillerCount === slice.length
               ? 'filler'
-              : fillerCount > 0
+              : fillerCount > 0 || mixedCount > 0
               ? 'mixed'
               : 'canon';
           arcs.push({
@@ -4170,11 +4683,238 @@ async function startServer() {
         method: 'POST',
         headers: {'Content-Type': 'application/json', Accept: 'application/json'},
         body: JSON.stringify({query: '{ __typename }'}),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(12000),
       });
-      res.json({ok: resp.ok, status: resp.status});
+      res.json({ok: resp.ok, online: resp.ok, status: resp.status});
     } catch {
-      res.json({ok: false, wakingUp: true});
+      res.json({ok: false, online: false, wakingUp: true});
+    }
+  });
+
+  // Fetch & proxy Mihon / Keiyoushi / Tachiyomi extension index.min.json safely
+  app.get('/api/suwayomi/repo-index', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const validatedUrl = isPublicHttpUrl(rawUrl);
+    if (!validatedUrl) {
+      res.status(400).json({ok: false, error: 'A valid public repository URL is required.'});
+      return;
+    }
+
+    try {
+      const upstream = await fetch(validatedUrl.toString(), {
+        headers: {
+          'User-Agent': 'Ryuxy/1.0 (Mihon-Compatible)',
+          Accept: 'application/json,text/plain,*/*',
+        },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          ok: false,
+          error: `Extension repository returned HTTP ${upstream.status}`,
+        });
+        return;
+      }
+
+      const rawText = await upstream.text();
+      if (rawText.length > 12 * 1024 * 1024) {
+        res.status(413).json({ok: false, error: 'Repository index exceeds 12MB size limit.'});
+        return;
+      }
+
+      const parsed = JSON.parse(rawText) as unknown;
+      const entries = Array.isArray(parsed)
+        ? parsed
+        : parsed &&
+          typeof parsed === 'object' &&
+          Array.isArray((parsed as {extensions?: unknown[]}).extensions)
+        ? (parsed as {extensions: unknown[]}).extensions
+        : null;
+
+      if (!entries) {
+        res.status(422).json({ok: false, error: 'Repository index did not return a JSON array.'});
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({ok: true, entries});
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to fetch extension repository index.',
+      });
+    }
+  });
+
+  async function callSuwayomiGraphQLServer<T = unknown>(
+    query: string,
+    variables?: Record<string, unknown>,
+    timeoutMs = 20000
+  ): Promise<{ok: boolean; status: number; data?: T; errors?: {message?: string}[]}> {
+    const upstream = await fetch(`${SUWAYOMI_BASE_URL}/api/graphql`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'Ryuxy/1.0',
+      },
+      body: JSON.stringify({query, variables: variables ?? {}}),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await upstream.text();
+    let parsed: {data?: T; errors?: {message?: string}[]} = {};
+    try {
+      parsed = JSON.parse(text) as {data?: T; errors?: {message?: string}[]};
+    } catch {
+      parsed = {};
+    }
+    return {
+      ok: upstream.ok,
+      status: upstream.status,
+      data: parsed.data,
+      errors: parsed.errors,
+    };
+  }
+
+  // Wake Suwayomi, register repoUrl if needed, refresh repo catalog & install extension
+  app.post('/api/suwayomi/install', async (req, res) => {
+    const pkgName = typeof req.body?.pkgName === 'string' ? req.body.pkgName.trim() : '';
+    const repoUrlRaw = typeof req.body?.repoUrl === 'string' ? req.body.repoUrl.trim() : '';
+    const apkUrlRaw = typeof req.body?.apkUrl === 'string' ? req.body.apkUrl.trim() : '';
+
+    if (!pkgName || pkgName.length > 200 || !/^[a-zA-Z0-9._-]+$/.test(pkgName)) {
+      res.status(400).json({ok: false, error: 'Valid extension package name is required.'});
+      return;
+    }
+    const validRepoUrl = repoUrlRaw ? isPublicHttpUrl(repoUrlRaw) : null;
+    if (repoUrlRaw && !validRepoUrl) {
+      res.status(400).json({ok: false, error: 'Invalid repository URL.'});
+      return;
+    }
+    const validApkUrl = apkUrlRaw ? isPublicHttpUrl(apkUrlRaw) : null;
+    if (apkUrlRaw && !validApkUrl) {
+      res.status(400).json({ok: false, error: 'Invalid extension APK URL.'});
+      return;
+    }
+
+    try {
+      // 1. Auto-wake Suwayomi if Render instance is sleeping
+      let awake = false;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const pingRes = await callSuwayomiGraphQLServer('{ __typename }', {}, 10000);
+          if (pingRes.ok) {
+            awake = true;
+            break;
+          }
+        } catch {
+          // cold boot retry
+        }
+        if (attempt < 3) {
+          await new Promise((r) => setTimeout(r, 2200));
+        }
+      }
+
+      if (!awake) {
+        res.status(503).json({
+          ok: false,
+          installed: false,
+          wakingUp: true,
+          error: 'Waking Suwayomi server... Please tap Install again in a few seconds.',
+        });
+        return;
+      }
+
+      // 2. Ensure repoUrl is registered in Suwayomi settings
+      if (validRepoUrl) {
+        try {
+          const settingsRes = await callSuwayomiGraphQLServer<{
+            settings?: {extensionRepos?: string[]};
+          }>('query GetExtensionRepos { settings { extensionRepos } }', {}, 8000);
+          const currentRepos = Array.isArray(settingsRes.data?.settings?.extensionRepos)
+            ? settingsRes.data.settings.extensionRepos.filter(Boolean)
+            : [];
+          if (!currentRepos.includes(validRepoUrl.toString())) {
+            const nextRepos = Array.from(new Set([...currentRepos, validRepoUrl.toString()]));
+            await callSuwayomiGraphQLServer(
+              'mutation SetRepos($repos: [String!]) { setSettings(input: { settings: { extensionRepos: $repos } }) { settings { extensionRepos } } }',
+              {repos: nextRepos},
+              10000
+            );
+          }
+        } catch {
+          // non-fatal if Suwayomi already tracks repo or schema differs
+        }
+      }
+
+      // 3. Attempt direct GraphQL install first, then fetchExtensions + retry if missing
+      const tryGraphqlInstall = async () =>
+        callSuwayomiGraphQLServer<{
+          updateExtension?: {extension?: {pkgName?: string; isInstalled?: boolean}};
+        }>(
+          'mutation InstallExtension($pkgName: String!) { updateExtension(input: { id: $pkgName, patch: { install: true } }) { extension { pkgName isInstalled } } }',
+          {pkgName},
+          18000
+        );
+
+      let installRes = await tryGraphqlInstall().catch(() => null);
+      if (installRes?.ok && installRes.data?.updateExtension?.extension?.isInstalled) {
+        res.json({ok: true, installed: true, pkgName});
+        return;
+      }
+
+      // Trigger fetchExtensions so newly added repo entries become available on Suwayomi
+      await callSuwayomiGraphQLServer(
+        'mutation FetchExtensions { fetchExtensions(input: {}) { extensions { pkgName isInstalled } } }',
+        {},
+        18000
+      ).catch(() => undefined);
+
+      installRes = await tryGraphqlInstall().catch(() => null);
+      if (installRes?.ok && installRes.data?.updateExtension?.extension?.isInstalled) {
+        res.json({ok: true, installed: true, pkgName});
+        return;
+      }
+
+      // 4. Fallback: upload APK directly to Suwayomi REST external extension installer if apkUrl provided
+      if (validApkUrl) {
+        const apkResp = await fetch(validApkUrl.toString(), {
+          headers: {'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(20000),
+        });
+        if (apkResp.ok) {
+          const apkBuf = Buffer.from(await apkResp.arrayBuffer());
+          if (apkBuf.length > 0 && apkBuf.length <= 40 * 1024 * 1024) {
+            const form = new FormData();
+            form.append(
+              'file',
+              new Blob([apkBuf], {type: 'application/vnd.android.package-archive'}),
+              `${pkgName}.apk`
+            );
+            const restInstall = await fetch(`${SUWAYOMI_BASE_URL}/api/v1/extension/install`, {
+              method: 'POST',
+              body: form,
+              signal: AbortSignal.timeout(22000),
+            });
+            if (restInstall.ok) {
+              res.json({ok: true, installed: true, pkgName});
+              return;
+            }
+          }
+        }
+      }
+
+      const errMsg =
+        installRes?.errors?.[0]?.message ||
+        'Suwayomi did not confirm installation for this extension.';
+      res.status(502).json({ok: false, installed: false, error: errMsg});
+    } catch (err) {
+      res.status(504).json({
+        ok: false,
+        installed: false,
+        wakingUp: true,
+        error: err instanceof Error ? err.message : 'Waking Suwayomi server...',
+      });
     }
   });
 

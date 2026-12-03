@@ -1,11 +1,13 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {doc, onSnapshot} from 'firebase/firestore';
 import {
   Check,
   Clock,
   Copy,
   Flame,
   Heart,
+  Lock,
   Sparkles,
   Trophy,
   UserCheck,
@@ -14,9 +16,17 @@ import {
   X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {db} from '../lib/firebase';
 import {computeLifetimeLevel, computeSeasonalRank} from '../services/appMeta';
-import {ContentMix, GroupWatchlistEntry, WatchlistEntry} from '../types/anime';
+import {
+  ContentMix,
+  FriendProfile,
+  GroupWatchlistEntry,
+  PublicUserDoc,
+  WatchlistEntry,
+} from '../types/anime';
 import {AstralRankBadge} from './AstralRankBadge';
+import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
 
 interface PublicProfileModalProps {
   onSelectAnimeId?: (anilistId: number) => void;
@@ -141,6 +151,28 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [busyAction, setBusyAction] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [shelfFilter, setShelfFilter] = useState<'all' | 'watching' | 'completed'>('all');
+  const [userProfileDoc, setUserProfileDoc] = useState<PublicUserDoc | null>(null);
+
+  useEffect(() => {
+    if (!publicProfileUid) {
+      setUserProfileDoc(null);
+      return;
+    }
+    const unsub = onSnapshot(
+      doc(db, 'users', publicProfileUid),
+      (snap) => {
+        if (snap.exists()) {
+          setUserProfileDoc(snap.data() as PublicUserDoc);
+        } else {
+          setUserProfileDoc(null);
+        }
+      },
+      () => {
+        // Non-blocking fallback when user doc is not readable or offline
+      }
+    );
+    return () => unsub();
+  }, [publicProfileUid]);
 
   const profile = useMemo(
     () =>
@@ -148,10 +180,67 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     [friendProfiles, publicProfileUid]
   );
 
+  const isListPublic = useMemo(() => {
+    if (typeof userProfileDoc?.isListPublic === 'boolean') return userProfileDoc.isListPublic;
+    if (typeof profile?.isListPublic === 'boolean') return profile.isListPublic;
+    return true;
+  }, [userProfileDoc?.isListPublic, profile?.isListPublic]);
+
   const userEntries = useMemo(() => {
-    if (!publicProfileUid) return [];
-    return groupWatchlist.filter((e) => e.uid === publicProfileUid);
-  }, [groupWatchlist, publicProfileUid]);
+    if (!publicProfileUid || !isListPublic) return [];
+    const byId = new Map<number, GroupWatchlistEntry>();
+    const displayName =
+      userProfileDoc?.displayName || profile?.displayName || 'Ryuxy Member';
+
+    // First populate from users/{uid}.watchlistItems if synced
+    if (Array.isArray(userProfileDoc?.watchlistItems)) {
+      for (const item of userProfileDoc.watchlistItems) {
+        if (!item || typeof item.anilistId !== 'number') continue;
+        byId.set(item.anilistId, {
+          uid: publicProfileUid,
+          userName: displayName,
+          anilistId: item.anilistId,
+          tmdbId: item.tmdbId ?? null,
+          title: item.title,
+          coverImage: item.coverImage,
+          format: item.format,
+          mediaType: item.mediaType,
+          countryOfOrigin: item.countryOfOrigin,
+          status: item.status,
+          episodesWatched: item.episodesWatched,
+          rating: item.rating ?? null,
+          mustWatch: false,
+          genres: Array.isArray(item.genres) ? item.genres : [],
+          visibility: 'friends',
+        });
+      }
+    }
+
+    // Merge friend-group shared entries (preserves live activity updates & richer ratings)
+    for (const entry of groupWatchlist) {
+      if (entry.uid !== publicProfileUid) continue;
+      const existing = byId.get(entry.anilistId);
+      if (!existing) {
+        byId.set(entry.anilistId, entry);
+      } else {
+        byId.set(entry.anilistId, {
+          ...existing,
+          ...entry,
+          genres:
+            entry.genres && entry.genres.length > 0 ? entry.genres : existing.genres,
+        });
+      }
+    }
+
+    return Array.from(byId.values());
+  }, [
+    publicProfileUid,
+    isListPublic,
+    userProfileDoc?.displayName,
+    userProfileDoc?.watchlistItems,
+    profile?.displayName,
+    groupWatchlist,
+  ]);
 
   const filteredEntries = useMemo(() => {
     if (shelfFilter === 'all') return userEntries;
@@ -159,16 +248,52 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   }, [userEntries, shelfFilter]);
 
   const tasteMatch = useMemo(() => {
-    if (!publicProfileUid || publicProfileUid === user?.uid) return null;
+    if (!publicProfileUid || publicProfileUid === user?.uid || !isListPublic) return null;
     return computeTasteMatchScore(watchlist, userEntries);
-  }, [publicProfileUid, user?.uid, watchlist, userEntries]);
+  }, [publicProfileUid, user?.uid, isListPublic, watchlist, userEntries]);
 
   const contentMix = useMemo<ContentMix>(() => {
+    if (userProfileDoc?.contentMix && userProfileDoc.contentMix.totalTracked > 0) {
+      return userProfileDoc.contentMix;
+    }
     if (profile?.contentMix && profile.contentMix.totalTracked > 0) {
       return profile.contentMix;
     }
-    return deriveContentMixFromGroup(userEntries);
-  }, [profile?.contentMix, userEntries]);
+    if (isListPublic) {
+      return deriveContentMixFromGroup(userEntries);
+    }
+    return {
+      animePct: 0,
+      mangaPct: 0,
+      cinemaPct: 0,
+      animeCount: 0,
+      mangaCount: 0,
+      cinemaCount: 0,
+      totalTracked: 0,
+    };
+  }, [userProfileDoc?.contentMix, profile?.contentMix, isListPublic, userEntries]);
+
+  const mergedTopGenres = useMemo(
+    () => userProfileDoc?.topGenres ?? profile?.topGenres,
+    [userProfileDoc?.topGenres, profile?.topGenres]
+  );
+
+  const donutEntries = useMemo<DonutSourceEntry[] | undefined>(() => {
+    if (!isListPublic) return undefined;
+    return userEntries;
+  }, [isListPublic, userEntries]);
+
+  const sharedTitles = useMemo(() => {
+    if (!publicProfileUid || publicProfileUid === user?.uid || !isListPublic) return [];
+    return userEntries
+      .map((friendEntry) => {
+        const mine = watchlist[friendEntry.anilistId];
+        if (!mine) return null;
+        return {friendEntry, myEntry: mine};
+      })
+      .filter((pair): pair is {friendEntry: GroupWatchlistEntry; myEntry: WatchlistEntry} => pair !== null)
+      .slice(0, 20);
+  }, [publicProfileUid, user?.uid, isListPublic, userEntries, watchlist]);
 
   if (!publicProfileUid) return null;
 
@@ -177,18 +302,83 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const incomingReq = incomingFriendRequests.find((r) => r.fromUid === publicProfileUid) ?? null;
   const outgoingReq = outgoingFriendRequests.find((r) => r.toUid === publicProfileUid) ?? null;
 
-  const seasonalRank = computeSeasonalRank(profile?.seasonalXP ?? 0);
-  const lifetimeInfo = computeLifetimeLevel(profile?.lifetimeXP ?? 0);
+  const lifetimeXP =
+    userProfileDoc?.lifetimeXP ??
+    userProfileDoc?.xp ??
+    profile?.lifetimeXP ??
+    profile?.xp ??
+    0;
+  const seasonalXP = userProfileDoc?.seasonalXP ?? profile?.seasonalXP ?? 0;
+  const seasonalRank = computeSeasonalRank(seasonalXP);
+  const lifetimeInfo = computeLifetimeLevel(lifetimeXP);
+
+  const rankLabel =
+    seasonalXP > 0
+      ? seasonalRank.rank
+      : userProfileDoc?.rankTitle || profile?.rankTitle || seasonalRank.rank;
+  const levelNumber =
+    lifetimeXP > 0
+      ? lifetimeInfo.level
+      : userProfileDoc?.level || profile?.level || lifetimeInfo.level;
+  const streakCount =
+    userProfileDoc?.streak ??
+    userProfileDoc?.dailyStreak ??
+    profile?.streak ??
+    profile?.dailyStreak ??
+    0;
+
+  const episodesCount =
+    userProfileDoc?.episodesWatched ?? profile?.episodesWatched ?? 0;
+  const fallbackChaptersFromEntries = isListPublic
+    ? userEntries
+        .filter(
+          (e) =>
+            e.mediaType === 'MANGA' ||
+            e.format === 'MANGA' ||
+            e.format === 'NOVEL' ||
+            e.format === 'ONE_SHOT'
+        )
+        .reduce((sum, e) => sum + (e.episodesWatched || 0), 0)
+    : 0;
+  const chaptersCount =
+    userProfileDoc?.chaptersRead ??
+    profile?.chaptersRead ??
+    fallbackChaptersFromEntries;
+  const moviesCount =
+    userProfileDoc?.moviesWatched ?? profile?.moviesWatched ?? 0;
+  const completedCount =
+    userProfileDoc?.completedCount ?? profile?.completedCount ?? 0;
+
   const trophies = Array.isArray(profile?.pastSeasonTrophies)
     ? profile!.pastSeasonTrophies.slice(-6)
     : [];
   const topFavs = Array.isArray(profile?.topFavorites) ? profile!.topFavorites.slice(0, 9) : [];
-  const chaptersCount = userEntries
-    .filter((e) => e.mediaType === 'MANGA' || e.format === 'MANGA' || e.format === 'NOVEL' || e.format === 'ONE_SHOT')
-    .reduce((sum, e) => sum + (e.episodesWatched || 0), 0);
 
-  const displayName = profile?.displayName || userEntries[0]?.userName || 'Ryuxy Member';
-  const friendCodeLabel = profile?.friendCode || `RYX-${publicProfileUid.slice(0, 4).toUpperCase()}`;
+  const displayName =
+    profile?.displayName ||
+    userProfileDoc?.displayName ||
+    userEntries[0]?.userName ||
+    'Ryuxy Member';
+  const usernameHandle = profile?.username || userProfileDoc?.username;
+  const avatarPhoto = profile?.photoURL || userProfileDoc?.photoURL;
+  const friendCodeLabel =
+    profile?.friendCode || `RYX-${publicProfileUid.slice(0, 4).toUpperCase()}`;
+
+  const friendTarget: FriendProfile | null =
+    profile ||
+    (userProfileDoc
+      ? {
+          uid: publicProfileUid,
+          displayName,
+          username: usernameHandle,
+          photoURL: avatarPhoto,
+          episodesWatched: episodesCount,
+          chaptersRead: chaptersCount,
+          moviesWatched: moviesCount,
+          completedCount,
+          visibility: 'friends',
+        }
+      : null);
 
   const handleCopyCode = async () => {
     try {
@@ -205,15 +395,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       requestSignIn('Sign in to add friends in Ryuxy.');
       return;
     }
-    if (!profile || isSelf) return;
+    if (!friendTarget || isSelf) return;
     setBusyAction(true);
     try {
       if (isFriend) {
-        await removeFriend(profile.uid);
+        await removeFriend(friendTarget.uid);
       } else if (incomingReq) {
         await acceptFriendRequest(incomingReq);
       } else if (!outgoingReq) {
-        await sendFriendRequest(profile);
+        await sendFriendRequest(friendTarget);
       }
     } finally {
       setBusyAction(false);
@@ -231,7 +421,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         role="dialog"
         aria-modal="true"
         aria-label={`${displayName} profile`}
-        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl max-h-[82dvh] overflow-y-auto no-scrollbar"
+        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl max-h-[84dvh] overflow-y-auto no-scrollbar"
       >
         {/* Header */}
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3.5 bg-[var(--rx-surface)]/95 backdrop-blur-md border-b border-white/10">
@@ -242,7 +432,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 {displayName}
               </h2>
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                {profile?.username && <span className="truncate">@{profile.username}</span>}
+                {usernameHandle && <span className="truncate">@{usernameHandle}</span>}
                 <button
                   type="button"
                   onClick={() => void handleCopyCode()}
@@ -267,9 +457,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         <div className="p-4 sm:p-5 space-y-4">
           {/* Identity & Actions */}
           <div className="flex items-start gap-3.5">
-            {profile?.photoURL ? (
+            {avatarPhoto ? (
               <img
-                src={profile.photoURL}
+                src={avatarPhoto}
                 alt={displayName}
                 referrerPolicy="no-referrer"
                 className="w-16 h-16 rounded-2xl object-cover border border-white/15 shrink-0"
@@ -286,14 +476,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   className="px-2 py-0.5 rounded-lg text-[10px] font-bold border border-white/10 bg-white/5"
                   style={{color: seasonalRank.color}}
                 >
-                  {seasonalRank.rank} · Lv.{lifetimeInfo.level}
+                  {rankLabel} · Lv.{levelNumber}
                 </span>
-                {(profile?.dailyStreak ?? 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
-                    <Flame className="w-3 h-3" />
-                    {profile!.dailyStreak}d
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
+                  <Flame className="w-3 h-3" />
+                  {streakCount}d streak
+                </span>
                 {tasteMatch !== null && tasteMatch > 0 && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-200">
                     <Heart className="w-3 h-3" />
@@ -307,11 +495,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
               {profile?.favoriteCharacter && (
                 <p className="text-[11px] text-slate-400 truncate">
-                  Fav Character: <span className="text-slate-200 font-medium">{profile.favoriteCharacter}</span>
+                  Fav Character:{' '}
+                  <span className="text-slate-200 font-medium">{profile.favoriteCharacter}</span>
                 </p>
               )}
 
-              {!isSelf && profile && (
+              {!isSelf && friendTarget && (
                 <div className="pt-1">
                   <button
                     type="button"
@@ -355,11 +544,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           </div>
 
-          {/* Stats Grid */}
+          {/* Stats Grid (Always visible) */}
           <div className="grid grid-cols-4 gap-2">
             <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
               <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                {profile?.episodesWatched ?? 0}
+                {episodesCount}
               </div>
               <div className="text-[10px] text-slate-400">Episodes</div>
             </div>
@@ -371,13 +560,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
             <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
               <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                {profile?.moviesWatched ?? 0}
+                {moviesCount}
               </div>
               <div className="text-[10px] text-slate-400">Movies</div>
             </div>
             <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
               <div className="font-mono text-sm sm:text-base font-bold text-emerald-300 tabular-nums">
-                {profile?.completedCount ?? 0}
+                {completedCount}
               </div>
               <div className="text-[10px] text-slate-400">Completed</div>
             </div>
@@ -403,85 +592,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           )}
 
-          {/* Content Mix Breakdown */}
-          {contentMix.totalTracked > 0 &&
-            (() => {
-              const total = contentMix.totalTracked;
-              const cinemaPct =
-                typeof contentMix.cinemaPct === 'number'
-                  ? contentMix.cinemaPct
-                  : Math.min(
-                      100,
-                      (contentMix.moviePct ?? 0) +
-                        (contentMix.seriesPct ?? 0) +
-                        (contentMix.kdramaPct ?? 0)
-                    );
-              const animeCount =
-                contentMix.animeCount ?? Math.round((contentMix.animePct / 100) * total);
-              const mangaCount =
-                contentMix.mangaCount ?? Math.round((contentMix.mangaPct / 100) * total);
-              const cinemaCount =
-                contentMix.cinemaCount ?? Math.round((cinemaPct / 100) * total);
-              const segments = [
-                {
-                  key: 'anime',
-                  label: 'Anime',
-                  pct: contentMix.animePct,
-                  count: animeCount,
-                  colorClass: 'bg-rose-500',
-                },
-                {
-                  key: 'manga',
-                  label: 'Manga',
-                  pct: contentMix.mangaPct,
-                  count: mangaCount,
-                  colorClass: 'bg-violet-500',
-                },
-                {
-                  key: 'cinema',
-                  label: 'Cinema',
-                  pct: cinemaPct,
-                  count: cinemaCount,
-                  colorClass: 'bg-cyan-400',
-                },
-              ].filter((s) => s.pct > 0 || s.count > 0);
-
-              return (
-                <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold uppercase tracking-wider text-slate-400">
-                      Content Mix Breakdown
-                    </span>
-                    <span className="font-mono text-slate-400 tabular-nums">
-                      {contentMix.totalTracked} tracked
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 h-2.5 w-full">
-                    {segments.map((seg) => (
-                      <div
-                        key={seg.key}
-                        style={{width: `${Math.max(seg.pct, 4)}%`}}
-                        className={`h-full rounded-full transition-all duration-300 ${seg.colorClass}`}
-                        title={`${seg.label} ${seg.pct}% (${seg.count})`}
-                      />
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 text-[10px] font-medium text-slate-200 tabular-nums">
-                    {segments.map((seg) => (
-                      <span
-                        key={seg.key}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10"
-                      >
-                        <span className={`w-2 h-2 rounded-full ${seg.colorClass}`} />
-                        <span>
-                          {seg.label} {seg.pct}% • {seg.count}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
+          {/* Interactive Circular Content Mix Donut Chart (Always visible) */}
+          {contentMix.totalTracked > 0 && (
+            <ContentMixDonut
+              contentMix={contentMix}
+              entries={donutEntries}
+              topGenres={mergedTopGenres}
+              compact
+            />
+          )}
 
           {/* Top Favorites 3x3 */}
           {topFavs.length > 0 && (
@@ -522,75 +641,160 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           )}
 
-          {/* Public Watchlist / Progress */}
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">
-                Tracked Lists ({userEntries.length})
-              </span>
-              <div className="flex items-center gap-1">
-                {(['all', 'watching', 'completed'] as const).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setShelfFilter(tab)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold capitalize ${
-                      shelfFilter === tab
-                        ? 'bg-[var(--rx-accent)] text-white'
-                        : 'bg-white/5 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {tab === 'watching' ? 'Active' : tab}
-                  </button>
-                ))}
+          {/* Shared Titles Strip (Overlapping entries when friend's list is public) */}
+          {!isSelf && isListPublic && sharedTitles.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Heart className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Shared Titles ({sharedTitles.length})</span>
+                </span>
+                <span className="text-[10px] text-slate-500">You vs {displayName.split(' ')[0]}</span>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {sharedTitles.map(({friendEntry, myEntry}) => {
+                  const unit = friendEntry.mediaType === 'MANGA' ? 'Ch' : 'Ep';
+                  return (
+                    <button
+                      key={`shared-${friendEntry.anilistId}`}
+                      type="button"
+                      onClick={() => {
+                        closePublicProfile();
+                        onSelectAnimeId?.(friendEntry.anilistId);
+                      }}
+                      className="w-40 shrink-0 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-white/8 border border-white/10 p-2 text-left space-y-1.5 transition-colors"
+                    >
+                      <div className="flex items-center gap-2">
+                        {friendEntry.coverImage ? (
+                          <img
+                            src={friendEntry.coverImage}
+                            alt={friendEntry.title}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-14 rounded-lg object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-14 rounded-lg bg-white/5 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="text-[11px] font-semibold text-white line-clamp-2 leading-tight">
+                            {friendEntry.title}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-300 space-y-0.5 pt-0.5 border-t border-white/8">
+                        <div className="flex items-center justify-between gap-1 truncate">
+                          <span className="text-slate-400">You:</span>
+                          <span>
+                            {unit} {myEntry.episodesWatched}
+                            {typeof myEntry.rating === 'number' ? ` · ★${myEntry.rating}` : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 truncate text-[var(--rx-accent-text)]">
+                          <span className="text-slate-400">Them:</span>
+                          <span>
+                            {unit} {friendEntry.episodesWatched}
+                            {typeof friendEntry.rating === 'number' ? ` · ★${friendEntry.rating}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
+          )}
 
-            {filteredEntries.length === 0 ? (
-              <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-center text-xs text-slate-400">
-                No public entries in this shelf yet.
+          {/* Public Watchlist / Progress OR Privacy Notice */}
+          <div className="space-y-2.5">
+            {!isListPublic ? (
+              <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-5 text-center space-y-2">
+                <div className="w-10 h-10 rounded-full bg-white/5 border border-white/10 flex items-center justify-center mx-auto text-amber-300">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <p className="text-xs font-semibold text-slate-200">
+                  This user&apos;s watchlist is set to private
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  Their rank, stats, and content mix breakdown remain visible.
+                </p>
               </div>
             ) : (
-              <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
-                {filteredEntries.slice(0, 35).map((item) => (
-                  <button
-                    key={`${item.anilistId}_${item.status}`}
-                    type="button"
-                    onClick={() => {
-                      closePublicProfile();
-                      onSelectAnimeId?.(item.anilistId);
-                    }}
-                    className="w-full rounded-xl bg-[var(--rx-bg)]/75 hover:bg-white/8 border border-white/8 p-2 flex items-center gap-2.5 text-left transition-colors"
-                  >
-                    {item.coverImage ? (
-                      <img
-                        src={item.coverImage}
-                        alt={item.title}
-                        referrerPolicy="no-referrer"
-                        className="w-9 h-12 rounded-lg object-cover shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-12 rounded-lg bg-white/5 shrink-0" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-white truncate">{item.title}</div>
-                      <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
-                        <span className="capitalize">{item.status.replace('_', ' ')}</span>
-                        <span>·</span>
-                        <span className="font-mono">
-                          {item.mediaType === 'MANGA' ? `Ch ${item.episodesWatched}` : `Ep ${item.episodesWatched}`}
-                        </span>
-                        {typeof item.rating === 'number' && (
-                          <>
-                            <span>·</span>
-                            <span className="text-amber-300 font-semibold">★ {item.rating}/10</span>
-                          </>
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">
+                    Tracked Lists ({userEntries.length})
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {(['all', 'watching', 'completed'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setShelfFilter(tab)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold capitalize ${
+                          shelfFilter === tab
+                            ? 'bg-[var(--rx-accent)] text-white'
+                            : 'bg-white/5 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tab === 'watching' ? 'Active' : tab}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredEntries.length === 0 ? (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-center text-xs text-slate-400">
+                    No public entries in this shelf yet.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                    {filteredEntries.slice(0, 50).map((item) => (
+                      <button
+                        key={`${item.anilistId}_${item.status}`}
+                        type="button"
+                        onClick={() => {
+                          closePublicProfile();
+                          onSelectAnimeId?.(item.anilistId);
+                        }}
+                        className="w-full rounded-xl bg-[var(--rx-bg)]/75 hover:bg-white/8 border border-white/8 p-2 flex items-center gap-2.5 text-left transition-colors"
+                      >
+                        {item.coverImage ? (
+                          <img
+                            src={item.coverImage}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="w-9 h-12 rounded-lg object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-12 rounded-lg bg-white/5 shrink-0" />
                         )}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-[10px] text-slate-400 flex items-center gap-2 mt-0.5">
+                            <span className="capitalize">{item.status.replace('_', ' ')}</span>
+                            <span>·</span>
+                            <span className="font-mono">
+                              {item.mediaType === 'MANGA'
+                                ? `Ch ${item.episodesWatched}`
+                                : `Ep ${item.episodesWatched}`}
+                            </span>
+                            {typeof item.rating === 'number' && (
+                              <>
+                                <span>·</span>
+                                <span className="text-amber-300 font-semibold">
+                                  ★ {item.rating}/10
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

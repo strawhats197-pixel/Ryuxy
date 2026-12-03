@@ -168,37 +168,40 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
   const yearNum = anime.seasonYear ?? anime.startDate?.year ?? null;
   const knownAnimeEpisodes = !isManga && !isCinema ? resolveKnownEpisodeCount(anime) : null;
-  const countText = isManga
-    ? anime.chapters
-      ? `${anime.chapters} Ch`
-      : anime.volumes
-      ? `${anime.volumes} Vol`
-      : anime.status === 'RELEASING'
-      ? 'Publishing'
-      : 'Ongoing'
-    : isCinema
-    ? yearNum
-      ? String(yearNum)
+  const countText =
+    anime.status === 'NOT_YET_RELEASED'
+      ? yearNum
+        ? `Upcoming · ${yearNum}`
+        : 'Upcoming'
+      : isManga
+      ? anime.chapters
+        ? `${anime.chapters} Ch`
+        : anime.volumes
+        ? `${anime.volumes} Vol`
+        : anime.status === 'RELEASING'
+        ? 'Publishing'
+        : 'Ongoing'
+      : isCinema
+      ? yearNum
+        ? String(yearNum)
+        : anime.format === 'MOVIE'
+        ? 'Film'
+        : effectiveSeasons >= 2
+        ? `${effectiveSeasons} Seasons`
+        : 'Series'
       : anime.format === 'MOVIE'
-      ? 'Film'
+      ? anime.runtimeMinutes
+        ? `${anime.runtimeMinutes}m`
+        : yearNum
+        ? String(yearNum)
+        : 'Movie'
       : effectiveSeasons >= 2
       ? `${effectiveSeasons} Seasons`
-      : 'Series'
-    : anime.format === 'MOVIE'
-    ? anime.runtimeMinutes
-      ? `${anime.runtimeMinutes}m`
-      : yearNum
-      ? String(yearNum)
-      : 'Movie'
-    : effectiveSeasons >= 2
-    ? `${effectiveSeasons} Seasons`
-    : anime.episodes
-    ? `${anime.episodes} Eps`
-    : knownAnimeEpisodes
-    ? `${knownAnimeEpisodes}+ Eps`
-    : anime.status === 'NOT_YET_RELEASED'
-    ? formatAniListDate(anime.startDate, anime.season, anime.seasonYear)
-    : 'Ongoing';
+      : anime.episodes
+      ? `${anime.episodes} Eps`
+      : knownAnimeEpisodes
+      ? `${knownAnimeEpisodes}+ Eps`
+      : 'Ongoing';
 
   const statusLabels = isManga ? MANGA_STATUS_LABEL : ANIME_STATUS_LABEL;
   const statusText = tracked ? statusLabels[tracked.status] : '';

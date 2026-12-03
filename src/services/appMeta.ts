@@ -1,6 +1,5 @@
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
-import {GoogleGenAI} from '@google/genai';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {
   AIProviderId,
@@ -53,19 +52,19 @@ export const AI_PROVIDER_CONFIGS: Record<Exclude<AIProviderId, 'auto'>, AIProvid
     models: [
       {id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast)'},
       {id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro'},
-      {id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash'},
+      {id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview'},
     ],
   },
   openrouter: {
     id: 'openrouter',
     label: 'OpenRouter',
     placeholder: 'sk-or-v1-...',
-    defaultModel: 'google/gemini-2.5-flash',
+    defaultModel: 'openrouter/free',
     models: [
-      {id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash (OR)'},
-      {id: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet'},
-      {id: 'openai/gpt-4o-mini', label: 'GPT-4o Mini'},
-      {id: 'deepseek/deepseek-chat', label: 'DeepSeek V3'},
+      {id: 'openrouter/free', label: 'OpenRouter Free Auto (Default)'},
+      {id: 'google/gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite'},
+      {id: 'google/gemini-3-flash-preview', label: 'Gemini 3 Flash Preview'},
+      {id: 'deepseek/deepseek-chat-v3-0324:free', label: 'DeepSeek Chat V3 (Free)'},
       {id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B (Free)'},
     ],
   },
@@ -1270,22 +1269,43 @@ async function callDirectAiJson<T>(
   }
 
   if (provider === 'gemini') {
-    const ai = new GoogleGenAI({apiKey});
-    const parts: Array<{text: string} | {inlineData: {data: string; mimeType: string}}> = [
-      {text: prompt},
-      {
-        inlineData: {
-          data: (imageBase64 || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
-          mimeType: imageMimeType,
+    const cleanModel = (model || GEMINI_MODEL).replace(/^models\//, '');
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      cleanModel
+    )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {text: prompt},
+              {
+                inlineData: {
+                  data: (imageBase64 || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
+                  mimeType: imageMimeType,
+                },
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.65,
         },
-      },
-    ];
-    const response = await ai.models.generateContent({
-      model: model.replace(/^models\//, '') || GEMINI_MODEL,
-      contents: [{role: 'user', parts}],
-      config: {responseMimeType: 'application/json'},
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
-    return parseJsonFromAiText<T>(response.text || '{}');
+    const json = (await res.json()) as {
+      candidates?: {content?: {parts?: {text?: string}[]}}[];
+      error?: {message?: string};
+    };
+    if (!res.ok) {
+      throw new Error(json.error?.message || `Gemini API returned ${res.status}`);
+    }
+    return parseJsonFromAiText<T>(json.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
   }
 
   const endpoint = resolveOpenAiEndpoint(provider, cfg.baseUrl);
@@ -1604,6 +1624,192 @@ export async function askRaphaelAi(params: {
       })),
     };
   }
+}
+
+export async function streamRaphaelAi(params: {
+  query: string;
+  imageBase64?: string;
+  imageMimeType?: string;
+  watchlist: WatchlistEntry[];
+  apiKey?: string;
+  aiProvider?: AIProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
+  onDelta: (fullReplySoFar: string) => void;
+  onStatusChange?: (msg: string) => void;
+  signal?: AbortSignal;
+}): Promise<RaphaelResponse> {
+  const aiCfg: AIKeyConfig = {
+    apiKey: params.apiKey,
+    provider: params.aiProvider,
+    model: params.aiModel,
+    baseUrl: params.aiBaseUrl,
+  };
+
+  try {
+    const token = await getFirebaseIdToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...buildAiHeaders(aiCfg),
+    };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const res = await fetch(apiUrl('/api/ai/raphael/stream'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        query: params.query,
+        imageBase64: params.imageBase64 || '',
+        imageMimeType: params.imageMimeType || 'image/jpeg',
+        watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
+          title: w.title,
+          format: w.format,
+          status: w.status,
+          rating: w.rating ?? null,
+        })),
+      }),
+      signal: params.signal,
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !res.body || !contentType.includes('text/event-stream')) {
+      const errJson = (await res.json().catch(() => null)) as {error?: string} | null;
+      throw new Error(errJson?.error || `Stream unavailable (${res.status})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let accumulatedReply = '';
+    let finalResponse: RaphaelResponse | null = null;
+
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, {stream: true});
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const ev = JSON.parse(payload) as {
+            type?: 'delta' | 'done' | 'error';
+            text?: string;
+            reply?: string;
+            detectedTitle?: string;
+            suggestions?: RaphaelSuggestion[];
+            error?: string;
+          };
+          if (ev.type === 'delta' && ev.text) {
+            accumulatedReply += ev.text;
+            params.onDelta(accumulatedReply);
+          } else if (ev.type === 'done') {
+            finalResponse = {
+              reply: ev.reply || accumulatedReply || 'Here is what I found.',
+              detectedTitle: ev.detectedTitle || '',
+              suggestions: ev.suggestions ?? [],
+            };
+          } else if (ev.type === 'error') {
+            throw new Error(ev.error || 'Raphael streaming interrupted.');
+          }
+        } catch (parseErr) {
+          if (parseErr instanceof Error && parseErr.message.includes('Raphael')) {
+            throw parseErr;
+          }
+        }
+      }
+    }
+
+    if (finalResponse) {
+      return finalResponse;
+    }
+    if (accumulatedReply.trim()) {
+      return {
+        reply: accumulatedReply.trim(),
+        detectedTitle: '',
+        suggestions: [],
+      };
+    }
+  } catch (err) {
+    if (params.signal?.aborted) {
+      throw err;
+    }
+    const fallback = await askRaphaelAi({
+      query: params.query,
+      imageBase64: params.imageBase64,
+      imageMimeType: params.imageMimeType,
+      watchlist: params.watchlist,
+      apiKey: params.apiKey,
+      aiProvider: params.aiProvider,
+      aiModel: params.aiModel,
+      aiBaseUrl: params.aiBaseUrl,
+      onStatusChange: params.onStatusChange,
+    });
+    params.onDelta(fallback.reply);
+    return fallback;
+  }
+
+  const fallback = await askRaphaelAi({
+    query: params.query,
+    imageBase64: params.imageBase64,
+    imageMimeType: params.imageMimeType,
+    watchlist: params.watchlist,
+    apiKey: params.apiKey,
+    aiProvider: params.aiProvider,
+    aiModel: params.aiModel,
+    aiBaseUrl: params.aiBaseUrl,
+    onStatusChange: params.onStatusChange,
+  });
+  params.onDelta(fallback.reply);
+  return fallback;
+}
+
+export interface AdminServerHealth {
+  render: {online: boolean; uptimeSeconds: number; version: string};
+  anilist: {online: boolean; latencyMs: number};
+  suwayomi: {online: boolean; status: number; latencyMs: number; wakingUp?: boolean};
+}
+
+export async function fetchAdminServerHealth(): Promise<AdminServerHealth> {
+  const token = await getFirebaseIdToken();
+  const res = await fetch(apiUrl('/api/admin/health'), {
+    headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+    signal: AbortSignal.timeout(9000),
+  });
+  const json = (await res.json()) as AdminServerHealth & {ok?: boolean; error?: string};
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `Health check returned ${res.status}`);
+  }
+  return {
+    render: json.render,
+    anilist: json.anilist,
+    suwayomi: json.suwayomi,
+  };
+}
+
+export async function wakeAdminServers(): Promise<AdminServerHealth> {
+  const token = await getFirebaseIdToken();
+  const res = await fetch(apiUrl('/api/admin/wake'), {
+    method: 'POST',
+    headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const json = (await res.json()) as AdminServerHealth & {ok?: boolean; error?: string};
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || `Wake ping returned ${res.status}`);
+  }
+  return {
+    render: json.render,
+    anilist: json.anilist,
+    suwayomi: json.suwayomi,
+  };
 }
 
 export async function fetchCatchMeUp(params: {

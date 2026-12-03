@@ -1,0 +1,184 @@
+import {Capacitor} from '@capacitor/core';
+import {LocalNotifications} from '@capacitor/local-notifications';
+import {fetchWeeklyAiringForIds} from './anilist';
+import {WatchlistEntry} from '../types/anime';
+
+const PER_TITLE_ALERTS_KEY = 'ryuxy_airing_alert_ids_v1';
+
+export function getSubscribedAiringIds(): number[] {
+  try {
+    const raw = localStorage.getItem(PER_TITLE_ALERTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isTitleAiringAlertSubscribed(anilistId: number): boolean {
+  return getSubscribedAiringIds().includes(anilistId);
+}
+
+export function setTitleAiringAlertSubscribed(anilistId: number, subscribed: boolean): number[] {
+  const current = new Set(getSubscribedAiringIds());
+  if (subscribed) current.add(anilistId);
+  else current.delete(anilistId);
+  const next = Array.from(current).slice(0, 120);
+  try {
+    localStorage.setItem(PER_TITLE_ALERTS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+function makeNotificationId(anilistId: number): number {
+  const raw = Math.abs(Math.round(anilistId)) % 1900000000;
+  return raw > 0 ? raw : 1001;
+}
+
+export async function requestAiringNotificationPermission(): Promise<boolean> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const check = await LocalNotifications.checkPermissions();
+      if (check.display === 'granted') return true;
+      const req = await LocalNotifications.requestPermissions();
+      return req.display === 'granted';
+    } catch {
+      return false;
+    }
+  }
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    if (Notification.permission === 'granted') return true;
+    if (Notification.permission === 'denied') return false;
+    try {
+      const res = await Notification.requestPermission();
+      return res === 'granted';
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export async function scheduleSingleAiringNotification(params: {
+  anilistId: number;
+  title: string;
+  episode: number;
+  airingAtSeconds: number;
+}): Promise<boolean> {
+  const fireMs = params.airingAtSeconds * 1000;
+  if (!Number.isFinite(fireMs) || fireMs <= Date.now() + 15_000) {
+    return false;
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    const granted = await requestAiringNotificationPermission();
+    if (!granted) return false;
+    try {
+      const notifId = makeNotificationId(params.anilistId);
+      await LocalNotifications.cancel({notifications: [{id: notifId}]}).catch(() => {});
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: notifId,
+            title: `Episode ${params.episode} Airing Now`,
+            body: `${params.title} just dropped a new episode. Open Ryuxy to track it!`,
+            schedule: {at: new Date(fireMs), allowWhileIdle: true},
+            extra: {anilistId: params.anilistId},
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
+export async function cancelTitleAiringNotification(anilistId: number): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await LocalNotifications.cancel({notifications: [{id: makeNotificationId(anilistId)}]});
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncAiringNotifications(params: {
+  watchlist: WatchlistEntry[];
+  enabled: boolean;
+}): Promise<number> {
+  const subscribedIds = new Set(getSubscribedAiringIds());
+  if (!params.enabled && subscribedIds.size === 0) {
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const pending = await LocalNotifications.getPending();
+        if (pending.notifications.length > 0) {
+          await LocalNotifications.cancel({
+            notifications: pending.notifications.map((n) => ({id: n.id})),
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return 0;
+  }
+
+  if (!Capacitor.isNativePlatform()) return 0;
+  const granted = await requestAiringNotificationPermission();
+  if (!granted) return 0;
+
+  try {
+    const watchingAnimeIds = new Set(
+      params.watchlist
+        .filter(
+          (w) =>
+            w.mediaType !== 'MANGA' &&
+            w.mediaType !== 'CINEMA' &&
+            (params.enabled ? w.status === 'watching' : false)
+        )
+        .map((w) => w.anilistId)
+    );
+    const targetIds = new Set<number>([...watchingAnimeIds, ...subscribedIds]);
+    if (targetIds.size === 0) return 0;
+
+    const schedule = await fetchWeeklyAiringForIds(Array.from(targetIds));
+    const toSchedule = schedule.filter(
+      (item) =>
+        targetIds.has(item.media.id) &&
+        item.airingAt * 1000 > Date.now() + 20_000
+    );
+
+    const pending = await LocalNotifications.getPending().catch(() => ({notifications: []}));
+    if (pending.notifications.length > 0) {
+      await LocalNotifications.cancel({
+        notifications: pending.notifications.map((n) => ({id: n.id})),
+      }).catch(() => {});
+    }
+
+    if (toSchedule.length === 0) return 0;
+
+    await LocalNotifications.schedule({
+      notifications: toSchedule.slice(0, 25).map((item) => ({
+        id: makeNotificationId(item.media.id),
+        title: `Episode ${item.episode} Airing Now`,
+        body: `${
+          item.media.title.english || item.media.title.romaji || 'Anime'
+        } Ep ${item.episode} is out now!`,
+        schedule: {at: new Date(item.airingAt * 1000), allowWhileIdle: true},
+        extra: {anilistId: item.media.id},
+      })),
+    });
+
+    return toSchedule.slice(0, 25).length;
+  } catch {
+    return 0;
+  }
+}

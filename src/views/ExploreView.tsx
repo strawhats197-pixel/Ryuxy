@@ -3,10 +3,13 @@ import {createPortal} from 'react-dom';
 import {
   Calendar,
   Clapperboard,
+  Dices,
   EyeOff,
   Filter,
   Layers,
   LayoutGrid,
+  Loader2,
+  Play,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -23,9 +26,11 @@ import {
   fetchSeasonalAnime,
   getCurrentAndNextSeason,
   groupUnifiedFranchises,
+  isMangaMedia,
   searchAnime,
+  searchManga,
 } from '../services/anilist';
-import {TMDB_GENRES, searchCinema} from '../services/tmdb';
+import {TMDB_GENRES, isCinemaMedia, searchCinema} from '../services/tmdb';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
 
 interface ExploreViewProps {
@@ -110,7 +115,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   initialStatusFilter = '',
   initialPanel = null,
 }) => {
-  const {watchlist} = useVault();
+  const {user, watchlist, upsertWatchlist} = useVault();
   const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -141,12 +146,81 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [displayPrefs, setDisplayPrefs] = useState<ExploreDisplayPrefs>(loadDisplayPrefs);
 
+  type DiceFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA' | 'SHORT';
+  const [diceOpen, setDiceOpen] = useState(false);
+  const [diceFilter, setDiceFilter] = useState<DiceFilter>('ALL');
+  const [diceLoading, setDiceLoading] = useState(false);
+  const [dicePick, setDicePick] = useState<AnimeMedia | null>(null);
+  const [diceError, setDiceError] = useState('');
+  const diceCacheRef = React.useRef<Partial<Record<DiceFilter, AnimeMedia[]>>>({});
+
   const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
 
   const [results, setResults] = useState<AnimeMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
+
+  const rollRandomPick = async (cat: DiceFilter, previousId?: number) => {
+    setDiceFilter(cat);
+    setDiceLoading(true);
+    setDiceError('');
+    try {
+      let pool = diceCacheRef.current[cat];
+      if (!pool || pool.length === 0) {
+        if (cat === 'ANIME') {
+          pool = await searchAnime({sort: 'POPULARITY_DESC', page: 1, perPage: 32});
+        } else if (cat === 'MANGA') {
+          pool = await searchManga({sort: 'POPULARITY_DESC', page: 1, perPage: 32});
+        } else if (cat === 'CINEMA') {
+          const res = await searchCinema({kind: 'all', sort: 'popular', page: 1});
+          pool = res.items;
+        } else if (cat === 'SHORT') {
+          const animeList = await searchAnime({sort: 'POPULARITY_DESC', page: 1, perPage: 45});
+          pool = animeList.filter((m) => (m.episodes ?? 0) > 0 && (m.episodes ?? 0) <= 13);
+        } else {
+          const [aRes, mRes, cRes] = await Promise.allSettled([
+            searchAnime({sort: 'TRENDING_DESC', page: 1, perPage: 20}),
+            searchManga({sort: 'TRENDING_DESC', page: 1, perPage: 20}),
+            searchCinema({kind: 'all', sort: 'trending', page: 1}),
+          ]);
+          const combined: AnimeMedia[] = [
+            ...results,
+            ...(aRes.status === 'fulfilled' ? aRes.value : []),
+            ...(mRes.status === 'fulfilled' ? mRes.value : []),
+            ...(cRes.status === 'fulfilled' ? cRes.value.items : []),
+          ];
+          const seen = new Set<number>();
+          pool = combined.filter((item) => {
+            if (seen.has(item.id)) return false;
+            seen.add(item.id);
+            return true;
+          });
+        }
+        diceCacheRef.current[cat] = pool;
+      }
+
+      const filteredPool = (pool ?? []).filter((item) =>
+        displayPrefs.hideSaved ? !watchlist[item.id] : true
+      );
+      const candidates = filteredPool.length > 0 ? filteredPool : pool ?? [];
+      if (candidates.length === 0) {
+        setDicePick(null);
+        setDiceError('No matching titles found for this category yet.');
+        return;
+      }
+      const nonRepeat =
+        previousId && candidates.length > 1
+          ? candidates.filter((c) => c.id !== previousId)
+          : candidates;
+      const chosen = nonRepeat[Math.floor(Math.random() * nonRepeat.length)];
+      setDicePick(chosen ?? null);
+    } catch (err) {
+      setDiceError(err instanceof Error ? err.message : 'Unable to roll random pick.');
+    } finally {
+      setDiceLoading(false);
+    }
+  };
 
   const updateDisplayPrefs = (patch: Partial<ExploreDisplayPrefs>) => {
     setDisplayPrefs((prev) => {
@@ -377,19 +451,33 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </button>
         </div>
 
-        {/* Customize Grid / Badges Sheet Trigger */}
-        <button
-          type="button"
-          onClick={() => setCustomizeOpen((v) => !v)}
-          className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-            customizeOpen || displayPrefs.hideSaved
-              ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
-              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-          }`}
-        >
-          <LayoutGrid className="w-3.5 h-3.5" />
-          <span>Customize</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDiceOpen(true);
+              void rollRandomPick(diceFilter);
+            }}
+            className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+            <span>Random Pick</span>
+          </button>
+
+          {/* Customize Grid / Badges Sheet Trigger */}
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen((v) => !v)}
+            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+              customizeOpen || displayPrefs.hideSaved
+                ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
+                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Customize</span>
+          </button>
+        </div>
       </div>
 
       {/* Unified Search + Sort + Filter Button */}
@@ -935,6 +1023,168 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                   className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white"
                 >
                   Apply Filters
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Random Pick (Dice) Modal (Portal z-[100]) */}
+      {diceOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setDiceOpen(false)}
+            className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Random Pick"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[86dvh] overflow-y-auto rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center">
+                    <Dices className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-[var(--rx-text)]">
+                      Random Pick
+                    </h3>
+                    <p className="text-[11px] text-[var(--rx-text-muted)]">
+                      Let fate choose your next binge
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDiceOpen(false)}
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                {(
+                  [
+                    {id: 'ALL', label: 'All'},
+                    {id: 'ANIME', label: 'Anime'},
+                    {id: 'MANGA', label: 'Manga'},
+                    {id: 'CINEMA', label: 'Cinema'},
+                    {id: 'SHORT', label: 'Short <= 13 Eps'},
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => void rollRandomPick(chip.id)}
+                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+                      diceFilter === chip.id
+                        ? 'rx-pill-cta border-transparent text-white'
+                        : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              {diceLoading ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-[var(--rx-text-muted)]">
+                  <Loader2 className="w-7 h-7 animate-spin text-[var(--rx-accent-bright)]" />
+                  <span className="text-xs font-medium">Rolling the Ryuxy dice...</span>
+                </div>
+              ) : diceError ? (
+                <div className="rounded-2xl bg-rose-500/10 border border-rose-500/30 p-4 text-center space-y-2">
+                  <p className="text-xs text-rose-300">{diceError}</p>
+                </div>
+              ) : dicePick ? (
+                <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-3.5 flex gap-3.5">
+                  <div className="w-24 aspect-[2/3] rounded-xl overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                    {(dicePick.coverImage.extraLarge || dicePick.coverImage.large) && (
+                      <img
+                        src={dicePick.coverImage.extraLarge || dicePick.coverImage.large || ''}
+                        alt={dicePick.title.english || dicePick.title.romaji || 'Cover'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-[10px] font-bold uppercase">
+                        {isCinemaMedia(dicePick)
+                          ? 'Cinema'
+                          : isMangaMedia(dicePick)
+                          ? 'Manga'
+                          : dicePick.format || 'Anime'}
+                      </span>
+                      {dicePick.episodes ? (
+                        <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                          {dicePick.episodes} eps
+                        </span>
+                      ) : dicePick.chapters ? (
+                        <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                          {dicePick.chapters} ch
+                        </span>
+                      ) : null}
+                      {dicePick.averageScore ? (
+                        <span className="text-[11px] font-semibold text-amber-300">
+                          ★ {(dicePick.averageScore / 10).toFixed(1)}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <h4 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] line-clamp-2">
+                      {dicePick.title.english || dicePick.title.romaji || 'Untitled'}
+                    </h4>
+
+                    {dicePick.genres.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {dicePick.genres.slice(0, 3).map((g) => (
+                          <span
+                            key={g}
+                            className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] text-[var(--rx-text-muted)]"
+                          >
+                            {g}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={diceLoading}
+                  onClick={() => void rollRandomPick(diceFilter, dicePick?.id)}
+                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Dices className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <span>Spin Again</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!dicePick || diceLoading}
+                  onClick={() => {
+                    if (!dicePick) return;
+                    const chosen = dicePick;
+                    if (user) {
+                      void upsertWatchlist(chosen, {status: 'watching'});
+                    }
+                    setDiceOpen(false);
+                    onSelectAnime(chosen);
+                  }}
+                  className="flex-1 rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Start Watching</span>
                 </button>
               </div>
             </div>

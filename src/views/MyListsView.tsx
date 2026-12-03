@@ -6,6 +6,7 @@ import {
   Check,
   Clapperboard,
   Copy,
+  Dices,
   Download,
   Film,
   Flame,
@@ -15,6 +16,7 @@ import {
   Lock,
   Minus,
   MoreVertical,
+  Play,
   Plus,
   RotateCcw,
   Search,
@@ -150,6 +152,38 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [creatingList, setCreatingList] = useState(false);
   const [downloadingMangaId, setDownloadingMangaId] = useState<number | null>(null);
   const [offlineDownloadedMap, setOfflineDownloadedMap] = useState<Record<number, string>>({});
+
+  type DiceListFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA' | 'SHORT';
+  const [diceOpen, setDiceOpen] = useState(false);
+  const [diceFilter, setDiceFilter] = useState<DiceListFilter>('ALL');
+  const [dicePick, setDicePick] = useState<WatchlistEntry | null>(null);
+
+  const rollMyListPick = (filter: DiceListFilter, previousId?: number) => {
+    setDiceFilter(filter);
+    const pool = watchlistArray.filter((entry) => {
+      if (entry.status === 'dropped') return false;
+      const manga = isEntryManga(entry);
+      const cinema = isEntryCinema(entry);
+      if (filter === 'MANGA') return manga;
+      if (filter === 'CINEMA') return cinema;
+      if (filter === 'ANIME') return !manga && !cinema;
+      if (filter === 'SHORT') {
+        return !manga && (entry.totalEpisodes ?? 0) > 0 && (entry.totalEpisodes ?? 0) <= 13;
+      }
+      return true;
+    });
+    if (pool.length === 0) {
+      setDicePick(null);
+      return;
+    }
+    const preferred = pool.filter((e) => e.status === 'watch_later' || e.status === 'watching');
+    const source = preferred.length > 0 ? preferred : pool;
+    const candidates =
+      previousId && source.length > 1
+        ? source.filter((e) => e.anilistId !== previousId)
+        : source;
+    setDicePick(candidates[Math.floor(Math.random() * candidates.length)] ?? null);
+  };
 
   const selectedCustomList = useMemo(
     () => customLists.find((l) => l.id === selectedCustomListId) ?? null,
@@ -501,6 +535,19 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             <option value="az" className="bg-[var(--rx-surface)]">A–Z</option>
             <option value="rating" className="bg-[var(--rx-surface)]">Rating</option>
           </select>
+          <button
+            type="button"
+            onClick={() => {
+              setDiceOpen(true);
+              rollMyListPick(diceFilter);
+            }}
+            disabled={watchlistArray.filter((e) => e.status !== 'dropped').length === 0}
+            aria-label="Random Pick from my lists"
+            className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
+          >
+            <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+            <span className="hidden sm:inline">Dice</span>
+          </button>
           <button
             type="button"
             onClick={handleShareCurrentShelf}
@@ -1334,6 +1381,161 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               <Undo2 className="w-3 h-3" />
               <span>Undo</span>
             </button>
+          </div>,
+          document.body
+        )}
+
+      {/* Random Pick (Dice) Modal from My Lists (Portal z-[100]) */}
+      {diceOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setDiceOpen(false)}
+            className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Random Pick from My Lists"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md max-h-[86dvh] overflow-y-auto rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center">
+                    <Dices className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-base font-bold text-[var(--rx-text)]">
+                      Random Pick · My Lists
+                    </h3>
+                    <p className="text-[11px] text-[var(--rx-text-muted)]">
+                      Spin from your tracked backlog &amp; active shelf
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDiceOpen(false)}
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                {(
+                  [
+                    {id: 'ALL', label: 'All'},
+                    {id: 'ANIME', label: 'Anime'},
+                    {id: 'MANGA', label: 'Manga'},
+                    {id: 'CINEMA', label: 'Cinema'},
+                    {id: 'SHORT', label: 'Short <= 13 Eps'},
+                  ] as const
+                ).map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => rollMyListPick(chip.id)}
+                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+                      diceFilter === chip.id
+                        ? 'rx-pill-cta border-transparent text-white'
+                        : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+
+              {dicePick ? (
+                <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-3.5 flex gap-3.5">
+                  <div className="w-24 aspect-[2/3] rounded-xl overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                    {dicePick.coverImage ? (
+                      <img
+                        src={dicePick.coverImage}
+                        alt={dicePick.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <Film className="w-5 h-5 text-[var(--rx-text-muted)]" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-[10px] font-bold uppercase">
+                        {isEntryCinema(dicePick)
+                          ? 'Cinema'
+                          : isEntryManga(dicePick)
+                          ? 'Manga'
+                          : dicePick.format || 'Anime'}
+                      </span>
+                      <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                        {isEntryManga(dicePick) ? 'Ch' : 'Ep'} {dicePick.episodesWatched}
+                        {dicePick.totalEpisodes ? ` / ${dicePick.totalEpisodes}` : ''}
+                      </span>
+                      {dicePick.rating ? (
+                        <span className="text-[11px] font-semibold text-amber-300">
+                          ★ {dicePick.rating}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <h4 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] line-clamp-2">
+                      {dicePick.title}
+                    </h4>
+
+                    {(dicePick.genres ?? []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {(dicePick.genres ?? []).slice(0, 3).map((g) => (
+                          <span
+                            key={g}
+                            className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] text-[var(--rx-text-muted)]"
+                          >
+                            {g}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-6 text-center text-xs text-[var(--rx-text-muted)]">
+                  No matching non-dropped titles found in this category.
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => rollMyListPick(diceFilter, dicePick?.anilistId)}
+                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5"
+                >
+                  <Dices className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <span>Spin Again</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!dicePick}
+                  onClick={() => {
+                    if (!dicePick) return;
+                    const chosen = dicePick;
+                    if (chosen.status !== 'watching') {
+                      void upsertWatchlist(entryToMedia(chosen), {status: 'watching'});
+                    }
+                    setDiceOpen(false);
+                    onSelectAnimeId(chosen.anilistId);
+                  }}
+                  className="flex-1 rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Start Watching</span>
+                </button>
+              </div>
+            </div>
           </div>,
           document.body
         )}

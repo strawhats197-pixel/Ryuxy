@@ -164,7 +164,9 @@ export function useAnimeAudioCounts(
   }, [enabled, isManga, isCinema, anime, airedSubCount]);
 
   return useMemo(() => {
-    if (!enabled || isManga) return {sub: 0, eng: 0, hindi: 0};
+    if (!enabled || isManga || anime.status === 'NOT_YET_RELEASED') {
+      return {sub: 0, eng: 0, hindi: 0};
+    }
 
     const links = directLinks.filter((l) => l.anilistId === anime.id);
     let linkSub = 0;

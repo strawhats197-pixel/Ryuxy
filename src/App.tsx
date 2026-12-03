@@ -9,11 +9,14 @@ import {
   Check,
   Compass,
   Film,
+  KeyRound,
+  Lock,
   LogOut,
   Plus,
   Search,
   Share2,
   ShieldBan,
+  ShieldCheck,
   Sparkles,
   Tv,
   UserCircle2,
@@ -32,7 +35,7 @@ import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
-import {db} from './lib/firebase';
+import {db, getAppLockConfig, verifyAppLockPin} from './lib/firebase';
 import {computeSeasonalRank} from './services/appMeta';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
 import {ExploreView} from './views/ExploreView';
@@ -132,6 +135,7 @@ function previewItemToAnimeMedia(item: SharedListItemPreview): AnimeMedia {
 const AppShell: React.FC = () => {
   const {
     user,
+    authReady,
     isBanned,
     currentUserProfile,
     activeAvatarUrl,
@@ -158,6 +162,38 @@ const AppShell: React.FC = () => {
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const [sharedPreview, setSharedPreview] = useState<SharedListPayload | null>(null);
   const [addingAllShared, setAddingAllShared] = useState(false);
+
+  const [appLocked, setAppLocked] = useState(false);
+  const [appLockPinInput, setAppLockPinInput] = useState('');
+  const [appLockError, setAppLockError] = useState('');
+  const [verifyingAppLock, setVerifyingAppLock] = useState(false);
+  const appLockUnlockedSessionRef = useRef(false);
+
+  useEffect(() => {
+    if (!authReady || appLockUnlockedSessionRef.current) return;
+    const cfg = getAppLockConfig(user?.uid);
+    setAppLocked(Boolean(cfg.enabled));
+  }, [authReady, user?.uid]);
+
+  const handleUnlockAppLock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = appLockPinInput.trim();
+    if (cleaned.length < 4 || verifyingAppLock) return;
+    setVerifyingAppLock(true);
+    setAppLockError('');
+    try {
+      const ok = await verifyAppLockPin(user?.uid, cleaned);
+      if (ok) {
+        appLockUnlockedSessionRef.current = true;
+        setAppLocked(false);
+        setAppLockPinInput('');
+      } else {
+        setAppLockError('Incorrect PIN. Please try again.');
+      }
+    } finally {
+      setVerifyingAppLock(false);
+    }
+  };
 
   const readerCloseRef = useRef<(() => void) | null>(null);
   const lastBackPressRef = useRef<number>(0);
@@ -497,6 +533,55 @@ const AppShell: React.FC = () => {
             <span>Sign Out</span>
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (appLocked) {
+    return (
+      <div className="fixed inset-0 z-[200] bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
+        <form
+          onSubmit={(e) => void handleUnlockAppLock(e)}
+          className="rx-glass-panel rounded-3xl p-7 max-w-sm w-full text-center space-y-5 border border-[var(--rx-accent)]/40 shadow-2xl"
+        >
+          <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="font-display text-xl font-bold text-[var(--rx-text)]">
+              Ryuxy Vault Locked
+            </h1>
+            <p className="text-xs text-[var(--rx-text-muted)]">
+              Enter your 6-digit App Lock PIN to continue
+            </p>
+          </div>
+          <div className="relative">
+            <KeyRound className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={6}
+              autoFocus
+              value={appLockPinInput}
+              onChange={(e) => {
+                setAppLockPinInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                if (appLockError) setAppLockError('');
+              }}
+              placeholder="••••••"
+              className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-4 text-center tracking-[0.4em] font-mono text-base text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
+            />
+          </div>
+          {appLockError && <p className="text-xs text-rose-400">{appLockError}</p>}
+          <button
+            type="submit"
+            disabled={appLockPinInput.length < 4 || verifyingAppLock}
+            className="w-full rx-pill-cta min-h-[44px] px-5 rounded-2xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>{verifyingAppLock ? 'Verifying...' : 'Unlock Ryuxy'}</span>
+          </button>
+        </form>
       </div>
     );
   }

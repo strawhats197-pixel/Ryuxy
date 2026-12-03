@@ -152,6 +152,9 @@ const MEDIA_CARD_FRAGMENT = `
         episodes
         chapters
         countryOfOrigin
+        nextAiringEpisode {
+          episode
+        }
         seasonYear
         startDate {
           year
@@ -176,12 +179,17 @@ export function resolveKnownEpisodeCount(media?: {
   episodes?: number | null;
   chapters?: number | null;
   format?: MediaFormat | null;
+  status?: MediaStatus | null;
   type?: MediaType;
   nextAiringEpisode?: {episode: number} | null;
 } | null): number | null {
   if (!media) return null;
+  if (media.status === 'NOT_YET_RELEASED') return null;
   if (isMangaMedia(media)) {
     return typeof media.chapters === 'number' && media.chapters > 0 ? media.chapters : null;
+  }
+  if (media.status === 'RELEASING' && media.nextAiringEpisode && media.nextAiringEpisode.episode > 1) {
+    return media.nextAiringEpisode.episode - 1;
   }
   if (typeof media.episodes === 'number' && media.episodes > 0) {
     return media.episodes;

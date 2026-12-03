@@ -123,16 +123,77 @@ export type MangaChapterSource =
 
 const availabilityCache = new Map<string, Record<string, boolean>>();
 
+interface ChapterCacheEntry {
+  ts: number;
+  chapters: MangaChapter[];
+  fallbackExternalUrl: string;
+  source: MangaChapterSource;
+}
+
+const CHAPTER_CACHE_TTL_MS = 30 * 60 * 1000;
+const CHAPTER_STORAGE_PREFIX = 'ryuxy_manga_ch_v1_';
+const chaptersMemCache = new Map<string, ChapterCacheEntry>();
+const pagesMemCache = new Map<string, {ts: number; pages: MangaPage[]; fallbackExternalUrl: string}>();
+
+function makeChapterCacheKey(title: string, sourceMode: string, extId?: string): string {
+  return `${title.trim().toLowerCase()}__${sourceMode}__${extId || ''}`.slice(0, 180);
+}
+
+function readCachedChapters(key: string): ChapterCacheEntry | null {
+  const mem = chaptersMemCache.get(key);
+  if (mem && Date.now() - mem.ts < CHAPTER_CACHE_TTL_MS && mem.chapters.length > 0) {
+    return mem;
+  }
+  try {
+    const raw = localStorage.getItem(`${CHAPTER_STORAGE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ChapterCacheEntry;
+    if (parsed && Array.isArray(parsed.chapters) && parsed.chapters.length > 0) {
+      if (!navigator.onLine || Date.now() - parsed.ts < CHAPTER_CACHE_TTL_MS) {
+        chaptersMemCache.set(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage read error
+  }
+  return null;
+}
+
+function writeCachedChapters(key: string, entry: ChapterCacheEntry): void {
+  if (entry.chapters.length === 0) return;
+  chaptersMemCache.set(key, entry);
+  try {
+    const serialized = JSON.stringify(entry);
+    if (serialized.length < 450_000) {
+      localStorage.setItem(`${CHAPTER_STORAGE_PREFIX}${key}`, serialized);
+    }
+  } catch {
+    // ignore quota exceeded
+  }
+}
+
+function withClientTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 async function tryClientMangaDexChapters(
   candidates: string[]
 ): Promise<{chapters: MangaChapter[]; fallbackExternalUrl: string}> {
-  for (const candidateTitle of candidates.slice(0, 3)) {
+  const deadline = Date.now() + 4000;
+  const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
+
+  for (const candidateTitle of candidates.slice(0, 2)) {
+    if (Date.now() >= deadline - 300) break;
     try {
       const sResp = await fetch(
         `https://api.mangadex.org/manga?title=${encodeURIComponent(
           candidateTitle
         )}&limit=6&contentRating[]=safe&contentRating[]=suggestive&order[relevance]=desc`,
-        {signal: AbortSignal.timeout(8000)}
+        {signal: sig()}
       );
       if (!sResp.ok) continue;
       const sJson = (await sResp.json()) as {
@@ -152,9 +213,9 @@ async function tryClientMangaDexChapters(
         return matchesStrictMangaTitle([candidateTitle, ...candidates], names);
       });
 
-      for (const entry of matchedEntries.slice(0, 3)) {
+      for (const entry of matchedEntries.slice(0, 2)) {
         const firstId = entry?.id;
-        if (!firstId) continue;
+        if (!firstId || Date.now() >= deadline - 300) continue;
 
         type RawFeedItem = {
           id: string;
@@ -166,23 +227,35 @@ async function tryClientMangaDexChapters(
             publishAt?: string;
           };
         };
-        const allItems: RawFeedItem[] = [];
-        let offset = 0;
         const pageLimit = 100;
-        let total = 100;
+        const firstResp = await fetch(
+          `https://api.mangadex.org/manga/${firstId}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=0`,
+          {signal: sig()}
+        );
+        if (!firstResp.ok) continue;
+        const firstJson = (await firstResp.json()) as {data?: RawFeedItem[]; total?: number};
+        const allItems: RawFeedItem[] = [...(firstJson.data ?? [])];
+        const total = Math.min(2000, typeof firstJson.total === 'number' ? firstJson.total : allItems.length);
 
-        while (offset < total && offset < 5000) {
-          const fResp = await fetch(
-            `https://api.mangadex.org/manga/${firstId}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=${offset}`,
-            {signal: AbortSignal.timeout(8000)}
+        const extraOffsets: number[] = [];
+        for (let off = pageLimit; off < total; off += pageLimit) {
+          extraOffsets.push(off);
+        }
+        if (extraOffsets.length > 0 && Date.now() < deadline - 400) {
+          const batchResults = await Promise.allSettled(
+            extraOffsets.map(async (off) => {
+              const r = await fetch(
+                `https://api.mangadex.org/manga/${firstId}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=${off}`,
+                {signal: sig()}
+              );
+              if (!r.ok) return [] as RawFeedItem[];
+              const j = (await r.json()) as {data?: RawFeedItem[]};
+              return j.data ?? [];
+            })
           );
-          if (!fResp.ok) break;
-          const fJson = (await fResp.json()) as {data?: RawFeedItem[]; total?: number};
-          const batch = fJson.data ?? [];
-          allItems.push(...batch);
-          total = typeof fJson.total === 'number' ? fJson.total : offset + batch.length;
-          if (batch.length < pageLimit) break;
-          offset += pageLimit;
+          for (const res of batchResults) {
+            if (res.status === 'fulfilled') allItems.push(...res.value);
+          }
         }
 
         const seen = new Set<string>();
@@ -233,13 +306,16 @@ async function tryClientMangaDexChapters(
 async function tryClientComicKChapters(
   candidates: string[]
 ): Promise<{chapters: MangaChapter[]; fallbackExternalUrl: string}> {
+  const deadline = Date.now() + 4000;
+  const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
   const hosts = ['https://api.comick.fun', 'https://api.comick.io'];
   for (const qTitle of candidates.slice(0, 2)) {
     for (const host of hosts) {
+      if (Date.now() >= deadline - 300) break;
       try {
         const sResp = await fetch(
           `${host}/v1.0/search?q=${encodeURIComponent(qTitle)}&limit=6&t=false`,
-          {signal: AbortSignal.timeout(7000)}
+          {signal: sig()}
         );
         if (!sResp.ok) continue;
         const rows = (await sResp.json()) as {
@@ -255,47 +331,59 @@ async function tryClientComicKChapters(
         });
 
         for (const comic of matched.slice(0, 2)) {
-          if (!comic.hid) continue;
+          if (!comic.hid || Date.now() >= deadline - 300) continue;
+          type CkRow = {
+            hid?: string;
+            chap?: string | null;
+            title?: string | null;
+            group_name?: string[] | null;
+            created_at?: string;
+          };
+          const firstResp = await fetch(
+            `${host}/comic/${encodeURIComponent(comic.hid)}/chapters?lang=en&limit=300&page=1`,
+            {signal: sig()}
+          );
+          if (!firstResp.ok) continue;
+          const firstJson = (await firstResp.json()) as {chapters?: CkRow[]};
+          const allRows: CkRow[] = [...(firstJson.chapters ?? [])];
+          if ((firstJson.chapters ?? []).length >= 300 && Date.now() < deadline - 400) {
+            const extraPages = await Promise.allSettled(
+              [2, 3, 4, 5, 6].map(async (pg) => {
+                const r = await fetch(
+                  `${host}/comic/${encodeURIComponent(comic.hid!)}/chapters?lang=en&limit=300&page=${pg}`,
+                  {signal: sig()}
+                );
+                if (!r.ok) return [] as CkRow[];
+                const j = (await r.json()) as {chapters?: CkRow[]};
+                return j.chapters ?? [];
+              })
+            );
+            for (const res of extraPages) {
+              if (res.status === 'fulfilled') allRows.push(...res.value);
+            }
+          }
+
           const collected: MangaChapter[] = [];
           const seenChap = new Set<string>();
-          for (let page = 1; page <= 10; page += 1) {
-            const cResp = await fetch(
-              `${host}/comic/${encodeURIComponent(comic.hid)}/chapters?lang=en&limit=300&page=${page}`,
-              {signal: AbortSignal.timeout(7000)}
-            );
-            if (!cResp.ok) break;
-            const cJson = (await cResp.json()) as {
-              chapters?: {
-                hid?: string;
-                chap?: string | null;
-                title?: string | null;
-                group_name?: string[] | null;
-                created_at?: string;
-              }[];
-            };
-            const batch = cJson.chapters ?? [];
-            if (batch.length === 0) break;
-            for (const row of batch) {
-              if (!row.hid) continue;
-              const chNum = (row.chap ?? 'Oneshot').toString().trim() || 'Oneshot';
-              if (seenChap.has(chNum)) continue;
-              seenChap.add(chNum);
-              const titleSuffix = row.title ? ` — ${row.title}` : '';
-              collected.push({
-                id: row.hid,
-                chapterNumber: chNum,
-                numericChapter: parseNumericChapter(chNum),
-                label: `Chapter ${chNum}${titleSuffix}`,
-                url: `https://comick.io/comic/${comic.slug || comic.hid}/${row.hid}-chapter-${chNum}-en`,
-                scanlationGroup:
-                  Array.isArray(row.group_name) && row.group_name.length > 0
-                    ? row.group_name.join(', ')
-                    : 'ComicK',
-                publishedAt: row.created_at,
-                source: 'comick',
-              });
-            }
-            if (batch.length < 300) break;
+          for (const row of allRows) {
+            if (!row.hid) continue;
+            const chNum = (row.chap ?? 'Oneshot').toString().trim() || 'Oneshot';
+            if (seenChap.has(chNum)) continue;
+            seenChap.add(chNum);
+            const titleSuffix = row.title ? ` — ${row.title}` : '';
+            collected.push({
+              id: row.hid,
+              chapterNumber: chNum,
+              numericChapter: parseNumericChapter(chNum),
+              label: `Chapter ${chNum}${titleSuffix}`,
+              url: `https://comick.io/comic/${comic.slug || comic.hid}/${row.hid}-chapter-${chNum}-en`,
+              scanlationGroup:
+                Array.isArray(row.group_name) && row.group_name.length > 0
+                  ? row.group_name.join(', ')
+                  : 'ComicK',
+              publishedAt: row.created_at,
+              source: 'comick',
+            });
           }
 
           if (collected.length > 0) {
@@ -402,6 +490,7 @@ export async function fetchMangaChapters(
     sourceMode?: MangaFetchSourceMode;
     countryOfOrigin?: CountryCode | null;
     mediaFormat?: MediaFormat | null;
+    bypassCache?: boolean;
   }
 ): Promise<{
   chapters: MangaChapter[];
@@ -410,6 +499,18 @@ export async function fetchMangaChapters(
 }> {
   const extName = extension?.name || 'MangaDex';
   const sourceMode = options?.sourceMode || (extension ? 'extension' : 'auto');
+  const cacheKey = makeChapterCacheKey(title, sourceMode, extension?.id);
+  if (!options?.bypassCache) {
+    const cached = readCachedChapters(cacheKey);
+    if (cached) {
+      return {
+        chapters: cached.chapters,
+        fallbackExternalUrl: cached.fallbackExternalUrl,
+        source: cached.source,
+      };
+    }
+  }
+
   const searchUrl = extension
     ? formatExtensionSearchUrl(extension.urlTemplate, title)
     : `https://mangadex.org/titles?q=${encodeURIComponent(title)}`;
@@ -427,7 +528,7 @@ export async function fetchMangaChapters(
         countryOfOrigin: options?.countryOfOrigin ?? '',
         mediaFormat: options?.mediaFormat ?? '',
       }),
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(6500),
     });
 
     if (res.ok) {
@@ -460,11 +561,13 @@ export async function fetchMangaChapters(
           source: c.source || resolvedSource,
         }));
         if (chapters.length > 0 || sourceMode === 'extension') {
-          return {
+          const result = {
             chapters,
             fallbackExternalUrl: json.fallbackExternalUrl || searchUrl,
             source: resolvedSource,
           };
+          writeCachedChapters(cacheKey, {ts: Date.now(), ...result});
+          return result;
         }
       }
     }
@@ -487,43 +590,50 @@ export async function fetchMangaChapters(
       (extName.toLowerCase().includes('comick') || searchUrl.toLowerCase().includes('comick.')));
 
   if (sourceMode === 'auto') {
-    const [mdRes, ckRes] = await Promise.allSettled([
-      tryClientMangaDexChapters(candidates),
-      tryClientComicKChapters(candidates),
+    const emptyRes = {chapters: [] as MangaChapter[], fallbackExternalUrl: ''};
+    const [mdRes, ckRes] = await Promise.all([
+      withClientTimeout(tryClientMangaDexChapters(candidates).catch(() => emptyRes), 4000, emptyRes),
+      withClientTimeout(tryClientComicKChapters(candidates).catch(() => emptyRes), 4000, emptyRes),
     ]);
     const valid: {source: 'mangadex' | 'comick'; chapters: MangaChapter[]; fallbackExternalUrl: string}[] = [];
-    if (mdRes.status === 'fulfilled' && mdRes.value.chapters.length > 0) {
-      valid.push({source: 'mangadex', ...mdRes.value});
+    if (mdRes.chapters.length > 0) {
+      valid.push({source: 'mangadex', ...mdRes});
     }
-    if (ckRes.status === 'fulfilled' && ckRes.value.chapters.length > 0) {
-      valid.push({source: 'comick', ...ckRes.value});
+    if (ckRes.chapters.length > 0) {
+      valid.push({source: 'comick', ...ckRes});
     }
     if (valid.length > 0) {
       valid.sort((a, b) => b.chapters.length - a.chapters.length);
       const winner = valid[0];
-      return {
+      const result = {
         chapters: winner.chapters,
         fallbackExternalUrl: winner.fallbackExternalUrl || searchUrl,
         source: winner.source,
       };
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...result});
+      return result;
     }
   } else if (isMangaDex) {
     const md = await tryClientMangaDexChapters(candidates);
     if (md.chapters.length > 0) {
-      return {
+      const result = {
         chapters: md.chapters,
         fallbackExternalUrl: md.fallbackExternalUrl || searchUrl,
-        source: 'mangadex',
+        source: 'mangadex' as const,
       };
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...result});
+      return result;
     }
   } else if (isComicK) {
     const ck = await tryClientComicKChapters(candidates);
     if (ck.chapters.length > 0) {
-      return {
+      const result = {
         chapters: ck.chapters,
         fallbackExternalUrl: ck.fallbackExternalUrl || searchUrl,
-        source: 'comick',
+        source: 'comick' as const,
       };
+      writeCachedChapters(cacheKey, {ts: Date.now(), ...result});
+      return result;
     }
   }
 
@@ -569,10 +679,20 @@ export async function fetchMangaPages(
     };
   }
 
+  const pageCacheKey = `${chapter.source}__${chapter.id}__${dataSaver ? 'ds' : 'hd'}`;
+  const memPages = pagesMemCache.get(pageCacheKey);
+  if (memPages && Date.now() - memPages.ts < CHAPTER_CACHE_TTL_MS && memPages.pages.length > 0) {
+    return {
+      pages: memPages.pages,
+      fallbackExternalUrl: memPages.fallbackExternalUrl,
+    };
+  }
+
   if (chapter.source === 'suwayomi' && chapter.suwayomiChapterId) {
     try {
       const pages = await fetchSuwayomiChapterPages(chapter.suwayomiChapterId);
       if (pages.length > 0) {
+        pagesMemCache.set(pageCacheKey, {ts: Date.now(), pages, fallbackExternalUrl: chapter.url});
         return {pages, fallbackExternalUrl: chapter.url};
       }
     } catch {
@@ -616,9 +736,11 @@ export async function fetchMangaPages(
             imageUrl: shouldProxy ? proxied : p.imageUrl,
           };
         });
+        const fbUrl = json.fallbackExternalUrl || chapter.url;
+        pagesMemCache.set(pageCacheKey, {ts: Date.now(), pages, fallbackExternalUrl: fbUrl});
         return {
           pages,
-          fallbackExternalUrl: json.fallbackExternalUrl || chapter.url,
+          fallbackExternalUrl: fbUrl,
         };
       }
     }
@@ -642,15 +764,19 @@ export async function fetchMangaPages(
           ? json.chapter?.dataSaver ?? json.chapter?.data ?? []
           : json.chapter?.data ?? [];
         const folder = dataSaver && json.chapter?.dataSaver?.length ? 'data-saver' : 'data';
+        const pages = files.map((file, idx) => {
+          const url = `${base}/${folder}/${hash}/${file}`;
+          return {
+            index: idx + 1,
+            imageUrl: url,
+            rawUrl: url,
+          };
+        });
+        if (pages.length > 0) {
+          pagesMemCache.set(pageCacheKey, {ts: Date.now(), pages, fallbackExternalUrl: chapter.url});
+        }
         return {
-          pages: files.map((file, idx) => {
-            const url = `${base}/${folder}/${hash}/${file}`;
-            return {
-              index: idx + 1,
-              imageUrl: url,
-              rawUrl: url,
-            };
-          }),
+          pages,
           fallbackExternalUrl: chapter.url,
         };
       }
@@ -680,6 +806,7 @@ export async function fetchMangaPages(
             };
           });
         if (imgs.length > 0) {
+          pagesMemCache.set(pageCacheKey, {ts: Date.now(), pages: imgs, fallbackExternalUrl: chapter.url});
           return {
             pages: imgs,
             fallbackExternalUrl: chapter.url,
@@ -695,4 +822,24 @@ export async function fetchMangaPages(
     pages: [],
     fallbackExternalUrl: chapter.url,
   };
+}
+
+export function prefetchMangaPages(
+  chapter: MangaChapter | undefined,
+  dataSaver: boolean,
+  anilistId?: number
+): void {
+  if (!chapter) return;
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  void fetchMangaPages(chapter, dataSaver, anilistId)
+    .then((res) => {
+      if (dataSaver || res.pages.length === 0 || typeof Image === 'undefined') return;
+      res.pages.slice(0, 3).forEach((p) => {
+        const img = new Image();
+        img.src = p.imageUrl;
+      });
+    })
+    .catch(() => {
+      // silent prefetch failure
+    });
 }

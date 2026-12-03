@@ -2,7 +2,7 @@
   "entities": {
     "UserPrivateProfile": {
       "title": "UserPrivateProfile",
-      "description": "Private user account metadata including email, phone number, linked providers, and username for owner-only access.",
+      "description": "Publicly readable non-PII user profile metadata, live watch stats, rank/level/streak, contentMix, topGenres, and privacy-gated watchlist summary.",
       "type": "object",
       "properties": {
         "uid": {
@@ -22,15 +22,6 @@
           "maxLength": 24,
           "pattern": "^[a-z0-9_]{3,24}$"
         },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 160
-        },
-        "phoneNumber": {
-          "type": "string",
-          "maxLength": 32
-        },
         "linkedProviders": {
           "type": "array"
         },
@@ -44,6 +35,60 @@
         },
         "isOwner": {
           "type": "boolean"
+        },
+        "isListPublic": {
+          "type": "boolean"
+        },
+        "episodesWatched": {
+          "type": "number"
+        },
+        "chaptersRead": {
+          "type": "number"
+        },
+        "moviesWatched": {
+          "type": "number"
+        },
+        "completedCount": {
+          "type": "number"
+        },
+        "xp": {
+          "type": "number"
+        },
+        "lifetimeXP": {
+          "type": "number"
+        },
+        "seasonalXP": {
+          "type": "number"
+        },
+        "activeSeasonKey": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "level": {
+          "type": "number"
+        },
+        "rankTitle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "streak": {
+          "type": "number"
+        },
+        "dailyStreak": {
+          "type": "number"
+        },
+        "lastActiveDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "contentMix": {
+          "type": "object"
+        },
+        "topGenres": {
+          "type": "object"
+        },
+        "watchlistItems": {
+          "type": "array"
         },
         "createdAt": {
           "type": "string",
@@ -124,10 +169,16 @@
         "episodesWatched": {
           "type": "number"
         },
+        "chaptersRead": {
+          "type": "number"
+        },
         "moviesWatched": {
           "type": "number"
         },
         "completedCount": {
+          "type": "number"
+        },
+        "xp": {
           "type": "number"
         },
         "lifetimeXP": {
@@ -139,6 +190,16 @@
         "activeSeasonKey": {
           "type": "string",
           "maxLength": 24
+        },
+        "level": {
+          "type": "number"
+        },
+        "rankTitle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "streak": {
+          "type": "number"
         },
         "dailyStreak": {
           "type": "number"
@@ -153,6 +214,12 @@
         },
         "contentMix": {
           "type": "object"
+        },
+        "topGenres": {
+          "type": "object"
+        },
+        "isListPublic": {
+          "type": "boolean"
         },
         "currentlyWatching": {
           "type": "array"
@@ -1121,11 +1188,29 @@
         "optionalOmdbKey": { "type": "string", "maxLength": 128 },
         "xpLedger": { "type": "object" },
         "triviaDaily": { "type": "object" },
+        "monthlyActivity": { "type": "object" },
         "hiddenStreamSites": { "type": "object" },
         "onboardingDone": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]
+    },
+    "SystemSpotlightConfig": {
+      "title": "SystemSpotlightConfig",
+      "description": "Monarch-pinned Featured Hero Spotlight override document under /systemConfig/spotlight.",
+      "type": "object",
+      "properties": {
+        "anilistId": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "mediaType": { "type": "string", "enum": ["ANIME", "MANGA", "CINEMA"] },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "bannerImage": { "type": "string", "maxLength": 500 },
+        "customTagline": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["anilistId", "title", "mediaType", "active", "updatedBy", "updatedAt"]
     },
     "FriendRequest": {
       "title": "FriendRequest",
@@ -1163,7 +1248,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserPrivateProfile" },
-      "description": "Owner-only user account record containing email, phone number, linked providers, and profile metadata."
+      "description": "Non-PII user profile metadata, live stats, rank/level/streak, contentMix, topGenres, and privacy-gated watchlist summary readable by signed-in friends."
     },
     "/users/{userId}/settings/{settingId}": {
       "schema": { "$ref": "#/entities/UserAppSettings" },
@@ -1256,6 +1341,10 @@
     "/arena_scores/{scoreId}": {
       "schema": { "$ref": "#/entities/ArenaScore" },
       "description": "Daily Trivia Arena squad high scores keyed by dateKey_uid."
+    },
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemSpotlightConfig" },
+      "description": "Monarch-only featured hero spotlight override."
     }
   }
 }

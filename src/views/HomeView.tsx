@@ -27,6 +27,7 @@ import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
 import {
   fetchAiringToday,
+  fetchMediaDetail,
   fetchTrendingAnime,
   fetchUpcomingAnime,
   fetchWeeklyAiringForIds,
@@ -69,10 +70,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     incrementEpisode,
     directLinks,
     preferences,
+    spotlightOverride,
   } = useVault();
   const {hasUpdate, release, openModal: openUpdateModal} = useAppUpdater();
 
   const [trending, setTrending] = useState<AnimeMedia[]>([]);
+  const [spotlightMedia, setSpotlightMedia] = useState<AnimeMedia | null>(null);
   const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>([]);
   const [weeklyAllAiring, setWeeklyAllAiring] = useState<AiringScheduleItem[]>([]);
   const [weeklySchedule, setWeeklySchedule] = useState<AiringScheduleItem[]>([]);
@@ -197,8 +200,68 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return map;
   }, [scheduleScope, weeklySchedule, weeklyAllAiring]);
 
-  const heroSlides = trending.slice(0, 5);
-  const currentHero = heroSlides[heroIdx] ?? null;
+  useEffect(() => {
+    if (!spotlightOverride?.anilistId) {
+      setSpotlightMedia(null);
+      return;
+    }
+    let active = true;
+    setHeroIdx(0);
+    const fallbackMedia: AnimeMedia = {
+      id: spotlightOverride.anilistId,
+      idMal: null,
+      type: spotlightOverride.mediaType || 'ANIME',
+      title: {
+        english: spotlightOverride.title,
+        romaji: spotlightOverride.title,
+        native: null,
+      },
+      coverImage: {
+        large: spotlightOverride.coverImage || null,
+        extraLarge: spotlightOverride.coverImage || null,
+        color: null,
+      },
+      bannerImage: spotlightOverride.bannerImage || spotlightOverride.coverImage || null,
+      description: spotlightOverride.customTagline || null,
+      genres: [],
+      averageScore: null,
+      popularity: null,
+      format: spotlightOverride.mediaType === 'MANGA' ? 'MANGA' : 'TV',
+      episodes: null,
+      chapters: null,
+      volumes: null,
+      duration: null,
+      status: null,
+      startDate: null,
+      endDate: null,
+      season: null,
+      seasonYear: null,
+      nextAiringEpisode: null,
+    };
+    setSpotlightMedia(fallbackMedia);
+    fetchMediaDetail(spotlightOverride.anilistId)
+      .then((detail) => {
+        if (!active || !detail) return;
+        setSpotlightMedia({
+          ...detail,
+          bannerImage:
+            spotlightOverride.bannerImage || detail.bannerImage || spotlightOverride.coverImage || null,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [spotlightOverride]);
+
+  const heroSlides = useMemo(() => {
+    const base = trending.slice(0, 5);
+    if (!spotlightMedia) return base;
+    return [spotlightMedia, ...base.filter((m) => m.id !== spotlightMedia.id)].slice(0, 5);
+  }, [trending, spotlightMedia]);
+  const safeHeroIdx = heroSlides.length > 0 ? heroIdx % heroSlides.length : 0;
+  const currentHero = heroSlides[safeHeroIdx] ?? null;
+  const isPinnedHeroSlide = Boolean(spotlightMedia && currentHero?.id === spotlightMedia.id);
 
   const heroAudioFlags = useMemo(() => {
     if (!currentHero) return {sub: false, eng: false, hindi: false};
@@ -424,8 +487,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             <div className="relative z-10 w-full px-4 sm:px-8 pt-5 pb-11 sm:pb-12 flex flex-col gap-3 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[var(--rx-secondary)]">
-                <Flame className="w-4 h-4" />
-                <span>Trending Spotlight #{heroIdx + 1}</span>
+                {isPinnedHeroSlide ? (
+                  <>
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[11px] font-bold">
+                      Featured Spotlight
+                    </span>
+                    {spotlightOverride?.customTagline && (
+                      <span className="text-amber-200 font-semibold truncate max-w-[260px]">
+                        · {spotlightOverride.customTagline}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <Flame className="w-4 h-4" />
+                    <span>Trending Spotlight #{safeHeroIdx + 1}</span>
+                  </>
+                )}
                 {currentHero.imdbRating ? (
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums">
                     ★ {currentHero.imdbRating.toFixed(1)} IMDb
@@ -516,7 +595,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onClick={() => setHeroIdx(idx)}
                     aria-label={`Spotlight slide ${idx + 1}`}
                     className={`h-1.5 rounded-full transition-all ${
-                      idx === heroIdx
+                      idx === safeHeroIdx
                         ? 'w-6 bg-[var(--rx-accent-bright)]'
                         : 'w-2 bg-white/30 hover:bg-white/50'
                     }`}
