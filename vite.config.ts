@@ -5,117 +5,144 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
-  return {
-    plugins: [
-      react(),
-      tailwindcss(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
-        manifest: {
-          id: '/',
-          name: 'Ryuxy',
-          short_name: 'Ryuxy',
-          description: 'Private dark anime & manga directory, streaming & reader launcher, and social watch-tracker PWA for friends.',
-          theme_color: '#0B0D14',
-          background_color: '#0B0D14',
-          display: 'standalone',
-          orientation: 'portrait-primary',
-          start_url: '/',
-          scope: '/',
-          categories: ['entertainment', 'social'],
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
-        workbox: {
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
-          runtimeCaching: [
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 15,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {statuses: [0, 200]},
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 15,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {statuses: [0, 200]},
-              },
-            },
-            {
-              urlPattern: /^https:\/\/s4\.anilist\.co\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'anilist-media-cache',
-                expiration: {
-                  maxEntries: 250,
-                  maxAgeSeconds: 60 * 60 * 24 * 14,
-                },
-                cacheableResponse: {statuses: [0, 200]},
-              },
-            },
-            {
-              urlPattern: /^https:\/\/api\.jikan\.moe\/.*/i,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'jikan-api-cache',
-                networkTimeoutSeconds: 5,
-                expiration: {
-                  maxEntries: 100,
-                  maxAgeSeconds: 60 * 60 * 24 * 3,
-                },
-                cacheableResponse: {statuses: [0, 200]},
-              },
-            },
-          ],
-        },
-        devOptions: {
-          enabled: true,
-          type: 'module',
-        },
-      }),
-      {
-        name: 'fix-pwa-dev-sw-send-before-connect',
-        apply: 'serve',
-        transform(code, id) {
-          if (!id.includes('pwa-entry-point-loaded') || !code.includes('registerDevSW')) {
+export default defineConfig(({mode}) => {
+  const isCapacitorBuild =
+    process.env.CAPACITOR_BUILD === 'true' ||
+    process.env.VITE_CAPACITOR_BUILD === 'true' ||
+    mode === 'capacitor';
+
+  const pwaPlugins = isCapacitorBuild
+    ? [
+        {
+          name: 'capacitor-disable-pwa-virtual-register',
+          resolveId(id: string) {
+            if (id === 'virtual:pwa-register') {
+              return '\0virtual:pwa-register-noop';
+            }
             return null;
-          }
-          const patched = code.replace(
-            /function registerDevSW\(\)\s*\{[\s\S]*?\n\}/,
-            `function registerDevSW() {
+          },
+          load(id: string) {
+            if (id === '\0virtual:pwa-register-noop') {
+              return 'export function registerSW() { return () => Promise.resolve(); }\n';
+            }
+            return null;
+          },
+        },
+      ]
+    : [
+        VitePWA({
+          registerType: 'autoUpdate',
+          includeAssets: [
+            'icon.svg',
+            'apple-touch-icon.png',
+            'pwa-192x192.png',
+            'pwa-512x512.png',
+            'pwa-maskable-512x512.png',
+          ],
+          manifest: {
+            id: '/',
+            name: 'Ryuxy',
+            short_name: 'Ryuxy',
+            description:
+              'Private dark anime & manga directory, streaming & reader launcher, and social watch-tracker PWA for friends.',
+            theme_color: '#0B0D14',
+            background_color: '#0B0D14',
+            display: 'standalone',
+            orientation: 'portrait-primary',
+            start_url: '/',
+            scope: '/',
+            categories: ['entertainment', 'social'],
+            icons: [
+              {
+                src: '/pwa-192x192.png',
+                sizes: '192x192',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: '/pwa-512x512.png',
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'any',
+              },
+              {
+                src: '/pwa-maskable-512x512.png',
+                sizes: '512x512',
+                type: 'image/png',
+                purpose: 'maskable',
+              },
+            ],
+          },
+          workbox: {
+            maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+            globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+            runtimeCaching: [
+              {
+                urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+                handler: 'CacheFirst',
+                options: {
+                  cacheName: 'google-fonts-cache',
+                  expiration: {
+                    maxEntries: 15,
+                    maxAgeSeconds: 60 * 60 * 24 * 365,
+                  },
+                  cacheableResponse: {statuses: [0, 200]},
+                },
+              },
+              {
+                urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+                handler: 'CacheFirst',
+                options: {
+                  cacheName: 'gstatic-fonts-cache',
+                  expiration: {
+                    maxEntries: 15,
+                    maxAgeSeconds: 60 * 60 * 24 * 365,
+                  },
+                  cacheableResponse: {statuses: [0, 200]},
+                },
+              },
+              {
+                urlPattern: /^https:\/\/s4\.anilist\.co\/.*/i,
+                handler: 'StaleWhileRevalidate',
+                options: {
+                  cacheName: 'anilist-media-cache',
+                  expiration: {
+                    maxEntries: 250,
+                    maxAgeSeconds: 60 * 60 * 24 * 14,
+                  },
+                  cacheableResponse: {statuses: [0, 200]},
+                },
+              },
+              {
+                urlPattern: /^https:\/\/api\.jikan\.moe\/.*/i,
+                handler: 'NetworkFirst',
+                options: {
+                  cacheName: 'jikan-api-cache',
+                  networkTimeoutSeconds: 5,
+                  expiration: {
+                    maxEntries: 100,
+                    maxAgeSeconds: 60 * 60 * 24 * 3,
+                  },
+                  cacheableResponse: {statuses: [0, 200]},
+                },
+              },
+            ],
+          },
+          devOptions: {
+            enabled: true,
+            type: 'module',
+          },
+        }),
+        {
+          name: 'fix-pwa-dev-sw-send-before-connect',
+          apply: 'serve' as const,
+          transform(code: string, id: string) {
+            if (!id.includes('pwa-entry-point-loaded') || !code.includes('registerDevSW')) {
+              return null;
+            }
+            const patched = code.replace(
+              /function registerDevSW\(\)\s*\{[\s\S]*?\n\}/,
+              `function registerDevSW() {
   if (!import.meta.hot) return;
   let sent = false;
   const sendReady = () => {
@@ -131,10 +158,20 @@ export default defineConfig(() => {
   };
   import.meta.hot.on('vite:ws:connect', sendReady);
 }`
-          );
-          return patched === code ? null : {code: patched, map: null};
+            );
+            return patched === code ? null : {code: patched, map: null};
+          },
         },
-      },
+      ];
+
+  return {
+    define: {
+      'import.meta.env.VITE_CAPACITOR_BUILD': JSON.stringify(isCapacitorBuild ? 'true' : 'false'),
+    },
+    plugins: [
+      react(),
+      tailwindcss(),
+      ...pwaPlugins,
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -46,18 +46,46 @@ jobs:
           echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
           echo "build_date=$(date +%Y-%m-%d)" >> $GITHUB_OUTPUT
 
-      - name: Install dependencies & Capacitor Firebase Auth plugin
+      - name: Install dependencies (reproducible via package-lock.json)
         run: |
-          rm -f package-lock.json && npm install --legacy-peer-deps
-          CAP_MAJOR=$(node -p "require('./package.json').dependencies['@capacitor/core'].replace(/[^0-9]/g, '').charAt(0)")
-          npm install @capacitor-firebase/authentication@^${CAP_MAJOR}.0.0 --legacy-peer-deps
+          test -f package-lock.json || { echo "package-lock.json is required for reproducible CI builds"; exit 1; }
+          npm ci --legacy-peer-deps
+          node -e "
+            const pkg = require('./package.json');
+            const capCore = require('@capacitor/core/package.json').version;
+            const fbAuth = require('@capacitor-firebase/authentication/package.json').version;
+            const capMajor = String(capCore).split('.')[0];
+            const fbMajor = String(fbAuth).split('.')[0];
+            console.log('Capacitor core:', capCore, '| FirebaseAuthentication:', fbAuth);
+            if (capMajor !== fbMajor) {
+              throw new Error('Capacitor major version mismatch: core=' + capCore + ' vs auth=' + fbAuth);
+            }
+          "
 
-      - name: Build web assets for Capacitor
+      - name: Build web assets for Capacitor (PWA disabled)
         env:
+          CAPACITOR_BUILD: 'true'
+          VITE_CAPACITOR_BUILD: 'true'
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
           VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
           VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
-        run: npm run build
+        run: |
+          npm run build:capacitor
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          dist = Path("dist")
+          forbidden = ["sw.js", "registerSW.js", "manifest.webmanifest"]
+          for name in forbidden:
+              if (dist / name).exists():
+                  raise SystemExit(f"Forbidden PWA artifact present in Capacitor build: dist/{name}")
+          if list(dist.glob("workbox-*.js")):
+              raise SystemExit("Forbidden workbox-*.js present in Capacitor build")
+          index_html = (dist / "index.html").read_text(encoding="utf-8")
+          if "registerSW.js" in index_html or "manifest.webmanifest" in index_html:
+              raise SystemExit("PWA registration or manifest link injected into Capacitor dist/index.html")
+          print("Verified Capacitor dist/ contains zero PWA service worker artifacts.")
+          EOF
 
       - name: Restore Firebase google-services.json from GitHub secret
         env:
@@ -101,6 +129,14 @@ jobs:
               print("Using existing google-services.json from workspace")
           else:
               raise SystemExit("GOOGLE_SERVICES_JSON secret is not configured and google-services.json is missing")
+
+          packages = [
+              c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+              for c in parsed.get("client", [])
+          ]
+          if "com.ryuxy.app" not in packages:
+              raise SystemExit("google-services.json does not contain Android client for com.ryuxy.app")
+          print("Verified Android package com.ryuxy.app is registered in google-services.json")
           EOF
 
       - name: Initialize & configure Capacitor Android project
@@ -134,18 +170,22 @@ jobs:
               web_client_id = ""
               for client in gdata.get("client", []):
                   pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
-                  for oc in client.get("oauth_client", []):
+                  candidates = list(client.get("oauth_client", [])) + list(
+                      client.get("services", {}).get("appinvite_service", {}).get("other_platform_oauth_client", [])
+                  )
+                  for oc in candidates:
                       if oc.get("client_type") == 3 and oc.get("client_id"):
                           if pkg == "com.ryuxy.app" or not web_client_id:
                               web_client_id = oc["client_id"]
-              if web_client_id:
-                  stxt = sx.read_text()
-                  entry = f"    <string name=\"default_web_client_id\" translatable=\"false\">{web_client_id}</string>"
-                  if "default_web_client_id" in stxt:
-                      stxt = re.sub(r"<string[^>]*name=\"default_web_client_id\"[^>]*>.*?</string>", entry.strip(), stxt)
-                  else:
-                      stxt = stxt.replace("</resources>", entry + "\n</resources>")
-                  sx.write_text(stxt)
+              if not web_client_id:
+                  raise SystemExit("Missing Web OAuth client_id (client_type == 3) in google-services.json")
+              stxt = sx.read_text()
+              entry = f"    <string name=\"default_web_client_id\" translatable=\"false\">{web_client_id}</string>"
+              if "default_web_client_id" in stxt:
+                  stxt = re.sub(r"<string[^>]*name=\"default_web_client_id\"[^>]*>.*?</string>", entry.strip(), stxt)
+              else:
+                  stxt = stxt.replace("</resources>", entry + "\n</resources>")
+              sx.write_text(stxt)
 
           # 3) Dynamic versionCode & versionName
           clean_ver = os.environ.get("BUILD_VER", "2.0.1").lstrip("vV").split("-")[0]
@@ -330,6 +370,17 @@ jobs:
               if "registerPlugin(RyuxyUpdaterPlugin.class);" not in src:
                   raise SystemExit(f"RyuxyUpdaterPlugin registration missing in {p}")
               print(f"Verified Capacitor plugin & MainActivity registration in {p}")
+
+          public_assets = Path("android/app/src/main/assets/public")
+          for name in ("sw.js", "registerSW.js", "manifest.webmanifest"):
+              if (public_assets / name).exists():
+                  raise SystemExit(f"Forbidden PWA artifact synced to Android assets: {name}")
+          if list(public_assets.glob("workbox-*.js")):
+              raise SystemExit("Forbidden workbox-*.js synced to Android assets")
+          android_index = (public_assets / "index.html").read_text(encoding="utf-8")
+          if "registerSW.js" in android_index or "manifest.webmanifest" in android_index:
+              raise SystemExit("PWA script or manifest found in Android assets/public/index.html")
+          print("Verified Android web assets contain zero PWA service worker files.")
           EOF
           cat android/app/src/main/assets/capacitor.plugins.json || true
 
@@ -350,6 +401,40 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+
+      - name: Verify FirebaseAuthentication plugin & clean assets in built APK
+        run: |
+          python3 - <<'EOF'
+          import json
+          import zipfile
+          from pathlib import Path
+
+          apk_path = Path("android/app/build/outputs/apk/debug/app-debug.apk")
+          if not apk_path.exists():
+              raise SystemExit("Built APK not found at android/app/build/outputs/apk/debug/app-debug.apk")
+
+          with zipfile.ZipFile(apk_path, "r") as zf:
+              names = zf.namelist()
+              if "assets/capacitor.plugins.json" not in names:
+                  raise SystemExit("assets/capacitor.plugins.json missing inside built APK")
+              plugins = json.loads(zf.read("assets/capacitor.plugins.json").decode("utf-8"))
+              expected_cls = "io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin"
+              if not any(p.get("classpath") == expected_cls for p in plugins):
+                  raise SystemExit("FirebaseAuthenticationPlugin missing from APK assets/capacitor.plugins.json")
+
+              for bad in ("assets/public/sw.js", "assets/public/registerSW.js", "assets/public/manifest.webmanifest"):
+                  if bad in names:
+                      raise SystemExit(f"Unexpected PWA file inside APK: {bad}")
+
+              dex_files = [n for n in names if n.startswith("classes") and n.endswith(".dex")]
+              if not dex_files:
+                  raise SystemExit("No DEX files found inside built APK")
+              needle = b"io/capawesome/capacitorjs/plugins/firebase/authentication/FirebaseAuthenticationPlugin;"
+              if not any(needle in zf.read(d) for d in dex_files):
+                  raise SystemExit("Compiled FirebaseAuthenticationPlugin class missing from APK DEX bytecode")
+
+          print("Verified built APK contains compiled FirebaseAuthenticationPlugin and clean Capacitor assets.")
+          EOF
 
       - name: Prepare artifact
         run: |

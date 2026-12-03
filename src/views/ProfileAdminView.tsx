@@ -1,3 +1,4 @@
+import {Capacitor} from '@capacitor/core';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
@@ -639,6 +640,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [isStaff, section]);
 
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) {
+      setSwActive(false);
+      return;
+    }
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistrations()
