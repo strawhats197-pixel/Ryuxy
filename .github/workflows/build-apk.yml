@@ -110,12 +110,68 @@ jobs:
 
       - name: Configure Google Services Gradle plugin
         run: |
-          grep -q "kotlin-gradle-plugin" android/build.gradle || sed -i "1i buildscript { repositories { google(); mavenCentral() } dependencies { classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0' } }" android/build.gradle 
-          if [ -f "google-services.json" ]; then
-            cp google-services.json android/app/google-services.json
-            grep -q "com.google.gms:google-services" android/build.gradle || sed -i "s/dependencies {/dependencies {\n        classpath 'com.google.gms:google-services:4.4.2'/" android/build.gradle
-            grep -q "com.google.gms.google-services" android/app/build.gradle || printf "\napply plugin: 'com.google.gms.google-services'\n" >> android/app/build.gradle
-          fi
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+          import shutil
+
+          root_gradle = Path("android/build.gradle")
+          text = root_gradle.read_text(encoding="utf-8")
+
+          def inject_buildscript_classpath(gradle_text: str, dep_line: str) -> str:
+              # Match the buildscript block and inject inside its dependencies { ... } block
+              pattern = re.compile(
+                  r"(buildscript\s*\{[\s\S]*?dependencies\s*\{[ \t]*\n)",
+                  re.MULTILINE,
+              )
+              if pattern.search(gradle_text):
+                  return pattern.sub(rf"\1        {dep_line}\n", gradle_text, count=1)
+
+              # Fallback if a future template lacks buildscript { ... }: insert a valid multiline block
+              fallback = (
+                  "buildscript {\n"
+                  "    repositories {\n"
+                  "        google()\n"
+                  "        mavenCentral()\n"
+                  "    }\n"
+                  "    dependencies {\n"
+                  f"        {dep_line}\n"
+                  "    }\n"
+                  "}\n\n"
+              )
+              return fallback + gradle_text
+
+          if "kotlin-gradle-plugin" not in text:
+              text = inject_buildscript_classpath(
+                  text,
+                  "classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0'",
+              )
+
+          gs_src = Path("google-services.json")
+          if gs_src.exists():
+              shutil.copyfile(gs_src, Path("android/app/google-services.json"))
+              if "com.google.gms:google-services" not in text:
+                  text = inject_buildscript_classpath(
+                      text,
+                      "classpath 'com.google.gms:google-services:4.4.4'",
+                  )
+              app_gradle = Path("android/app/build.gradle")
+              app_text = app_gradle.read_text(encoding="utf-8")
+              if "com.google.gms.google-services" not in app_text:
+                  app_text = app_text.rstrip() + "\n\napply plugin: 'com.google.gms.google-services'\n"
+                  app_gradle.write_text(app_text, encoding="utf-8")
+
+          root_gradle.write_text(text, encoding="utf-8")
+
+          vars_gradle = Path("android/variables.gradle")
+          if vars_gradle.exists():
+              vtext = vars_gradle.read_text(encoding="utf-8")
+              if "kotlin_version" not in vtext:
+                  vtext = re.sub(r"(ext\s*\{)", r"\1\n    kotlin_version = '2.1.0'", vtext, count=1)
+                  vars_gradle.write_text(vtext, encoding="utf-8")
+          EOF
+          cat android/build.gradle
+
 
       - name: Restore signing key from GitHub secret
         env:
