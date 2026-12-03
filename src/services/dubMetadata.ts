@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {apiUrl} from './appMeta';
 import {isMangaMedia} from './anilist';
+import {idbCacheGet, idbCacheSet} from './idbCache';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
 
@@ -10,8 +11,8 @@ export interface DubLookupResult {
   cachedAt: number;
 }
 
-const STORAGE_PREFIX = 'ryuxy_dub_v1_';
 const CACHE_TTL_MS = 24 * 3600 * 1000;
+const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
 
@@ -51,32 +52,39 @@ export function getReleasedSubEpisodeCount(anime: AnimeMedia): number {
   return 0;
 }
 
-function readDubCache(key: string): DubLookupResult | null {
+function setDubMemCache(key: string, val: DubLookupResult): void {
+  if (memCache.has(key)) memCache.delete(key);
+  memCache.set(key, val);
+  if (memCache.size > MAX_MEM_CACHE) {
+    const oldest = memCache.keys().next().value;
+    if (oldest !== undefined) memCache.delete(oldest);
+  }
+}
+
+function readDubMemCache(key: string): DubLookupResult | null {
   const mem = memCache.get(key);
   if (mem && Date.now() - mem.cachedAt < CACHE_TTL_MS) {
     return mem;
   }
-  try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as DubLookupResult;
-    if (Date.now() - (parsed.cachedAt || 0) < CACHE_TTL_MS) {
-      memCache.set(key, parsed);
-      return parsed;
-    }
-  } catch {
-    // ignore storage read errors
+  return null;
+}
+
+async function readDubCache(key: string): Promise<DubLookupResult | null> {
+  const mem = readDubMemCache(key);
+  if (mem) return mem;
+  const stored = await idbCacheGet<DubLookupResult>('dub_info', key, {
+    ttlMs: CACHE_TTL_MS,
+  });
+  if (stored && Date.now() - (stored.cachedAt || 0) < CACHE_TTL_MS) {
+    setDubMemCache(key, stored);
+    return stored;
   }
   return null;
 }
 
 function writeDubCache(key: string, val: DubLookupResult): void {
-  memCache.set(key, val);
-  try {
-    localStorage.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(val));
-  } catch {
-    // ignore quota errors
-  }
+  setDubMemCache(key, val);
+  void idbCacheSet('dub_info', key, val, {maxBytes: 4_000, maxEntries: 400});
 }
 
 export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupResult | null> {
@@ -85,7 +93,7 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
   }
   const airedEps = getReleasedSubEpisodeCount(anime);
   const key = `${anime.id}_${airedEps}_${anime.status || ''}`;
-  const cached = readDubCache(key);
+  const cached = await readDubCache(key);
   if (cached) return cached;
 
   const existing = inFlight.get(key);
@@ -140,7 +148,7 @@ export function useAnimeAudioCounts(
   const [dubResult, setDubResult] = useState<DubLookupResult | null>(() => {
     if (!enabled || isManga || isCinema || anime.status === 'NOT_YET_RELEASED') return null;
     const key = `${anime.id}_${airedSubCount}_${anime.status || ''}`;
-    return readDubCache(key);
+    return readDubMemCache(key);
   });
 
   useEffect(() => {
@@ -149,7 +157,7 @@ export function useAnimeAudioCounts(
       return;
     }
     const key = `${anime.id}_${airedSubCount}_${anime.status || ''}`;
-    const hit = readDubCache(key);
+    const hit = readDubMemCache(key);
     if (hit) {
       setDubResult(hit);
       return;

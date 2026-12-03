@@ -1,6 +1,7 @@
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
+import {idbCacheGet, idbCacheSet} from './idbCache';
 import {
   AIProviderId,
   AnimeEpisodeInfo,
@@ -1974,15 +1975,10 @@ export async function fetchCatchMeUp(params: {
   aiModel?: string;
   aiBaseUrl?: string;
 }): Promise<CatchMeUpResult> {
-  const cacheKey = `ryuxy_catch_up_${params.anilistId}_${params.episodeLimit}`;
-  try {
-    const raw = localStorage.getItem(cacheKey);
-    if (raw) {
-      const parsed = JSON.parse(raw) as CatchMeUpResult;
-      if (parsed.summary) return parsed;
-    }
-  } catch {
-    // ignore cache miss
+  const cacheKey = `${params.anilistId}_${params.episodeLimit}`;
+  const cached = await idbCacheGet<CatchMeUpResult>('catch_up', cacheKey);
+  if (cached?.summary) {
+    return cached;
   }
 
   const aiCfg: AIKeyConfig = {
@@ -2034,11 +2030,7 @@ export async function fetchCatchMeUp(params: {
     };
   }
 
-  try {
-    localStorage.setItem(cacheKey, JSON.stringify(result));
-  } catch {
-    // ignore storage errors
-  }
+  void idbCacheSet('catch_up', cacheKey, result, {maxBytes: 120_000});
   return result;
 }
 
@@ -2106,15 +2098,10 @@ export async function fetchFillerRanges(params: {
   aiModel?: string;
   aiBaseUrl?: string;
 }): Promise<FillerRange[]> {
-  const cacheKey = `ryuxy_filler_${params.anilistId}_${params.totalEpisodes}`;
-  try {
-    const cached = localStorage.getItem(cacheKey);
-    if (cached) {
-      const parsed = JSON.parse(cached) as FillerRange[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {
-    // ignore
+  const cacheKey = `${params.anilistId}_${params.totalEpisodes}`;
+  const cached = await idbCacheGet<FillerRange[]>('filler_ranges', cacheKey);
+  if (Array.isArray(cached) && cached.length > 0) {
+    return cached;
   }
   const aiCfg: AIKeyConfig = {
     apiKey: params.apiKey,
@@ -2139,11 +2126,7 @@ export async function fetchFillerRanges(params: {
     );
     const ranges = data.ranges ?? [];
     if (ranges.length > 0) {
-      try {
-        localStorage.setItem(cacheKey, JSON.stringify(ranges));
-      } catch {
-        // ignore
-      }
+      void idbCacheSet('filler_ranges', cacheKey, ranges, {maxBytes: 100_000});
     }
     return ranges;
   } catch {
@@ -2280,21 +2263,14 @@ export async function fetchAnimeEpisodesAndArcs(params: {
   title: string;
   totalEpisodes?: number | null;
 }): Promise<{episodes: AnimeEpisodeInfo[]; arcs: StoryArc[]}> {
-  const cacheKey = `ryuxy_anime_episodes_v1_${params.anilistId}`;
-  try {
-    const raw = localStorage.getItem(cacheKey);
-    if (raw) {
-      const parsed = JSON.parse(raw) as {
-        ts: number;
-        episodes: AnimeEpisodeInfo[];
-        arcs: StoryArc[];
-      };
-      if (parsed && Date.now() - parsed.ts < 7 * 24 * 60 * 60 * 1000) {
-        return {episodes: parsed.episodes ?? [], arcs: parsed.arcs ?? []};
-      }
-    }
-  } catch {
-    // ignore cache miss
+  const cacheKey = String(params.anilistId);
+  const cached = await idbCacheGet<{
+    ts: number;
+    episodes: AnimeEpisodeInfo[];
+    arcs: StoryArc[];
+  }>('anime_episodes', cacheKey, {ttlMs: 7 * 24 * 60 * 60 * 1000});
+  if (cached) {
+    return {episodes: cached.episodes ?? [], arcs: cached.arcs ?? []};
   }
 
   if (!params.malId) {
@@ -2317,11 +2293,12 @@ export async function fetchAnimeEpisodesAndArcs(params: {
     };
     const episodes = json.episodes ?? [];
     const arcs = json.arcs ?? [];
-    try {
-      localStorage.setItem(cacheKey, JSON.stringify({ts: Date.now(), episodes, arcs}));
-    } catch {
-      // ignore storage quota
-    }
+    void idbCacheSet(
+      'anime_episodes',
+      cacheKey,
+      {ts: Date.now(), episodes, arcs},
+      {maxBytes: 400_000}
+    );
     return {episodes, arcs};
   } catch {
     return {episodes: [], arcs: []};

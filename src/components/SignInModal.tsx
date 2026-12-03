@@ -5,8 +5,10 @@ import {useVault} from '../context/VaultContext';
 import {
   extractAuthErrorDetails,
   formatAuthErrorMessage,
+  getAuthPersistenceError,
   registerWithEmail,
   registerWithPhonePin,
+  retryAuthPersistenceInitialization,
   signInWithEmail,
   signInWithPhonePin,
 } from '../lib/firebase';
@@ -34,15 +36,37 @@ export const SignInModal: React.FC = () => {
   const [phonePin, setPhonePin] = useState('');
   const [phoneDisplayName, setPhoneDisplayName] = useState('');
 
+  const [persistenceError, setPersistenceError] = useState<string | null>(() =>
+    getAuthPersistenceError()
+  );
+  const [retryingStorage, setRetryingStorage] = useState(false);
+
   useEffect(() => {
     if (!signInPromptOpen) {
       setPhonePin('');
       setError('');
       setNotice('');
+    } else {
+      setPersistenceError(getAuthPersistenceError());
     }
   }, [signInPromptOpen]);
 
   if (!authReady || user || !signInPromptOpen) return null;
+
+  const handleRetryStorage = async () => {
+    setRetryingStorage(true);
+    try {
+      const ok = await retryAuthPersistenceInitialization();
+      const nextErr = getAuthPersistenceError();
+      setPersistenceError(nextErr);
+      if (ok && !nextErr) {
+        setError('');
+        setNotice('Persistent storage initialized. You can sign in now.');
+      }
+    } finally {
+      setRetryingStorage(false);
+    }
+  };
 
   const handleGoogleSignIn = async () => {
     setLoading(true);
@@ -50,7 +74,9 @@ export const SignInModal: React.FC = () => {
     setNotice('');
     try {
       await signIn();
+      setPersistenceError(null);
     } catch (err) {
+      setPersistenceError(getAuthPersistenceError());
       const {code, message} = extractAuthErrorDetails(err);
       setError(
         message ||
@@ -70,15 +96,18 @@ export const SignInModal: React.FC = () => {
       if (emailMode === 'register') {
         if (!displayName.trim()) throw new Error('Enter a display name for your profile.');
         await registerWithEmail(email, password, displayName);
+        setPersistenceError(null);
         setNotice(
           'Account created! Check your inbox for the verification link to unlock cloud writes.'
         );
         setTimeout(() => setSignInPromptOpen(false), 1800);
       } else {
         await signInWithEmail(email, password);
+        setPersistenceError(null);
         setSignInPromptOpen(false);
       }
     } catch (err) {
+      setPersistenceError(getAuthPersistenceError());
       setError(formatAuthErrorMessage(err, 'Email authentication failed.'));
     } finally {
       setLoading(false);
@@ -96,12 +125,15 @@ export const SignInModal: React.FC = () => {
           throw new Error('Enter a display name for your profile.');
         }
         await registerWithPhonePin(countryCode, phoneNumber, phonePin, phoneDisplayName);
+        setPersistenceError(null);
         setNotice('Mobile + PIN account created and connected!');
       } else {
         await signInWithPhonePin(countryCode, phoneNumber, phonePin);
+        setPersistenceError(null);
       }
       setSignInPromptOpen(false);
     } catch (err) {
+      setPersistenceError(getAuthPersistenceError());
       setError(formatAuthErrorMessage(err, 'Mobile + PIN authentication failed.'));
     } finally {
       setLoading(false);
@@ -164,6 +196,20 @@ export const SignInModal: React.FC = () => {
             );
           })}
         </div>
+
+        {persistenceError && (
+          <div className="text-xs text-amber-100 bg-amber-500/15 border border-amber-400/35 rounded-xl p-3 space-y-2">
+            <p className="leading-relaxed">{persistenceError}</p>
+            <button
+              type="button"
+              disabled={retryingStorage}
+              onClick={() => void handleRetryStorage()}
+              className="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-amber-100 font-semibold transition disabled:opacity-50"
+            >
+              {retryingStorage ? 'Checking Storage...' : 'Retry Storage Check'}
+            </button>
+          </div>
+        )}
 
         {error && (
           <p className="text-xs text-rose-200 bg-rose-500/20 border border-rose-500/35 rounded-xl p-3">

@@ -34,18 +34,23 @@ import {
 } from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {evictRebuildableLocalStorageCaches} from '../services/idbCache';
 
 export const ADMIN_OWNER_EMAIL = 'strawhats197@gmail.com';
+
+// Free bloated rebuildable API/metadata caches stored in localStorage by older builds
+// before Firebase Auth initializes, while preserving all user data and firebase:* keys.
+evictRebuildableLocalStorageCaches();
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 
 const isNativeCapacitor = Capacitor.isNativePlatform();
-// On Capacitor Android WebView, localStorage (browserLocalPersistence) persists reliably
-// across process termination, while keeping indexedDBLocalPersistence second migrates any
-// previously stored IndexedDB session automatically.
+// On Capacitor Android WebView, indexedDBLocalPersistence has far larger storage quota than
+// localStorage and prevents QuotaExceededError on firebase:authUser:*. Never fall back to
+// browserLocalPersistence on native Android. Normal web builds keep browserLocalPersistence available.
 const authPersistenceHierarchy = isNativeCapacitor
-  ? [browserLocalPersistence, indexedDBLocalPersistence]
+  ? [indexedDBLocalPersistence]
   : [indexedDBLocalPersistence, browserLocalPersistence];
 
 let initializedWithExplicitPersistence = false;
@@ -64,38 +69,245 @@ function createPersistentAuth(): Auth {
 
 export const auth = createPersistentAuth();
 
-function isLocalStorageAvailable(): boolean {
+export type AuthPersistenceMode = 'indexeddb' | 'localstorage' | 'memory' | 'uninitialized';
+
+interface IndexedDbProbeResult {
+  ok: boolean;
+  isStorageError: boolean;
+  reason: string;
+}
+
+function isStorageQuotaError(err: unknown): boolean {
+  const name =
+    typeof err === 'object' && err !== null && 'name' in err
+      ? String((err as {name?: unknown}).name || '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return (
+    /QuotaExceededError|NS_ERROR_DOM_QUOTA_REACHED/i.test(name) ||
+    /exceeded the quota|quota|storage.*full|disk.*full/i.test(msg)
+  );
+}
+
+function getActiveFirebasePersistenceType(authInstance: Auth): string {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return false;
-    const probeKey = '__ryuxy_storage_probe__';
-    window.localStorage.setItem(probeKey, '1');
-    window.localStorage.removeItem(probeKey);
-    return true;
+    const internal = authInstance as unknown as {
+      persistenceManager?: {persistence?: {type?: string}};
+    };
+    return String(internal.persistenceManager?.persistence?.type || '');
   } catch {
-    return false;
+    return '';
   }
 }
 
+async function probeIndexedDbSupport(): Promise<IndexedDbProbeResult> {
+  if (typeof indexedDB === 'undefined') {
+    return {
+      ok: false,
+      isStorageError: false,
+      reason: 'IndexedDB is not supported in this browser or WebView.',
+    };
+  }
+
+  return new Promise<IndexedDbProbeResult>((resolve) => {
+    let settled = false;
+    const finish = (result: IndexedDbProbeResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      finish({
+        ok: false,
+        isStorageError: false,
+        reason: 'Timed out while initializing IndexedDB storage.',
+      });
+    }, 4000);
+
+    try {
+      const req = indexedDB.open('ryuxy_auth_idb_check', 1);
+      req.onupgradeneeded = () => {
+        const probeDb = req.result;
+        if (!probeDb.objectStoreNames.contains('probe')) {
+          probeDb.createObjectStore('probe');
+        }
+      };
+      req.onsuccess = () => {
+        const probeDb = req.result;
+        try {
+          if (!probeDb.objectStoreNames.contains('probe')) {
+            probeDb.close();
+            finish({ok: true, isStorageError: false, reason: ''});
+            return;
+          }
+          const tx = probeDb.transaction('probe', 'readwrite');
+          const store = tx.objectStore('probe');
+          store.put('1', 'check');
+          store.delete('check');
+          tx.oncomplete = () => {
+            probeDb.close();
+            finish({ok: true, isStorageError: false, reason: ''});
+          };
+          tx.onerror = () => {
+            const err = tx.error;
+            probeDb.close();
+            finish({
+              ok: false,
+              isStorageError: isStorageQuotaError(err),
+              reason: err?.message || 'IndexedDB write transaction failed.',
+            });
+          };
+          tx.onabort = () => {
+            const err = tx.error;
+            probeDb.close();
+            finish({
+              ok: false,
+              isStorageError: isStorageQuotaError(err),
+              reason: err?.message || 'IndexedDB write transaction was aborted.',
+            });
+          };
+        } catch (txErr) {
+          try {
+            probeDb.close();
+          } catch {
+            // ignore
+          }
+          finish({
+            ok: false,
+            isStorageError: isStorageQuotaError(txErr),
+            reason: txErr instanceof Error ? txErr.message : String(txErr),
+          });
+        }
+      };
+      req.onerror = () => {
+        const err = req.error;
+        finish({
+          ok: false,
+          isStorageError: isStorageQuotaError(err),
+          reason: err?.message || 'Unable to open IndexedDB storage.',
+        });
+      };
+      req.onblocked = () => {
+        finish({
+          ok: false,
+          isStorageError: false,
+          reason: 'IndexedDB initialization is blocked by another storage operation.',
+        });
+      };
+    } catch (err) {
+      finish({
+        ok: false,
+        isStorageError: isStorageQuotaError(err),
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+}
+
+let authPersistenceMode: AuthPersistenceMode = 'uninitialized';
+let authPersistenceError: string | null = null;
 let persistenceReadyPromise: Promise<void> | null = null;
+
+export function getAuthPersistenceError(): string | null {
+  return authPersistenceError;
+}
+
+export function getAuthPersistenceMode(): AuthPersistenceMode {
+  return authPersistenceMode;
+}
 
 export function ensureAuthPersistenceReady(): Promise<void> {
   if (!persistenceReadyPromise) {
     persistenceReadyPromise = (async () => {
       try {
-        await auth.authStateReady();
-        if (!initializedWithExplicitPersistence) {
-          const targetPersistence =
-            isNativeCapacitor && isLocalStorageAvailable()
-              ? browserLocalPersistence
-              : indexedDBLocalPersistence;
-          await setPersistence(auth, targetPersistence).catch(() => undefined);
+        const [idbProbe] = await Promise.all([probeIndexedDbSupport(), auth.authStateReady()]);
+        const activeType = getActiveFirebasePersistenceType(auth);
+
+        if (isNativeCapacitor) {
+          if (!idbProbe.ok) {
+            authPersistenceMode = 'memory';
+            authPersistenceError =
+              `Unable to initialize persistent Android storage (IndexedDB): ${idbProbe.reason} ` +
+              'Free some device storage or restart Ryuxy and tap Retry.';
+            return;
+          }
+
+          if (!initializedWithExplicitPersistence || activeType === 'NONE' || !activeType) {
+            try {
+              await setPersistence(auth, indexedDBLocalPersistence);
+            } catch (err) {
+              authPersistenceMode = 'memory';
+              const detail = err instanceof Error ? err.message : String(err);
+              authPersistenceError =
+                `Firebase could not enable IndexedDB persistence on this device (${detail}). ` +
+                'Free some storage space or restart Ryuxy and tap Retry.';
+              return;
+            }
+          }
+
+          if (getActiveFirebasePersistenceType(auth) === 'NONE') {
+            authPersistenceMode = 'memory';
+            authPersistenceError =
+              'Firebase Auth fell back to temporary memory storage because IndexedDB could not be initialized. Restart Ryuxy or tap Retry.';
+            return;
+          }
+
+          authPersistenceMode = 'indexeddb';
+          authPersistenceError = null;
+          return;
         }
-      } catch {
-        // Do not block app startup if persistence probe fails
+
+        // Normal Web / PWA builds: prefer IndexedDB, keep browserLocalPersistence as non-quota fallback
+        if (!initializedWithExplicitPersistence) {
+          if (idbProbe.ok) {
+            await setPersistence(auth, indexedDBLocalPersistence).catch(() => undefined);
+            authPersistenceMode = 'indexeddb';
+          } else if (idbProbe.isStorageError) {
+            authPersistenceMode = 'memory';
+            authPersistenceError =
+              `Browser IndexedDB storage failed (${idbProbe.reason}). Free browser site storage and retry.`;
+            return;
+          } else {
+            await setPersistence(auth, browserLocalPersistence).catch(() => undefined);
+            authPersistenceMode = 'localstorage';
+          }
+        } else if (!idbProbe.ok && idbProbe.isStorageError) {
+          authPersistenceMode = 'memory';
+          authPersistenceError =
+            `Browser IndexedDB storage failed (${idbProbe.reason}). Free browser site storage and retry.`;
+          return;
+        } else {
+          authPersistenceMode = activeType === 'NONE' ? 'memory' : 'indexeddb';
+        }
+
+        authPersistenceError = null;
+      } catch (err) {
+        authPersistenceMode = 'memory';
+        const detail = err instanceof Error ? err.message : String(err);
+        authPersistenceError = `Failed to initialize authentication storage (${detail}). Tap Retry to recover.`;
       }
     })();
   }
   return persistenceReadyPromise;
+}
+
+export async function retryAuthPersistenceInitialization(): Promise<boolean> {
+  persistenceReadyPromise = null;
+  authPersistenceError = null;
+  await ensureAuthPersistenceReady();
+  return authPersistenceError === null;
+}
+
+async function assertPersistentAuthReady(): Promise<void> {
+  await ensureAuthPersistenceReady();
+  if (authPersistenceError) {
+    const recovered = await retryAuthPersistenceInitialization();
+    if (!recovered && authPersistenceError) {
+      throw new Error(authPersistenceError);
+    }
+  }
 }
 
 void ensureAuthPersistenceReady();
@@ -518,7 +730,7 @@ async function nativeSignInWithGoogleCompat() {
 }
 
 export async function signInWithGooglePopup(): Promise<UserCredential> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   if (Capacitor.isNativePlatform()) {
     const result = await nativeSignInWithGoogleCompat();
     const idToken = result.credential?.idToken ?? null;
@@ -543,7 +755,7 @@ export async function signInWithGooglePopup(): Promise<UserCredential> {
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<UserCredential> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   return signInWithEmailAndPassword(auth, email.trim(), password);
 }
 
@@ -552,7 +764,7 @@ export async function registerWithEmail(
   password: string,
   displayName?: string
 ): Promise<UserCredential> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
   if (displayName?.trim()) {
     await updateProfile(cred.user, {displayName: displayName.trim().slice(0, 80)});
@@ -613,7 +825,7 @@ export async function signInWithPhonePin(
   phoneNumber: string,
   pin: string
 ): Promise<{credential: UserCredential; displayPhone: string}> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
     countryCode,
     phoneNumber,
@@ -629,7 +841,7 @@ export async function registerWithPhonePin(
   pin: string,
   displayName?: string
 ): Promise<{credential: UserCredential; displayPhone: string}> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
     countryCode,
     phoneNumber,
@@ -890,7 +1102,7 @@ export async function sendPhoneOtp(
   recaptchaContainerId: string,
   isLinking = false
 ): Promise<PhoneOtpSession> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   const cleanPhone = phoneNumber.trim();
   if (!/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
     throw new Error('Enter phone number in international E.164 format (e.g. +919876543210).');
@@ -995,7 +1207,7 @@ export async function confirmPhoneOtp(
   otpCode: string,
   isLinking = false
 ): Promise<UserCredential> {
-  await ensureAuthPersistenceReady();
+  await assertPersistentAuthReady();
   const cleanCode = otpCode.trim();
   if (!/^\d{6}$/.test(cleanCode)) {
     throw new Error('Enter the 6-digit SMS verification code.');

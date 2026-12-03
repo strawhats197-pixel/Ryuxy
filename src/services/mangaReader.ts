@@ -1,6 +1,7 @@
 import {Browser} from '@capacitor/browser';
 import {Capacitor} from '@capacitor/core';
 import {apiUrl} from './appMeta';
+import {idbCacheGet, idbCacheSet} from './idbCache';
 import {getOfflineChapter, offlineRecordToMangaPages} from './offlineManga';
 import {fetchSuwayomiChapterPages} from './suwayomi';
 import {
@@ -131,46 +132,46 @@ interface ChapterCacheEntry {
 }
 
 const CHAPTER_CACHE_TTL_MS = 30 * 60 * 1000;
-const CHAPTER_STORAGE_PREFIX = 'ryuxy_manga_ch_v1_';
+const MAX_CHAPTER_MEM_ENTRIES = 40;
 const chaptersMemCache = new Map<string, ChapterCacheEntry>();
 const pagesMemCache = new Map<string, {ts: number; pages: MangaPage[]; fallbackExternalUrl: string}>();
+
+function setChaptersMemCache(key: string, entry: ChapterCacheEntry): void {
+  if (chaptersMemCache.has(key)) chaptersMemCache.delete(key);
+  chaptersMemCache.set(key, entry);
+  if (chaptersMemCache.size > MAX_CHAPTER_MEM_ENTRIES) {
+    const oldest = chaptersMemCache.keys().next().value;
+    if (oldest !== undefined) chaptersMemCache.delete(oldest);
+  }
+}
 
 function makeChapterCacheKey(title: string, sourceMode: string, extId?: string): string {
   return `${title.trim().toLowerCase()}__${sourceMode}__${extId || ''}`.slice(0, 180);
 }
 
-function readCachedChapters(key: string): ChapterCacheEntry | null {
+async function readCachedChapters(key: string): Promise<ChapterCacheEntry | null> {
   const mem = chaptersMemCache.get(key);
-  if (mem && Date.now() - mem.ts < CHAPTER_CACHE_TTL_MS && mem.chapters.length > 0) {
+  if (mem && (!navigator.onLine || Date.now() - mem.ts < CHAPTER_CACHE_TTL_MS) && mem.chapters.length > 0) {
     return mem;
   }
-  try {
-    const raw = localStorage.getItem(`${CHAPTER_STORAGE_PREFIX}${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as ChapterCacheEntry;
-    if (parsed && Array.isArray(parsed.chapters) && parsed.chapters.length > 0) {
-      if (!navigator.onLine || Date.now() - parsed.ts < CHAPTER_CACHE_TTL_MS) {
-        chaptersMemCache.set(key, parsed);
-        return parsed;
-      }
-    }
-  } catch {
-    // ignore storage read error
+  const stored = await idbCacheGet<ChapterCacheEntry>('manga_chapters', key, {
+    ttlMs: CHAPTER_CACHE_TTL_MS,
+    allowExpired: !navigator.onLine,
+  });
+  if (stored && Array.isArray(stored.chapters) && stored.chapters.length > 0) {
+    setChaptersMemCache(key, stored);
+    return stored;
   }
   return null;
 }
 
 function writeCachedChapters(key: string, entry: ChapterCacheEntry): void {
   if (entry.chapters.length === 0) return;
-  chaptersMemCache.set(key, entry);
-  try {
-    const serialized = JSON.stringify(entry);
-    if (serialized.length < 450_000) {
-      localStorage.setItem(`${CHAPTER_STORAGE_PREFIX}${key}`, serialized);
-    }
-  } catch {
-    // ignore quota exceeded
-  }
+  setChaptersMemCache(key, entry);
+  void idbCacheSet('manga_chapters', key, entry, {
+    maxBytes: 450_000,
+    maxEntries: 80,
+  });
 }
 
 function withClientTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -501,7 +502,7 @@ export async function fetchMangaChapters(
   const sourceMode = options?.sourceMode || (extension ? 'extension' : 'auto');
   const cacheKey = makeChapterCacheKey(title, sourceMode, extension?.id);
   if (!options?.bypassCache) {
-    const cached = readCachedChapters(cacheKey);
+    const cached = await readCachedChapters(cacheKey);
     if (cached) {
       return {
         chapters: cached.chapters,

@@ -11,9 +11,11 @@ import {
   UnifiedFranchiseGroup,
 } from '../types/anime';
 import {TMDB_MOVIE_OFFSET, fetchCinemaDetail} from './tmdb';
+import {idbCacheGet, idbCacheSet} from './idbCache';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const MAX_MEMORY_CACHE_ENTRIES = 120;
 
 interface CacheEntry<T> {
   timestamp: number;
@@ -22,33 +24,42 @@ interface CacheEntry<T> {
 
 const memoryCache = new Map<string, CacheEntry<unknown>>();
 
-function readCache<T>(key: string): T | null {
+function setMemoryCache<T>(key: string, entry: CacheEntry<T>): void {
+  if (memoryCache.has(key)) {
+    memoryCache.delete(key);
+  }
+  memoryCache.set(key, entry);
+  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    const oldestKey = memoryCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      memoryCache.delete(oldestKey);
+    }
+  }
+}
+
+async function readCache<T>(key: string): Promise<T | null> {
   const mem = memoryCache.get(key) as CacheEntry<T> | undefined;
-  if (mem && Date.now() - mem.timestamp < CACHE_TTL_MS) {
+  if (mem && (!navigator.onLine || Date.now() - mem.timestamp < CACHE_TTL_MS)) {
     return mem.data;
   }
-  try {
-    const raw = localStorage.getItem(`ryuxy_al_${key}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CacheEntry<T>;
-    if (!navigator.onLine || Date.now() - parsed.timestamp < CACHE_TTL_MS) {
-      memoryCache.set(key, parsed);
-      return parsed.data;
-    }
-  } catch {
-    // ignore storage errors
+  const stored = await idbCacheGet<T>('anilist', key, {
+    ttlMs: CACHE_TTL_MS,
+    allowExpired: !navigator.onLine,
+  });
+  if (stored !== null) {
+    setMemoryCache(key, {timestamp: Date.now(), data: stored});
+    return stored;
   }
   return null;
 }
 
 function writeCache<T>(key: string, data: T): void {
   const entry: CacheEntry<T> = {timestamp: Date.now(), data};
-  memoryCache.set(key, entry);
-  try {
-    localStorage.setItem(`ryuxy_al_${key}`, JSON.stringify(entry));
-  } catch {
-    // ignore quota errors
-  }
+  setMemoryCache(key, entry);
+  void idbCacheSet('anilist', key, data, {
+    maxBytes: 350_000,
+    maxEntries: 220,
+  });
 }
 
 async function queryAniList<T>(
@@ -56,7 +67,7 @@ async function queryAniList<T>(
   variables: Record<string, unknown>,
   cacheKey: string
 ): Promise<T> {
-  const cached = readCache<T>(cacheKey);
+  const cached = await readCache<T>(cacheKey);
   if (cached) return cached;
 
   const response = await fetch(ANILIST_ENDPOINT, {
@@ -69,14 +80,9 @@ async function queryAniList<T>(
   });
 
   if (!response.ok) {
-    try {
-      const raw = localStorage.getItem(`ryuxy_al_${cacheKey}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as CacheEntry<T>;
-        return parsed.data;
-      }
-    } catch {
-      // ignore
+    const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
+    if (stale !== null) {
+      return stale;
     }
     throw new Error(`AniList request failed (${response.status})`);
   }

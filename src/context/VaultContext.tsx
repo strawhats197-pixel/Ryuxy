@@ -51,6 +51,11 @@ import {
   unlinkPhonePinFromCurrentUser,
 } from '../lib/firebase';
 import {getCurrentAndNextSeason, getPreferredTitle, isMangaMedia} from '../services/anilist';
+import {
+  loadUserCacheFromIdb,
+  removeUserCacheFromIdb,
+  saveUserCacheToIdb,
+} from '../services/idbCache';
 import {isCinemaMedia} from '../services/tmdb';
 import {
   APP_VERSION,
@@ -780,6 +785,42 @@ function writeOfflineQueue(queue: OfflineMutation[]): void {
   }
 }
 
+const WATCHLIST_IDB_KEY = 'watchlist_v1';
+const WATCHLIST_LOCAL_STORAGE_MAX_CHARS = 750_000;
+
+function sanitizeWatchlistCacheMap(
+  rawMap: Record<number, WatchlistEntry> | null | undefined
+): Record<number, WatchlistEntry> {
+  const cleanMap: Record<number, WatchlistEntry> = {};
+  if (rawMap && typeof rawMap === 'object') {
+    for (const [k, v] of Object.entries(rawMap)) {
+      if (!v || typeof v !== 'object') continue;
+      cleanMap[Number(k)] = {
+        ...v,
+        genres: toSafeArray<string>(v.genres),
+        customTags: toSafeArray<string>(v.customTags),
+        watchedEpisodeNumbers: toSafeArray<number>(v.watchedEpisodeNumbers),
+      };
+    }
+  }
+  return cleanMap;
+}
+
+function persistWatchlistCache(nextMap: Record<number, WatchlistEntry>): void {
+  void saveUserCacheToIdb(WATCHLIST_IDB_KEY, nextMap);
+  try {
+    const serialized = JSON.stringify(nextMap);
+    if (serialized.length <= WATCHLIST_LOCAL_STORAGE_MAX_CHARS) {
+      localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, serialized);
+    } else {
+      // Full watchlist is stored in IndexedDB above; keep oversized mirror out of localStorage
+      localStorage.removeItem(OFFLINE_WATCHLIST_CACHE_KEY);
+    }
+  } catch {
+    // IndexedDB copy remains intact even if localStorage quota is tight
+  }
+}
+
 export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   const isOnline = useOnlineStatus();
   const [user, setUser] = useState<User | null>(null);
@@ -903,26 +944,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         localStorage.getItem(OFFLINE_WATCHLIST_CACHE_KEY) ||
         localStorage.getItem(LEGACY_WATCHLIST_CACHE_KEY);
       if (cached) {
-        const rawMap = JSON.parse(cached) as Record<number, WatchlistEntry>;
-        const cleanMap: Record<number, WatchlistEntry> = {};
-        if (rawMap && typeof rawMap === 'object') {
-          for (const [k, v] of Object.entries(rawMap)) {
-            if (!v || typeof v !== 'object') continue;
-            cleanMap[Number(k)] = {
-              ...v,
-              genres: toSafeArray<string>(v.genres),
-              customTags: toSafeArray<string>(v.customTags),
-              watchedEpisodeNumbers: toSafeArray<number>(v.watchedEpisodeNumbers),
-            };
-          }
-        }
-        return cleanMap;
+        return sanitizeWatchlistCacheMap(JSON.parse(cached) as Record<number, WatchlistEntry>);
       }
     } catch {
       // ignore
     }
     return {};
   });
+
+  useEffect(() => {
+    let active = true;
+    if (Object.keys(watchlistRef.current).length > 0) return;
+    void loadUserCacheFromIdb<Record<number, WatchlistEntry>>(WATCHLIST_IDB_KEY).then((idbMap) => {
+      if (!active || !idbMap) return;
+      if (Object.keys(watchlistRef.current).length > 0) return;
+      const clean = sanitizeWatchlistCacheMap(idbMap);
+      if (Object.keys(clean).length > 0) {
+        watchlistRef.current = clean;
+        setWatchlist(clean);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => readOfflineQueue().length);
 
@@ -1757,6 +1802,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const resetAllUserState = useCallback(() => {
     clearUserLocalCaches();
+    void removeUserCacheFromIdb(WATCHLIST_IDB_KEY);
     localStorage.removeItem(LOCAL_PROFILE_META_KEY);
     localStorage.removeItem(LOCAL_XP_KEY);
     localStorage.removeItem(LOCAL_USER_SETTINGS_KEY);
@@ -3002,11 +3048,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const entries = Object.values(nextMap);
         watchlistRef.current = nextMap;
         setWatchlist(nextMap);
-        try {
-          localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(nextMap));
-        } catch {
-          // ignore
-        }
+        persistWatchlistCache(nextMap);
         void syncFriendProfileStats(user, entries);
       },
       (err) => {
@@ -4057,11 +4099,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       setWatchlist((prev) => {
         const next = {...prev, [anime.id]: optimisticEntry};
         watchlistRef.current = next;
-        try {
-          localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
+        persistWatchlistCache(next);
         return next;
       });
 
@@ -4255,11 +4293,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           [entry.anilistId]: optimisticEntry,
         };
         watchlistRef.current = next;
-        try {
-          localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
+        persistWatchlistCache(next);
         return next;
       });
 
@@ -4511,11 +4545,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       delete nextWatchlistMap[anilistId];
       watchlistRef.current = nextWatchlistMap;
       setWatchlist(nextWatchlistMap);
-      try {
-        localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(nextWatchlistMap));
-      } catch {
-        // ignore
-      }
+      persistWatchlistCache(nextWatchlistMap);
 
       let nextXp: XpStats | undefined;
       if (clawback > 0) {
@@ -4917,11 +4947,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       watchlistRef.current = nextWatchlist;
       setWatchlist(nextWatchlist);
-      try {
-        localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(nextWatchlist));
-      } catch {
-        // ignore
-      }
+      persistWatchlistCache(nextWatchlist);
       void syncFriendProfileStats(user, Object.values(nextWatchlist));
       return {importedCount};
     },
@@ -6570,11 +6596,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           await bulkImportWatchlist(toSync);
         } else {
           setWatchlist(nextLocal);
-          try {
-            localStorage.setItem(OFFLINE_WATCHLIST_CACHE_KEY, JSON.stringify(nextLocal));
-          } catch {
-            // ignore
-          }
+          persistWatchlistCache(nextLocal);
         }
       }
 
