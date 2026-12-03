@@ -186,6 +186,7 @@ const SpoilerAwareMessageText: React.FC<{text: string}> = ({text}) => {
 export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const {
     user,
+    authReady,
     isAdmin,
     isStaff,
     watchlist,
@@ -497,6 +498,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   };
 
   if (!user) {
+    if (!authReady) {
+      return (
+        <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-3 my-6">
+          <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto animate-pulse">
+            <Users className="w-7 h-7" />
+          </div>
+          <h2 className="font-display text-lg font-bold text-white">Restoring your session...</h2>
+        </div>
+      );
+    }
     return (
       <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-4 my-6">
         <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">

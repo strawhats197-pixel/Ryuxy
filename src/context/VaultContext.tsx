@@ -37,6 +37,7 @@ import {
   clearUserLocalCaches,
   db,
   deleteCurrentFirebaseUser,
+  ensureAuthPersistenceReady,
   getLinkedProviderStatus,
   getSanitizedLinkedProviders,
   getUserAvatarStorageKey,
@@ -1731,10 +1732,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setMangaExtensions(DEFAULT_MANGA_EXTENSIONS);
   }, []);
 
-  const requestSignIn = useCallback((reason?: string) => {
-    if (reason) setSignInReason(reason);
-    setSignInPromptOpen(true);
-  }, []);
+  const requestSignIn = useCallback(
+    (reason?: string) => {
+      if (reason) setSignInReason(reason);
+      if (!authReady) {
+        void ensureAuthPersistenceReady().then(() => {
+          if (!auth.currentUser) {
+            setSignInPromptOpen(true);
+          }
+        });
+        return;
+      }
+      if (!auth.currentUser) {
+        setSignInPromptOpen(true);
+      }
+    },
+    [authReady]
+  );
 
   const signIn = useCallback(async () => {
     await signInWithGooglePopup();
@@ -2055,23 +2069,35 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   // Auth listener, UID switch cache isolation, & user profile bootstrap
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      const nextUid = firebaseUser?.uid ?? null;
-      if (prevUidRef.current && prevUidRef.current !== nextUid) {
-        resetAllUserState();
-      }
-      prevUidRef.current = nextUid;
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
 
-      setUser(firebaseUser);
-      setAuthReady(true);
+    void (async () => {
+      await ensureAuthPersistenceReady();
+      if (cancelled) return;
 
-      if (!firebaseUser) {
-        setMyAdminRecord(null);
-        setUserPrivateDoc(null);
-        setLocalAvatarUrl('');
-        stickyRoleRef.current = {uid: '', role: 'member'};
-        return;
-      }
+      unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+        if (cancelled) return;
+        const nextUid = firebaseUser?.uid ?? null;
+        if (prevUidRef.current && prevUidRef.current !== nextUid) {
+          resetAllUserState();
+        }
+        prevUidRef.current = nextUid;
+
+        setUser(firebaseUser);
+        setAuthReady(true);
+
+        if (firebaseUser) {
+          setSignInPromptOpen(false);
+        }
+
+        if (!firebaseUser) {
+          setMyAdminRecord(null);
+          setUserPrivateDoc(null);
+          setLocalAvatarUrl('');
+          stickyRoleRef.current = {uid: '', role: 'member'};
+          return;
+        }
 
       const linkedProviders = getSanitizedLinkedProviders(firebaseUser);
 
@@ -2186,9 +2212,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       } catch {
         // Non-blocking profile sync so auth state & staff role are never disrupted
       }
-    });
+      });
+    })();
 
-    return () => unsub();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [resetAllUserState]);
 
   // Public settings + global announcement listener

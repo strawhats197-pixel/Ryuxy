@@ -112,6 +112,7 @@ function encodeSharePayload(payload: unknown): string {
 export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoExplore}) => {
   const {
     user,
+    authReady,
     currentUserProfile,
     watchlistArray,
     customLists,
@@ -481,7 +482,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
 
   return (
     <div className="space-y-4 pb-28 lg:pb-8">
-      {!user && (
+      {authReady && !user && (
         <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-base font-semibold text-[var(--rx-text)]">

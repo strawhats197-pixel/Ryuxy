@@ -2,12 +2,17 @@ import {Capacitor} from '@capacitor/core';
 import {FirebaseAuthentication} from '@capacitor-firebase/authentication';
 import {initializeApp} from 'firebase/app';
 import {
+  Auth,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
   ConfirmationResult,
   createUserWithEmailAndPassword,
   deleteUser,
   EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
   linkWithCredential,
   linkWithPhoneNumber,
   PhoneAuthProvider,
@@ -15,6 +20,7 @@ import {
   reauthenticateWithPopup,
   RecaptchaVerifier,
   sendEmailVerification,
+  setPersistence,
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPhoneNumber,
@@ -33,7 +39,67 @@ export const ADMIN_OWNER_EMAIL = 'strawhats197@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+
+const isNativeCapacitor = Capacitor.isNativePlatform();
+// On Capacitor Android WebView, localStorage (browserLocalPersistence) persists reliably
+// across process termination, while keeping indexedDBLocalPersistence second migrates any
+// previously stored IndexedDB session automatically.
+const authPersistenceHierarchy = isNativeCapacitor
+  ? [browserLocalPersistence, indexedDBLocalPersistence]
+  : [indexedDBLocalPersistence, browserLocalPersistence];
+
+let initializedWithExplicitPersistence = false;
+function createPersistentAuth(): Auth {
+  try {
+    const instance = initializeAuth(app, {
+      persistence: authPersistenceHierarchy,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+    initializedWithExplicitPersistence = true;
+    return instance;
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth = createPersistentAuth();
+
+function isLocalStorageAvailable(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    const probeKey = '__ryuxy_storage_probe__';
+    window.localStorage.setItem(probeKey, '1');
+    window.localStorage.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let persistenceReadyPromise: Promise<void> | null = null;
+
+export function ensureAuthPersistenceReady(): Promise<void> {
+  if (!persistenceReadyPromise) {
+    persistenceReadyPromise = (async () => {
+      try {
+        await auth.authStateReady();
+        if (!initializedWithExplicitPersistence) {
+          const targetPersistence =
+            isNativeCapacitor && isLocalStorageAvailable()
+              ? browserLocalPersistence
+              : indexedDBLocalPersistence;
+          await setPersistence(auth, targetPersistence).catch(() => undefined);
+        }
+      } catch {
+        // Do not block app startup if persistence probe fails
+      }
+    })();
+  }
+  return persistenceReadyPromise;
+}
+
+void ensureAuthPersistenceReady();
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({prompt: 'select_account'});
 
@@ -378,7 +444,7 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string}): void
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (!k) continue;
+      if (!k || k.startsWith('firebase:')) continue;
       if (
         exactKeys.has(k) ||
         k.startsWith('ryuxy_offline_queue') ||
@@ -452,6 +518,7 @@ async function nativeSignInWithGoogleCompat() {
 }
 
 export async function signInWithGooglePopup(): Promise<UserCredential> {
+  await ensureAuthPersistenceReady();
   if (Capacitor.isNativePlatform()) {
     const result = await nativeSignInWithGoogleCompat();
     const idToken = result.credential?.idToken ?? null;
@@ -476,6 +543,7 @@ export async function signInWithGooglePopup(): Promise<UserCredential> {
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<UserCredential> {
+  await ensureAuthPersistenceReady();
   return signInWithEmailAndPassword(auth, email.trim(), password);
 }
 
@@ -484,6 +552,7 @@ export async function registerWithEmail(
   password: string,
   displayName?: string
 ): Promise<UserCredential> {
+  await ensureAuthPersistenceReady();
   const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
   if (displayName?.trim()) {
     await updateProfile(cred.user, {displayName: displayName.trim().slice(0, 80)});
@@ -544,6 +613,7 @@ export async function signInWithPhonePin(
   phoneNumber: string,
   pin: string
 ): Promise<{credential: UserCredential; displayPhone: string}> {
+  await ensureAuthPersistenceReady();
   const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
     countryCode,
     phoneNumber,
@@ -559,6 +629,7 @@ export async function registerWithPhonePin(
   pin: string,
   displayName?: string
 ): Promise<{credential: UserCredential; displayPhone: string}> {
+  await ensureAuthPersistenceReady();
   const {syntheticEmail, password, displayPhone} = formatPhonePinCredentials(
     countryCode,
     phoneNumber,
@@ -819,6 +890,7 @@ export async function sendPhoneOtp(
   recaptchaContainerId: string,
   isLinking = false
 ): Promise<PhoneOtpSession> {
+  await ensureAuthPersistenceReady();
   const cleanPhone = phoneNumber.trim();
   if (!/^\+[1-9]\d{6,14}$/.test(cleanPhone)) {
     throw new Error('Enter phone number in international E.164 format (e.g. +919876543210).');
@@ -923,6 +995,7 @@ export async function confirmPhoneOtp(
   otpCode: string,
   isLinking = false
 ): Promise<UserCredential> {
+  await ensureAuthPersistenceReady();
   const cleanCode = otpCode.trim();
   if (!/^\d{6}$/.test(cleanCode)) {
     throw new Error('Enter the 6-digit SMS verification code.');

@@ -14,7 +14,8 @@ import {
 type AuthTab = 'google' | 'email' | 'phone';
 
 export const SignInModal: React.FC = () => {
-  const {signInPromptOpen, setSignInPromptOpen, signInReason, signIn} = useVault();
+  const {user, authReady, signInPromptOpen, setSignInPromptOpen, signInReason, signIn} =
+    useVault();
   const [tab, setTab] = useState<AuthTab>('google');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -41,7 +42,7 @@ export const SignInModal: React.FC = () => {
     }
   }, [signInPromptOpen]);
 
-  if (!signInPromptOpen) return null;
+  if (!authReady || user || !signInPromptOpen) return null;
 
   const handleGoogleSignIn = async () => {
     setLoading(true);

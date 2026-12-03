@@ -728,7 +728,7 @@ const AppShell: React.FC = () => {
             )}
           </button>
 
-          {!user && (
+          {authReady && !user && (
             <button
               onClick={() =>
                 requestSignIn('Sign in with Google to sync watchlists and connect with friends.')

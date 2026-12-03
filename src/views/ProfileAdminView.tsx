@@ -251,6 +251,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 }) => {
   const {
     user,
+    authReady,
     userRole,
     isOwner,
     isAdmin,
@@ -1704,7 +1705,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out</span>
                 </button>
-              ) : (
+              ) : authReady ? (
                 <button
                   type="button"
                   onClick={() =>
@@ -1714,7 +1715,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 >
                   Sign In
                 </button>
-              )}
+              ) : null}
             </div>
 
             {profileMsg && !editingProfile && (
