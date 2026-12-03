@@ -232,11 +232,97 @@ export function isOwnerAuthUser(
   return false;
 }
 
+export function extractAuthErrorDetails(err: unknown): {code: string; message: string} {
+  if (err instanceof Error) {
+    const rawCode =
+      'code' in err && (err as {code?: unknown}).code != null
+        ? String((err as {code?: unknown}).code)
+        : '';
+    return {code: rawCode.trim(), message: err.message.trim()};
+  }
+  if (typeof err === 'object' && err !== null) {
+    const obj = err as {code?: unknown; message?: unknown; errorMessage?: unknown};
+    const rawCode = obj.code != null ? String(obj.code).trim() : '';
+    const rawMsg =
+      typeof obj.message === 'string'
+        ? obj.message.trim()
+        : typeof obj.errorMessage === 'string'
+        ? obj.errorMessage.trim()
+        : '';
+    if (rawMsg || rawCode) {
+      return {code: rawCode, message: rawMsg || rawCode};
+    }
+    try {
+      return {code: '', message: JSON.stringify(err)};
+    } catch {
+      return {code: '', message: String(err)};
+    }
+  }
+  return {code: '', message: String(err ?? '').trim()};
+}
+
+function isUserCancellationError(err: unknown): boolean {
+  const {code, message} = extractAuthErrorDetails(err);
+  const combined = `${code} ${message}`.trim();
+  if (!combined) return false;
+  if (
+    /no\s+credentials?\s+available|no_credential|nocredential|temporarily\s+blocked/i.test(
+      combined
+    )
+  ) {
+    return false;
+  }
+  return (
+    /(^|\b)(12501|16)\s*:?/i.test(combined) ||
+    /TYPE_USER_CANCELED|GetCredentialCancellationException|user[_\s-]*cancel|cancel(?:ed|led)\s+by\s+(?:the\s+)?user|popup-closed-by-user|sign_in_cancelled/i.test(
+      combined
+    )
+  );
+}
+
+function formatNativeGoogleSignInFailure(primaryErr: unknown, fallbackErr?: unknown): Error {
+  const target = fallbackErr ?? primaryErr;
+  const targetDetails = extractAuthErrorDetails(target);
+  const primaryDetails = extractAuthErrorDetails(primaryErr);
+  const targetText = `${targetDetails.code ? `${targetDetails.code}: ` : ''}${targetDetails.message}`.trim();
+  const primaryText = `${primaryDetails.code ? `${primaryDetails.code}: ` : ''}${primaryDetails.message}`.trim();
+
+  if (isUserCancellationError(target)) {
+    return new Error('Google Sign-In was canceled.');
+  }
+  if (/(^|\b)10\s*:|DEVELOPER_ERROR/i.test(targetText)) {
+    return new Error(
+      `Google Sign-In configuration error (${targetText}). Verify the APK signing SHA-1 fingerprint matches com.ryuxy.app in Firebase Console and default_web_client_id matches google-services.json.`
+    );
+  }
+  if (/12500\s*:|SIGN_IN_FAILED/i.test(targetText)) {
+    return new Error(
+      `Google Sign-In failed (${targetText}). Ensure Google Sign-In is enabled in Firebase Authentication and Google Play Services is updated.`
+    );
+  }
+  if (/no\s+credentials?\s+available|NoCredentialException/i.test(targetText)) {
+    return new Error(
+      `Google Sign-In could not find a Google account credential (${targetText}). Ensure a Google account is signed in on this device and the APK SHA-1 is registered for com.ryuxy.app in Firebase Console.`
+    );
+  }
+  if (/network|(^|\b)7\s*:|NETWORK_ERROR/i.test(targetText)) {
+    return new Error(
+      `Network error during Google Sign-In (${targetText}). Check your internet connection and try again.`
+    );
+  }
+
+  if (fallbackErr && primaryText && primaryText !== targetText) {
+    return new Error(
+      `Google Sign-In failed (${targetText || 'unknown native error'}; Credential Manager: ${primaryText}).`
+    );
+  }
+  return new Error(
+    targetText ? `Google Sign-In failed: ${targetText}` : 'Unable to complete Google Sign-In.'
+  );
+}
+
 export function formatAuthErrorMessage(err: unknown, fallback = 'Authentication failed.'): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as {code?: unknown}).code || '')
-      : '';
+  const {code, message} = extractAuthErrorDetails(err);
   switch (code) {
     case 'auth/requires-recent-login':
       return 'For security, please re-authenticate before completing this action.';
@@ -255,7 +341,7 @@ export function formatAuthErrorMessage(err: unknown, fallback = 'Authentication 
     case 'auth/popup-closed-by-user':
       return 'Sign-in popup was closed before completing.';
     default:
-      return err instanceof Error ? err.message : fallback;
+      return message || fallback;
   }
 }
 
@@ -335,14 +421,33 @@ async function nativeSignInWithGoogleCompat() {
       'Native FirebaseAuthentication plugin is unavailable on this Android build. Please update or reinstall the APK.'
     );
   }
+
+  let cmError: unknown = null;
   try {
-    return await FirebaseAuthentication.signInWithGoogle();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err || '');
-    if (/cancel|dismiss|abort/i.test(msg)) {
-      throw err;
+    const cmResult = await FirebaseAuthentication.signInWithGoogle({
+      useCredentialManager: true,
+    });
+    if (cmResult?.credential?.idToken || cmResult?.credential?.accessToken) {
+      return cmResult;
     }
-    return FirebaseAuthentication.signInWithGoogle({useCredentialManager: false});
+    cmError = new Error('Credential Manager returned an empty Google credential.');
+  } catch (err) {
+    if (isUserCancellationError(err)) {
+      throw formatNativeGoogleSignInFailure(err);
+    }
+    cmError = err;
+  }
+
+  try {
+    const legacyResult = await FirebaseAuthentication.signInWithGoogle({
+      useCredentialManager: false,
+    });
+    if (legacyResult?.credential?.idToken || legacyResult?.credential?.accessToken) {
+      return legacyResult;
+    }
+    throw new Error('Legacy Google Sign-In returned an empty Google credential.');
+  } catch (legacyErr) {
+    throw formatNativeGoogleSignInFailure(cmError, legacyErr);
   }
 }
 
@@ -355,7 +460,17 @@ export async function signInWithGooglePopup(): Promise<UserCredential> {
       throw new Error('Native Google Sign-In did not return a valid credential token.');
     }
     const credential = GoogleAuthProvider.credential(idToken, accessToken);
-    return signInWithCredential(auth, credential);
+    try {
+      return await signInWithCredential(auth, credential);
+    } catch (err) {
+      const {code, message} = extractAuthErrorDetails(err);
+      if (code === 'auth/invalid-credential') {
+        throw new Error(
+          `Firebase rejected the Google ID token (${code}: ${message}). Verify Google Sign-In is enabled in Firebase Authentication and default_web_client_id matches google-services.json.`
+        );
+      }
+      throw err;
+    }
   }
   return signInWithPopup(auth, googleProvider);
 }

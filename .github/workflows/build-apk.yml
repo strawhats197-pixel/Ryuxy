@@ -152,15 +152,25 @@ jobs:
           import json, os, re
           from pathlib import Path
 
-          # 1) Enable Google Auth in @capacitor-firebase/authentication Gradle config
+          # 1) Enable Google Auth and stable AndroidX Credentials 1.3.0 in @capacitor-firebase/authentication
           vg = Path("android/variables.gradle")
-          if vg.exists():
-              vt = vg.read_text()
-              if "rgcfaIncludeGoogle" not in vt:
-                  vt = re.sub(r"(ext\s*\{)", r"\1\n    rgcfaIncludeGoogle = true", vt, count=1)
-              else:
-                  vt = re.sub(r"rgcfaIncludeGoogle\s*=\s*false", "rgcfaIncludeGoogle = true", vt)
-              vg.write_text(vt)
+          if not vg.exists():
+              raise SystemExit("android/variables.gradle missing after npx cap add android")
+          vt = vg.read_text(encoding="utf-8")
+
+          def upsert_ext_prop(text: str, key: str, expr: str) -> str:
+              pattern = re.compile(rf"^[ \t]*{re.escape(key)}\s*=.*$", re.MULTILINE)
+              if pattern.search(text):
+                  return pattern.sub(f"    {key} = {expr}", text, count=1)
+              if not re.search(r"ext\s*\{", text):
+                  raise SystemExit(f"Could not find ext {{ block in android/variables.gradle while setting {key}")
+              return re.sub(r"(ext\s*\{)", rf"\1\n    {key} = {expr}", text, count=1)
+
+          vt = upsert_ext_prop(vt, "rgcfaIncludeGoogle", "true")
+          vt = upsert_ext_prop(vt, "androidxCredentialsVersion", "\x271.3.0\x27")
+          vt = upsert_ext_prop(vt, "androidxCredentialsPlayServicesAuthVersion", "\x271.3.0\x27")
+          vg.write_text(vt, encoding="utf-8")
+          print("Configured android/variables.gradle with rgcfaIncludeGoogle=true and androidxCredentialsVersion=1.3.0")
 
           # 2) Extract Web OAuth client_id (client_type == 3) into Android strings.xml
           gs = Path("google-services.json")
@@ -293,6 +303,74 @@ jobs:
               p.write_text(txt)
           '
 
+      - name: Verify APK signing SHA-1 against google-services.json
+        run: |
+          python3 - <<'EOF'
+          import json
+          import re
+          import subprocess
+          from pathlib import Path
+
+          ks = Path("android/app/debug.keystore")
+          gs = Path("android/app/google-services.json")
+          if not ks.exists():
+              raise SystemExit("android/app/debug.keystore missing during SHA-1 verification")
+          if not gs.exists():
+              raise SystemExit("android/app/google-services.json missing during SHA-1 verification")
+
+          res = subprocess.run(
+              [
+                  "keytool",
+                  "-list",
+                  "-v",
+                  "-keystore",
+                  str(ks),
+                  "-alias",
+                  "androiddebugkey",
+                  "-storepass",
+                  "android",
+              ],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          if res.returncode != 0:
+              raise SystemExit(f"keytool failed inspecting debug.keystore (exit {res.returncode})")
+
+          sha1_match = re.search(r"SHA1:\s*([0-9A-Fa-f:]+)", res.stdout)
+          sha256_match = re.search(r"SHA256:\s*([0-9A-Fa-f:]+)", res.stdout)
+          if not sha1_match:
+              raise SystemExit("Could not parse public SHA1 fingerprint from debug.keystore")
+
+          apk_sha1_colon = sha1_match.group(1).upper()
+          apk_sha1_hex = apk_sha1_colon.replace(":", "").lower()
+          print(f"APK signing certificate public SHA-1: {apk_sha1_colon} (normalized: {apk_sha1_hex})")
+          if sha256_match:
+              print(f"APK signing certificate public SHA-256: {sha256_match.group(1).upper()}")
+
+          gdata = json.loads(gs.read_text(encoding="utf-8"))
+          registered_hashes = []
+          for client in gdata.get("client", []):
+              pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
+              if pkg != "com.ryuxy.app":
+                  continue
+              for oc in client.get("oauth_client", []):
+                  cert_hash = oc.get("android_info", {}).get("certificate_hash", "")
+                  if cert_hash:
+                      registered_hashes.append(cert_hash.replace(":", "").lower())
+
+          print("Registered SHA-1 certificate_hash values in google-services.json for com.ryuxy.app:", registered_hashes)
+          if apk_sha1_hex in registered_hashes:
+              print("MATCH: APK signing SHA-1 matches com.ryuxy.app in google-services.json.")
+          else:
+              print(
+                  f"::warning::APK signing SHA-1 ({apk_sha1_colon} / {apk_sha1_hex}) does NOT match "
+                  f"registered certificate_hash(es) in google-services.json ({registered_hashes}). "
+                  "Add this SHA-1 to Firebase Console -> Project Settings -> Android app (com.ryuxy.app) "
+                  "and refresh GOOGLE_SERVICES_JSON so native Google Sign-In works on device."
+              )
+          EOF
+
       - name: Install Ryuxy Android Home Screen Widgets & Deep Links
         run: |
           if [ -d "android-widget-src" ]; then
@@ -349,8 +427,12 @@ jobs:
               raise SystemExit(":capacitor-firebase-authentication missing from android/app/capacitor.build.gradle")
 
           vars_gradle = Path("android/variables.gradle").read_text(encoding="utf-8")
-          if not re.search(r"rgcfaIncludeGoogle\s*=\s*true", vars_gradle):
+          if not re.search(r"^\s*rgcfaIncludeGoogle\s*=\s*true\b", vars_gradle, re.MULTILINE):
               raise SystemExit("rgcfaIncludeGoogle = true missing from android/variables.gradle")
+          if not re.search(r"^\s*androidxCredentialsVersion\s*=\s*['\"]1\.3\.0['\"]", vars_gradle, re.MULTILINE):
+              raise SystemExit("androidxCredentialsVersion = '1.3.0' missing from android/variables.gradle")
+          if not re.search(r"^\s*androidxCredentialsPlayServicesAuthVersion\s*=\s*['\"]1\.3\.0['\"]", vars_gradle, re.MULTILINE):
+              raise SystemExit("androidxCredentialsPlayServicesAuthVersion = '1.3.0' missing from android/variables.gradle")
 
           gs_app = Path("android/app/google-services.json")
           if not gs_app.exists() or gs_app.stat().st_size == 0:
@@ -382,6 +464,7 @@ jobs:
               raise SystemExit("PWA script or manifest found in Android assets/public/index.html")
           print("Verified Android web assets contain zero PWA service worker files.")
           EOF
+          cat android/variables.gradle || true
           cat android/app/src/main/assets/capacitor.plugins.json || true
 
 

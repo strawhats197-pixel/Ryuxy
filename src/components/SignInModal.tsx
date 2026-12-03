@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {KeyRound, Mail, Phone, ShieldCheck, UserPlus, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {
+  extractAuthErrorDetails,
   formatAuthErrorMessage,
   registerWithEmail,
   registerWithPhonePin,
@@ -49,7 +50,11 @@ export const SignInModal: React.FC = () => {
     try {
       await signIn();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to complete Google Sign-In.');
+      const {code, message} = extractAuthErrorDetails(err);
+      setError(
+        message ||
+          (code ? `Google Sign-In failed (${code}).` : 'Unable to complete Google Sign-In.')
+      );
     } finally {
       setLoading(false);
     }
