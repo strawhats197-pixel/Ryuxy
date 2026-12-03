@@ -59,12 +59,59 @@ jobs:
           VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
         run: npm run build
 
+      - name: Restore Firebase google-services.json from GitHub secret
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          python3 - <<'EOF'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          raw = (os.environ.get("GOOGLE_SERVICES_JSON") or "").strip()
+          target_root = Path("google-services.json")
+
+          if raw:
+              if raw.startswith("{"):
+                  try:
+                      parsed = json.loads(raw)
+                      decoded_text = raw
+                  except Exception as exc:
+                      raise SystemExit(f"GOOGLE_SERVICES_JSON secret is invalid JSON ({type(exc).__name__})")
+              else:
+                  try:
+                      decoded_text = base64.b64decode(raw, validate=False).decode("utf-8").strip()
+                      parsed = json.loads(decoded_text)
+                  except Exception as exc:
+                      raise SystemExit(f"Failed to decode GOOGLE_SERVICES_JSON secret ({type(exc).__name__})")
+
+              if not isinstance(parsed, dict) or "project_info" not in parsed or "client" not in parsed:
+                  raise SystemExit("GOOGLE_SERVICES_JSON secret is missing required Firebase fields")
+
+              target_root.write_text(decoded_text + "\n", encoding="utf-8")
+              print("Restored google-services.json from GOOGLE_SERVICES_JSON secret")
+          elif target_root.exists():
+              try:
+                  parsed = json.loads(target_root.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  raise SystemExit(f"Existing google-services.json is invalid JSON ({type(exc).__name__})")
+              if not isinstance(parsed, dict) or "project_info" not in parsed or "client" not in parsed:
+                  raise SystemExit("Existing google-services.json is missing required Firebase fields")
+              print("Using existing google-services.json from workspace")
+          else:
+              raise SystemExit("GOOGLE_SERVICES_JSON secret is not configured and google-services.json is missing")
+          EOF
+
       - name: Initialize & configure Capacitor Android project
         env:
           BUILD_VER: ${{ steps.ver.outputs.version }}
         run: |
           [ ! -d "android" ] && npx cap add android
-          [ -f "google-services.json" ] && cp google-services.json android/app/google-services.json
+          test -s "google-services.json" || { echo "google-services.json missing before Android configuration"; exit 1; }
+          mkdir -p android/app
+          cp google-services.json android/app/google-services.json
+          test -s "android/app/google-services.json" || { echo "android/app/google-services.json missing after copy"; exit 1; }
           python3 -c '
           import json, os, re
           from pathlib import Path
@@ -151,18 +198,23 @@ jobs:
               )
 
           gs_src = Path("google-services.json")
-          if gs_src.exists():
-              shutil.copyfile(gs_src, Path("android/app/google-services.json"))
-              if "com.google.gms:google-services" not in text:
-                  text = inject_buildscript_classpath(
-                      text,
-                      "classpath 'com.google.gms:google-services:4.4.4'",
-                  )
-              app_gradle = Path("android/app/build.gradle")
-              app_text = app_gradle.read_text(encoding="utf-8")
-              if "com.google.gms.google-services" not in app_text:
-                  app_text = app_text.rstrip() + "\n\napply plugin: 'com.google.gms.google-services'\n"
-                  app_gradle.write_text(app_text, encoding="utf-8")
+          gs_app = Path("android/app/google-services.json")
+          if gs_src.exists() and not gs_app.exists():
+              gs_app.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(gs_src, gs_app)
+          if not gs_app.exists() or gs_app.stat().st_size == 0:
+              raise SystemExit("android/app/google-services.json missing during Gradle configuration")
+
+          if "com.google.gms:google-services" not in text:
+              text = inject_buildscript_classpath(
+                  text,
+                  "classpath 'com.google.gms:google-services:4.4.4'",
+              )
+          app_gradle = Path("android/app/build.gradle")
+          app_text = app_gradle.read_text(encoding="utf-8")
+          if "com.google.gms.google-services" not in app_text:
+              app_text = app_text.rstrip() + "\n\napply plugin: 'com.google.gms.google-services'\n"
+              app_gradle.write_text(app_text, encoding="utf-8")
 
           root_gradle.write_text(text, encoding="utf-8")
 
@@ -260,7 +312,8 @@ jobs:
           if not re.search(r"rgcfaIncludeGoogle\s*=\s*true", vars_gradle):
               raise SystemExit("rgcfaIncludeGoogle = true missing from android/variables.gradle")
 
-          if not Path("android/app/google-services.json").exists():
+          gs_app = Path("android/app/google-services.json")
+          if not gs_app.exists() or gs_app.stat().st_size == 0:
               raise SystemExit("android/app/google-services.json missing")
 
           strings_xml = Path("android/app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
@@ -293,6 +346,7 @@ jobs:
 
       - name: Build Android Debug APK
         run: |
+          test -s "android/app/google-services.json" || { echo "android/app/google-services.json missing before Gradle starts"; exit 1; }
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
