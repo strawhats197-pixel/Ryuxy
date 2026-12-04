@@ -10,8 +10,6 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Crown,
   Download,
@@ -75,6 +73,11 @@ import {RyuxyWrappedModal} from '../components/RyuxyWrappedModal';
 import {WatchlistImporterModal} from '../components/WatchlistImporterModal';
 import {useAppUpdater} from '../context/AppUpdateContext';
 import {MonarchTelemetry, useVault} from '../context/VaultContext';
+import {
+  APP_GUIDE_CATEGORIES,
+  APP_GUIDE_FEATURES,
+  AppGuideCategoryId,
+} from '../data/appGuide';
 import {usePWAInstall} from '../hooks/usePWAInstall';
 import {
   changeAccountPassword,
@@ -138,59 +141,6 @@ type StaffTab = 'links' | 'broadcast' | 'moderation';
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
 }
-
-const APP_GUIDE_ITEMS = [
-  {
-    id: 'cinema',
-    title: 'Anime, Manga & TMDB Cinema Tracking',
-    body: 'Track Anime, Manga/Manhwa/Manhua, and live-action Cinema (Movies, TV Shows, Web Series, and K-Dramas) in one vault with season pills, runtimes, and IMDb ratings.',
-  },
-  {
-    id: 'imdb',
-    title: 'IMDb Sync, Public List URL & CSV Export',
-    body: 'Import an IMDb CSV file or paste any public IMDb list URL directly inside Watchlist Importer without losing progress. Export your whole Ryuxy list back to IMDb-compatible CSV from Updates & Backup.',
-  },
-  {
-    id: 'manga',
-    title: 'Built-In Manga & Manhwa Reader + Source Switcher',
-    body: 'Tap Read Now to launch chapters natively in Longstrip/Webtoon, Vertical Paged, RTL, or LTR modes. Japanese manga strictly prioritizes verified manga sources and filters out incompatible manhwa-only feeds.',
-  },
-  {
-    id: 'arena',
-    title: 'Daily Trivia Arena (5 Questions + 15s Boss)',
-    body: 'Head to Social → Arena every day for 5 fresh Anime & Cinema trivia questions tailored strictly to your watched and completed progress, capped by a timed 15-second Boss Question and a daily leaderboard.',
-  },
-  {
-    id: 'ranks',
-    title: 'Astral Ranks, Streaks & Endless Level Curve',
-    body: 'Earn +15 XP/episode, +20 XP/chapter, +100 XP series completion, +40 XP movie completion, and exponential 5-day streak milestones (50 × 2^((days/5)-1)). Open Ranks & XP Guide above for the full level table.',
-  },
-  {
-    id: 'raphael',
-    title: 'Raphael AI, Recommender & Catch Me Up',
-    body: 'Tap the glowing Raphael pill in the header to identify screenshots or ask for hidden gems across Anime, Manga, or Cinema. Inside any title sheet, use "Catch Me Up" for strictly spoiler-capped recaps.',
-  },
-  {
-    id: 'community_links',
-    title: 'Community Link Submissions (+150 XP)',
-    body: 'Any member can submit a missing stream or Telegram link from Social → Requests or a title sheet. Once Sentinel or Monarch approves it, the contributor automatically receives +150 XP.',
-  },
-  {
-    id: 'themes',
-    title: '3-Mode Themes, 6 Fonts & Shareable Lists',
-    body: 'Switch between Default Dark, AMOLED Pure Black, and crisp Light/White modes in Themes & Playback, choose from 6 curated fonts, and share any title or list using instant ?share= deep links.',
-  },
-  {
-    id: 'widgets',
-    title: 'Offline Sync Queue & 3 Android Widgets',
-    body: 'Episode and chapter updates queue offline and flush automatically to Cloud Firestore when back online. On Android, pin Continue Watching, Upcoming Radar, and Astral Rank widgets.',
-  },
-  {
-    id: 'staff',
-    title: '2-Tier Governance (Monarch > Sentinel)',
-    body: 'Monarch holds sovereign workspace ownership and can appoint up to 2 Sentinel Admins to help moderate broken link reports, reset offensive profile names/bios, monitor server health, and broadcast announcements.',
-  },
-];
 
 function formatShortTime(ts: unknown): string {
   if (!ts) return 'Just now';
@@ -347,7 +297,22 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [recalculatingXp, setRecalculatingXp] = useState(false);
   const [recalcMsg, setRecalcMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [ranksGuideOpen, setRanksGuideOpen] = useState(false);
-  const [openGuideIds, setOpenGuideIds] = useState<Record<string, boolean>>({});
+  const [guideCategory, setGuideCategory] = useState<AppGuideCategoryId>('all');
+  const [guideQuery, setGuideQuery] = useState('');
+  const [fullGuideOpen, setFullGuideOpen] = useState(false);
+
+  const filteredGuideFeatures = useMemo(() => {
+    const q = guideQuery.trim().toLowerCase();
+    return APP_GUIDE_FEATURES.filter((feat) => {
+      if (guideCategory !== 'all' && feat.category !== guideCategory) return false;
+      if (!q) return true;
+      return (
+        feat.title.toLowerCase().includes(q) ||
+        feat.location.toLowerCase().includes(q) ||
+        feat.lines.some((line) => line.toLowerCase().includes(q))
+      );
+    });
+  }, [guideCategory, guideQuery]);
 
   // Profile editor state
   const [editingProfile, setEditingProfile] = useState(false);
@@ -2626,49 +2591,102 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </section>
           )}
 
-          {/* Expandable App Guide */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
-            <div className="flex items-center gap-2.5">
-              <BookOpenCheck className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-              <div>
-                <h2 className="font-display text-base font-semibold text-white">Ryuxy App Guide</h2>
-                <p className="text-xs text-slate-400">
-                  Quick manual for AI tools, offline widgets, Astral Ranks, and Manga reader shortcuts
-                </p>
+          {/* Complete Ryuxy Feature Handbook */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <BookOpenCheck className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
+                <div>
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Complete handbook covering what every feature does, where to find it, and how to use it
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFullGuideOpen(true)}
+                className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
+              >
+                <BookOpenCheck className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                <span>Full Handbook</span>
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={guideQuery}
+                  onChange={(e) => setGuideQuery(e.target.value)}
+                  placeholder="Search features (e.g., Manga, Spotify, IMDb, Trivia, Lock)..."
+                  className="w-full min-h-[38px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
               </div>
             </div>
 
-            <div className="divide-y divide-white/8 rounded-xl border border-white/10 bg-[var(--rx-bg)]/60 overflow-hidden">
-              {APP_GUIDE_ITEMS.map((item) => {
-                const isOpen = Boolean(openGuideIds[item.id]);
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              {APP_GUIDE_CATEGORIES.map((cat) => {
+                const active = guideCategory === cat.id;
                 return (
-                  <div key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setOpenGuideIds((prev) => ({...prev, [item.id]: !prev[item.id]}))
-                      }
-                      aria-expanded={isOpen}
-                      className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/5"
-                    >
-                      <span className="text-xs sm:text-sm font-semibold text-white">
-                        {item.title}
-                      </span>
-                      {isOpen ? (
-                        <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                      )}
-                    </button>
-                    {isOpen && (
-                      <div className="px-4 pb-3.5 text-xs text-slate-300 leading-relaxed">
-                        {item.body}
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setGuideCategory(cat.id)}
+                    className={`min-h-[32px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+                      active
+                        ? 'rx-pill-cta border-transparent text-white'
+                        : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
                 );
               })}
             </div>
+
+            {filteredGuideFeatures.length === 0 ? (
+              <div className="rounded-xl border border-white/10 bg-[var(--rx-bg)]/60 p-6 text-center text-xs text-slate-400">
+                No handbook entries matched "{guideQuery}". Clear your search or switch categories.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1">
+                {filteredGuideFeatures.map((feat) => {
+                  const FeatureIcon = feat.icon;
+                  return (
+                    <article
+                      key={feat.id}
+                      className="rounded-xl border border-white/10 bg-[var(--rx-bg)]/75 p-3.5 sm:p-4 space-y-2.5 flex flex-col"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
+                          <FeatureIcon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <h3 className="text-xs sm:text-sm font-semibold text-white leading-snug">
+                            {feat.title}
+                          </h3>
+                          <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
+                            {feat.location}
+                          </div>
+                        </div>
+                      </div>
+                      <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed pl-1">
+                        {feat.lines.map((line, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]/80 shrink-0 mt-1.5" />
+                            <span>{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           {/* Security, App Lock, Airing Alerts & Backup Card (Cleanly above Delete Account) */}
@@ -5512,6 +5530,101 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </button>
                   </div>
                 )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {fullGuideOpen &&
+        createPortal(
+          <div
+            onClick={() => setFullGuideOpen(false)}
+            className="fixed inset-0 z-[105] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ryuxy Complete Feature Handbook"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-3xl max-h-[88dvh] rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+            >
+              <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <BookOpenCheck className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
+                      Ryuxy Complete Feature Handbook
+                    </h2>
+                    <p className="text-xs text-slate-400 truncate">
+                      Every feature explained: what it does, where to find it, and how to use it
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFullGuideOpen(false)}
+                  aria-label="Close handbook"
+                  className="w-8 h-8 rounded-full bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 sm:p-5 space-y-3 overflow-y-auto">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {APP_GUIDE_CATEGORIES.map((cat) => {
+                    const active = guideCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setGuideCategory(cat.id)}
+                        className={`min-h-[32px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
+                          active
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {filteredGuideFeatures.map((feat) => {
+                    const FeatureIcon = feat.icon;
+                    return (
+                      <article
+                        key={feat.id}
+                        className="rounded-xl border border-white/10 bg-[var(--rx-bg)]/75 p-4 space-y-2.5"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
+                            <FeatureIcon className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-sm font-semibold text-white leading-snug">
+                              {feat.title}
+                            </h3>
+                            <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
+                              {feat.location}
+                            </div>
+                          </div>
+                        </div>
+                        <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed pl-1">
+                          {feat.lines.map((line, idx) => (
+                            <li key={idx} className="flex items-start gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]/80 shrink-0 mt-1.5" />
+                              <span>{line}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </article>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>,

@@ -3402,33 +3402,37 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           return (
                             <div
                               key={site.id}
-                              className="min-h-[42px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-2 transition-colors"
+                              className="min-h-[42px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2 py-2 transition-colors"
                             >
                               <a
                                 href={url}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={() => void recordLastUsedSite(detail, site.name, url)}
-                                title={isVerified ? `${site.name} · Verified match` : `Search on ${site.name}`}
-                                className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-xs font-medium text-white"
+                                title={
+                                  isVerified
+                                    ? `${site.name} · Verified match`
+                                    : `Search on ${site.name}`
+                                }
+                                className="flex-1 min-w-0 flex items-center justify-between gap-1 text-[11.5px] sm:text-xs font-medium text-white leading-tight"
                               >
-                                <span className="flex items-center gap-1 min-w-0">
+                                <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
                                   {isVerified && (
                                     <span
                                       aria-hidden="true"
                                       className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
                                     />
                                   )}
-                                  <span className="truncate">{site.name}</span>
+                                  <span className="break-words">{site.name}</span>
                                   {site.qualityTag && (
                                     <span className="px-1 py-0.5 rounded bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
                                       {site.qualityTag}
                                     </span>
                                   )}
                                 </span>
-                                <span className="inline-flex items-center gap-1 shrink-0 text-slate-400">
-                                  <ExternalLink className="w-3 h-3 shrink-0" />
-                                  <Search className="w-3 h-3 shrink-0 opacity-80" />
+                                <span className="inline-flex items-center gap-0.5 shrink-0 text-slate-400">
+                                  <ExternalLink className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                  <Search className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
                                 </span>
                               </a>
                               <button
@@ -3438,7 +3442,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 aria-label={`Hide ${site.name}`}
                                 className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
                               >
-                                <EyeOff className="w-3 h-3" />
+                                <EyeOff className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                               </button>
                             </div>
                           );
