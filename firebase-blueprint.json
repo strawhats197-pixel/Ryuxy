@@ -58,6 +58,12 @@
         "isOwner": {
           "type": "boolean"
         },
+        "isMonarch": {
+          "type": "boolean"
+        },
+        "isDeleted": {
+          "type": "boolean"
+        },
         "isListPublic": {
           "type": "boolean"
         },

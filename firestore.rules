@@ -47,6 +47,8 @@ service cloud.firestore {
         (
           ('isOwner' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isOwner == true) ||
+          ('isMonarch' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isMonarch == true) ||
           ('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['owner', 'monarch'])
         )
@@ -134,7 +136,7 @@ service cloud.firestore {
     // Validation blueprint: UserPrivateProfile (strictly non-PII)
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
@@ -168,6 +170,8 @@ service cloud.firestore {
         ))
         && (!('role' in data) || data.role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
         && (!('isOwner' in data) || data.isOwner is bool)
+        && (!('isMonarch' in data) || data.isMonarch is bool)
+        && (!('isDeleted' in data) || data.isDeleted is bool)
         && (!('isListPublic' in data) || data.isListPublic is bool)
         && (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool)
         && (!('episodesWatched' in data) || (data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 100000))
@@ -753,7 +757,8 @@ service cloud.firestore {
           isVerifiedMonarchToken() ||
           (
             (!('role' in incoming()) || incoming().role == 'member') &&
-            (!('isOwner' in incoming()) || incoming().isOwner == false)
+            (!('isOwner' in incoming()) || incoming().isOwner == false) &&
+            (!('isMonarch' in incoming()) || incoming().isMonarch == false)
           )
         );
       allow update: if isValidId(userId)
@@ -766,20 +771,22 @@ service cloud.firestore {
             isOwner(userId) && (
               (
                 isVerifiedMonarchToken() &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
               ) || (
-                !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner']) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
+                !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner', 'isMonarch']) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
               )
             )
           ) || (
             isMonarch() && (
               incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) ||
-              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'updatedAt'])
             )
           ) || (
             isSentinel()
             && (!('isOwner' in existing()) || existing().isOwner == false)
+            && (!('isMonarch' in existing()) || existing().isMonarch == false)
             && (!('role' in existing()) || !(existing().role in ['owner', 'monarch']))
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
           )
@@ -799,7 +806,7 @@ service cloud.firestore {
           && incoming().anilistId == existing().anilistId
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['malId', 'tmdbId', 'imdbId', 'imdbRating', 'seasonsCount', 'runtimeMinutes', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'totalEpisodes', 'status', 'episodesWatched', 'watchedEpisodeNumbers', 'rating', 'mustWatch', 'completionXpAwarded', 'genres', 'customTags', 'lastUsedSiteName', 'lastUsedSiteUrl', 'notes', 'updatedAt']);
-        allow delete: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(anilistId) && (isOwner(userId) || isMonarch());
       }
 
       // /users/{userId}/settings/{settingId} - Owner-only per-user app configuration
@@ -813,18 +820,18 @@ service cloud.firestore {
           && isValidUserAppSettings(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time;
-        allow delete: if isValidId(userId) && isValidId(settingId) && isOwner(userId);
+        allow delete: if isValidId(userId) && isValidId(settingId) && (isOwner(userId) || isMonarch());
       }
     }
 
-    // /usernames/{username} - Unique handle claims
-    match /usernames/{username} {
-      allow get: if isValidUsername(username) && isSignedIn();
-      allow create: if isValidUsername(username) && isVerifiedUser()
-        && isValidUsernameClaim(incoming(), username)
+    // /usernames/{handle} - Unique handle claims
+    match /usernames/{handle} {
+      allow get: if isValidUsername(handle) && isSignedIn();
+      allow create: if isValidUsername(handle) && isVerifiedUser()
+        && isValidUsernameClaim(incoming(), handle)
         && incoming().updatedAt == request.time;
       allow update: if false;
-      allow delete: if isValidUsername(username) && (isOwner(existing().uid) || isMonarch());
+      allow delete: if isValidUsername(handle) && (isMonarch() || (resource != null && isOwner(existing().uid)));
     }
 
     // /groupWatchlist/{entryId} - Non-PII shared friend-group watchlist trends
