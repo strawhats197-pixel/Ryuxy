@@ -75,24 +75,13 @@ function buildGroupedAudioPills(counts: {
   hasHindi: boolean;
   hindi: number;
 }): GroupedAudioBadge[] {
-  const entries: {kind: AudioTrackKind; count: number}[] = [];
-  if (counts.sub > 0) entries.push({kind: 'sub', count: counts.sub});
-  if (counts.eng > 0) entries.push({kind: 'eng', count: counts.eng});
-  if (counts.hasHindi && counts.hindi > 0) entries.push({kind: 'hindi', count: counts.hindi});
-
-  const groups: GroupedAudioBadge[] = [];
-  for (const entry of entries) {
-    const existing = groups.find((g) => g.count === entry.count);
-    if (existing) {
-      existing.tracks.push(entry.kind);
-    } else {
-      groups.push({count: entry.count, tracks: [entry.kind]});
-    }
+  const pills: GroupedAudioBadge[] = [];
+  if (counts.sub > 0) pills.push({count: counts.sub, tracks: ['sub']});
+  if (counts.eng > 0) pills.push({count: counts.eng, tracks: ['eng']});
+  if (counts.hasHindi) {
+    pills.push({count: counts.hindi > 0 ? counts.hindi : null, tracks: ['hindi']});
   }
-  if (counts.hasHindi && counts.hindi <= 0) {
-    groups.push({count: null, tracks: ['hindi']});
-  }
-  return groups;
+  return pills;
 }
 
 export const AnimeCard: React.FC<AnimeCardProps> = ({

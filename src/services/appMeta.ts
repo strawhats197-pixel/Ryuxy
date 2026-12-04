@@ -2037,10 +2037,17 @@ export interface RaphaelSuggestion {
   matchScore: number;
 }
 
+export interface RaphaelListAction {
+  title: string;
+  status: 'COMPLETED' | 'WATCHING' | 'DROPPED' | 'PLANNING';
+  mediaType?: MediaType;
+}
+
 export interface RaphaelResponse {
   reply: string;
   detectedTitle: string;
   suggestions: RaphaelSuggestion[];
+  listActions?: RaphaelListAction[];
 }
 
 export async function askRaphaelAi(params: {
@@ -2066,6 +2073,7 @@ export async function askRaphaelAi(params: {
       reply?: string;
       detectedTitle?: string;
       suggestions?: RaphaelSuggestion[];
+      listActions?: RaphaelListAction[];
       error?: string;
     }>(
       '/api/ai/raphael',
@@ -2094,6 +2102,7 @@ export async function askRaphaelAi(params: {
       reply: data.reply || 'Here is what I found.',
       detectedTitle: data.detectedTitle || '',
       suggestions: data.suggestions ?? [],
+      listActions: data.listActions ?? [],
     };
   } catch (err) {
     if (!params.apiKey?.trim()) throw err;
@@ -2104,7 +2113,8 @@ export async function askRaphaelAi(params: {
       `Request: "${
         params.query || 'Identify the anime/manga from this screenshot and suggest similar ones'
       }".`,
-      `Return strict JSON with schema: { "reply": string, "detectedTitle": string, "suggestions": [{ "title": string, "mediaType": "ANIME" | "MANGA" | "CINEMA", "reason": string, "matchScore": integer }] }`,
+      `Strict status mapping for listActions: "watched"/"finished"/"completed"/"done"/"seen" -> "COMPLETED"; "watching"/"currently watching"/"reading" -> "WATCHING"; "dropped" -> "DROPPED"; "PLANNING" ONLY for "watch later"/"plan to watch"/"want to watch" or unspecified.`,
+      `Return strict JSON with schema: { "reply": string, "detectedTitle": string, "suggestions": [{ "title": string, "mediaType": "ANIME" | "MANGA" | "CINEMA", "reason": string, "matchScore": integer }], "listActions": [{ "title": string, "status": "COMPLETED" | "WATCHING" | "DROPPED" | "PLANNING", "mediaType": "ANIME" | "MANGA" | "CINEMA" }] }`,
     ].join('\n');
     const parsed = await callDirectAiJson<Partial<RaphaelResponse>>(
       aiCfg,
@@ -2122,6 +2132,7 @@ export async function askRaphaelAi(params: {
         reason: s.reason,
         matchScore: Number(s.matchScore) || 88,
       })),
+      listActions: parsed.listActions ?? [],
     };
   }
 }
@@ -2205,6 +2216,7 @@ export async function streamRaphaelAi(params: {
             reply?: string;
             detectedTitle?: string;
             suggestions?: RaphaelSuggestion[];
+            listActions?: RaphaelListAction[];
             error?: string;
           };
           if (ev.type === 'delta' && ev.text) {
@@ -2215,6 +2227,7 @@ export async function streamRaphaelAi(params: {
               reply: ev.reply || accumulatedReply || 'Here is what I found.',
               detectedTitle: ev.detectedTitle || '',
               suggestions: ev.suggestions ?? [],
+              listActions: ev.listActions ?? [],
             };
           } else if (ev.type === 'error') {
             throw new Error(ev.error || 'Raphael streaming interrupted.');

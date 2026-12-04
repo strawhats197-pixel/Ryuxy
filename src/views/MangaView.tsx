@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowDownUp,
+  ArrowLeft,
   BookmarkCheck,
   BookOpen,
   Check,
@@ -1266,37 +1267,37 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       {showExtensions &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setShowExtensions(false);
-            }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Manga Extensions & Repositories"
+            className="fixed inset-0 z-50 bg-[#09090d] text-white flex flex-col"
           >
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Manga Extensions & Repositories"
-              className="w-full sm:max-w-3xl h-auto max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[var(--rx-bg)] border border-white/15 shadow-2xl overflow-y-auto no-scrollbar pb-4 sm:pb-6"
-            >
-              <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3.5 bg-[var(--rx-bg)]/95 backdrop-blur-md border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <Puzzle className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <h2 className="font-display text-sm sm:text-base font-bold text-white">
-                    Manga Extensions &amp; Repositories
-                  </h2>
+            <header className="shrink-0 border-b border-white/10 bg-[#09090d]/95 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.75rem)] px-4 pb-3">
+              <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowExtensions(false)}
+                    aria-label="Back to Manga"
+                    className="min-h-10 px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back</span>
+                  </button>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Puzzle className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                      Manga Extensions &amp; Repositories
+                    </h2>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowExtensions(false)}
-                  aria-label="Close extensions manager"
-                  className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
               </div>
-              <div className="p-4">
+            </header>
+            <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
+              <div className="max-w-4xl mx-auto w-full">
                 <MangaExtensionsManager />
               </div>
-            </div>
+            </main>
           </div>,
           document.body
         )}

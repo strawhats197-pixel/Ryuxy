@@ -273,6 +273,16 @@ function parseJikanThemeLine(raw: string, type: 'OP' | 'ED', idx: number): Anime
   };
 }
 
+function stripSplitCourSuffix(rawTitle: string): string {
+  return rawTitle
+    .replace(/\b(?:1st|2nd|3rd|4th|first|second|third|fourth|final)\s+stage\b/gi, '')
+    .replace(/\b(?:season|part|cour|stage)\s+\d+\b/gi, '')
+    .replace(/\s*\(\s*(?:part|cour|season|stage)\s*\d*\s*\)/gi, '')
+    .replace(/\s*[:\-–—]\s*$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export async function fetchUnifiedAnimeThemes(
   anilistId: number,
   malId?: number | null,
@@ -294,61 +304,86 @@ export async function fetchUnifiedAnimeThemes(
   }
 
   const atInclude = 'include=animethemes.animethemeentries.videos.audio,animethemes.song.artists';
-  const [atAniList, atMal, jikanRaw] = await Promise.all([
-    safeAniListId > 0
-      ? fetchAnimeThemesEndpoint(
-          `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=AniList&filter[external_id]=${safeAniListId}&${atInclude}`
-        )
-      : Promise.resolve({openings: [], endings: []}),
-    safeMalId > 0
-      ? fetchAnimeThemesEndpoint(
-          `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=MyAnimeList&filter[external_id]=${safeMalId}&${atInclude}`
-        )
-      : Promise.resolve({openings: [], endings: []}),
-    safeMalId > 0
-      ? fetchAnimeThemes(safeMalId).catch(() => null)
-      : Promise.resolve(null),
-  ]);
 
-  const atMerged: AnimeThemesResult =
-    atMal.openings.length + atMal.endings.length >=
-    atAniList.openings.length + atAniList.endings.length
-      ? atMal
-      : atAniList;
+  const loadForPair = async (
+    queryAniId: number,
+    queryMalId: number,
+    searchTitle?: string
+  ): Promise<AnimeThemesResult> => {
+    const [atAniList, atMal, atTitle, jikanRaw] = await Promise.all([
+      queryAniId > 0
+        ? fetchAnimeThemesEndpoint(
+            `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=AniList&filter[external_id]=${queryAniId}&${atInclude}`
+          )
+        : Promise.resolve({openings: [], endings: []}),
+      queryMalId > 0
+        ? fetchAnimeThemesEndpoint(
+            `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=MyAnimeList&filter[external_id]=${queryMalId}&${atInclude}`
+          )
+        : Promise.resolve({openings: [], endings: []}),
+      searchTitle
+        ? fetchAnimeThemesEndpoint(
+            `${ANIMETHEMES_BASE}/anime?q=${encodeURIComponent(searchTitle)}&${atInclude}`
+          )
+        : Promise.resolve({openings: [], endings: []}),
+      queryMalId > 0
+        ? fetchAnimeThemes(queryMalId).catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
-  const jikanOps = (jikanRaw?.openings ?? []).map((raw, idx) =>
-    parseJikanThemeLine(raw, 'OP', idx)
-  );
-  const jikanEds = (jikanRaw?.endings ?? []).map((raw, idx) =>
-    parseJikanThemeLine(raw, 'ED', idx)
-  );
+    const atCandidates = [atMal, atAniList, atTitle];
+    const atMerged = atCandidates.reduce((best, cur) =>
+      cur.openings.length + cur.endings.length > best.openings.length + best.endings.length
+        ? cur
+        : best
+    );
 
-  const mergeLists = (primary: AnimeThemeTrack[], secondary: AnimeThemeTrack[]) => {
-    if (primary.length === 0) return secondary;
-    if (secondary.length === 0) return primary;
-    return primary.map((item) => {
-      if (item.audioUrl) return item;
-      const matched = secondary.find(
-        (s) =>
-          s.audioUrl &&
-          (s.sequence === item.sequence ||
-            s.title.toLowerCase() === item.title.toLowerCase())
-      );
-      return matched?.audioUrl ? {...item, audioUrl: matched.audioUrl} : item;
-    });
+    const jikanOps = (jikanRaw?.openings ?? []).map((raw, idx) =>
+      parseJikanThemeLine(raw, 'OP', idx)
+    );
+    const jikanEds = (jikanRaw?.endings ?? []).map((raw, idx) =>
+      parseJikanThemeLine(raw, 'ED', idx)
+    );
+
+    const mergeLists = (primary: AnimeThemeTrack[], secondary: AnimeThemeTrack[]) => {
+      if (primary.length === 0) return secondary;
+      if (secondary.length === 0) return primary;
+      return primary.map((item) => {
+        if (item.audioUrl) return item;
+        const matched = secondary.find(
+          (s) =>
+            s.audioUrl &&
+            (s.sequence === item.sequence ||
+              s.title.toLowerCase() === item.title.toLowerCase())
+        );
+        return matched?.audioUrl ? {...item, audioUrl: matched.audioUrl} : item;
+      });
+    };
+
+    return {
+      openings:
+        atMerged.openings.length >= jikanOps.length
+          ? mergeLists(atMerged.openings, jikanOps)
+          : mergeLists(jikanOps, atMerged.openings),
+      endings:
+        atMerged.endings.length >= jikanEds.length
+          ? mergeLists(atMerged.endings, jikanEds)
+          : mergeLists(jikanEds, atMerged.endings),
+    };
   };
 
-  const openings =
-    atMerged.openings.length >= jikanOps.length
-      ? mergeLists(atMerged.openings, jikanOps)
-      : mergeLists(jikanOps, atMerged.openings);
-  const endings =
-    atMerged.endings.length >= jikanEds.length
-      ? mergeLists(atMerged.endings, jikanEds)
-      : mergeLists(jikanEds, atMerged.endings);
+  let result = await loadForPair(safeAniListId, safeMalId, animeTitle?.trim() || undefined);
 
-  const result: AnimeThemesResult = {openings, endings};
-  if (openings.length > 0 || endings.length > 0) {
+  // Split-cour / Stage / Part fallback: retry with stripped base franchise title when 0 themes matched
+  if (result.openings.length === 0 && result.endings.length === 0 && animeTitle?.trim()) {
+    const baseTitle = stripSplitCourSuffix(animeTitle);
+    if (baseTitle && baseTitle.toLowerCase() !== animeTitle.trim().toLowerCase()) {
+      const baseMalId = (await resolveMalIdByTitle(baseTitle)) ?? 0;
+      result = await loadForPair(0, baseMalId, baseTitle);
+    }
+  }
+
+  if (result.openings.length > 0 || result.endings.length > 0) {
     void idbCacheSet('jikan', cacheKey, result, {maxBytes: 150_000});
   }
   return result;

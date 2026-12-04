@@ -1,8 +1,45 @@
+import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {MangaChapter, MangaPage, OfflineChapterRecord} from '../types/anime';
 
 const DB_NAME = 'ryuxy_offline_manga_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'chapters';
+
+async function fetchImageBlobForOffline(url: string, referer?: string): Promise<Blob> {
+  try {
+    const resp = await fetch(url, {signal: AbortSignal.timeout(15000)});
+    if (resp.ok) {
+      return await resp.blob();
+    }
+  } catch {
+    // Fall back to CapacitorHttp on native Android
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    const nativeResp = await CapacitorHttp.get({
+      url,
+      responseType: 'blob',
+      headers: referer ? {Referer: referer} : undefined,
+      connectTimeout: 15000,
+      readTimeout: 15000,
+    });
+    if (nativeResp.status >= 200 && nativeResp.status < 300 && typeof nativeResp.data === 'string') {
+      const base64Clean = nativeResp.data.replace(/^data:[^;]+;base64,/, '');
+      const bin = atob(base64Clean);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      const ctHeader =
+        nativeResp.headers?.['content-type'] ||
+        nativeResp.headers?.['Content-Type'] ||
+        'image/jpeg';
+      return new Blob([bytes], {type: ctHeader});
+    }
+  }
+
+  throw new Error('Unable to fetch offline page image.');
+}
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -41,16 +78,22 @@ export async function saveOfflineChapter(params: {
     throw new Error('No readable pages found to download.');
   }
 
+  let refererOrigin = '';
+  try {
+    if (/^https?:\/\//i.test(chapter.url)) {
+      refererOrigin = `${new URL(chapter.url).origin}/`;
+    }
+  } catch {
+    refererOrigin = '';
+  }
+
   const pageBlobs: {index: number; blob: Blob}[] = [];
   let sizeBytes = 0;
 
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
-    const resp = await fetch(page.imageUrl, {signal: AbortSignal.timeout(15000)});
-    if (!resp.ok) {
-      throw new Error(`Failed downloading page ${i + 1} (${resp.status}).`);
-    }
-    const blob = await resp.blob();
+    const targetUrl = Capacitor.isNativePlatform() ? page.rawUrl || page.imageUrl : page.imageUrl;
+    const blob = await fetchImageBlobForOffline(targetUrl, refererOrigin || undefined);
     sizeBytes += blob.size;
     pageBlobs.push({index: page.index || i + 1, blob});
     onProgress?.(i + 1, pages.length);

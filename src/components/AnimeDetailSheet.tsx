@@ -3212,7 +3212,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
 
                     {group.direct.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="grid grid-cols-1 gap-2">
                         {group.direct.map((link) => {
                           const isTg = link.platformType === 'telegram';
                           const linkCopyKey = `link-${link.id}`;
@@ -3361,7 +3361,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
 
                     {group.sites.length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="grid grid-cols-1 gap-2">
                         {group.sites.map((site) => {
                           const url = buildSearchUrl(site.urlTemplate, title);
                           const isVerified = siteAvailability[site.id]?.available === true;

@@ -232,7 +232,7 @@ export const MangaExtensionsManager: React.FC = () => {
                 Suwayomi / Keiyoushi Extensions ({installedExtPkgs.length} installed)
               </h3>
               <p className="text-xs text-slate-400">
-                Keiyoushi-compatible repos &amp; 1-tap extension installs ({catalog.length} cataloged)
+                Ryuxy-compatible repos &amp; 1-tap extension installs ({catalog.length} cataloged)
               </p>
             </div>
           </div>
@@ -369,7 +369,7 @@ export const MangaExtensionsManager: React.FC = () => {
         {loadingCatalog ? (
           <div className="py-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
-            <span>Loading Keiyoushi extension catalog...</span>
+            <span>Loading Ryuxy extension catalog...</span>
           </div>
         ) : filteredExtensions.length === 0 ? (
           <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-5 text-center text-xs text-slate-400">
@@ -413,7 +413,7 @@ export const MangaExtensionsManager: React.FC = () => {
                       ) : isInstalled ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
-                          <span>Installed ✓</span>
+                          <span>Installed</span>
                         </>
                       ) : (
                         <>

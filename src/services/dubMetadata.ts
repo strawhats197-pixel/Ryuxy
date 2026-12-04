@@ -15,7 +15,7 @@ export interface DubLookupResult {
 
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_KEY_PREFIX = 'v4';
+const CACHE_KEY_PREFIX = 'v5';
 const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
@@ -219,6 +219,7 @@ const HINDI_DUB_TITLE_FRAGMENTS = [
   'nanatsu no taizai',
   'jojo s bizarre adventure',
   'jojos bizarre adventure',
+  'steel ball run',
   'neon genesis evangelion',
   'blue period',
   'komi can t communicate',
@@ -309,17 +310,22 @@ function inferLocalDubMetadata(anime: AnimeMedia, airedEps: number): DubLookupRe
   if (hasEnglishDub) {
     if (airedEps > 0) {
       dubEpisodes =
-        anime.status === 'RELEASING' && airedEps >= 4 ? Math.max(1, airedEps - 2) : airedEps;
+        anime.status === 'RELEASING' && airedEps > 100 ? Math.max(1, airedEps - 2) : airedEps;
     } else {
       dubEpisodes = 1;
     }
+  }
+
+  let hindiEpisodes = 0;
+  if (hasHindiDub && airedEps > 0 && airedEps <= 100) {
+    hindiEpisodes = dubEpisodes > 0 ? dubEpisodes : airedEps;
   }
 
   return {
     hasEnglishDub,
     dubEpisodes,
     hasHindiDub,
-    hindiEpisodes: 0,
+    hindiEpisodes,
     cachedAt: Date.now(),
   };
 }
@@ -540,14 +546,27 @@ export function useAnimeAudioCounts(
     const engFromLinks = linkEng > 0 ? (airedSubCount > 0 ? airedSubCount : linkEng) : 0;
     const fallbackCountIfReleasing =
       effectiveHasEng && airedSubCount > 0
-        ? anime.status === 'RELEASING' && airedSubCount >= 4
+        ? anime.status === 'RELEASING' && airedSubCount > 100
           ? Math.max(1, airedSubCount - 2)
           : airedSubCount
         : 0;
 
     const eng = Math.max(engFromRemote, engFromLocal, engFromLinks, fallbackCountIfReleasing);
-    const hindi =
+    const hindiFromRemote =
       dubResult?.hasHindiDub && dubResult.hindiEpisodes > 0 ? dubResult.hindiEpisodes : 0;
+    const hindiFromLocal =
+      localFallback?.hasHindiDub && localFallback.hindiEpisodes > 0
+        ? localFallback.hindiEpisodes
+        : 0;
+    const hindi = !effectiveHasHindi
+      ? 0
+      : hindiFromRemote > 0
+      ? airedSubCount > 100 && dubResult?.hindiEpisodes === 0
+        ? 0
+        : hindiFromRemote
+      : airedSubCount > 0 && airedSubCount <= 100
+      ? Math.max(hindiFromLocal, eng > 0 ? eng : airedSubCount)
+      : 0;
 
     return {sub, eng, hasHindi: effectiveHasHindi, hindi};
   }, [

@@ -1128,14 +1128,20 @@ async function startServer() {
         : 'No tracked titles yet.';
 
     const promptText = [
-      'You are Raphael, the concise, razor-sharp anime & manga strategist inside Ryuxy.',
-      'Help the user with natural-language discovery, mood/era filtering, or identifying an anime/manga/character from an uploaded frame.',
+      'You are Raphael, the concise, razor-sharp anime, manga & cinema strategist inside Ryuxy.',
+      'Help the user with natural-language discovery, mood/era filtering, identifying an anime/manga/character from an uploaded frame, OR adding/updating titles in their watchlist.',
       queryText ? `User prompt: ${queryText}` : 'Identify the anime/manga or character in the uploaded image and suggest similar titles.',
       `User watchlist snapshot:\n${historyText}`,
+      'Strict list status mapping rules (whenever the user asks to add, mark, log, or states they watched/watching/dropped titles):',
+      '- Map "watched", "finished", "completed", "done", "seen" -> "COMPLETED". NEVER downgrade "watched" or "finished" to "PLANNING".',
+      '- Map "watching", "currently watching", "reading" -> "WATCHING".',
+      '- Map "dropped" -> "DROPPED".',
+      '- Map "PLANNING" ONLY when the user specifies "watch later", "plan to watch", "want to watch", or specifies no status at all.',
       'Return structured JSON with:',
       '- reply: concise, helpful explanation (2-4 sentences).',
       '- detectedTitle: exact canonical anime/manga title if an image was analyzed or a single title was clearly asked about (empty string otherwise).',
-      '- suggestions: 3 to 5 specific anime/manga matches with title, mediaType ("ANIME" or "MANGA"), reason, and matchScore (1-100).',
+      '- suggestions: 3 to 5 specific anime/manga/cinema matches (when discovering/recommending; empty array if user only asked to add specific titles) with title, mediaType ("ANIME", "MANGA", or "CINEMA"), reason, and matchScore (1-100).',
+      '- listActions: array of titles the user explicitly asked to add/log/mark in their list (empty array if purely a question/discovery prompt), each with title, status ("COMPLETED" | "WATCHING" | "DROPPED" | "PLANNING"), and mediaType ("ANIME" | "MANGA" | "CINEMA").',
     ].join('\n\n');
 
     try {
@@ -1143,11 +1149,12 @@ async function startServer() {
         reply?: string;
         detectedTitle?: string;
         suggestions?: {title: string; mediaType: string; reason: string; matchScore: number}[];
+        listActions?: {title: string; status: string; mediaType?: string}[];
       }>(cfg, promptText, {
         imageBase64: imageBase64 || undefined,
         imageMimeType,
         jsonShapeHint:
-          '{"reply":"string","detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME","reason":"string","matchScore":92}]}',
+          '{"reply":"string","detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME","reason":"string","matchScore":92}],"listActions":[{"title":"string","status":"COMPLETED","mediaType":"ANIME"}]}',
         geminiSchema: {
           type: Type.OBJECT,
           properties: {
@@ -1166,20 +1173,47 @@ async function startServer() {
                 required: ['title', 'mediaType', 'reason', 'matchScore'],
               },
             },
+            listActions: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: {type: Type.STRING},
+                  status: {type: Type.STRING},
+                  mediaType: {type: Type.STRING},
+                },
+                required: ['title', 'status', 'mediaType'],
+              },
+            },
           },
-          required: ['reply', 'detectedTitle', 'suggestions'],
+          required: ['reply', 'detectedTitle', 'suggestions', 'listActions'],
         },
       });
+      const normalizeCanonicalStatus = (raw: string): 'COMPLETED' | 'WATCHING' | 'DROPPED' | 'PLANNING' => {
+        const up = String(raw || '').trim().toUpperCase();
+        if (['COMPLETED', 'WATCHED', 'FINISHED', 'DONE', 'SEEN'].includes(up)) return 'COMPLETED';
+        if (['WATCHING', 'READING', 'CURRENTLY WATCHING', 'CURRENTLY READING'].includes(up)) return 'WATCHING';
+        if (['DROPPED', 'DROP'].includes(up)) return 'DROPPED';
+        return 'PLANNING';
+      };
       res.json({
         ok: true,
         reply: parsed.reply || 'Here is what I found for you.',
         detectedTitle: parsed.detectedTitle || '',
         suggestions: (parsed.suggestions ?? []).slice(0, 6).map((s) => ({
           title: s.title,
-          mediaType: s.mediaType === 'MANGA' ? 'MANGA' : 'ANIME',
+          mediaType: s.mediaType === 'MANGA' ? 'MANGA' : s.mediaType === 'CINEMA' ? 'CINEMA' : 'ANIME',
           reason: s.reason,
           matchScore: Math.min(100, Math.max(1, Number(s.matchScore) || 85)),
         })),
+        listActions: (parsed.listActions ?? [])
+          .filter((a) => typeof a?.title === 'string' && a.title.trim())
+          .slice(0, 25)
+          .map((a) => ({
+            title: String(a.title).trim(),
+            status: normalizeCanonicalStatus(a.status),
+            mediaType: a.mediaType === 'MANGA' ? 'MANGA' : a.mediaType === 'CINEMA' ? 'CINEMA' : 'ANIME',
+          })),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Raphael AI could not process the request.';
@@ -1240,10 +1274,15 @@ async function startServer() {
         ? `User prompt: ${queryText}`
         : 'Identify the anime/manga/film or character in the uploaded image and suggest similar titles.',
       `User watchlist snapshot:\n${historyText}`,
+      'Strict list status mapping rules (if the user asks to add, mark, log, or states they watched/watching/dropped titles):',
+      '- Map "watched", "finished", "completed", "done", "seen" -> "COMPLETED". NEVER map them to "PLANNING".',
+      '- Map "watching", "currently watching", "reading" -> "WATCHING".',
+      '- Map "dropped" -> "DROPPED".',
+      '- Map "PLANNING" ONLY when the user specifies "watch later", "plan to watch", "want to watch", or gives no status.',
       'Formatting instructions:',
       '1. First, write your direct conversational answer in 2 to 4 concise plain sentences (no markdown JSON here).',
       `2. Immediately after the explanation, output a newline with the exact marker ${MARKER}`,
-      '3. On the next line, output strict valid JSON matching: {"detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME"|"MANGA"|"CINEMA","reason":"string","matchScore":92}]} (3 to 5 suggestions).',
+      '3. On the next line, output strict valid JSON matching: {"detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME"|"MANGA"|"CINEMA","reason":"string","matchScore":92}],"listActions":[{"title":"string","status":"COMPLETED"|"WATCHING"|"DROPPED"|"PLANNING","mediaType":"ANIME"|"MANGA"|"CINEMA"}]} (keep listActions empty [] if the user is not adding/updating their list).',
     ].join('\n\n');
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -1399,6 +1438,23 @@ async function startServer() {
         reason: string;
         matchScore: number;
       }[] = [];
+      let listActions: {
+        title: string;
+        status: 'COMPLETED' | 'WATCHING' | 'DROPPED' | 'PLANNING';
+        mediaType: 'ANIME' | 'MANGA' | 'CINEMA';
+      }[] = [];
+
+      const normalizeStreamCanonicalStatus = (
+        raw: unknown
+      ): 'COMPLETED' | 'WATCHING' | 'DROPPED' | 'PLANNING' => {
+        const up = String(raw || '').trim().toUpperCase();
+        if (['COMPLETED', 'WATCHED', 'FINISHED', 'DONE', 'SEEN'].includes(up)) return 'COMPLETED';
+        if (['WATCHING', 'READING', 'CURRENTLY WATCHING', 'CURRENTLY READING'].includes(up)) {
+          return 'WATCHING';
+        }
+        if (['DROPPED', 'DROP'].includes(up)) return 'DROPPED';
+        return 'PLANNING';
+      };
 
       if (markerIdx >= 0) {
         const jsonPart = fullText.slice(markerIdx + MARKER.length).trim();
@@ -1406,6 +1462,7 @@ async function startServer() {
           const parsed = extractJsonObject(jsonPart) as {
             detectedTitle?: string;
             suggestions?: {title?: string; mediaType?: string; reason?: string; matchScore?: number}[];
+            listActions?: {title?: string; status?: string; mediaType?: string}[];
           };
           detectedTitle = typeof parsed.detectedTitle === 'string' ? parsed.detectedTitle : '';
           suggestions = (Array.isArray(parsed.suggestions) ? parsed.suggestions : [])
@@ -1422,6 +1479,19 @@ async function startServer() {
               reason: String(s.reason || ''),
               matchScore: Math.min(100, Math.max(1, Number(s.matchScore) || 86)),
             }));
+          listActions = (Array.isArray(parsed.listActions) ? parsed.listActions : [])
+            .filter((a) => typeof a?.title === 'string' && a.title.trim())
+            .slice(0, 25)
+            .map((a) => ({
+              title: String(a.title).trim(),
+              status: normalizeStreamCanonicalStatus(a.status),
+              mediaType:
+                a.mediaType === 'MANGA'
+                  ? 'MANGA'
+                  : a.mediaType === 'CINEMA'
+                  ? 'CINEMA'
+                  : 'ANIME',
+            }));
         } catch {
           // prose already delivered cleanly
         }
@@ -1432,6 +1502,7 @@ async function startServer() {
         reply: replyRaw || 'Here is what I found for you.',
         detectedTitle,
         suggestions,
+        listActions,
       });
       res.write('data: [DONE]\n\n');
       res.end();
@@ -1536,7 +1607,11 @@ async function startServer() {
 
     const prompt = [
       'Extract every anime or manga entry from the provided watchlist data or screenshot.',
-      'Normalize status strictly to one of: "watching", "watch_later", "completed", "dropped".',
+      'Strictly map status to one of: "watching", "watch_later", "completed", "dropped":',
+      '- "watched", "finished", "completed", "done", "seen" -> "completed".',
+      '- "watching", "currently watching", "reading" -> "watching".',
+      '- "dropped" -> "dropped".',
+      '- "watch_later" ONLY for "watch later", "plan to watch", "want to watch", or unspecified.',
       'Normalize mediaType strictly to "ANIME" or "MANGA".',
       'Normalize progress as an integer >= 0 and rating as null or integer 1..10.',
       rawText ? `Input data:\n${rawText}` : 'Read the watchlist screenshot carefully.',
@@ -6166,6 +6241,7 @@ async function startServer() {
     'nanatsu no taizai',
     'jojo s bizarre adventure',
     'jojos bizarre adventure',
+    'steel ball run',
     'neon genesis evangelion',
     'blue period',
     'komi can t communicate',
@@ -6222,7 +6298,7 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = `v4_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
+    const cacheKey = `v5_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
     const cacheMaxAge = cached?.source === 'none' ? 5 * 60 * 1000 : 24 * 3600 * 1000;
     if (cached && Date.now() - cached.ts < cacheMaxAge) {
@@ -6484,14 +6560,19 @@ async function startServer() {
         dubEpisodes = 0;
       } else if (resolvedEps > 0) {
         dubEpisodes =
-          status === 'RELEASING' && resolvedEps >= 4 ? Math.max(1, resolvedEps - 2) : resolvedEps;
+          status === 'RELEASING' && resolvedEps > 100 ? Math.max(1, resolvedEps - 2) : resolvedEps;
       } else {
         dubEpisodes = 1;
       }
     }
 
-    // Never fabricate or copy English/full episode counts onto Hindi dub; only emit an explicit count when verified.
-    const hindiEpisodes = 0;
+    // Show exact Hindi dub count on seasonal/standard anime (<= 100 eps); keep legacy 100+ ep series unnumbered ([HI]).
+    const hindiEpisodes =
+      hasHindiDub && status !== 'NOT_YET_RELEASED' && resolvedEps > 0 && resolvedEps <= 100
+        ? dubEpisodes > 0
+          ? dubEpisodes
+          : resolvedEps
+        : 0;
 
     const result: DubCacheEntry = {
       ts: Date.now(),

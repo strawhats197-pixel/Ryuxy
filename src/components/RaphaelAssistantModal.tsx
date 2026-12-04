@@ -23,7 +23,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
+import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {streamRaphaelAi} from '../services/appMeta';
 import {
   ResolvedMusicTrack,
@@ -32,6 +32,16 @@ import {
   openSpotifySearch,
   resolveMusicFromPrompt,
 } from '../services/musicPlayer';
+import {
+  ExecutedListUpdateItem,
+  ParsedListAction,
+  formatListStatusLabel,
+  mapCanonicalToWatchStatus,
+  mapWatchToCanonicalStatus,
+  parseRaphaelListCommand,
+  resolveMediaForListAction,
+} from '../services/raphaelListParser';
+import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, MediaType} from '../types/anime';
 
 interface RaphaelAssistantModalProps {
@@ -89,6 +99,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   } | null>(null);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
+  const [listUpdateResults, setListUpdateResults] = useState<ExecutedListUpdateItem[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const speechRecRef = useRef<{stop: () => void} | null>(null);
@@ -131,6 +142,79 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     setDetectedTitle('');
     setResults([]);
     setMusicCard(null);
+    setListUpdateResults([]);
+  };
+
+  const executeParsedListActions = async (
+    actions: ParsedListAction[],
+    signal: AbortSignal
+  ): Promise<ExecutedListUpdateItem[]> => {
+    const outcomes: ExecutedListUpdateItem[] = [];
+    for (const action of actions) {
+      if (signal.aborted) break;
+      setStatusMsg(`Resolving "${action.title}" on AniList & TMDB...`);
+      const media = await resolveMediaForListAction(action.title, action.mediaHint);
+      if (signal.aborted) break;
+      if (!media) {
+        outcomes.push({
+          requestedTitle: action.title,
+          media: null,
+          resolvedTitle: action.title,
+          canonicalStatus: action.canonicalStatus,
+          appliedWatchStatus: action.watchStatus,
+          episodesSet: 0,
+          totalCount: null,
+          saved: false,
+          reason: 'No matching title found on AniList or TMDB.',
+        });
+        continue;
+      }
+
+      const resolvedTitle = getPreferredTitle(media.title);
+      const isManga = !isCinemaMedia(media) && isMangaMedia(media);
+      const isCinema = isCinemaMedia(media);
+      const totalCount = isManga
+        ? media.chapters ?? null
+        : isCinema && media.format === 'MOVIE'
+        ? 1
+        : media.episodes ?? null;
+      const effectiveWatchStatus =
+        media.status === 'RELEASING' && action.watchStatus === 'completed'
+          ? 'watching'
+          : action.watchStatus;
+      const episodesWatched =
+        effectiveWatchStatus === 'completed'
+          ? totalCount ?? 1
+          : action.progress ?? (watchlist[media.id]?.episodesWatched ?? 0);
+
+      const ok = await upsertWatchlist(
+        media,
+        {
+          status: effectiveWatchStatus,
+          episodesWatched,
+        },
+        true
+      );
+      if (ok) {
+        setAddedIds((prev) => ({...prev, [media.id]: true}));
+      }
+      outcomes.push({
+        requestedTitle: action.title,
+        media,
+        resolvedTitle,
+        canonicalStatus: mapWatchToCanonicalStatus(effectiveWatchStatus),
+        appliedWatchStatus: effectiveWatchStatus,
+        episodesSet: episodesWatched,
+        totalCount,
+        saved: ok,
+        reason: ok
+          ? effectiveWatchStatus !== action.watchStatus
+            ? 'Ongoing release placed in Watching.'
+            : undefined
+          : 'Sign in required to save to cloud vault.',
+      });
+    }
+    return outcomes;
   };
 
   const handleAsk = async (presetPrompt?: string) => {
@@ -151,6 +235,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     setDetectedTitle('');
     setResults([]);
     setMusicCard(null);
+    setListUpdateResults([]);
 
     if (!imageDataUrl && isMusicPlayPrompt(activePrompt)) {
       setStatusMsg('Finding music stream...');
@@ -168,6 +253,35 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       } catch {
         if (!controller.signal.aborted) {
           setErrorMsg('Could not resolve that music request right now.');
+          setStatusMsg('');
+        }
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
+        setLoading(false);
+      }
+      return;
+    }
+
+    const deterministicActions = !imageDataUrl ? parseRaphaelListCommand(activePrompt) : [];
+
+    // Deterministic offline/no-API-key path when prompt is a clear list-add/status command and no user key is set
+    if (deterministicActions.length > 0 && !preferences.aiApiKey?.trim()) {
+      try {
+        const outcomes = await executeParsedListActions(deterministicActions, controller.signal);
+        if (controller.signal.aborted) return;
+        setListUpdateResults(outcomes);
+        const savedCount = outcomes.filter((o) => o.saved).length;
+        setReplyText(
+          savedCount > 0
+            ? `Updated your Ryuxy list with ${savedCount} ${savedCount === 1 ? 'title' : 'titles'} and synced XP.`
+            : 'Parsed your list request below — review the status details or sign in to sync.'
+        );
+        setStatusMsg('');
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to update watchlist.');
           setStatusMsg('');
         }
       } finally {
@@ -206,6 +320,33 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
       setReplyText(res.reply);
       setDetectedTitle(res.detectedTitle);
+
+      // Merge AI listActions with deterministic keyword fallback so status mapping never defaults wrongly
+      const aiActions: ParsedListAction[] = (res.listActions ?? [])
+        .filter((a) => Boolean(a?.title?.trim()))
+        .map((a) => {
+          const matchedDeterministic = deterministicActions.find(
+            (d) => d.title.toLowerCase() === a.title.trim().toLowerCase()
+          );
+          const watchStatus = matchedDeterministic
+            ? matchedDeterministic.watchStatus
+            : mapCanonicalToWatchStatus(a.status);
+          return {
+            title: a.title.trim(),
+            canonicalStatus: mapWatchToCanonicalStatus(watchStatus),
+            watchStatus,
+            mediaHint: a.mediaType ?? matchedDeterministic?.mediaHint ?? 'AUTO',
+          };
+        });
+      const actionsToRun = aiActions.length > 0 ? aiActions : deterministicActions;
+
+      if (actionsToRun.length > 0) {
+        const outcomes = await executeParsedListActions(actionsToRun, controller.signal);
+        if (!controller.signal.aborted) {
+          setListUpdateResults(outcomes);
+        }
+      }
+
       if (res.suggestions.length > 0) {
         setStatusMsg('Resolving AniList cards...');
         const enriched = await Promise.all(
@@ -235,6 +376,27 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         (err instanceof DOMException && err.name === 'AbortError') ||
         (err instanceof Error && err.name === 'AbortError');
       if (!isAbort) {
+        if (deterministicActions.length > 0) {
+          try {
+            const outcomes = await executeParsedListActions(deterministicActions, controller.signal);
+            if (!controller.signal.aborted) {
+              setListUpdateResults(outcomes);
+              const savedCount = outcomes.filter((o) => o.saved).length;
+              setReplyText(
+                savedCount > 0
+                  ? `Updated your Ryuxy list with ${savedCount} ${
+                      savedCount === 1 ? 'title' : 'titles'
+                    } using local command parsing.`
+                  : 'Parsed your list command below.'
+              );
+              setErrorMsg('');
+              setStatusMsg('');
+              return;
+            }
+          } catch {
+            // fall through to original error
+          }
+        }
         setErrorMsg(err instanceof Error ? err.message : 'Raphael could not process that request.');
       }
       setStatusMsg('');
@@ -254,7 +416,14 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   };
 
   const hasConversationContent = Boolean(
-    replyText || detectedTitle || results.length > 0 || musicCard || errorMsg || imageDataUrl || queryText
+    replyText ||
+      detectedTitle ||
+      results.length > 0 ||
+      listUpdateResults.length > 0 ||
+      musicCard ||
+      errorMsg ||
+      imageDataUrl ||
+      queryText
   );
 
   return createPortal(
@@ -359,6 +528,81 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 </div>
               )}
               <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">{replyText}</p>
+            </div>
+          )}
+
+          {/* List Update Confirmation Card */}
+          {listUpdateResults.length > 0 && (
+            <div className="rx-glass-card rounded-2xl p-4 space-y-3 border border-emerald-400/35 bg-emerald-500/[0.06]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>Watchlist Update Summary</span>
+                </div>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {listUpdateResults.filter((r) => r.saved).length}/{listUpdateResults.length} saved
+                </span>
+              </div>
+              <div className="space-y-2">
+                {listUpdateResults.map((item, idx) => {
+                  const shelfLabel = formatListStatusLabel(item.appliedWatchStatus, item.media?.type);
+                  const badgeTone =
+                    item.appliedWatchStatus === 'completed'
+                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                      : item.appliedWatchStatus === 'watching'
+                      ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                      : item.appliedWatchStatus === 'dropped'
+                      ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                      : 'bg-amber-500/20 border-amber-400/40 text-amber-200';
+                  return (
+                    <div
+                      key={`${item.requestedTitle}-${idx}`}
+                      className="flex items-center justify-between gap-2.5 rounded-xl bg-black/35 border border-white/10 px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {item.media?.coverImage?.large ? (
+                          <img
+                            src={item.media.coverImage.large}
+                            alt={item.resolvedTitle}
+                            className="w-8 h-11 object-cover rounded-md shrink-0"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            disabled={!item.media}
+                            onClick={() => {
+                              if (item.media) {
+                                onSelectAnime(item.media);
+                                onClose();
+                              }
+                            }}
+                            className="text-xs sm:text-sm font-semibold text-white hover:text-[var(--rx-accent-bright)] text-left truncate block max-w-full disabled:cursor-default disabled:hover:text-white"
+                          >
+                            {item.resolvedTitle}
+                          </button>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {item.saved
+                              ? item.appliedWatchStatus === 'completed' && item.totalCount
+                                ? `${item.episodesSet}/${item.totalCount} completed · Synced to cloud`
+                                : 'Synced to your Ryuxy list'
+                              : item.reason || 'Not added'}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 ${
+                          item.saved
+                            ? badgeTone
+                            : 'bg-white/8 border-white/15 text-slate-400'
+                        }`}
+                      >
+                        {item.saved ? shelfLabel : 'Not Found'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
