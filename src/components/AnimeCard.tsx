@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Clapperboard,
   Film,
-  Languages,
   Mic,
   Plus,
   Trash2,
@@ -20,6 +19,7 @@ import {
   isMangaMedia,
   resolveKnownEpisodeCount,
 } from '../services/anilist';
+import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {useAnimeAudioCounts} from '../services/dubMetadata';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, WatchStatus} from '../types/anime';
@@ -62,6 +62,35 @@ const STATUS_PILL_STYLE: Record<WatchStatus, string> = {
 
 const STATUS_ORDER: WatchStatus[] = ['watching', 'watch_later', 'completed', 'dropped'];
 
+type AudioTrackKind = 'sub' | 'eng' | 'hindi';
+
+interface GroupedAudioBadge {
+  count: number;
+  tracks: AudioTrackKind[];
+}
+
+function buildGroupedAudioPills(counts: {
+  sub: number;
+  eng: number;
+  hindi: number;
+}): GroupedAudioBadge[] {
+  const entries: {kind: AudioTrackKind; count: number}[] = [];
+  if (counts.sub > 0) entries.push({kind: 'sub', count: counts.sub});
+  if (counts.eng > 0) entries.push({kind: 'eng', count: counts.eng});
+  if (counts.hindi > 0) entries.push({kind: 'hindi', count: counts.hindi});
+
+  const groups: GroupedAudioBadge[] = [];
+  for (const entry of entries) {
+    const existing = groups.find((g) => g.count === entry.count);
+    if (existing) {
+      existing.tracks.push(entry.kind);
+    } else {
+      groups.push({count: entry.count, tracks: [entry.kind]});
+    }
+  }
+  return groups;
+}
+
 export const AnimeCard: React.FC<AnimeCardProps> = ({
   anime,
   onSelect,
@@ -89,15 +118,32 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   const tracked = watchlist[anime.id];
 
   const effectiveSeasons = seasonsCount ?? anime.seasonsCount ?? 0;
-  const imdbText =
-    typeof anime.imdbRating === 'number' && anime.imdbRating > 0
-      ? anime.imdbRating.toFixed(1)
+  const resolvedRating = useResolvedImdbRating(anime, showImdb && !isManga);
+  const displayScoreNum =
+    resolvedRating?.rating ??
+    (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
+      ? anime.imdbRating
+      : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
+      ? anime.tmdbRating
+      : null);
+  const displaySource =
+    resolvedRating?.source ??
+    (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
+      ? 'imdb'
+      : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
+      ? 'tmdb'
+      : null);
+  const ratingBadgeLabel =
+    displayScoreNum !== null
+      ? `${displayScoreNum.toFixed(1)} ★ ${
+          displaySource === 'tmdb' ? 'TMDB' : displaySource === 'mal' ? 'MAL' : 'IMDb'
+        }`
       : null;
-  const scoreText = imdbText
-    ? `${imdbText} IMDb`
-    : anime.averageScore
-    ? `${(anime.averageScore / 10).toFixed(1)}★`
-    : null;
+  const scoreText = isManga
+    ? anime.averageScore
+      ? `${(anime.averageScore / 10).toFixed(1)}★`
+      : null
+    : ratingBadgeLabel;
 
   const audioCounts = useAnimeAudioCounts(anime, directLinks, showAudio);
 
@@ -127,7 +173,8 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     }
   };
 
-  const isReleasing = anime.status === 'RELEASING';
+  const isReleasing = anime.status === 'RELEASING' || tracked?.mediaStatus === 'RELEASING';
+  const groupedAudioPills = buildGroupedAudioPills(audioCounts);
 
   const handleSelectShelf = async (e: React.MouseEvent, nextStatus: WatchStatus) => {
     e.stopPropagation();
@@ -250,9 +297,9 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-semibold text-[var(--rx-accent-text)]">
                 {formatText}
               </span>
-              {showImdb && imdbText && (
+              {showImdb && ratingBadgeLabel && (
                 <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-bold text-amber-400 font-mono">
-                  ★ {imdbText} IMDb
+                  {ratingBadgeLabel}
                 </span>
               )}
               {showSeasons && effectiveSeasons >= 2 && (
@@ -352,26 +399,41 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             )}
           </div>
 
-          {(audioCounts.sub > 0 || audioCounts.eng > 0 || audioCounts.hindi > 0) && (
-            <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold font-mono tabular-nums">
-              {audioCounts.sub > 0 && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/20 border border-emerald-400/35 text-emerald-300">
-                  <Captions className="w-2.5 h-2.5 shrink-0" />
-                  <span>{audioCounts.sub}</span>
+          {groupedAudioPills.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {groupedAudioPills.map((group) => (
+                <span
+                  key={`${group.tracks.join('-')}-${group.count}`}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
+                >
+                  {group.tracks.map((track) =>
+                    track === 'sub' ? (
+                      <Captions
+                        key={track}
+                        aria-label="Subbed"
+                        className="w-3 h-3 stroke-[2.25] text-emerald-400 shrink-0"
+                      />
+                    ) : track === 'eng' ? (
+                      <Mic
+                        key={track}
+                        aria-label="English Dub"
+                        className="w-3 h-3 stroke-[2.25] text-sky-400 shrink-0"
+                      />
+                    ) : (
+                      <span
+                        key={track}
+                        aria-label="Hindi Dub"
+                        className="text-[9px] font-extrabold text-amber-400 leading-none"
+                      >
+                        HI
+                      </span>
+                    )
+                  )}
+                  <span className="text-white/95 font-mono tabular-nums ml-0.5 leading-none">
+                    {group.count}
+                  </span>
                 </span>
-              )}
-              {audioCounts.eng > 0 && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-sky-300">
-                  <Mic className="w-2.5 h-2.5 shrink-0" />
-                  <span>{audioCounts.eng}</span>
-                </span>
-              )}
-              {audioCounts.hindi > 0 && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-amber-300">
-                  <Languages className="w-2.5 h-2.5 shrink-0" />
-                  <span>HI {audioCounts.hindi}</span>
-                </span>
-              )}
+              ))}
             </div>
           )}
         </div>
@@ -419,13 +481,13 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
         <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none" />
 
-        {showImdb && imdbText && (
+        {showImdb && ratingBadgeLabel && displayScoreNum !== null && (
           <div className="absolute top-2 left-2 rounded-md bg-black/80 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 font-mono shadow">
-            ★ {imdbText}
+            {isCompact ? `★ ${displayScoreNum.toFixed(1)}` : ratingBadgeLabel}
           </div>
         )}
 
-        {!imdbText && showSeasons && effectiveSeasons >= 2 && (
+        {!ratingBadgeLabel && showSeasons && effectiveSeasons >= 2 && (
           <div className="absolute top-2 left-2 rounded-md bg-black/80 border border-[var(--rx-accent)]/60 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
             {effectiveSeasons}S
           </div>
@@ -501,27 +563,46 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           )}
         </div>
 
-        {/* Bottom-Left Frosted Audio Micro-Badges */}
-        {(audioCounts.sub > 0 || audioCounts.eng > 0 || audioCounts.hindi > 0) && (
-          <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1 text-[10px] font-bold font-mono tabular-nums max-w-[70%]">
-            {audioCounts.sub > 0 && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-emerald-400/40 text-emerald-200 shadow-sm">
-                <Captions className="w-2.5 h-2.5 shrink-0" />
-                <span>{audioCounts.sub}</span>
+        {/* Bottom-Left Compact Grouped SVG Audio Micro-Badges */}
+        {groupedAudioPills.length > 0 && (
+          <div
+            className={`absolute bottom-2 left-2 flex flex-wrap items-center gap-1 ${
+              watchedProgress > 0 ? 'max-w-[70%]' : 'right-2'
+            }`}
+          >
+            {groupedAudioPills.map((group) => (
+              <span
+                key={`${group.tracks.join('-')}-${group.count}`}
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
+              >
+                {group.tracks.map((track) =>
+                  track === 'sub' ? (
+                    <Captions
+                      key={track}
+                      aria-label="Subbed"
+                      className="w-3 h-3 stroke-[2.25] text-emerald-400 shrink-0"
+                    />
+                  ) : track === 'eng' ? (
+                    <Mic
+                      key={track}
+                      aria-label="English Dub"
+                      className="w-3 h-3 stroke-[2.25] text-sky-400 shrink-0"
+                    />
+                  ) : (
+                    <span
+                      key={track}
+                      aria-label="Hindi Dub"
+                      className="text-[9px] font-extrabold text-amber-400 leading-none"
+                    >
+                      HI
+                    </span>
+                  )
+                )}
+                <span className="text-white/95 font-mono tabular-nums ml-0.5 leading-none">
+                  {group.count}
+                </span>
               </span>
-            )}
-            {audioCounts.eng > 0 && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-sky-400/40 text-sky-200 shadow-sm">
-                <Mic className="w-2.5 h-2.5 shrink-0" />
-                <span>{audioCounts.eng}</span>
-              </span>
-            )}
-            {audioCounts.hindi > 0 && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-md border border-amber-400/45 text-amber-200 shadow-sm">
-                <Languages className="w-2.5 h-2.5 shrink-0" />
-                <span>HI</span>
-              </span>
-            )}
+            ))}
           </div>
         )}
 

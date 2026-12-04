@@ -25,6 +25,7 @@ import {AnimeCard} from '../components/AnimeCard';
 import {PopularityHeatmap} from '../components/PopularityHeatmap';
 import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
+import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   fetchAiringToday,
   fetchMediaDetail,
@@ -262,6 +263,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const safeHeroIdx = heroSlides.length > 0 ? heroIdx % heroSlides.length : 0;
   const currentHero = heroSlides[safeHeroIdx] ?? null;
   const isPinnedHeroSlide = Boolean(spotlightMedia && currentHero?.id === spotlightMedia.id);
+  const heroResolvedRating = useResolvedImdbRating(
+    currentHero,
+    Boolean(currentHero) && !isMangaMedia(currentHero)
+  );
 
   const heroAudioFlags = useMemo(() => {
     if (!currentHero) return {sub: false, eng: false, hindi: false};
@@ -505,13 +510,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <span>Trending Spotlight #{safeHeroIdx + 1}</span>
                   </>
                 )}
-                {currentHero.imdbRating ? (
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums">
-                    ★ {currentHero.imdbRating.toFixed(1)} IMDb
-                  </span>
-                ) : currentHero.averageScore ? (
-                  <span className="font-mono text-amber-300 tabular-nums">
-                    · {(currentHero.averageScore / 10).toFixed(1)} ★
+                {heroResolvedRating ? (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums font-semibold">
+                    {heroResolvedRating.rating.toFixed(1)} ★{' '}
+                    {heroResolvedRating.source === 'tmdb'
+                      ? 'TMDB'
+                      : heroResolvedRating.source === 'mal'
+                      ? 'MAL'
+                      : 'IMDb'}
                   </span>
                 ) : null}
                 {typeof currentHero.seasonsCount === 'number' && currentHero.seasonsCount >= 2 && (

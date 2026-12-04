@@ -230,6 +230,8 @@ export interface AnimeMedia {
   cinemaKind?: 'movie' | 'tv';
   imdbId?: string | null;
   imdbRating?: number | null;
+  tmdbRating?: number | null;
+  ratingSource?: RatingSource | null;
   seasonsCount?: number | null;
   runtimeMinutes?: number | null;
   cinemaSeasons?: {
@@ -240,6 +242,8 @@ export interface AnimeMedia {
     posterPath?: string | null;
   }[];
 }
+
+export type RatingSource = 'imdb' | 'tmdb' | 'mal';
 
 export interface FranchiseSeasonItem {
   id: number;
@@ -300,6 +304,8 @@ export interface ImdbRating {
   rating: number | null;
   votes: number | null;
   url: string;
+  source?: RatingSource | null;
+  tmdbVote?: number | null;
 }
 
 export interface FavoriteSlot {

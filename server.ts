@@ -2938,6 +2938,488 @@ async function startServer() {
     }
   });
 
+  // 7-day In-Memory + File Cached IMDb Rating Resolver (TMDB -> external_ids -> OMDb -> TMDB vote_average fallback)
+  interface CachedImdbRatingEntry {
+    ts: number;
+    rating: number | null;
+    source: 'imdb' | 'tmdb' | null;
+    imdbId: string | null;
+    votes: number | null;
+    url: string | null;
+    tmdbVote: number | null;
+  }
+
+  const IMDB_RATING_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  const IMDB_RATING_MISS_TTL_MS = 6 * 60 * 60 * 1000;
+  const IMDB_RATING_CACHE_DIR = path.resolve(__dirname, '.cache');
+  const IMDB_RATING_CACHE_FILE = path.resolve(IMDB_RATING_CACHE_DIR, 'imdb-ratings-cache.json');
+  const ratingsMemoryCache = new Map<string, CachedImdbRatingEntry>();
+  const ratingsInFlight = new Map<string, Promise<CachedImdbRatingEntry>>();
+  let ratingsCachePersistTimer: ReturnType<typeof setTimeout> | null = null;
+
+  try {
+    if (fs.existsSync(IMDB_RATING_CACHE_FILE)) {
+      const rawFile = fs.readFileSync(IMDB_RATING_CACHE_FILE, 'utf8');
+      const parsedFile = JSON.parse(rawFile) as Record<string, CachedImdbRatingEntry>;
+      const now = Date.now();
+      for (const [k, v] of Object.entries(parsedFile || {})) {
+        if (!v || typeof v.ts !== 'number') continue;
+        const maxAge = v.rating !== null ? IMDB_RATING_CACHE_TTL_MS : IMDB_RATING_MISS_TTL_MS;
+        if (now - v.ts < maxAge) {
+          ratingsMemoryCache.set(k, v);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt/unreadable disk cache
+  }
+
+  function schedulePersistRatingsCache(): void {
+    if (ratingsCachePersistTimer) return;
+    ratingsCachePersistTimer = setTimeout(() => {
+      ratingsCachePersistTimer = null;
+      const now = Date.now();
+      const entries = Array.from(ratingsMemoryCache.entries())
+        .filter(([, v]) => {
+          const maxAge = v.rating !== null ? IMDB_RATING_CACHE_TTL_MS : IMDB_RATING_MISS_TTL_MS;
+          return now - v.ts < maxAge;
+        })
+        .sort((a, b) => b[1].ts - a[1].ts)
+        .slice(0, 5000);
+      const outObj: Record<string, CachedImdbRatingEntry> = {};
+      for (const [k, v] of entries) {
+        outObj[k] = v;
+      }
+      void fs.promises
+        .mkdir(IMDB_RATING_CACHE_DIR, {recursive: true})
+        .then(() => fs.promises.writeFile(IMDB_RATING_CACHE_FILE, JSON.stringify(outObj), 'utf8'))
+        .catch(() => undefined);
+    }, 1200);
+  }
+
+  function normalizeRatingTitle(raw: string): string {
+    return raw
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function stripAnimeSeasonFromTitle(raw: string): string {
+    return raw
+      .replace(/\s*[:\-–]\s*(season|part|cour)\s*\d+.*$/i, '')
+      .replace(/\s+\d+(st|nd|rd|th)\s+season.*$/i, '')
+      .replace(/\s+season\s+\d+.*$/i, '')
+      .replace(/\s+(final\s+season|the\s+final\s+chapters).*$/i, '')
+      .replace(/\s*\(tv\)\s*$/i, '')
+      .trim();
+  }
+
+  interface TmdbSearchCandidate {
+    id: number;
+    media_type?: 'movie' | 'tv';
+    title?: string;
+    name?: string;
+    original_title?: string;
+    original_name?: string;
+    release_date?: string;
+    first_air_date?: string;
+    vote_average?: number;
+    popularity?: number;
+    genre_ids?: number[];
+  }
+
+  function pickBestTmdbMatch(
+    candidates: TmdbSearchCandidate[],
+    targetTitle: string,
+    targetYear: string,
+    isAnime: boolean
+  ): {candidate: TmdbSearchCandidate; kind: 'movie' | 'tv'} | null {
+    if (candidates.length === 0) return null;
+    const normTarget = normalizeRatingTitle(targetTitle);
+    const yrNum = targetYear ? Number(targetYear) : 0;
+
+    let best: {candidate: TmdbSearchCandidate; kind: 'movie' | 'tv'; score: number} | null = null;
+    for (const c of candidates) {
+      if (!c || !c.id) continue;
+      const kind: 'movie' | 'tv' = c.media_type === 'movie' || (!c.name && Boolean(c.title)) ? 'movie' : 'tv';
+      const candTitles = [c.title, c.name, c.original_title, c.original_name]
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map(normalizeRatingTitle);
+
+      let score = 0;
+      if (candTitles.includes(normTarget)) score += 60;
+      else if (candTitles.some((t) => t.startsWith(normTarget) || normTarget.startsWith(t))) score += 32;
+      else if (candTitles.some((t) => t.includes(normTarget) || normTarget.includes(t))) score += 18;
+
+      if (isAnime) {
+        if (Array.isArray(c.genre_ids) && c.genre_ids.includes(16)) score += 35;
+        else score -= 12;
+      }
+
+      const dateStr = c.release_date || c.first_air_date || '';
+      const candYr = dateStr.length >= 4 ? Number(dateStr.slice(0, 4)) : 0;
+      if (yrNum > 0 && candYr > 0) {
+        const diff = Math.abs(yrNum - candYr);
+        if (diff === 0) score += 22;
+        else if (diff === 1) score += 12;
+        else if (diff >= 5) score -= 8;
+      }
+
+      if (typeof c.vote_average === 'number' && c.vote_average > 0) score += 4;
+      score += Math.min(10, Math.log10((c.popularity || 0) + 1) * 2.5);
+
+      if (!best || score > best.score) {
+        best = {candidate: c, kind, score};
+      }
+    }
+    return best ? {candidate: best.candidate, kind: best.kind} : null;
+  }
+
+  async function resolveImdbViaTmdbAndOmdb(params: {
+    title: string;
+    year: string;
+    mediaType: 'anime' | 'movie' | 'tv';
+    imdbId: string;
+    userTmdbKey?: string;
+    userOmdbKey?: string;
+  }): Promise<CachedImdbRatingEntry> {
+    const {title, year, mediaType, imdbId, userTmdbKey, userOmdbKey} = params;
+    const omdbKey = (userOmdbKey || process.env.OMDB_API_KEY || '').trim();
+    let resolvedImdbId = imdbId;
+    let tmdbVote: number | null = null;
+
+    // Step 1: Resolve TMDB match (search/tv or search/movie) -> external_ids -> imdb_id + vote_average fallback
+    if (title) {
+      const queries = [title];
+      if (mediaType === 'anime') {
+        const stripped = stripAnimeSeasonFromTitle(title);
+        if (stripped && stripped.toLowerCase() !== title.toLowerCase()) {
+          queries.push(stripped);
+        }
+      }
+
+      let picked: {candidate: TmdbSearchCandidate; kind: 'movie' | 'tv'} | null = null;
+      for (const q of queries) {
+        if (mediaType === 'movie') {
+          const r = await fetchTmdbJson(
+            `/search/movie?query=${encodeURIComponent(q)}&include_adult=false${
+              year && q === title ? `&year=${encodeURIComponent(year)}` : ''
+            }`,
+            userTmdbKey
+          ).catch(() => null);
+          let rows = r?.ok ? ((r.data as {results?: TmdbSearchCandidate[]}).results ?? []) : [];
+          if (rows.length === 0 && year && q === title) {
+            const retry = await fetchTmdbJson(
+              `/search/movie?query=${encodeURIComponent(q)}&include_adult=false`,
+              userTmdbKey
+            ).catch(() => null);
+            rows = retry?.ok ? ((retry.data as {results?: TmdbSearchCandidate[]}).results ?? []) : [];
+          }
+          picked = pickBestTmdbMatch(
+            rows.map((x) => ({...x, media_type: 'movie'})),
+            q,
+            year,
+            false
+          );
+        } else if (mediaType === 'tv') {
+          const r = await fetchTmdbJson(
+            `/search/tv?query=${encodeURIComponent(q)}&include_adult=false${
+              year && q === title ? `&first_air_date_year=${encodeURIComponent(year)}` : ''
+            }`,
+            userTmdbKey
+          ).catch(() => null);
+          let rows = r?.ok ? ((r.data as {results?: TmdbSearchCandidate[]}).results ?? []) : [];
+          if (rows.length === 0 && year && q === title) {
+            const retry = await fetchTmdbJson(
+              `/search/tv?query=${encodeURIComponent(q)}&include_adult=false`,
+              userTmdbKey
+            ).catch(() => null);
+            rows = retry?.ok ? ((retry.data as {results?: TmdbSearchCandidate[]}).results ?? []) : [];
+          }
+          picked = pickBestTmdbMatch(
+            rows.map((x) => ({...x, media_type: 'tv'})),
+            q,
+            year,
+            false
+          );
+        } else {
+          // Anime can be TV series or Movie on TMDB
+          const [tvRes, movieRes] = await Promise.all([
+            fetchTmdbJson(
+              `/search/tv?query=${encodeURIComponent(q)}&include_adult=false`,
+              userTmdbKey
+            ).catch(() => null),
+            fetchTmdbJson(
+              `/search/movie?query=${encodeURIComponent(q)}&include_adult=false`,
+              userTmdbKey
+            ).catch(() => null),
+          ]);
+          const tvRows = tvRes?.ok
+            ? ((tvRes.data as {results?: TmdbSearchCandidate[]}).results ?? []).map((x) => ({
+                ...x,
+                media_type: 'tv' as const,
+              }))
+            : [];
+          const mRows = movieRes?.ok
+            ? ((movieRes.data as {results?: TmdbSearchCandidate[]}).results ?? []).map((x) => ({
+                ...x,
+                media_type: 'movie' as const,
+              }))
+            : [];
+          picked = pickBestTmdbMatch([...tvRows, ...mRows], q, year, true);
+        }
+
+        if (picked) {
+          if (
+            mediaType === 'anime' &&
+            Array.isArray(picked.candidate.genre_ids) &&
+            !picked.candidate.genre_ids.includes(16) &&
+            q === title &&
+            queries.length > 1
+          ) {
+            // Try base title if exact match wasn't animation
+            continue;
+          }
+          break;
+        }
+      }
+
+      if (picked) {
+        if (typeof picked.candidate.vote_average === 'number' && picked.candidate.vote_average > 0) {
+          tmdbVote = Math.round(picked.candidate.vote_average * 10) / 10;
+        }
+        if (!resolvedImdbId) {
+          const ext = await fetchTmdbJson(
+            `/${picked.kind}/${picked.candidate.id}/external_ids`,
+            userTmdbKey
+          ).catch(() => null);
+          if (ext?.ok) {
+            const extData = ext.data as {imdb_id?: string | null};
+            if (extData.imdb_id && /^tt\d{5,12}$/i.test(extData.imdb_id.trim())) {
+              resolvedImdbId = extData.imdb_id.trim();
+            }
+          }
+        }
+      }
+    }
+
+    // Step 2: Fetch official imdbRating from OMDb using OMDB_API_KEY
+    let omdbHasNoScoreYet = false;
+    if (omdbKey) {
+      try {
+        const tryOmdbUrl = async (url: string) => {
+          const resp = await fetch(url, {
+            headers: {Accept: 'application/json'},
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!resp.ok) return null;
+          return (await resp.json()) as {
+            Response?: string;
+            imdbID?: string;
+            imdbRating?: string;
+            imdbVotes?: string;
+          };
+        };
+
+        let oJson = resolvedImdbId
+          ? await tryOmdbUrl(
+              `https://www.omdbapi.com/?i=${encodeURIComponent(
+                resolvedImdbId
+              )}&apikey=${encodeURIComponent(omdbKey)}`
+            )
+          : null;
+
+        if ((!oJson || oJson.Response !== 'True') && title) {
+          const oType = mediaType === 'movie' ? 'movie' : 'series';
+          oJson = await tryOmdbUrl(
+            `https://www.omdbapi.com/?t=${encodeURIComponent(title)}${
+              year ? `&y=${encodeURIComponent(year)}` : ''
+            }&type=${oType}&apikey=${encodeURIComponent(omdbKey)}`
+          );
+          if ((!oJson || oJson.Response !== 'True') && year) {
+            oJson = await tryOmdbUrl(
+              `https://www.omdbapi.com/?t=${encodeURIComponent(title)}&apikey=${encodeURIComponent(
+                omdbKey
+              )}`
+            );
+          }
+        }
+
+        if (oJson?.Response === 'True') {
+          if (oJson.imdbID && /^tt\d{5,12}$/i.test(oJson.imdbID)) {
+            resolvedImdbId = oJson.imdbID;
+          }
+          const ratingNum = Number(oJson.imdbRating);
+          const votesNum = Number(String(oJson.imdbVotes || '').replace(/,/g, ''));
+          if (Number.isFinite(ratingNum) && ratingNum > 0) {
+            return {
+              ts: Date.now(),
+              rating: Math.round(ratingNum * 10) / 10,
+              source: 'imdb',
+              imdbId: resolvedImdbId || null,
+              votes: Number.isFinite(votesNum) && votesNum > 0 ? votesNum : null,
+              url: resolvedImdbId ? `https://www.imdb.com/title/${encodeURIComponent(resolvedImdbId)}/` : null,
+              tmdbVote,
+            };
+          }
+          omdbHasNoScoreYet = true;
+        }
+      } catch {
+        // fall through to fallback
+      }
+    }
+
+    // Step 3: If OMDb key isn't configured on server (and OMDb didn't explicitly return N/A),
+    // try resolving IMDb rating via public IMDb JSON-LD if we have or can resolve an imdbId
+    if (!omdbKey && !omdbHasNoScoreYet) {
+      try {
+        if (!resolvedImdbId && title) {
+          const sug = await lookupImdbSuggestion(`${title}${year ? ` ${year}` : ''}`);
+          const match =
+            sug.find((c) => year && String(c.y || '') === year) || sug[0];
+          if (match?.id && /^tt\d{5,12}$/i.test(match.id)) {
+            resolvedImdbId = match.id;
+          }
+        }
+        if (resolvedImdbId) {
+          const titleUrl = `https://www.imdb.com/title/${encodeURIComponent(resolvedImdbId)}/`;
+          const pageResp = await fetch(titleUrl, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              Accept: 'text/html,application/xhtml+xml',
+              'Accept-Language': 'en-US,en;q=0.9',
+            },
+            signal: AbortSignal.timeout(4500),
+          });
+          if (pageResp.ok) {
+            const html = await pageResp.text();
+            const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/i);
+            if (ldMatch?.[1]) {
+              const ld = JSON.parse(ldMatch[1]) as {
+                aggregateRating?: {ratingValue?: number | string; ratingCount?: number};
+              };
+              const rating = Number(ld.aggregateRating?.ratingValue);
+              const votes = Number(ld.aggregateRating?.ratingCount);
+              if (Number.isFinite(rating) && rating > 0) {
+                return {
+                  ts: Date.now(),
+                  rating: Math.round(rating * 10) / 10,
+                  source: 'imdb',
+                  imdbId: resolvedImdbId,
+                  votes: Number.isFinite(votes) && votes > 0 ? votes : null,
+                  url: titleUrl,
+                  tmdbVote,
+                };
+              }
+            }
+          }
+        }
+      } catch {
+        // fall through to TMDB vote_average fallback
+      }
+    }
+
+    // Step 4: Fallback to TMDB vote_average if OMDb has no IMDb score yet
+    if (tmdbVote !== null && tmdbVote > 0) {
+      return {
+        ts: Date.now(),
+        rating: tmdbVote,
+        source: 'tmdb',
+        imdbId: resolvedImdbId || null,
+        votes: null,
+        url: resolvedImdbId ? `https://www.imdb.com/title/${encodeURIComponent(resolvedImdbId)}/` : null,
+        tmdbVote,
+      };
+    }
+
+    return {
+      ts: Date.now(),
+      rating: null,
+      source: null,
+      imdbId: resolvedImdbId || null,
+      votes: null,
+      url: resolvedImdbId ? `https://www.imdb.com/title/${encodeURIComponent(resolvedImdbId)}/` : null,
+      tmdbVote: null,
+    };
+  }
+
+  app.get('/api/ratings/imdb', async (req, res) => {
+    const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 160) : '';
+    const rawYear = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
+    const year = /^\d{4}$/.test(rawYear) ? rawYear : '';
+    const rawType = typeof req.query.mediaType === 'string' ? req.query.mediaType.trim().toLowerCase() : 'anime';
+    const mediaType: 'anime' | 'movie' | 'tv' =
+      rawType === 'movie' ? 'movie' : rawType === 'tv' ? 'tv' : 'anime';
+    const rawImdbId = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
+    const imdbId = /^tt\d{5,12}$/i.test(rawImdbId) ? rawImdbId.toLowerCase() : '';
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
+    const userOmdbKey = (req.header('x-omdb-api-key') || '').trim();
+
+    if (!title && !imdbId) {
+      res.status(400).json({ok: false, error: 'title or valid imdbId is required.'});
+      return;
+    }
+
+    const cacheKey = `${mediaType}::${normalizeRatingTitle(title)}::${year}`;
+    const idCacheKey = imdbId ? `id::${imdbId}` : '';
+    const useCache = !userTmdbKey && !userOmdbKey;
+
+    if (useCache) {
+      const now = Date.now();
+      const cached =
+        (idCacheKey ? ratingsMemoryCache.get(idCacheKey) : undefined) ||
+        (title ? ratingsMemoryCache.get(cacheKey) : undefined);
+      if (cached) {
+        const maxAge = cached.rating !== null ? IMDB_RATING_CACHE_TTL_MS : IMDB_RATING_MISS_TTL_MS;
+        if (now - cached.ts < maxAge) {
+          res.json({ok: true, ...cached, cached: true});
+          return;
+        }
+      }
+    }
+
+    const flightKey = `${cacheKey}::${imdbId}`;
+    let pending = useCache ? ratingsInFlight.get(flightKey) : undefined;
+    if (!pending) {
+      pending = resolveImdbViaTmdbAndOmdb({
+        title,
+        year,
+        mediaType,
+        imdbId,
+        userTmdbKey,
+        userOmdbKey,
+      }).finally(() => {
+        ratingsInFlight.delete(flightKey);
+      });
+      if (useCache) {
+        ratingsInFlight.set(flightKey, pending);
+      }
+    }
+
+    try {
+      const resolved = await pending;
+      if (useCache) {
+        if (title) ratingsMemoryCache.set(cacheKey, resolved);
+        if (resolved.imdbId) ratingsMemoryCache.set(`id::${resolved.imdbId.toLowerCase()}`, resolved);
+        if (idCacheKey) ratingsMemoryCache.set(idCacheKey, resolved);
+        schedulePersistRatingsCache();
+      }
+      res.json({ok: true, ...resolved, cached: false});
+    } catch {
+      res.json({
+        ok: true,
+        rating: null,
+        source: null,
+        imdbId: imdbId || null,
+        votes: null,
+        url: null,
+        tmdbVote: null,
+      });
+    }
+  });
+
   // Public IMDb List / Watchlist Importer
   app.post('/api/import/imdb-list', async (req, res) => {
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
@@ -4435,16 +4917,118 @@ async function startServer() {
     }
   });
 
-  // Streaming Link Availability Checker (with 30-min cache)
+  // Streaming Link & Global Search Site Availability Checker (with 30-min bounded cache)
+  const MAX_STREAM_AVAIL_CACHE = 1500;
   const streamAvailabilityCache = new Map<string, {ts: number; available: boolean; status?: number}>();
+  const setStreamAvailabilityCache = (
+    key: string,
+    val: {ts: number; available: boolean; status?: number}
+  ) => {
+    if (streamAvailabilityCache.has(key)) streamAvailabilityCache.delete(key);
+    streamAvailabilityCache.set(key, val);
+    if (streamAvailabilityCache.size > MAX_STREAM_AVAIL_CACHE) {
+      const oldest = streamAvailabilityCache.keys().next().value;
+      if (oldest !== undefined) streamAvailabilityCache.delete(oldest);
+    }
+  };
+
+  const SEARCH_STOP_WORDS = new Set([
+    'the',
+    'and',
+    'for',
+    'with',
+    'from',
+    'part',
+    'season',
+    'movie',
+    'ova',
+    'ona',
+    'special',
+    'series',
+    'anime',
+    'episode',
+  ]);
+
+  function extractTitleTokens(rawTitles: string[]): string[] {
+    const tokens: string[] = [];
+    for (const raw of rawTitles) {
+      const cleaned = raw
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !SEARCH_STOP_WORDS.has(w));
+      for (const w of cleaned) {
+        if (!tokens.includes(w)) tokens.push(w);
+      }
+    }
+    return tokens.slice(0, 8);
+  }
+
+  function evaluateSearchPageHtml(html: string, titleCandidates: string[]): boolean {
+    const rawLower = html.toLowerCase();
+    // Cloudflare / anti-bot challenge cannot verify title existence
+    if (
+      rawLower.includes('<title>just a moment...</title>') ||
+      rawLower.includes('checking your browser before accessing') ||
+      rawLower.includes('cf-browser-verification')
+    ) {
+      return false;
+    }
+
+    const noScripts = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ');
+    // Strip input tags so echoed search box values don't produce false-positive token hits
+    const withoutInputs = noScripts.replace(/<input\b[^>]*>/gi, ' ');
+    const visibleText = withoutInputs
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+    if (
+      /\b(no\s+results?\s*(found|were\s+found)?|nothing\s+(was\s+)?found|no\s+anime\s+found|no\s+movies?\s+found|no\s+shows?\s+found|no\s+matching\s+results?|sorry,\s+no\s+(posts|results|entries)|0\s+results?\s+found|could\s+not\s+find\s+anything|page\s+not\s+found|404\s+not\s+found)\b/i.test(
+        visibleText
+      )
+    ) {
+      return false;
+    }
+
+    // Pure client-rendered SPA shell (root/app mount with minimal static text and no explicit not-found)
+    if (
+      visibleText.length < 250 &&
+      (rawLower.includes('id="root"') ||
+        rawLower.includes('id="app"') ||
+        rawLower.includes('type="module"'))
+    ) {
+      return true;
+    }
+
+    const tokens = extractTitleTokens(titleCandidates);
+    if (tokens.length === 0) return true;
+
+    const searchSurface = withoutInputs.toLowerCase();
+    let matchedCount = 0;
+    for (const tok of tokens) {
+      if (searchSurface.includes(tok)) {
+        matchedCount += 1;
+      }
+    }
+    const requiredHits = tokens.length === 1 ? 1 : Math.min(2, tokens.length);
+    return matchedCount >= requiredHits;
+  }
 
   app.post('/api/stream/check-availability', async (req, res) => {
-    const rawLinks = Array.isArray(req.body?.links) ? req.body.links.slice(0, 15) : [];
+    const rawLinks = Array.isArray(req.body?.links) ? req.body.links.slice(0, 24) : [];
+    const defaultMode = req.body?.mode === 'search' ? 'search' : 'direct';
+    const topTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 200) : '';
+    const topAltTitle =
+      typeof req.body?.altTitle === 'string' ? req.body.altTitle.trim().slice(0, 200) : '';
     const results: Record<string, {available: boolean; status?: number}> = {};
 
     await Promise.allSettled(
-      rawLinks.map(async (item: {id?: string; url?: string}) => {
-        const id = typeof item?.id === 'string' ? item.id.trim() : '';
+      rawLinks.map(async (item: {id?: string; url?: string; mode?: string; title?: string}) => {
+        const id = typeof item?.id === 'string' ? item.id.trim().slice(0, 80) : '';
         const rawUrl = typeof item?.url === 'string' ? item.url.trim() : '';
         if (!id || !rawUrl) return;
 
@@ -4459,13 +5043,68 @@ async function startServer() {
           return;
         }
 
-        const cached = streamAvailabilityCache.get(parsed.toString());
+        const mode = item?.mode === 'search' || defaultMode === 'search' ? 'search' : 'direct';
+        const itemTitle =
+          typeof item?.title === 'string' && item.title.trim()
+            ? item.title.trim().slice(0, 200)
+            : topTitle;
+        const cacheKey =
+          mode === 'search'
+            ? `search:${itemTitle.toLowerCase()}:${parsed.toString()}`
+            : parsed.toString();
+
+        const cached = streamAvailabilityCache.get(cacheKey);
         if (cached && Date.now() - cached.ts < 30 * 60 * 1000) {
           results[id] = {available: cached.available, status: cached.status};
           return;
         }
 
         try {
+          if (mode === 'search') {
+            const resp = await fetch(parsed.toString(), {
+              method: 'GET',
+              headers: {
+                'User-Agent': BROWSER_UA,
+                Accept: 'text/html,application/xhtml+xml,application/json,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.9',
+              },
+              signal: AbortSignal.timeout(4500),
+            });
+            if (resp.status < 200 || resp.status >= 400) {
+              setStreamAvailabilityCache(cacheKey, {
+                ts: Date.now(),
+                available: false,
+                status: resp.status,
+              });
+              results[id] = {available: false, status: resp.status};
+              return;
+            }
+            const reader = resp.body?.getReader();
+            let html = '';
+            if (reader) {
+              const decoder = new TextDecoder('utf-8');
+              let totalBytes = 0;
+              while (totalBytes < 262_144) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                totalBytes += chunk.value.byteLength;
+                html += decoder.decode(chunk.value, {stream: true});
+              }
+              void reader.cancel().catch(() => undefined);
+            } else {
+              html = (await resp.text()).slice(0, 262_144);
+            }
+            const candidates = [itemTitle, topAltTitle].filter(Boolean);
+            const available = evaluateSearchPageHtml(html, candidates);
+            setStreamAvailabilityCache(cacheKey, {
+              ts: Date.now(),
+              available,
+              status: resp.status,
+            });
+            results[id] = {available, status: resp.status};
+            return;
+          }
+
           let resp = await fetch(parsed.toString(), {
             method: 'HEAD',
             headers: {'User-Agent': BROWSER_UA},
@@ -4479,10 +5118,14 @@ async function startServer() {
             });
           }
           const available = resp.status >= 200 && resp.status < 400;
-          streamAvailabilityCache.set(parsed.toString(), {ts: Date.now(), available, status: resp.status});
+          setStreamAvailabilityCache(cacheKey, {
+            ts: Date.now(),
+            available,
+            status: resp.status,
+          });
           results[id] = {available, status: resp.status};
         } catch {
-          streamAvailabilityCache.set(parsed.toString(), {ts: Date.now(), available: false, status: 504});
+          setStreamAvailabilityCache(cacheKey, {ts: Date.now(), available: false, status: 504});
           results[id] = {available: false, status: 504};
         }
       })
@@ -5086,10 +5729,27 @@ async function startServer() {
     }
   });
 
-  const dubInfoCache = new Map<
-    string,
-    {ts: number; hasEnglishDub: boolean; dubEpisodes: number; source: string}
-  >();
+  interface DubCacheEntry {
+    ts: number;
+    hasEnglishDub: boolean;
+    dubEpisodes: number;
+    hasHindiDub: boolean;
+    hindiEpisodes: number;
+    source: string;
+  }
+
+  const MAX_DUB_INFO_CACHE = 3000;
+  const dubInfoCache = new Map<string, DubCacheEntry>();
+
+  const setDubInfoCacheEntry = (key: string, entry: DubCacheEntry): void => {
+    if (dubInfoCache.has(key)) dubInfoCache.delete(key);
+    dubInfoCache.set(key, entry);
+    if (dubInfoCache.size > MAX_DUB_INFO_CACHE) {
+      const oldest = dubInfoCache.keys().next().value;
+      if (oldest !== undefined) dubInfoCache.delete(oldest);
+    }
+  };
+
   const ENGLISH_LICENSORS = new Set([
     'funimation',
     'crunchyroll',
@@ -5099,8 +5759,12 @@ async function startServer() {
     'gkids',
     'netflix',
     'disney platform distribution',
+    'disney+',
+    'disney plus',
     'amazon',
+    'amazon prime video',
     'hidive',
+    'hulu',
     'discotek media',
     'eleven arts',
     'nyav post',
@@ -5112,109 +5776,518 @@ async function startServer() {
     'geneon entertainment usa',
     'tokyopop',
     'manga entertainment',
+    'shout! factory',
+    'adult swim',
+    'cartoon network',
+    'max',
+    'toho',
   ]);
+
+  const STRONG_ENGLISH_STREAMING_SITES = new Set([
+    'funimation',
+    'hidive',
+    'netflix',
+    'hulu',
+    'disney plus',
+    'disney+',
+    'adult swim',
+    'cartoon network',
+    'tubi tv',
+    'max',
+    'gkids',
+    'viz media',
+  ]);
+
+  const ENGLISH_CAPABLE_STREAMING_SITES = new Set([
+    'crunchyroll',
+    'amazon',
+    'amazon prime video',
+    'apple tv',
+    'youtube',
+  ]);
+
+  const HINDI_STREAMING_SITES = new Set([
+    'muse india',
+    'ani-one india',
+    'jiocinema',
+    'sony yay!',
+    'sony yay',
+  ]);
+
+  const normalizeDubTitle = (raw: string): string =>
+    raw
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+
+  // Official Hindi Dub franchises/titles available via Crunchyroll India, Netflix India, Muse India, JioCinema, Sony YAY!, or Cartoon Network India
+  const HINDI_DUB_TITLE_FRAGMENTS = [
+    'solo leveling',
+    'ore dake level up na ken',
+    'kaguya sama',
+    'kaguya-sama',
+    'your name',
+    'kimi no na wa',
+    'one piece',
+    'suzume',
+    'weathering with you',
+    'tenki no ko',
+    'a silent voice',
+    'koe no katachi',
+    'jujutsu kaisen',
+    'demon slayer',
+    'kimetsu no yaiba',
+    'attack on titan',
+    'shingeki no kyojin',
+    'naruto',
+    'boruto',
+    'dragon ball',
+    'spy x family',
+    'chainsaw man',
+    'my hero academia',
+    'boku no hero academia',
+    'death note',
+    'blue lock',
+    'kaiju no 8',
+    'kaiju 8',
+    'vinland saga',
+    'frieren',
+    'sousou no frieren',
+    'mashle',
+    'dan da dan',
+    'dandadan',
+    'tower of god',
+    'kami no tou',
+    'wind breaker',
+    'shangri la frontier',
+    'ranking of kings',
+    'ousama ranking',
+    'haikyu',
+    'dr stone',
+    'black clover',
+    'bleach',
+    'hunter x hunter',
+    'fullmetal alchemist',
+    'tokyo revengers',
+    're zero',
+    'rezero',
+    'that time i got reincarnated as a slime',
+    'tensei shitara slime',
+    'apothecary diaries',
+    'kusuriya no hitorigoto',
+    'horimiya',
+    'mushoku tensei',
+    'fire force',
+    'enen no shouboutai',
+    'darling in the franxx',
+    'rent a girlfriend',
+    'kanojo okarishimasu',
+    'my dress up darling',
+    'sono bisque doll',
+    'classroom of the elite',
+    'youkoso jitsuryoku',
+    'rising of the shield hero',
+    'tate no yuusha',
+    'overlord',
+    'sword art online',
+    'mob psycho 100',
+    'one punch man',
+    'code geass',
+    'steins gate',
+    'cowboy bebop',
+    'cyberpunk edgerunners',
+    'sakamoto days',
+    'hell s paradise',
+    'hells paradise',
+    'jigokuraku',
+    'oshi no ko',
+    'lookism',
+    'viral hit',
+    'god of high school',
+    'noblesse',
+    'buddy daddies',
+    'zom 100',
+    'bungo stray dogs',
+    'eighty six',
+    'violet evergarden',
+    'your lie in april',
+    'shigatsu wa kimi no uso',
+    'i want to eat your pancreas',
+    'kimi no suizou wo tabetai',
+    'spirited away',
+    'sen to chihiro',
+    'howl s moving castle',
+    'howls moving castle',
+    'princess mononoke',
+    'mononoke hime',
+    'my neighbor totoro',
+    'tonari no totoro',
+    'pokemon',
+    'beyblade',
+    'inazuma eleven',
+    'digimon',
+    'yu gi oh',
+    'fairy tail',
+    'tomodachi game',
+    'summer time rendering',
+    'link click',
+    'shiguang dailiren',
+    'tomo chan is a girl',
+    'alya sometimes hides her feelings',
+    'tokidoki bosotto',
+    'delicious in dungeon',
+    'dungeon meshi',
+    'ninja kamui',
+    'wrong way to use healing magic',
+    '7th time loop',
+    'konosuba',
+    'kono subarashii',
+    'date a live',
+    'black butler',
+    'kuroshitsuji',
+    'trigun',
+    'parasyte',
+    'kiseijuu',
+    'erased',
+    'boku dake ga inai machi',
+    'assassination classroom',
+    'ansatsu kyoushitsu',
+    'noragami',
+    'akame ga kill',
+    'toradora',
+    'kakegurui',
+    'devilman crybaby',
+    'pluto',
+    'record of ragnarok',
+    'shuumatsu no walkure',
+    'baki',
+    'kengan ashura',
+    'way of the househusband',
+    'gokushufudou',
+    'romantic killer',
+    'a whisker away',
+    'nakitai watashi wa neko wo kaburu',
+    '5 centimeters per second',
+    'byousoku 5 centimeter',
+    'garden of words',
+    'kotonoha no niwa',
+    'blue box',
+    'ao no hako',
+    'orb on the movements of the earth',
+    'ranma',
+    'uzumaki',
+    'terminator zero',
+    'beastars',
+    'seven deadly sins',
+    'nanatsu no taizai',
+    'jojo s bizarre adventure',
+    'jojos bizarre adventure',
+    'neon genesis evangelion',
+    'blue period',
+    'komi can t communicate',
+    'komi cant communicate',
+    'uncle from another world',
+    'kotaro lives alone',
+    'tengoku daimakyo',
+    'heavenly delusion',
+    'campfire cooking in another world',
+    'tondemo skill de isekai',
+    'tsukimichi',
+    're monster',
+    'wistoria',
+    'elusive samurai',
+    'nige jouzu no wakagimi',
+    'crayon shin chan',
+    'shin chan',
+    'doraemon',
+    'kochi kame',
+    'kochikame',
+    'perman',
+    'ninja hattori',
+    'idaten jump',
+    'gachiakuta',
+    'dandadan',
+  ];
+
+  const matchesHindiDubCatalog = (titles: string[]): boolean => {
+    for (const raw of titles) {
+      if (!raw) continue;
+      const norm = normalizeDubTitle(raw);
+      if (!norm) continue;
+      for (const frag of HINDI_DUB_TITLE_FRAGMENTS) {
+        if (norm === frag || norm.includes(frag)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
 
   app.get('/api/anime/dub-info', async (req, res) => {
     const anilistId = Math.max(0, Math.round(Number(req.query.anilistId) || 0));
     let malId = Math.max(0, Math.round(Number(req.query.malId) || 0));
     const airedEps = Math.max(0, Math.round(Number(req.query.airedEps) || 0));
     const status = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+    const clientTitle =
+      typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 160) : '';
+    const clientFormat =
+      typeof req.query.format === 'string' ? req.query.format.trim().toUpperCase().slice(0, 24) : '';
 
-    if (!anilistId && !malId) {
-      res.status(400).json({ok: false, error: 'anilistId or malId is required'});
+    if (!anilistId && !malId && !clientTitle) {
+      res.status(400).json({ok: false, error: 'anilistId, malId, or title is required'});
       return;
     }
 
-    const cacheKey = `${anilistId || 0}_${malId || 0}_${airedEps}_${status}`;
+    const cacheKey = `v2_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 24 * 3600 * 1000) {
       res.json({
         ok: true,
         hasEnglishDub: cached.hasEnglishDub,
         dubEpisodes: cached.dubEpisodes,
+        hasHindiDub: cached.hasHindiDub,
+        hindiEpisodes: cached.hindiEpisodes,
         source: cached.source,
       });
       return;
     }
 
     let hasEnglishDub = false;
-    let source = 'none';
+    let hasHindiDub = false;
+    const sources: string[] = [];
     let resolvedEps = airedEps;
+    const candidateTitles: string[] = clientTitle ? [clientTitle] : [];
 
     try {
-      // Step 1: Resolve malId / episode count via ani.zip if needed
-      if (!malId && anilistId > 0) {
-        const zipResp = await fetch(
-          `https://api.ani.zip/mappings?anilist_id=${encodeURIComponent(String(anilistId))}`,
-          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(3500)}
-        ).catch(() => null);
-        if (zipResp?.ok) {
-          const zipData = (await zipResp.json()) as {
-            mappings?: {mal_id?: number};
-            episodeCount?: number;
+      // Run AniList GraphQL, MALSync, and Jikan /full in parallel with tight timeouts
+      const anilistPromise =
+        anilistId > 0
+          ? fetch('https://graphql.anilist.co', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+              body: JSON.stringify({
+                query: `query ($id: Int) {
+                  Media(id: $id, type: ANIME) {
+                    id
+                    idMal
+                    episodes
+                    popularity
+                    format
+                    isAdult
+                    title { romaji english native }
+                    synonyms
+                    externalLinks { site url language }
+                  }
+                }`,
+                variables: {id: anilistId},
+              }),
+              signal: AbortSignal.timeout(3500),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null);
+
+      const malsyncPromise =
+        malId > 0
+          ? fetch(`https://api.malsync.moe/mal/anime/${encodeURIComponent(String(malId))}`, {
+              headers: {Accept: 'application/json'},
+              signal: AbortSignal.timeout(3500),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null);
+
+      const jikanPromise =
+        malId > 0
+          ? fetch(`https://api.jikan.moe/v4/anime/${encodeURIComponent(String(malId))}/full`, {
+              headers: {Accept: 'application/json'},
+              signal: AbortSignal.timeout(3500),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null)
+          : Promise.resolve(null);
+
+      const [aniJson, msJson, jJson] = (await Promise.all([
+        anilistPromise,
+        malsyncPromise,
+        jikanPromise,
+      ])) as [
+        {
+          data?: {
+            Media?: {
+              idMal?: number | null;
+              episodes?: number | null;
+              popularity?: number | null;
+              format?: string | null;
+              isAdult?: boolean | null;
+              title?: {romaji?: string | null; english?: string | null; native?: string | null};
+              synonyms?: string[] | null;
+              externalLinks?: {site?: string | null; url?: string | null; language?: string | null}[];
+            };
           };
-          if (zipData.mappings?.mal_id) {
-            malId = Number(zipData.mappings.mal_id) || 0;
+        } | null,
+        {
+          Sites?: Record<
+            string,
+            Record<string, {title?: string; identifier?: string; url?: string}>
+          >;
+        } | null,
+        {
+          data?: {
+            title?: string | null;
+            title_english?: string | null;
+            licensors?: {name?: string}[];
+            streaming?: {name?: string}[];
+            episodes?: number | null;
+          };
+        } | null,
+      ];
+
+      // Inspect AniList metadata
+      const media = aniJson?.data?.Media;
+      if (media) {
+        if (!malId && media.idMal) {
+          malId = Number(media.idMal) || 0;
+        }
+        if (!resolvedEps && media.episodes && media.episodes > 0) {
+          resolvedEps = media.episodes;
+        }
+        if (media.title?.english) candidateTitles.push(media.title.english);
+        if (media.title?.romaji) candidateTitles.push(media.title.romaji);
+        if (Array.isArray(media.synonyms)) {
+          candidateTitles.push(...media.synonyms.filter(Boolean));
+        }
+
+        const isAdult = Boolean(media.isAdult);
+        const popularity = Number(media.popularity || 0);
+        const format = String(media.format || clientFormat || '').toUpperCase();
+        const links = Array.isArray(media.externalLinks) ? media.externalLinks : [];
+
+        for (const link of links) {
+          const site = String(link?.site || '').trim().toLowerCase();
+          const lang = String(link?.language || '').trim().toLowerCase();
+          const url = String(link?.url || '').trim().toLowerCase();
+
+          if (lang === 'hindi' || HINDI_STREAMING_SITES.has(site) || /hindi|\bhi-dub\b/.test(url)) {
+            hasHindiDub = true;
+            sources.push('anilist_hindi');
           }
-          if (!resolvedEps && zipData.episodeCount && zipData.episodeCount > 0) {
-            resolvedEps = zipData.episodeCount;
+          if (!isAdult) {
+            if (
+              lang === 'english' ||
+              STRONG_ENGLISH_STREAMING_SITES.has(site) ||
+              (ENGLISH_CAPABLE_STREAMING_SITES.has(site) &&
+                (popularity >= 15000 || format === 'MOVIE'))
+            ) {
+              hasEnglishDub = true;
+              sources.push('anilist_links');
+            }
           }
         }
       }
 
-      // Step 2: Check MALSync for explicit (Dub) site listings
-      if (malId > 0) {
-        const msResp = await fetch(
-          `https://api.malsync.moe/mal/anime/${encodeURIComponent(String(malId))}`,
-          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4000)}
-        ).catch(() => null);
-        if (msResp?.ok) {
-          const msJson = (await msResp.json()) as {
+      // Inspect MALSync metadata
+      if (msJson?.Sites) {
+        for (const providerMap of Object.values(msJson.Sites)) {
+          for (const entry of Object.values(providerMap || {})) {
+            const combined = `${entry?.title || ''} ${entry?.identifier || ''} ${entry?.url || ''}`.toLowerCase();
+            if (/\(dub\)|-dub\b|\bdubbed\b/.test(combined)) {
+              hasEnglishDub = true;
+              sources.push('malsync');
+            }
+            if (/\bhindi\b|\(hi\)|-hindi\b/.test(combined)) {
+              hasHindiDub = true;
+              sources.push('malsync_hindi');
+            }
+          }
+        }
+      }
+
+      // Inspect Jikan licensors + streaming + titles
+      if (jJson?.data) {
+        if (jJson.data.title_english) candidateTitles.push(jJson.data.title_english);
+        if (jJson.data.title) candidateTitles.push(jJson.data.title);
+        if (!resolvedEps && jJson.data.episodes && jJson.data.episodes > 0) {
+          resolvedEps = jJson.data.episodes;
+        }
+        const licensors = (jJson.data.licensors ?? []).map((l) =>
+          String(l.name || '').trim().toLowerCase()
+        );
+        const streaming = (jJson.data.streaming ?? []).map((s) =>
+          String(s.name || '').trim().toLowerCase()
+        );
+        if (
+          licensors.some((name) => ENGLISH_LICENSORS.has(name)) ||
+          streaming.some((name) => ENGLISH_LICENSORS.has(name))
+        ) {
+          hasEnglishDub = true;
+          sources.push('jikan_licensors');
+        }
+      }
+
+      // Check Hindi dub official catalog across all collected title aliases
+      if (!hasHindiDub && matchesHindiDubCatalog(candidateTitles)) {
+        hasHindiDub = true;
+        sources.push('hindi_catalog');
+      }
+
+      // If aniList discovered malId late and we still don't have English Dub, do one quick fallback check
+      if (!hasEnglishDub && malId > 0 && !msJson && !jJson) {
+        const [lateMs, lateJikan] = await Promise.all([
+          fetch(`https://api.malsync.moe/mal/anime/${encodeURIComponent(String(malId))}`, {
+            headers: {Accept: 'application/json'},
+            signal: AbortSignal.timeout(2500),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null) as Promise<{
             Sites?: Record<
               string,
               Record<string, {title?: string; identifier?: string; url?: string}>
             >;
-          };
-          const sites = msJson.Sites ?? {};
-          for (const providerMap of Object.values(sites)) {
+          } | null>,
+          fetch(`https://api.jikan.moe/v4/anime/${encodeURIComponent(String(malId))}/full`, {
+            headers: {Accept: 'application/json'},
+            signal: AbortSignal.timeout(2500),
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null) as Promise<{
+            data?: {
+              licensors?: {name?: string}[];
+              streaming?: {name?: string}[];
+              episodes?: number | null;
+            };
+          } | null>,
+        ]);
+        if (lateMs?.Sites) {
+          for (const providerMap of Object.values(lateMs.Sites)) {
             for (const entry of Object.values(providerMap || {})) {
               const combined = `${entry?.title || ''} ${entry?.identifier || ''} ${entry?.url || ''}`.toLowerCase();
               if (/\(dub\)|-dub\b|\bdubbed\b/.test(combined)) {
                 hasEnglishDub = true;
-                source = 'malsync';
+                sources.push('malsync');
                 break;
               }
             }
             if (hasEnglishDub) break;
           }
         }
-      }
-
-      // Step 3: Fallback to Jikan licensors & streaming metadata if not yet confirmed
-      if (!hasEnglishDub && malId > 0) {
-        const jResp = await fetch(
-          `https://api.jikan.moe/v4/anime/${encodeURIComponent(String(malId))}/full`,
-          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
-        ).catch(() => null);
-        if (jResp?.ok) {
-          const jJson = (await jResp.json()) as {
-            data?: {
-              licensors?: {name?: string}[];
-              streaming?: {name?: string}[];
-              episodes?: number | null;
-            };
-          };
-          const licensors = (jJson.data?.licensors ?? []).map((l) =>
-            String(l.name || '').toLowerCase()
-          );
-          if (licensors.some((name) => ENGLISH_LICENSORS.has(name))) {
+        if (!hasEnglishDub && lateJikan?.data) {
+          const lic = (lateJikan.data.licensors ?? []).map((l) => String(l.name || '').toLowerCase());
+          const st = (lateJikan.data.streaming ?? []).map((s) => String(s.name || '').toLowerCase());
+          if (lic.some((n) => ENGLISH_LICENSORS.has(n)) || st.some((n) => ENGLISH_LICENSORS.has(n))) {
             hasEnglishDub = true;
-            source = 'jikan_licensors';
+            sources.push('jikan_licensors');
           }
-          if (!resolvedEps && jJson.data?.episodes && jJson.data.episodes > 0) {
-            resolvedEps = jJson.data.episodes;
+          if (!resolvedEps && lateJikan.data.episodes && lateJikan.data.episodes > 0) {
+            resolvedEps = lateJikan.data.episodes;
           }
         }
+      }
+
+      // Official Hindi dubs on Crunchyroll/Netflix/Muse almost always accompany an English dub on Western releases
+      if (hasHindiDub && !hasEnglishDub) {
+        hasEnglishDub = true;
+        sources.push('hindi_implies_dub');
       }
     } catch {
       // keep fallback values
@@ -5226,18 +6299,39 @@ async function startServer() {
         dubEpisodes = 0;
       } else if (resolvedEps > 0) {
         dubEpisodes =
-          status === 'RELEASING' && resolvedEps >= 4 ? resolvedEps - 2 : resolvedEps;
+          status === 'RELEASING' && resolvedEps >= 4 ? Math.max(1, resolvedEps - 2) : resolvedEps;
       } else {
         dubEpisodes = 1;
       }
     }
 
-    const result = {ts: Date.now(), hasEnglishDub, dubEpisodes, source};
-    dubInfoCache.set(cacheKey, result);
+    let hindiEpisodes = 0;
+    if (hasHindiDub) {
+      if (status === 'NOT_YET_RELEASED') {
+        hindiEpisodes = 0;
+      } else if (resolvedEps > 0) {
+        hindiEpisodes =
+          status === 'RELEASING' && resolvedEps >= 4 ? Math.max(1, resolvedEps - 2) : resolvedEps;
+      } else {
+        hindiEpisodes = 1;
+      }
+    }
+
+    const result: DubCacheEntry = {
+      ts: Date.now(),
+      hasEnglishDub,
+      dubEpisodes,
+      hasHindiDub,
+      hindiEpisodes,
+      source: sources.length > 0 ? Array.from(new Set(sources)).join(',') : 'none',
+    };
+    setDubInfoCacheEntry(cacheKey, result);
     res.json({
       ok: true,
       hasEnglishDub: result.hasEnglishDub,
       dubEpisodes: result.dubEpisodes,
+      hasHindiDub: result.hasHindiDub,
+      hindiEpisodes: result.hindiEpisodes,
       source: result.source,
     });
   });

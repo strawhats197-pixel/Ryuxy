@@ -50,7 +50,12 @@ import {
   signOutAccount,
   unlinkPhonePinFromCurrentUser,
 } from '../lib/firebase';
-import {getCurrentAndNextSeason, getPreferredTitle, isMangaMedia} from '../services/anilist';
+import {
+  fetchMediaDetail,
+  getCurrentAndNextSeason,
+  getPreferredTitle,
+  isMangaMedia,
+} from '../services/anilist';
 import {
   loadUserCacheFromIdb,
   removeUserCacheFromIdb,
@@ -3010,8 +3015,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const nextMap: Record<number, WatchlistEntry> = {};
         snapshot.forEach((docSnap) => {
           const raw = docSnap.data() as WatchlistEntry;
+          if (raw.mediaStatus === 'RELEASING') {
+            releasingIdsRef.current.add(raw.anilistId);
+          } else if (raw.mediaStatus) {
+            releasingIdsRef.current.delete(raw.anilistId);
+          }
           const item: WatchlistEntry = {
             ...raw,
+            status:
+              raw.mediaStatus === 'RELEASING' && raw.status === 'completed'
+                ? 'watching'
+                : raw.status,
             genres: toSafeArray<string>(raw.genres),
             customTags: toSafeArray<string>(raw.customTags),
             watchedEpisodeNumbers: toSafeArray<number>(raw.watchedEpisodeNumbers),
@@ -4220,16 +4234,53 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       if (isBanned) return;
 
-      const isReleasing = Boolean(options?.isReleasing || releasingIdsRef.current.has(entry.anilistId));
+      let resolvedMediaStatus = entry.mediaStatus ?? null;
+      let isReleasing = Boolean(
+        options?.isReleasing ||
+          resolvedMediaStatus === 'RELEASING' ||
+          releasingIdsRef.current.has(entry.anilistId)
+      );
+      if (isReleasing) {
+        releasingIdsRef.current.add(entry.anilistId);
+        resolvedMediaStatus = 'RELEASING';
+      }
+
       const nextCount = entry.totalEpisodes
         ? Math.min(5000, entry.totalEpisodes, entry.episodesWatched + 1)
         : Math.min(5000, entry.episodesWatched + 1);
-      const nextStatus: WatchStatus =
-        !isReleasing && entry.totalEpisodes && nextCount >= entry.totalEpisodes
-          ? 'completed'
-          : entry.status === 'watch_later' || entry.status === 'dropped'
+
+      if (
+        !isReleasing &&
+        !resolvedMediaStatus &&
+        entry.mediaType === 'ANIME' &&
+        entry.format !== 'MOVIE' &&
+        entry.totalEpisodes &&
+        nextCount >= entry.totalEpisodes
+      ) {
+        const liveDetail = await Promise.race([
+          fetchMediaDetail(entry.anilistId, 'ANIME').catch(() => null),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+        ]);
+        if (liveDetail?.status) {
+          resolvedMediaStatus = liveDetail.status;
+          if (liveDetail.status === 'RELEASING') {
+            isReleasing = true;
+            releasingIdsRef.current.add(entry.anilistId);
+          }
+        }
+      }
+
+      const nextStatus: WatchStatus = isReleasing
+        ? entry.status === 'completed' ||
+          entry.status === 'watch_later' ||
+          entry.status === 'dropped'
           ? 'watching'
-          : entry.status;
+          : entry.status
+        : entry.totalEpisodes && nextCount >= entry.totalEpisodes
+        ? 'completed'
+        : entry.status === 'watch_later' || entry.status === 'dropped'
+        ? 'watching'
+        : entry.status;
 
       const watchedSet = new Set(entry.watchedEpisodeNumbers ?? []);
       if (nextCount > 0) watchedSet.add(nextCount);
@@ -4281,6 +4332,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const latestEntry = watchlistRef.current[entry.anilistId] ?? entry;
       const optimisticEntry: WatchlistEntry = {
         ...latestEntry,
+        ...(resolvedMediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
         episodesWatched: nextCount,
         status: nextStatus,
         watchedEpisodeNumbers,
@@ -4322,7 +4374,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             episodes: isManga ? null : entry.totalEpisodes ?? null,
             chapters: isManga ? entry.totalEpisodes ?? null : null,
             duration: null,
-            status: null,
+            status: resolvedMediaStatus,
             startDate: null,
             endDate: null,
             season: null,
@@ -4338,6 +4390,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const docPath = `users/${user.uid}/watchlist/${entry.anilistId}`;
       try {
         await updateDoc(doc(db, 'users', user.uid, 'watchlist', String(entry.anilistId)), {
+          ...(resolvedMediaStatus && !entry.mediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
           episodesWatched: nextCount,
           status: nextStatus,
           watchedEpisodeNumbers,

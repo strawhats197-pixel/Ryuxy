@@ -421,9 +421,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     await upsertWatchlist(entryToMedia(entry), {
       episodesWatched: clamped,
       status:
-        entry.totalEpisodes && entry.totalEpisodes > 0 && clamped >= entry.totalEpisodes
+        entry.mediaStatus !== 'RELEASING' &&
+        entry.totalEpisodes &&
+        entry.totalEpisodes > 0 &&
+        clamped >= entry.totalEpisodes
           ? 'completed'
-          : clamped > 0 && entry.status === 'watch_later'
+          : clamped > 0 && (entry.status === 'watch_later' || (entry.mediaStatus === 'RELEASING' && entry.status === 'completed'))
           ? 'watching'
           : entry.status,
     });
@@ -728,7 +731,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             const pct = total
               ? Math.min(100, Math.round((entry.episodesWatched / total) * 100))
               : Math.min(100, entry.episodesWatched * 6);
-            const isDone = total ? entry.episodesWatched >= total : false;
+            const isDone =
+              entry.mediaStatus === 'RELEASING'
+                ? false
+                : total
+                ? entry.episodesWatched >= total
+                : false;
             const unit = isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
             const tags = entry.customTags ?? [];
             const isEditingTag = editingTagEntryId === entry.anilistId;

@@ -228,16 +228,20 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
       posterPath: resolveCinemaImageUrl(s.poster_path, 'w342'),
     }));
 
+  const voteRounded =
+    typeof raw.vote_average === 'number' && raw.vote_average > 0
+      ? Math.round(raw.vote_average * 10) / 10
+      : null;
+
   return {
     id: internalId,
     idMal: null,
     tmdbId: source === 'tmdb' ? raw.id : null,
     cinemaKind: kind,
     imdbId,
-    imdbRating:
-      typeof raw.vote_average === 'number' && raw.vote_average > 0
-        ? Math.round(raw.vote_average * 10) / 10
-        : null,
+    imdbRating: source === 'imdb' ? voteRounded : null,
+    tmdbRating: voteRounded,
+    ratingSource: source === 'imdb' && voteRounded ? 'imdb' : voteRounded ? 'tmdb' : null,
     type: 'CINEMA',
     countryOfOrigin: mapCountry(raw.origin_country, raw.original_language),
     title: {

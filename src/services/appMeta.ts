@@ -2,9 +2,11 @@ import {App as CapApp} from '@capacitor/app';
 import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {fetchMalScore} from './jikan';
 import {
   AIProviderId,
   AnimeEpisodeInfo,
+  AnimeMedia,
   BgMode,
   CatchMeUpResult,
   CustomThemeHex,
@@ -14,6 +16,7 @@ import {
   GitHubReleaseInfo,
   ImdbRating,
   MediaType,
+  RatingSource,
   SeasonalRankName,
   StoryArc,
   ThemeId,
@@ -2237,24 +2240,282 @@ export async function testCinemaApiKeys(keys: Partial<OptionalCinemaKeys>): Prom
 export async function fetchImdbRating(
   title: string,
   year?: number | null,
-  imdbId?: string | null
+  imdbId?: string | null,
+  mediaType: 'anime' | 'movie' | 'tv' = 'anime'
 ): Promise<ImdbRating | null> {
   try {
     const qs = new URLSearchParams();
     if (title.trim()) qs.set('title', title.trim());
     if (year) qs.set('year', String(year));
+    qs.set('mediaType', mediaType);
     if (imdbId?.trim()) qs.set('imdbId', imdbId.trim());
     const keys = getStoredCinemaKeys();
-    const res = await fetch(apiUrl(`/api/media/imdb?${qs.toString()}`), {
-      headers: keys.omdbKey ? {'x-omdb-api-key': keys.omdbKey} : undefined,
-      signal: AbortSignal.timeout(6500),
+    const headers: Record<string, string> = {};
+    if (keys.omdbKey) headers['x-omdb-api-key'] = keys.omdbKey;
+    if (keys.tmdbKey) headers['x-tmdb-api-key'] = keys.tmdbKey;
+    const res = await fetch(apiUrl(`/api/ratings/imdb?${qs.toString()}`), {
+      headers: Object.keys(headers).length > 0 ? headers : undefined,
+      signal: AbortSignal.timeout(7500),
     });
     if (!res.ok) return null;
-    const json = (await res.json()) as {ok?: boolean; imdb?: ImdbRating | null};
-    return json.imdb ?? null;
+    const json = (await res.json()) as {
+      ok?: boolean;
+      imdbId?: string | null;
+      rating?: number | null;
+      votes?: number | null;
+      url?: string | null;
+      source?: RatingSource | null;
+      tmdbVote?: number | null;
+    };
+    if (!json.ok) return null;
+    if (typeof json.rating !== 'number' && !json.imdbId) return null;
+    return {
+      imdbId: json.imdbId || '',
+      rating: typeof json.rating === 'number' && json.rating > 0 ? json.rating : null,
+      votes: typeof json.votes === 'number' ? json.votes : null,
+      url:
+        json.url ||
+        (json.imdbId ? `https://www.imdb.com/title/${encodeURIComponent(json.imdbId)}/` : ''),
+      source: json.source ?? null,
+      tmdbVote: typeof json.tmdbVote === 'number' ? json.tmdbVote : null,
+    };
   } catch {
     return null;
   }
+}
+
+export interface ResolvedMediaRating {
+  rating: number;
+  source: RatingSource;
+  imdbId?: string | null;
+  votes?: number | null;
+  url?: string | null;
+}
+
+interface StoredRatingEntry {
+  ts: number;
+  value: ResolvedMediaRating | null;
+}
+
+const RESOLVED_RATINGS_LS_KEY = 'ryuxy_imdb_ratings_cache_v1';
+const CLIENT_RATING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const CLIENT_RATING_FALLBACK_TTL_MS = 12 * 60 * 60 * 1000;
+const clientRatingMemCache = new Map<string, StoredRatingEntry>();
+const clientRatingInFlight = new Map<string, Promise<ResolvedMediaRating | null>>();
+let ratingStorageHydrated = false;
+let ratingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+
+const MAX_CONCURRENT_RATINGS = 4;
+let activeRatingFetches = 0;
+const ratingWaitQueue: Array<() => void> = [];
+
+function runLimitedRatingTask<T>(fn: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const start = () => {
+      activeRatingFetches += 1;
+      fn()
+        .then(resolve, reject)
+        .finally(() => {
+          activeRatingFetches = Math.max(0, activeRatingFetches - 1);
+          const next = ratingWaitQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeRatingFetches < MAX_CONCURRENT_RATINGS) {
+      start();
+    } else {
+      ratingWaitQueue.push(start);
+    }
+  });
+}
+
+function hydrateClientRatingsCache() {
+  if (ratingStorageHydrated) return;
+  ratingStorageHydrated = true;
+  try {
+    const raw = localStorage.getItem(RESOLVED_RATINGS_LS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, StoredRatingEntry>;
+    const now = Date.now();
+    for (const [k, v] of Object.entries(parsed || {})) {
+      if (!v || typeof v.ts !== 'number') continue;
+      const ttl = v.value?.source === 'imdb' ? CLIENT_RATING_TTL_MS : CLIENT_RATING_FALLBACK_TTL_MS;
+      if (now - v.ts < ttl) {
+        clientRatingMemCache.set(k, v);
+      }
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+}
+
+function schedulePersistClientRatings() {
+  if (ratingPersistTimer) return;
+  ratingPersistTimer = setTimeout(() => {
+    ratingPersistTimer = null;
+    try {
+      const entries = Array.from(clientRatingMemCache.entries())
+        .sort((a, b) => b[1].ts - a[1].ts)
+        .slice(0, 400);
+      const out: Record<string, StoredRatingEntry> = {};
+      for (const [k, v] of entries) out[k] = v;
+      localStorage.setItem(RESOLVED_RATINGS_LS_KEY, JSON.stringify(out));
+    } catch {
+      // ignore quota errors
+    }
+  }, 800);
+}
+
+function getRatingResolverMeta(media: AnimeMedia): {
+  skip: boolean;
+  mediaType: 'anime' | 'movie' | 'tv';
+  title: string;
+  year: number | null;
+  cacheKey: string;
+} {
+  const isManga =
+    media.type === 'MANGA' ||
+    media.format === 'MANGA' ||
+    media.format === 'NOVEL' ||
+    media.format === 'ONE_SHOT';
+  const isCinema = media.type === 'CINEMA' || media.id >= 100_000_000;
+  const mediaType: 'anime' | 'movie' | 'tv' = isCinema
+    ? media.cinemaKind === 'movie' || media.format === 'MOVIE'
+      ? 'movie'
+      : 'tv'
+    : 'anime';
+  const title = (media.title?.english || media.title?.romaji || media.title?.native || '').trim();
+  const year = media.seasonYear || media.startDate?.year || null;
+  const cacheKey = `${mediaType}::${title.toLowerCase()}::${year || ''}`;
+  return {skip: isManga || !title || title === 'Untitled', mediaType, title, year, cacheKey};
+}
+
+export function getCachedResolvedMediaRating(
+  media?: AnimeMedia | null
+): ResolvedMediaRating | null {
+  if (!media) return null;
+  const meta = getRatingResolverMeta(media);
+  if (meta.skip) return null;
+
+  if (
+    typeof media.imdbRating === 'number' &&
+    media.imdbRating > 0 &&
+    media.ratingSource !== 'tmdb' &&
+    media.ratingSource !== 'mal'
+  ) {
+    return {
+      rating: media.imdbRating,
+      source: 'imdb',
+      imdbId: media.imdbId ?? null,
+      url: media.imdbId ? `https://www.imdb.com/title/${encodeURIComponent(media.imdbId)}/` : null,
+    };
+  }
+
+  hydrateClientRatingsCache();
+  const entry = clientRatingMemCache.get(meta.cacheKey);
+  if (entry) {
+    const ttl = entry.value?.source === 'imdb' ? CLIENT_RATING_TTL_MS : CLIENT_RATING_FALLBACK_TTL_MS;
+    if (Date.now() - entry.ts < ttl) {
+      if (entry.value) return entry.value;
+    } else {
+      clientRatingMemCache.delete(meta.cacheKey);
+    }
+  }
+
+  if (typeof media.tmdbRating === 'number' && media.tmdbRating > 0) {
+    return {rating: media.tmdbRating, source: 'tmdb', imdbId: media.imdbId ?? null};
+  }
+  return null;
+}
+
+export async function fetchResolvedMediaRating(
+  media?: AnimeMedia | null
+): Promise<ResolvedMediaRating | null> {
+  if (!media) return null;
+  const meta = getRatingResolverMeta(media);
+  if (meta.skip) return null;
+
+  if (
+    typeof media.imdbRating === 'number' &&
+    media.imdbRating > 0 &&
+    media.ratingSource !== 'tmdb' &&
+    media.ratingSource !== 'mal'
+  ) {
+    return {
+      rating: media.imdbRating,
+      source: 'imdb',
+      imdbId: media.imdbId ?? null,
+      url: media.imdbId ? `https://www.imdb.com/title/${encodeURIComponent(media.imdbId)}/` : null,
+    };
+  }
+
+  hydrateClientRatingsCache();
+  const cached = clientRatingMemCache.get(meta.cacheKey);
+  if (cached) {
+    const ttl = cached.value?.source === 'imdb' ? CLIENT_RATING_TTL_MS : CLIENT_RATING_FALLBACK_TTL_MS;
+    if (Date.now() - cached.ts < ttl) {
+      return cached.value;
+    }
+  }
+
+  const existing = clientRatingInFlight.get(meta.cacheKey);
+  if (existing) return existing;
+
+  const task = runLimitedRatingTask(async (): Promise<ResolvedMediaRating | null> => {
+    const serverRes = await fetchImdbRating(
+      meta.title,
+      meta.year,
+      media.imdbId,
+      meta.mediaType
+    );
+
+    if (serverRes && typeof serverRes.rating === 'number' && serverRes.rating > 0) {
+      const resolved: ResolvedMediaRating = {
+        rating: serverRes.rating,
+        source: serverRes.source === 'tmdb' ? 'tmdb' : 'imdb',
+        imdbId: serverRes.imdbId || media.imdbId || null,
+        votes: serverRes.votes,
+        url: serverRes.url || null,
+      };
+      clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+      schedulePersistClientRatings();
+      return resolved;
+    }
+
+    if (typeof media.tmdbRating === 'number' && media.tmdbRating > 0) {
+      const fallbackTmdb: ResolvedMediaRating = {
+        rating: media.tmdbRating,
+        source: 'tmdb',
+        imdbId: serverRes?.imdbId || media.imdbId || null,
+      };
+      clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: fallbackTmdb});
+      schedulePersistClientRatings();
+      return fallbackTmdb;
+    }
+
+    if (meta.mediaType === 'anime' && media.idMal) {
+      const malScore = await fetchMalScore(media.idMal);
+      if (typeof malScore === 'number' && malScore > 0) {
+        const fallbackMal: ResolvedMediaRating = {
+          rating: malScore,
+          source: 'mal',
+          imdbId: serverRes?.imdbId || media.imdbId || null,
+        };
+        clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: fallbackMal});
+        schedulePersistClientRatings();
+        return fallbackMal;
+      }
+    }
+
+    clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: null});
+    schedulePersistClientRatings();
+    return null;
+  }).finally(() => {
+    clientRatingInFlight.delete(meta.cacheKey);
+  });
+
+  clientRatingInFlight.set(meta.cacheKey, task);
+  return task;
 }
 
 export async function fetchAnimeEpisodesAndArcs(params: {
@@ -2305,15 +2566,38 @@ export async function fetchAnimeEpisodesAndArcs(params: {
   }
 }
 
+const streamSearchProbeCache = new Map<
+  string,
+  {ts: number; results: Record<string, {available: boolean; status?: number}>}
+>();
+
 export async function checkStreamLinksAvailability(
-  links: {id: string; url: string}[]
+  links: {id: string; url: string; mode?: 'direct' | 'search'; title?: string}[],
+  options?: {mode?: 'direct' | 'search'; title?: string; altTitle?: string}
 ): Promise<Record<string, {available: boolean; status?: number}>> {
   if (links.length === 0) return {};
+  const mode = options?.mode ?? 'direct';
+  const slice = links.slice(0, 24);
+  const cacheKey =
+    mode === 'search'
+      ? `${options?.title || ''}:${slice.map((l) => `${l.id}=${l.url}`).join('|')}`
+      : '';
+  if (cacheKey) {
+    const cached = streamSearchProbeCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
+      return cached.results;
+    }
+  }
   try {
     const res = await fetch(apiUrl('/api/stream/check-availability'), {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({links: links.slice(0, 15)}),
+      body: JSON.stringify({
+        links: slice,
+        mode,
+        ...(options?.title ? {title: options.title} : {}),
+        ...(options?.altTitle ? {altTitle: options.altTitle} : {}),
+      }),
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return {};
@@ -2321,7 +2605,15 @@ export async function checkStreamLinksAvailability(
       ok?: boolean;
       results?: Record<string, {available: boolean; status?: number}>;
     };
-    return json.results ?? {};
+    const results = json.results ?? {};
+    if (cacheKey && Object.keys(results).length > 0) {
+      if (streamSearchProbeCache.size > 150) {
+        const oldest = streamSearchProbeCache.keys().next().value;
+        if (oldest !== undefined) streamSearchProbeCache.delete(oldest);
+      }
+      streamSearchProbeCache.set(cacheKey, {ts: Date.now(), results});
+    }
+    return results;
   } catch {
     return {};
   }

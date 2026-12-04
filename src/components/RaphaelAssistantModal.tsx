@@ -166,11 +166,11 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   return createPortal(
     <div
       onClick={onClose}
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 sm:items-center"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="rx-glass-panel w-full max-w-md sm:max-w-lg max-h-[85dvh] pb-[max(env(safe-area-inset-bottom),0.75rem)] sm:pb-0 flex flex-col rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl border border-white/15"
+        className="rx-glass-panel w-full max-w-md sm:max-w-lg mx-auto max-h-[calc(100dvh-8.5rem)] sm:max-h-[85dvh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border border-white/15"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">

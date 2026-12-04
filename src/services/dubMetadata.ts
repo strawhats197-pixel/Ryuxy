@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useState} from 'react';
 import {apiUrl} from './appMeta';
-import {isMangaMedia} from './anilist';
+import {getPreferredTitle, isMangaMedia} from './anilist';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
@@ -8,6 +8,8 @@ import {AnimeMedia, DirectLink} from '../types/anime';
 export interface DubLookupResult {
   hasEnglishDub: boolean;
   dubEpisodes: number;
+  hasHindiDub: boolean;
+  hindiEpisodes: number;
   cachedAt: number;
 }
 
@@ -16,9 +18,9 @@ const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
 
-// Simple concurrency limiter so visible card grids don't burst Jikan/MALSync
+// Simple concurrency limiter so visible card grids stay responsive without bursting upstreams
 let activeRequests = 0;
-const MAX_CONCURRENT = 3;
+const MAX_CONCURRENT = 6;
 const waitQueue: (() => void)[] = [];
 
 function acquireSlot(): Promise<void> {
@@ -92,7 +94,7 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
     return null;
   }
   const airedEps = getReleasedSubEpisodeCount(anime);
-  const key = `${anime.id}_${airedEps}_${anime.status || ''}`;
+  const key = `v2_${anime.id}_${airedEps}_${anime.status || ''}`;
   const cached = await readDubCache(key);
   if (cached) return cached;
 
@@ -102,11 +104,14 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
   const promise = (async (): Promise<DubLookupResult | null> => {
     await acquireSlot();
     try {
+      const preferredTitle = getPreferredTitle(anime.title);
       const params = new URLSearchParams({
         anilistId: String(anime.id),
         ...(anime.idMal ? {malId: String(anime.idMal)} : {}),
         airedEps: String(airedEps),
         ...(anime.status ? {status: anime.status} : {}),
+        ...(preferredTitle ? {title: preferredTitle} : {}),
+        ...(anime.format ? {format: anime.format} : {}),
       });
       const resp = await fetch(apiUrl(`/api/anime/dub-info?${params.toString()}`), {
         signal: AbortSignal.timeout(7000),
@@ -116,11 +121,15 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
         ok?: boolean;
         hasEnglishDub?: boolean;
         dubEpisodes?: number;
+        hasHindiDub?: boolean;
+        hindiEpisodes?: number;
       };
       if (!json.ok) return null;
       const res: DubLookupResult = {
         hasEnglishDub: Boolean(json.hasEnglishDub),
         dubEpisodes: Math.max(0, Math.round(Number(json.dubEpisodes) || 0)),
+        hasHindiDub: Boolean(json.hasHindiDub),
+        hindiEpisodes: Math.max(0, Math.round(Number(json.hindiEpisodes) || 0)),
         cachedAt: Date.now(),
       };
       writeDubCache(key, res);
@@ -147,7 +156,7 @@ export function useAnimeAudioCounts(
   const airedSubCount = useMemo(() => getReleasedSubEpisodeCount(anime), [anime]);
   const [dubResult, setDubResult] = useState<DubLookupResult | null>(() => {
     if (!enabled || isManga || isCinema || anime.status === 'NOT_YET_RELEASED') return null;
-    const key = `${anime.id}_${airedSubCount}_${anime.status || ''}`;
+    const key = `v2_${anime.id}_${airedSubCount}_${anime.status || ''}`;
     return readDubMemCache(key);
   });
 
@@ -156,7 +165,7 @@ export function useAnimeAudioCounts(
       setDubResult(null);
       return;
     }
-    const key = `${anime.id}_${airedSubCount}_${anime.status || ''}`;
+    const key = `v2_${anime.id}_${airedSubCount}_${anime.status || ''}`;
     const hit = readDubMemCache(key);
     if (hit) {
       setDubResult(hit);
@@ -195,15 +204,14 @@ export function useAnimeAudioCounts(
     }
 
     const sub = airedSubCount > 0 ? airedSubCount : linkSub;
-    const eng =
-      dubResult?.hasEnglishDub && dubResult.dubEpisodes > 0
-        ? dubResult.dubEpisodes
-        : linkEng > 0
-        ? airedSubCount > 0
-          ? airedSubCount
-          : linkEng
-        : 0;
-    const hindi = linkHindi;
+    const eng = Math.max(
+      dubResult?.hasEnglishDub && dubResult.dubEpisodes > 0 ? dubResult.dubEpisodes : 0,
+      linkEng > 0 ? (airedSubCount > 0 ? airedSubCount : linkEng) : 0
+    );
+    const hindi = Math.max(
+      dubResult?.hasHindiDub && dubResult.hindiEpisodes > 0 ? dubResult.hindiEpisodes : 0,
+      linkHindi > 0 ? (airedSubCount > 0 ? airedSubCount : linkHindi) : 0
+    );
 
     return {sub, eng, hindi};
   }, [enabled, isManga, isCinema, directLinks, anime.id, airedSubCount, dubResult]);

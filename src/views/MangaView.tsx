@@ -85,7 +85,7 @@ interface MangaViewProps {
   onSelectMedia: (media: AnimeMedia) => void;
 }
 
-type MainSection = 'popular' | 'trending' | 'library' | 'downloads';
+type MainSection = 'explore' | 'library' | 'downloads';
 type LibraryFilter = 'ALL' | WatchStatus;
 type LibrarySort = 'recent' | 'title_asc' | 'progress_desc' | 'score_desc';
 type BatchDownloadMode = 'next1' | 'next5' | 'all';
@@ -585,7 +585,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   );
 
   const [mainSection, setMainSection] = useState<MainSection>(() =>
-    mangaEntries.length > 0 ? 'library' : 'popular'
+    mangaEntries.length > 0 ? 'library' : 'explore'
   );
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('ALL');
   const [librarySort, setLibrarySort] = useState<LibrarySort>('recent');
@@ -1180,7 +1180,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const activeExtensionLabel =
     enabledExtensions.length > 0 ? `${enabledExtensions.length} sources ready` : 'MangaDex';
 
-  const isExploreMode = mainSection === 'popular' || mainSection === 'trending';
+  const isExploreMode = mainSection === 'explore';
 
   const activeFilterCount = isExploreMode
     ? [status, genre].filter(Boolean).length
@@ -1190,73 +1190,56 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   return (
     <div className="space-y-4 pb-28 lg:pb-8">
-      {/* Row 1: Top Switch (Popular | Trending | My Manga | Downloads) + Extensions */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1 overflow-x-auto no-scrollbar max-w-full">
-          <button
-            type="button"
-            onClick={() => {
-              setMainSection('popular');
-              setSort('POPULARITY_DESC');
-            }}
-            className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              mainSection === 'popular'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-            }`}
-          >
-            Popular
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMainSection('trending');
-              setSort('TRENDING_DESC');
-            }}
-            className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              mainSection === 'trending'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-            }`}
-          >
-            Trending
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainSection('library')}
-            className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              mainSection === 'library'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-            }`}
-          >
-            My Manga ({mangaEntries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setMainSection('downloads')}
-            className={`min-h-[38px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
-              mainSection === 'downloads'
-                ? 'rx-pill-cta text-white'
-                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-            }`}
-          >
-            <HardDrive className="w-3.5 h-3.5" />
-            <span>Downloads ({offlineGroups.length})</span>
-          </button>
-        </div>
-
+      {/* Row 1: Single-Row Top Switch (My Manga | Explore | Downloads | Extensions) */}
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs whitespace-nowrap">
+        <button
+          type="button"
+          onClick={() => setMainSection('library')}
+          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
+            mainSection === 'library'
+              ? 'rx-pill-cta text-white'
+              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+          }`}
+        >
+          <span className="truncate">My Manga</span>
+          <span className="hidden sm:inline opacity-85">({mangaEntries.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainSection('explore')}
+          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
+            mainSection === 'explore'
+              ? 'rx-pill-cta text-white'
+              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+          }`}
+        >
+          <span className="truncate">Explore</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainSection('downloads')}
+          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
+            mainSection === 'downloads'
+              ? 'rx-pill-cta text-white'
+              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+          }`}
+        >
+          <HardDrive className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+          <span className="truncate">Downloads</span>
+          <span className="hidden sm:inline opacity-85">({offlineGroups.length})</span>
+        </button>
         <button
           type="button"
           onClick={() => setShowExtensions((v) => !v)}
-          className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
             showExtensions
-              ? 'rx-pill-cta border-transparent text-white'
-              : 'rx-glass-card text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
+              ? 'rx-pill-cta text-white'
+              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
           }`}
         >
-          <Puzzle className="w-4 h-4" />
-          <span>Extensions ({enabledExtensions.length})</span>
+          <Puzzle className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
+          <span className="truncate">Extensions</span>
+          <span className="hidden sm:inline opacity-85">({enabledExtensions.length})</span>
         </button>
       </div>
 
@@ -1410,7 +1393,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
               setLibrarySort('recent');
               setStatus('');
               setGenre('');
-              setSort(mainSection === 'trending' ? 'TRENDING_DESC' : 'POPULARITY_DESC');
+              setSort('POPULARITY_DESC');
               setPage(1);
             }}
             className="min-h-[42px] px-3.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5"
@@ -1602,7 +1585,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             <button
               type="button"
               onClick={() => {
-                setMainSection('popular');
+                setMainSection('explore');
                 setSort('POPULARITY_DESC');
               }}
               className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-white text-xs font-semibold"

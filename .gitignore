@@ -9,3 +9,4 @@ release-apk/
 *.log
 .env*
 !.env.example
+.cache/

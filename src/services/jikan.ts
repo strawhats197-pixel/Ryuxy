@@ -104,3 +104,36 @@ export async function fetchAnimeThemes(malId: number): Promise<JikanThemes> {
     throw new Error('Jikan themes rate limit exceeded.');
   });
 }
+
+const MAL_SCORE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+export async function fetchMalScore(malId?: number | null): Promise<number | null> {
+  if (!malId || !Number.isFinite(malId) || malId <= 0) return null;
+  const cacheKey = `score_${malId}`;
+  const cached = await idbCacheGet<{score: number | null}>('jikan', cacheKey, {
+    ttlMs: MAL_SCORE_TTL_MS,
+    allowExpired: !navigator.onLine,
+  });
+  if (cached !== null) {
+    return typeof cached.score === 'number' && cached.score > 0 ? cached.score : null;
+  }
+
+  try {
+    return await enqueueJikan(async () => {
+      const res = await fetch(`${JIKAN_BASE}/anime/${Math.round(malId)}`, {
+        signal: AbortSignal.timeout(6500),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as {data?: {score?: number | null}};
+      const rawScore = json.data?.score;
+      const score =
+        typeof rawScore === 'number' && Number.isFinite(rawScore) && rawScore > 0
+          ? Math.round(rawScore * 10) / 10
+          : null;
+      void idbCacheSet('jikan', cacheKey, {score}, {maxBytes: 2048});
+      return score;
+    });
+  } catch {
+    return null;
+  }
+}

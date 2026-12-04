@@ -587,7 +587,7 @@ const AppShell: React.FC = () => {
   }
 
   return (
-    <div className="relative min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-hidden">
+    <div className="relative min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-clip">
       {/* Subtle Theme-Reactive Ambient Light Orbs */}
       <div
         aria-hidden="true"
@@ -744,11 +744,11 @@ const AppShell: React.FC = () => {
       {/* Fixed Safe-Area Status Bar Shield prevents scrolled cards bleeding into Android status bar */}
       <div
         aria-hidden="true"
-        className="lg:hidden fixed top-0 inset-x-0 h-[max(env(safe-area-inset-top),2.25rem)] bg-[var(--rx-bg)]/95 backdrop-blur-md z-50 pointer-events-none"
+        className="lg:hidden fixed top-0 inset-x-0 h-9 h-[max(env(safe-area-inset-top,2.25rem),2.25rem)] bg-[var(--rx-bg)]/95 backdrop-blur-md z-50 pointer-events-none"
       />
 
       {/* Mobile Compact App Header with Safe Area Inset + Conditional Search + Raphael Rank Pill */}
-      <header className="lg:hidden sticky top-0 z-30 pt-[max(env(safe-area-inset-top),2.5rem)] rx-glass-panel border-b border-[var(--rx-border)]">
+      <header className="lg:hidden sticky top-0 z-30 pt-9 pt-[max(env(safe-area-inset-top,2.25rem),2.25rem)] rx-glass-panel border-b border-[var(--rx-border)]">
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('anime')}
@@ -837,7 +837,7 @@ const AppShell: React.FC = () => {
       </header>
 
       {/* Main Workspace */}
-      <main className="relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 lg:pt-7 pb-28 lg:pb-8">
+      <main className="relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 pb-28 lg:pb-8">
         {activeTab === 'anime' && (
           <HomeView
             onSelectAnime={openMedia}

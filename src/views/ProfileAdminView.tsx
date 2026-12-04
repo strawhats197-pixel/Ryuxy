@@ -1571,7 +1571,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
 
   return (
-    <div className="space-y-5 px-1 sm:px-0 pb-32 lg:pb-12 max-w-4xl">
+    <div className="space-y-5 px-0 pb-32 lg:pb-12 max-w-4xl">
       {/* Profile Header & Internal Settings Tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         {sectionTabs.map((tab) => {
@@ -1761,7 +1761,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             {editingProfile && (
               <form
                 onSubmit={(e) => void handleSaveProfile(e)}
-                className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-4 space-y-4"
+                className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-3.5 sm:p-4 space-y-4"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -2931,7 +2931,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
           {/* Danger Zone: Delete Account */}
           {user && (
-            <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center text-rose-300 shrink-0">
                   <ShieldAlert className="w-5 h-5" />
@@ -3058,7 +3058,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
 
             {/* 6-Font Typography Picker */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-4 space-y-3">
+            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Type className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                 <span>App Font Family (6 Presets)</span>
@@ -3087,7 +3087,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
 
             {/* Custom Hex Theme Pickers */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-4 space-y-3">
+            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-white">
                   Custom Hex Accent &amp; Glow

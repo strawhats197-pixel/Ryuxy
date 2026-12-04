@@ -143,9 +143,9 @@ function buildDailyQuestions(
 ): {questions: TriviaQuestion[]; spoilerSafeTitleCount: number} {
   const baseSeed = hashSeed(`${dateKey}:${category}`);
 
-  // Spoiler-safe filter: strictly completed titles OR titles with watched progress (> 0 episodes/chapters)
+  // Spoiler-safe filter: strictly Completed titles OR titles with >= 50 episodes/chapters watched
   const eligibleRaw = myWatchlist
-    .filter((w) => w.status === 'completed' || (w.episodesWatched ?? 0) >= 1)
+    .filter((w) => w.status === 'completed' || (w.episodesWatched ?? 0) >= 50)
     .map((w) => ({
       title: w.title,
       mediaType: (w.mediaType || 'ANIME') as 'ANIME' | 'MANGA' | 'CINEMA',
@@ -464,7 +464,7 @@ export const TriviaArenaPanel: React.FC = () => {
                 Daily Trivia Arena
               </h2>
               <p className="text-xs text-[var(--rx-text-muted)] flex flex-wrap items-center gap-1.5">
-                <span>Tailored strictly to your watched &amp; completed progress</span>
+                <span>Tailored strictly to your Completed &amp; 50+ Ep/Ch progress</span>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />

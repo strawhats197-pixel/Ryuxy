@@ -21,6 +21,7 @@ import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
+import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   ANILIST_GENRES,
   fetchSeasonalAnime,
@@ -153,6 +154,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [dicePick, setDicePick] = useState<AnimeMedia | null>(null);
   const [diceError, setDiceError] = useState('');
   const diceCacheRef = React.useRef<Partial<Record<DiceFilter, AnimeMedia[]>>>({});
+  const diceResolvedRating = useResolvedImdbRating(
+    dicePick,
+    diceOpen && Boolean(dicePick) && !isMangaMedia(dicePick)
+  );
 
   const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
 
@@ -416,7 +421,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   return (
     <div className="space-y-4 pt-1 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize Popover */}
-      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top),2.25rem))] lg:top-[64px] z-20 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)]/85 backdrop-blur-md rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
+      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-[64px] z-20 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)]/85 backdrop-blur-md rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
@@ -452,18 +457,6 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setDiceOpen(true);
-              void rollRandomPick(diceFilter);
-            }}
-            className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-            <span>Random Pick</span>
-          </button>
-
           {/* Customize Grid / Badges Sheet Trigger */}
           <button
             type="button"
@@ -570,14 +563,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </div>
 
       {/* Mode Quick Action Chips (Single Horizontal Scrollable Row) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap pb-1">
         <button
           type="button"
           onClick={() => {
             setShowAi((v) => !v);
             setShowWallpapers(false);
           }}
-          className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+          className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             showAi
               ? 'rx-pill-cta border-transparent text-white'
               : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
@@ -585,6 +578,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         >
           <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
           <span>AI Picks</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setDiceOpen(true);
+            void rollRandomPick(diceFilter);
+          }}
+          className="min-h-[38px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+        >
+          <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+          <span>Random Pick</span>
         </button>
 
         {exploreMode === 'anime' ? (
@@ -1132,7 +1137,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                           {dicePick.chapters} ch
                         </span>
                       ) : null}
-                      {dicePick.averageScore ? (
+                      {diceResolvedRating ? (
+                        <span className="text-[11px] font-semibold font-mono text-amber-300">
+                          {diceResolvedRating.rating.toFixed(1)} ★{' '}
+                          {diceResolvedRating.source === 'tmdb'
+                            ? 'TMDB'
+                            : diceResolvedRating.source === 'mal'
+                            ? 'MAL'
+                            : 'IMDb'}
+                        </span>
+                      ) : isMangaMedia(dicePick) && dicePick.averageScore ? (
                         <span className="text-[11px] font-semibold text-amber-300">
                           ★ {(dicePick.averageScore / 10).toFixed(1)}
                         </span>
