@@ -2217,6 +2217,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   {isManga ? 'Your Reading Progress' : 'Your Watch Progress'}
                 </h2>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {detail.format !== 'MOVIE' && currentProgress > 0 && (
+                    <button
+                      type="button"
+                      disabled={catchUpLoading}
+                      onClick={() => void handleCatchMeUp()}
+                      className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
+                    >
+                      {catchUpLoading ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <span>✨</span>
+                      )}
+                      <span>Catch Me Up</span>
+                    </button>
+                  )}
                   {user && (
                     <div className="relative">
                       <button
@@ -2354,30 +2369,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               <div className="flex items-center gap-2.5 pt-0.5">
                 <div className="flex-1 min-w-0 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-slate-400 shrink-0 whitespace-nowrap">
-                        {isManga
-                          ? 'Chapters Read'
-                          : detail.format === 'MOVIE'
-                          ? 'Movie Progress'
-                          : 'Progress'}
-                      </span>
-                      {detail.format !== 'MOVIE' && currentProgress > 0 && (
-                        <button
-                          type="button"
-                          disabled={catchUpLoading}
-                          onClick={() => void handleCatchMeUp()}
-                          className="min-h-[24px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[10px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 shrink-0 transition whitespace-nowrap"
-                        >
-                          {catchUpLoading ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <span>✨</span>
-                          )}
-                          <span>Catch Me Up</span>
-                        </button>
-                      )}
-                    </div>
+                    <span className="text-slate-400 shrink-0 whitespace-nowrap">
+                      {isManga
+                        ? 'Chapters Read'
+                        : detail.format === 'MOVIE'
+                        ? 'Movie Progress'
+                        : 'Progress'}
+                    </span>
 
                     {detail.format !== 'MOVIE' && editingInlineProgress ? (
                       <form

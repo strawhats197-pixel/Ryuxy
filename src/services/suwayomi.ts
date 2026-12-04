@@ -185,15 +185,99 @@ function repoApkUrl(repoUrl: string, apkName: string): string {
   return cleanBase ? `${cleanBase}/apk/${cleanApk}` : '';
 }
 
+function buildCuratedExtension(
+  name: string,
+  slug: string,
+  lang = 'en',
+  versionName = '1.4.42'
+): SuwayomiExtension {
+  const pkgName = `eu.kanade.tachiyomi.extension.${lang}.${slug}`;
+  const apkName = `tachiyomi-${lang}.${slug}-v${versionName}.apk`;
+  return {
+    pkgName,
+    name,
+    lang,
+    versionName,
+    apkName,
+    apkUrl: `https://raw.githubusercontent.com/keiyoushi/extensions/repo/apk/${apkName}`,
+    iconUrl: `https://raw.githubusercontent.com/keiyoushi/extensions/repo/icon/${pkgName}.png`,
+    repoUrl: DEFAULT_KEIYOUSHI_REPO.url,
+    isNsfw: false,
+    sourceIds: [slug],
+  };
+}
+
+export const CURATED_MANGA_EXTENSIONS: SuwayomiExtension[] = [
+  buildCuratedExtension('MangaDex', 'mangadex', 'en', '1.4.212'),
+  buildCuratedExtension('Comick', 'comick', 'en', '1.4.58'),
+  buildCuratedExtension('Asura Scans', 'asurascans', 'en', '1.4.64'),
+  buildCuratedExtension('MangaSee', 'mangasee', 'en', '1.4.53'),
+  buildCuratedExtension('Flame Comics', 'flamecomics', 'en', '1.4.45'),
+  buildCuratedExtension('Reaper Scans', 'reaperscans', 'en', '1.4.52'),
+  buildCuratedExtension('Mangakakalot', 'mangakakalot', 'en', '1.4.48'),
+  buildCuratedExtension('MangaFire', 'mangafire', 'en', '1.4.39'),
+  buildCuratedExtension('Webtoons', 'webtoons', 'en', '1.4.61'),
+  buildCuratedExtension('Bato.to', 'batoto', 'en', '1.4.44'),
+  buildCuratedExtension('Manganato', 'manganato', 'en', '1.4.40'),
+  buildCuratedExtension('Weeb Central', 'weebcentral', 'en', '1.4.18'),
+  buildCuratedExtension('MangaPill', 'mangapill', 'en', '1.4.27'),
+  buildCuratedExtension('MangaLife', 'mangalife', 'en', '1.4.51'),
+  buildCuratedExtension('TCB Scans', 'tcbscans', 'en', '1.4.31'),
+  buildCuratedExtension('Hive Scans', 'hivescans', 'en', '1.4.29'),
+  buildCuratedExtension('Luminous Scans', 'luminousscans', 'en', '1.4.34'),
+  buildCuratedExtension('Rizz Fables', 'rizzfables', 'en', '1.4.25'),
+  buildCuratedExtension('Vortex Scans', 'vortexscans', 'en', '1.4.22'),
+  buildCuratedExtension('MANGA Plus by SHUEISHA', 'mangaplus', 'all', '1.4.67'),
+  buildCuratedExtension('VIZ Shonen Jump', 'vizshonenjump', 'en', '1.4.33'),
+  buildCuratedExtension('Tapas', 'tapas', 'en', '1.4.38'),
+  buildCuratedExtension('Tappytoon', 'tappytoon', 'en', '1.4.24'),
+  buildCuratedExtension('MangaPark', 'mangapark', 'en', '1.4.49'),
+  buildCuratedExtension('MangaHere', 'mangahere', 'en', '1.4.43'),
+  buildCuratedExtension('MangaFox', 'mangafox', 'en', '1.4.41'),
+  buildCuratedExtension('MangaBuddy', 'mangabuddy', 'en', '1.4.30'),
+  buildCuratedExtension('MangaReader', 'mangareader', 'en', '1.4.28'),
+  buildCuratedExtension('AllAnime', 'allanime', 'en', '1.4.35'),
+  buildCuratedExtension('Drake Scans', 'drakescans', 'en', '1.4.19'),
+  buildCuratedExtension('Siren Scans', 'sirenscans', 'en', '1.4.17'),
+  buildCuratedExtension('Philiascans', 'philiascans', 'en', '1.4.16'),
+  buildCuratedExtension('Temple Scan', 'templescan', 'en', '1.4.21'),
+  buildCuratedExtension('Reset Scans', 'resetscans', 'en', '1.4.20'),
+  buildCuratedExtension('Atsumaru', 'atsumaru', 'en', '1.4.15'),
+  buildCuratedExtension('Dynasty Reader', 'dynastyscans', 'en', '1.4.26'),
+];
+
 export function normalizeExtensionRepoUrl(rawUrl: string): string {
-  const trimmed = (rawUrl || '').trim();
+  let trimmed = (rawUrl || '').trim();
   if (!trimmed) return '';
+
+  // Support tachiyomi://add-repo?url=... or mihon://add-repo?url=... deep-links
+  if (/^(tachiyomi|mihon):\/\//i.test(trimmed)) {
+    try {
+      const deep = new URL(trimmed);
+      const inner = deep.searchParams.get('url');
+      if (inner) {
+        trimmed = inner.trim();
+      }
+    } catch {
+      // ignore deep-link parse failure
+    }
+  }
+
+  // Support shorthand like "Kareadita/tach-extension" or "github.com/Suwayomi/tachiyomi-extension"
+  if (!/^https?:\/\//i.test(trimmed)) {
+    if (/^(www\.)?github\.com\//i.test(trimmed) || /^raw\.githubusercontent\.com\//i.test(trimmed)) {
+      trimmed = `https://${trimmed.replace(/^www\./i, '')}`;
+    } else if (/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+(?:\/.*)?$/.test(trimmed)) {
+      trimmed = `https://github.com/${trimmed}`;
+    }
+  }
+
   try {
     const parsed = new URL(trimmed);
     const host = parsed.hostname.toLowerCase();
     const parts = parsed.pathname.split('/').filter(Boolean);
 
-    if (host === 'github.com' && parts.length >= 2) {
+    if ((host === 'github.com' || host === 'www.github.com') && parts.length >= 2) {
       const owner = parts[0];
       const repo = parts[1].replace(/\.git$/i, '');
       const mode = parts[2];
@@ -208,11 +292,23 @@ export function normalizeExtensionRepoUrl(rawUrl: string): string {
           ? `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${restPath}/index.min.json`
           : `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/index.min.json`;
       }
-      return `https://raw.githubusercontent.com/${owner}/${repo}/repo/index.min.json`;
+      if (parts.length === 2) {
+        return `https://raw.githubusercontent.com/${owner}/${repo}/repo/index.min.json`;
+      }
+      const subpath = parts.slice(2).join('/').replace(/\/+$/, '');
+      if (/\.json$/i.test(subpath)) {
+        return `https://raw.githubusercontent.com/${owner}/${repo}/repo/${subpath}`;
+      }
+      return `https://raw.githubusercontent.com/${owner}/${repo}/repo/${subpath}/index.min.json`;
     }
 
-    if (host === 'raw.githubusercontent.com' && parts.length >= 3 && !/\.json$/i.test(parsed.pathname)) {
-      return `${trimmed.replace(/\/+$/, '')}/index.min.json`;
+    if (host === 'raw.githubusercontent.com' && parts.length >= 2) {
+      if (parts.length === 2) {
+        return `https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/repo/index.min.json`;
+      }
+      if (!/\.json$/i.test(parsed.pathname)) {
+        return `${trimmed.replace(/\/+$/, '')}/index.min.json`;
+      }
     }
 
     return trimmed;
@@ -239,7 +335,7 @@ export function deriveExtensionRepoName(rawUrl: string): string {
       const [owner, repo, branchOrRest] = segments;
       if (
         branchOrRest &&
-        !['main', 'master', 'repo', 'builds'].includes(branchOrRest.toLowerCase())
+        !['main', 'master', 'repo', 'builds', 'gh-pages'].includes(branchOrRest.toLowerCase())
       ) {
         return `${owner}/${repo} (${branchOrRest})`.slice(0, 60);
       }
@@ -269,13 +365,23 @@ function buildRepoCandidateUrls(repoUrl: string): string[] {
     if (
       u.hostname === 'raw.githubusercontent.com' &&
       parts.length >= 4 &&
-      parts[parts.length - 1] === 'index.min.json'
+      /index(\.min)?\.json$/i.test(parts[parts.length - 1])
     ) {
-      const [owner, repo, branch] = parts;
-      if (branch === 'repo') {
-        candidates.push(`https://raw.githubusercontent.com/${owner}/${repo}/main/index.min.json`);
-        candidates.push(`https://raw.githubusercontent.com/${owner}/${repo}/master/index.min.json`);
+      const [owner, repo, branch, ...rest] = parts;
+      const tailFile = rest[rest.length - 1] || 'index.min.json';
+      const prefix = rest.slice(0, -1).join('/');
+      const branchCandidates = Array.from(new Set([branch, 'repo', 'main', 'master', 'builds', 'gh-pages']));
+      const fileVariants = tailFile.toLowerCase() === 'index.min.json'
+        ? ['index.min.json', 'index.json']
+        : [tailFile];
+      for (const b of branchCandidates) {
+        for (const f of fileVariants) {
+          const joined = prefix ? `${prefix}/${f}` : f;
+          candidates.push(`https://raw.githubusercontent.com/${owner}/${repo}/${b}/${joined}`);
+        }
       }
+    } else if (/\/index\.min\.json$/i.test(primary)) {
+      candidates.push(primary.replace(/\/index\.min\.json$/i, '/index.json'));
     }
   } catch {
     // ignore invalid URL
@@ -283,44 +389,47 @@ function buildRepoCandidateUrls(repoUrl: string): string[] {
   return Array.from(new Set(candidates.filter(Boolean)));
 }
 
-async function fetchSingleRepoEntries(repoUrl: string): Promise<RawKeiyoushiEntry[]> {
-  const candidateUrls = buildRepoCandidateUrls(repoUrl);
+interface RepoFetchResult {
+  entries: RawKeiyoushiEntry[];
+  failed: boolean;
+  rateLimited: boolean;
+}
 
-  // Try direct fetch first (works on GitHub raw & permissive CORS repos even if Suwayomi proxy is offline)
+async function fetchSingleRepoEntries(repoUrl: string): Promise<RepoFetchResult> {
+  const candidateUrls = buildRepoCandidateUrls(repoUrl);
+  let rateLimited = false;
+  let lastArray: RawKeiyoushiEntry[] | null = null;
+
+  // Fetch directly on the client from GitHub raw / HTTPS endpoints (completely decoupled from offline Suwayomi proxy)
   for (const candidateUrl of candidateUrls) {
     try {
       const directRes = await fetch(candidateUrl, {
         headers: {Accept: 'application/json'},
         signal: AbortSignal.timeout(8000),
       });
+      if (directRes.status === 403 || directRes.status === 429) {
+        rateLimited = true;
+        continue;
+      }
       if (directRes.ok) {
         const json = (await directRes.json()) as unknown;
-        if (Array.isArray(json)) return json as RawKeiyoushiEntry[];
+        if (Array.isArray(json)) {
+          lastArray = json as RawKeiyoushiEntry[];
+          if (lastArray.length > 0) {
+            return {entries: lastArray, failed: false, rateLimited};
+          }
+        }
       }
     } catch {
-      // Try next branch candidate or backend proxy
+      // Try next branch candidate or index.json variant
     }
   }
 
-  for (const candidateUrl of candidateUrls) {
-    try {
-      const proxyRes = await fetch(
-        apiUrl(`/api/suwayomi/repo-index?url=${encodeURIComponent(candidateUrl)}`),
-        {
-          headers: {Accept: 'application/json'},
-          signal: AbortSignal.timeout(12000),
-        }
-      );
-      if (!proxyRes.ok) continue;
-      const payload = (await proxyRes.json()) as {ok?: boolean; entries?: RawKeiyoushiEntry[]} | RawKeiyoushiEntry[];
-      if (Array.isArray(payload)) return payload;
-      if (payload && Array.isArray(payload.entries)) return payload.entries;
-    } catch {
-      // ignore unreachable custom repo
-    }
+  if (lastArray !== null) {
+    return {entries: lastArray, failed: false, rateLimited};
   }
 
-  return [];
+  return {entries: [], failed: true, rateLimited};
 }
 
 export async function fetchExtensionRepoCatalog(
@@ -331,15 +440,23 @@ export async function fetchExtensionRepoCatalog(
 
   const results = await Promise.allSettled(
     activeRepos.map(async (repo) => {
-      const raw = await fetchSingleRepoEntries(repo.url);
-      return {repo, raw};
+      const fetchRes = await fetchSingleRepoEntries(repo.url);
+      return {repo, ...fetchRes};
     })
   );
 
+  let anyFailedOrRateLimited = false;
+
   for (const res of results) {
-    if (res.status !== 'fulfilled') continue;
-    const {repo, raw} = res.value;
-    for (const item of raw) {
+    if (res.status !== 'fulfilled') {
+      anyFailedOrRateLimited = true;
+      continue;
+    }
+    const {repo, entries, failed, rateLimited} = res.value;
+    if (failed || rateLimited || entries.length < 5) {
+      anyFailedOrRateLimited = true;
+    }
+    for (const item of entries) {
       if (!item || item.obs || item.obsolete) continue;
       const pkgName = (item.pkg || item.p || '').trim();
       const rawName = (item.name || item.n || '').trim();
@@ -368,6 +485,15 @@ export async function fetchExtensionRepoCatalog(
       };
       // Preserve custom repo entries or newer versions if duplicate pkg exists across repos
       merged.set(pkgName, parsedEntry);
+    }
+  }
+
+  // Merge built-in 36 popular curated manga extensions whenever any remote index.min.json fetch fails, is rate-limited, or returns fewer than 5 entries
+  if (anyFailedOrRateLimited || merged.size < 5) {
+    for (const curated of CURATED_MANGA_EXTENSIONS) {
+      if (!merged.has(curated.pkgName)) {
+        merged.set(curated.pkgName, curated);
+      }
     }
   }
 

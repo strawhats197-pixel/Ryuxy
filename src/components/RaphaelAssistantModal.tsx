@@ -1,6 +1,7 @@
 import React, {useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  ArrowLeft,
   Camera,
   Check,
   ExternalLink,
@@ -20,7 +21,6 @@ import {
   Volume2,
   VolumeX,
   Wand2,
-  X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
@@ -113,6 +113,24 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     abortRef.current = null;
     setLoading(false);
     setStatusMsg('');
+  };
+
+  const handleClearChat = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    if (listeningVoice) {
+      speechRecRef.current?.stop();
+      setListeningVoice(false);
+    }
+    setLoading(false);
+    setQueryText('');
+    setImageDataUrl('');
+    setStatusMsg('');
+    setErrorMsg('');
+    setReplyText('');
+    setDetectedTitle('');
+    setResults([]);
+    setMusicCard(null);
   };
 
   const handleAsk = async (presetPrompt?: string) => {
@@ -235,216 +253,93 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     }
   };
 
+  const hasConversationContent = Boolean(
+    replyText || detectedTitle || results.length > 0 || musicCard || errorMsg || imageDataUrl || queryText
+  );
+
   return createPortal(
     <div
-      onClick={onClose}
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm px-4 pt-[max(calc(env(safe-area-inset-top)+0.75rem),1rem)] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Raphael AI Page"
+      className="fixed inset-0 z-[100] bg-[#09090d] text-white flex flex-col"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="rx-glass-panel w-full max-w-md sm:max-w-lg mx-auto max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-7.25rem)] sm:max-h-[85dvh] flex flex-col rounded-3xl overflow-hidden shadow-2xl border border-white/15"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-[calc(env(safe-area-inset-top)+0.75rem)] sm:pt-4 pb-3.5 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="relative h-10 w-10 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center shadow-lg shadow-[var(--rx-glow)]">
-              <Sparkles className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                Raphael AI
-                <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]">
-                  Vision + Discovery
-                </span>
-              </h2>
-              <p className="text-xs text-slate-400">
-                Natural language recommendations &amp; screenshot anime identifier
-              </p>
+      {/* Top App Bar */}
+      <header className="shrink-0 border-b border-white/10 bg-[#09090d]/95 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.75rem)] px-4 pb-3">
+        <div className="max-w-3xl mx-auto w-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Back from Raphael AI"
+              className="min-h-10 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back</span>
+            </button>
+
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="h-8 w-8 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                    Raphael AI
+                  </h2>
+                  <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] whitespace-nowrap">
+                    VISION + DISCOVERY
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
+
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close Raphael AI"
-            className="h-10 w-10 rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300"
+            onClick={handleClearChat}
+            disabled={!hasConversationContent && !loading}
+            aria-label="Clear chat"
+            title="Clear chat"
+            className="min-h-10 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 transition"
           >
-            <X className="w-5 h-5" />
+            <Trash2 className="w-4 h-4" />
+            <span className="hidden sm:inline">Clear</span>
           </button>
         </div>
+      </header>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+      {/* Scrollable Middle Conversation & Media Area */}
+      <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
+        <div className="max-w-3xl mx-auto w-full space-y-4">
           {/* Quick prompt chips */}
-          <div className="flex flex-wrap gap-2">
-            {[
-              'Dark psychological thriller like Death Note',
-              'Hype battle shonen with god-tier animation',
-              'Best Solo Leveling-style manhwa to binge',
-              'Play chill music',
-            ].map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => void handleAsk(chip)}
-                className="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 transition"
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-
-          {/* Input composer */}
-          <div className="rx-glass-card rounded-2xl p-3 space-y-3">
-            <textarea
-              value={queryText}
-              onChange={(e) => setQueryText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void handleAsk();
-                }
-              }}
-              rows={2}
-              placeholder='Ask Raphael anything, say "play chill music", or drop a screenshot...'
-              className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
-            />
-
-            {imageDataUrl && (
-              <div className="relative inline-flex items-center gap-3 p-2 rounded-xl bg-black/40 border border-white/10">
-                <img
-                  src={imageDataUrl}
-                  alt="Screenshot preview"
-                  className="h-16 w-24 object-cover rounded-lg"
-                />
-                <div className="text-xs text-slate-300 pr-7">
-                  Screenshot attached for Vision scan
-                </div>
+          <div className="space-y-2">
+            <p className="text-xs text-slate-400">
+              Natural language recommendations, screenshot anime identifier &amp; in-app music player
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {[
+                'Dark psychological thriller like Death Note',
+                'Hype battle shonen with god-tier animation',
+                'Best Solo Leveling-style manhwa to binge',
+                'Play chill music',
+              ].map((chip) => (
                 <button
+                  key={chip}
                   type="button"
-                  onClick={() => setImageDataUrl('')}
-                  className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/70 text-slate-300 hover:text-white flex items-center justify-center"
+                  onClick={() => void handleAsk(chip)}
+                  className="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-left transition"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  {chip}
                 </button>
-              </div>
-            )}
-
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-              <div className="flex items-center gap-2">
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="min-h-10 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5"
-                >
-                  <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <span className="hidden sm:inline">Identify Screenshot</span>
-                  <span className="sm:hidden">Screenshot</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (listeningVoice) {
-                      speechRecRef.current?.stop();
-                      setListeningVoice(false);
-                      return;
-                    }
-                    const win = window as unknown as {
-                      SpeechRecognition?: new () => {
-                        lang: string;
-                        interimResults: boolean;
-                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
-                        onerror: (() => void) | null;
-                        onend: (() => void) | null;
-                        start: () => void;
-                        stop: () => void;
-                      };
-                      webkitSpeechRecognition?: new () => {
-                        lang: string;
-                        interimResults: boolean;
-                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
-                        onerror: (() => void) | null;
-                        onend: (() => void) | null;
-                        start: () => void;
-                        stop: () => void;
-                      };
-                    };
-                    const RecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-                    if (!RecCtor) {
-                      setErrorMsg('Voice dictation is not supported on this device.');
-                      return;
-                    }
-                    const rec = new RecCtor();
-                    rec.lang = 'en-US';
-                    rec.interimResults = false;
-                    rec.onresult = (ev) => {
-                      const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || '';
-                      if (spoken) {
-                        setQueryText(spoken);
-                        void handleAsk(spoken);
-                      }
-                    };
-                    rec.onerror = () => setListeningVoice(false);
-                    rec.onend = () => setListeningVoice(false);
-                    speechRecRef.current = rec;
-                    setListeningVoice(true);
-                    rec.start();
-                  }}
-                  aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
-                  title="Voice command (e.g. Play chill music)"
-                  className={`min-h-10 w-10 rounded-xl border flex items-center justify-center transition-colors ${
-                    listeningVoice
-                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-300 animate-pulse'
-                      : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
-                  }`}
-                >
-                  {listeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {loading && (
-                  <button
-                    type="button"
-                    onClick={handleStop}
-                    className="min-h-10 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-semibold text-rose-200 flex items-center gap-1.5"
-                  >
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                    <span>Stop</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => void handleAsk()}
-                  className="rx-pill-cta min-h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-60"
-                >
-                  {loading ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Streaming...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-4 h-4" />
-                      Ask Raphael
-                    </>
-                  )}
-                </button>
-              </div>
+              ))}
             </div>
           </div>
 
           {statusMsg && (
             <div className="flex items-center gap-2 text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              {statusMsg}
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>{statusMsg}</span>
             </div>
           )}
 
@@ -463,7 +358,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   Detected: {detectedTitle}
                 </div>
               )}
-              <p className="text-sm text-slate-200 leading-relaxed">{replyText}</p>
+              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">{replyText}</p>
             </div>
           )}
 
@@ -719,7 +614,160 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </main>
+
+      {/* Sticky Bottom Composer Bar */}
+      <footer className="shrink-0 border-t border-white/10 bg-[#09090d]/95 backdrop-blur-xl px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+        <div className="max-w-3xl mx-auto w-full space-y-2.5">
+          {imageDataUrl && (
+            <div className="relative inline-flex items-center gap-3 p-2 rounded-xl bg-black/50 border border-white/10">
+              <img
+                src={imageDataUrl}
+                alt="Screenshot preview"
+                className="h-14 w-20 object-cover rounded-lg"
+              />
+              <div className="text-xs text-slate-300 pr-7">
+                Screenshot attached for Vision scan
+              </div>
+              <button
+                type="button"
+                onClick={() => setImageDataUrl('')}
+                aria-label="Remove screenshot"
+                className="absolute top-1.5 right-1.5 h-6 w-6 rounded-full bg-black/70 text-slate-300 hover:text-white flex items-center justify-center"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          <div className="rx-glass-card rounded-2xl p-3 space-y-2.5 border border-white/15">
+            <textarea
+              value={queryText}
+              onChange={(e) => setQueryText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleAsk();
+                }
+              }}
+              rows={2}
+              placeholder='Ask Raphael anything, say "play chill music", or drop a screenshot...'
+              className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="min-h-10 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5"
+                >
+                  <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <span className="hidden sm:inline">Identify Screenshot</span>
+                  <span className="sm:hidden">Screenshot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (listeningVoice) {
+                      speechRecRef.current?.stop();
+                      setListeningVoice(false);
+                      return;
+                    }
+                    const win = window as unknown as {
+                      SpeechRecognition?: new () => {
+                        lang: string;
+                        interimResults: boolean;
+                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+                        onerror: (() => void) | null;
+                        onend: (() => void) | null;
+                        start: () => void;
+                        stop: () => void;
+                      };
+                      webkitSpeechRecognition?: new () => {
+                        lang: string;
+                        interimResults: boolean;
+                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+                        onerror: (() => void) | null;
+                        onend: (() => void) | null;
+                        start: () => void;
+                        stop: () => void;
+                      };
+                    };
+                    const RecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+                    if (!RecCtor) {
+                      setErrorMsg('Voice dictation is not supported on this device.');
+                      return;
+                    }
+                    const rec = new RecCtor();
+                    rec.lang = 'en-US';
+                    rec.interimResults = false;
+                    rec.onresult = (ev) => {
+                      const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+                      if (spoken) {
+                        setQueryText(spoken);
+                        void handleAsk(spoken);
+                      }
+                    };
+                    rec.onerror = () => setListeningVoice(false);
+                    rec.onend = () => setListeningVoice(false);
+                    speechRecRef.current = rec;
+                    setListeningVoice(true);
+                    rec.start();
+                  }}
+                  aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
+                  title="Voice command (e.g. Play chill music)"
+                  className={`min-h-10 w-10 rounded-xl border flex items-center justify-center transition-colors ${
+                    listeningVoice
+                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-300 animate-pulse'
+                      : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
+                  }`}
+                >
+                  {listeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {loading && (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="min-h-10 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-semibold text-rose-200 flex items-center gap-1.5"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Stop</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void handleAsk()}
+                  className="rx-pill-cta min-h-10 px-4 rounded-xl text-xs sm:text-sm font-semibold text-white flex items-center gap-2 disabled:opacity-60"
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Streaming...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      Ask Raphael
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </footer>
     </div>,
     document.body
   );

@@ -493,7 +493,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           </div>
         )}
 
-        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none" />
+        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none" />
 
         {showSeasons && effectiveSeasons >= 2 && (
           <div className="absolute top-2 left-2 rounded-md bg-black/80 border border-[var(--rx-accent)]/60 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
@@ -573,11 +573,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
         {/* Bottom-Left Compact Grouped SVG Audio Micro-Badges */}
         {groupedAudioPills.length > 0 && (
-          <div
-            className={`absolute bottom-2 left-2 flex flex-wrap items-center gap-1 ${
-              watchedProgress > 0 ? 'max-w-[70%]' : 'max-w-[calc(100%-1rem)]'
-            }`}
-          >
+          <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1 max-w-[calc(100%-1rem)]">
             {groupedAudioPills.map((group) => (
               <span
                 key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
@@ -618,7 +614,11 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
         {/* Bottom-Right User Progress Badge (strictly only when user watched > 0) */}
         {watchedProgress > 0 && (
-          <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-emerald-400/40 text-[10px] font-mono font-semibold tabular-nums text-emerald-300">
+          <div
+            className={`absolute right-2 px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-emerald-400/40 text-[10px] leading-none font-mono font-semibold tabular-nums text-emerald-300 ${
+              groupedAudioPills.length > 0 ? 'bottom-8' : 'bottom-2'
+            }`}
+          >
             {isCinema && anime.format === 'MOVIE'
               ? 'Watched'
               : isManga

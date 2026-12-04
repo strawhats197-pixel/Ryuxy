@@ -6222,9 +6222,10 @@ async function startServer() {
       return;
     }
 
-    const cacheKey = `v3_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
+    const cacheKey = `v4_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < 24 * 3600 * 1000) {
+    const cacheMaxAge = cached?.source === 'none' ? 5 * 60 * 1000 : 24 * 3600 * 1000;
+    if (cached && Date.now() - cached.ts < cacheMaxAge) {
       res.json({
         ok: true,
         hasEnglishDub: cached.hasEnglishDub,

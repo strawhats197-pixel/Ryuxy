@@ -153,7 +153,7 @@ export const MangaExtensionsManager: React.FC = () => {
     setExtActionMsg(null);
     const normalizedUrl = normalizeExtensionRepoUrl(repoUrl);
     if (!normalizedUrl.startsWith('https://') && !normalizedUrl.startsWith('http://')) {
-      setRepoErr('Enter a valid GitHub repo URL or https://.../index.min.json URL.');
+      setRepoErr('Enter a valid GitHub repo (e.g. Kareadita/tach-extension), URL, or index.min.json.');
       return;
     }
     try {
@@ -307,10 +307,10 @@ export const MangaExtensionsManager: React.FC = () => {
               className="sm:col-span-3 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
             />
             <input
-              type="url"
+              type="text"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="GitHub repo or index.min.json URL..."
+              placeholder="GitHub owner/repo, repo URL, or index.min.json..."
               className="sm:col-span-7 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
             />
             <button
@@ -332,7 +332,7 @@ export const MangaExtensionsManager: React.FC = () => {
               type="text"
               value={extSearch}
               onChange={(e) => setExtSearch(e.target.value)}
-              placeholder="Search extensions (MangaDex, Comick, MangaSee...)"
+              placeholder="Search extensions (Asura Scans, MangaDex, Comick...)"
               className="w-full min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
             />
           </div>
