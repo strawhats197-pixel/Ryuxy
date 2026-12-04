@@ -49,7 +49,7 @@ const LABEL_PRESETS = [
   'Season 1 Complete',
 ];
 
-const QUALITY_PRESETS = ['1080p', '720p', '4K', 'HEVC', 'Batch'];
+const QUALITY_PRESETS = ['1080p', '720p', '4K', 'HD', 'HEVC'];
 
 export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   open,
@@ -303,7 +303,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
           coverImage: coverImage.trim() || undefined,
           buttonLabel: cleanLabel,
           platformType,
-          languageCategory,
+          languageCategory: platformType === 'website' ? 'multi' : languageCategory,
           url: cleanUrl,
           qualityTag: qualityTag.trim(),
           notes: notes.trim(),
@@ -529,7 +529,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
             />
           </div>
 
-          {/* Platform Type + Audio Category */}
+          {/* Platform Type + Audio Category (Telegram) OR Optional Quality (Website) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-200">Platform Type</label>
@@ -561,23 +561,40 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Headphones className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                <span>Audio Category</span>
-              </label>
-              <select
-                value={languageCategory}
-                onChange={(e) => setLanguageCategory(e.target.value as LanguageCategory)}
-                className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-medium text-white focus:outline-none focus:border-[var(--rx-accent)]"
-              >
-                {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {LANGUAGE_CATEGORY_LABEL[cat]}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {platformType === 'telegram' ? (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Headphones className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                  <span>Audio Category</span>
+                </label>
+                <select
+                  value={languageCategory}
+                  onChange={(e) => setLanguageCategory(e.target.value as LanguageCategory)}
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-medium text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                >
+                  {LANGUAGE_CATEGORY_ORDER.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {LANGUAGE_CATEGORY_LABEL[cat]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  <span>Quality (Optional)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={qualityTag}
+                  onChange={(e) => setQualityTag(e.target.value)}
+                  placeholder="e.g., 1080p, 4K, HD"
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+              </div>
+            )}
           </div>
 
           {/* Button Label */}
@@ -589,56 +606,76 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               maxLength={120}
               value={buttonLabel}
               onChange={(e) => setButtonLabel(e.target.value)}
-              placeholder="e.g., Telegram 1080p Batch or Ep 1-24 Hindi"
+              placeholder={
+                platformType === 'website'
+                  ? 'e.g., Anikoto 1080p or Official Stream'
+                  : 'e.g., Telegram 1080p Batch or Ep 1-24 Hindi'
+              }
               className="w-full min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
             />
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {LABEL_PRESETS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => setButtonLabel(preset)}
-                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300"
-                >
-                  {preset}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Quality / Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                <span>Quality Tag (Optional)</span>
-              </label>
-              <input
-                type="text"
-                maxLength={80}
-                value={qualityTag}
-                onChange={(e) => setQualityTag(e.target.value)}
-                placeholder="1080p · HEVC"
-                className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-              />
-              <div className="flex flex-wrap gap-1">
-                {QUALITY_PRESETS.map((q) => (
+            {platformType === 'telegram' && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {LABEL_PRESETS.map((preset) => (
                   <button
-                    key={q}
+                    key={preset}
                     type="button"
-                    onClick={() =>
-                      setQualityTag((prev) =>
-                        prev.includes(q) ? prev : prev.trim() ? `${prev.trim()} ${q}` : q
-                      )
-                    }
-                    className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-slate-300"
+                    onClick={() => setButtonLabel(preset)}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-300"
                   >
-                    +{q}
+                    {preset}
                   </button>
                 ))}
               </div>
-            </div>
+            )}
+          </div>
 
+          {/* Quality (Telegram) & Notes */}
+          {platformType === 'telegram' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  <span>Quality Tag (Optional)</span>
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={qualityTag}
+                  onChange={(e) => setQualityTag(e.target.value)}
+                  placeholder="1080p · HEVC"
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {QUALITY_PRESETS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() =>
+                        setQualityTag((prev) =>
+                          prev.includes(q) ? prev : prev.trim() ? `${prev.trim()} ${q}` : q
+                        )
+                      }
+                      className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-slate-300"
+                    >
+                      +{q}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-200">Notes (Optional)</label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="MKV Dual Audio · Ep 1-24"
+                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                />
+              </div>
+            </div>
+          ) : (
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-200">Notes (Optional)</label>
               <input
@@ -646,11 +683,11 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                 maxLength={300}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="MKV Dual Audio · Ep 1-24"
+                placeholder="Ad-free mirror · Fast HLS server"
                 className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
               />
             </div>
-          </div>
+          )}
 
           {error && (
             <p className="text-xs text-[var(--rx-secondary-text)] bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/40 rounded-xl px-3 py-2">

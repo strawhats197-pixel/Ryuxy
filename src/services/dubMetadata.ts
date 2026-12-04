@@ -241,7 +241,7 @@ function normalizeDubTitle(raw: string): string {
     .trim();
 }
 
-function inferLocalDubMetadata(anime: AnimeMedia, airedEps: number): DubLookupResult {
+export function inferLocalDubMetadata(anime: AnimeMedia, airedEps: number): DubLookupResult {
   if (isMangaMedia(anime) || isCinemaMedia(anime) || anime.status === 'NOT_YET_RELEASED') {
     return {
       hasEnglishDub: false,
@@ -515,6 +515,7 @@ export function useAnimeAudioCounts(
     let linkEng = 0;
     let linkHindi = 0;
     for (const l of links) {
+      if (l.platformType === 'website') continue;
       if (l.languageCategory === 'sub') linkSub += 1;
       else if (l.languageCategory === 'eng_dub') linkEng += 1;
       else if (l.languageCategory === 'hindi_dub') linkHindi += 1;

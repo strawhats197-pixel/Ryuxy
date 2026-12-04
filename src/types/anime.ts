@@ -589,6 +589,7 @@ export interface SearchSiteTemplate {
   urlTemplate: string;
   accentColor?: string;
   languageCategory?: LanguageCategory;
+  qualityTag?: string;
 }
 
 export interface MangaExtension {

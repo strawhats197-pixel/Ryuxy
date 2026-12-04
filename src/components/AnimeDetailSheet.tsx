@@ -33,6 +33,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Send,
   Share2,
   Star,
@@ -64,7 +65,12 @@ import {
   fetchFillerRanges,
   isUnreleasedMedia,
 } from '../services/appMeta';
-import {DubLookupResult, fetchAnimeDubInfo} from '../services/dubMetadata';
+import {
+  DubLookupResult,
+  fetchAnimeDubInfo,
+  getReleasedSubEpisodeCount,
+  inferLocalDubMetadata,
+} from '../services/dubMetadata';
 import {fetchAnimeEpisodes, fetchUnifiedAnimeThemes} from '../services/jikan';
 import {
   MangaChapterSource,
@@ -960,30 +966,44 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [detail, isManga, isCinema]);
 
+  const localDubMeta = useMemo(() => {
+    if (!detail || isManga || isCinema || detail.status === 'NOT_YET_RELEASED') return null;
+    return inferLocalDubMetadata(detail, getReleasedSubEpisodeCount(detail));
+  }, [detail, isManga, isCinema]);
+
+  const telegramDirectLinks = useMemo(
+    () => directLinks.filter((l) => l.platformType !== 'website'),
+    [directLinks]
+  );
+
+  const websiteDirectLinks = useMemo(
+    () => directLinks.filter((l) => l.platformType === 'website'),
+    [directLinks]
+  );
+
   const audioAvailability = useMemo(() => {
-    const cats = new Set(directLinks.map((l) => l.languageCategory));
-    const hasExplicitEngInMulti = directLinks.some(
+    const cats = new Set(telegramDirectLinks.map((l) => l.languageCategory));
+    const hasExplicitEngInMulti = telegramDirectLinks.some(
       (l) =>
         l.languageCategory === 'multi' &&
         /\b(eng|english|dual)\b/i.test(`${l.buttonLabel} ${l.qualityTag || ''} ${l.notes || ''}`)
     );
     return {
-      hasSub: cats.has('sub') || cats.has('multi'),
-      hasEng: cats.has('eng_dub') || hasExplicitEngInMulti || Boolean(dubLookup?.hasEnglishDub),
-      hasHindi: cats.has('hindi_dub') || cats.has('multi') || Boolean(dubLookup?.hasHindiDub),
+      hasSub: !isManga,
+      hasEng:
+        isCinema ||
+        cats.has('eng_dub') ||
+        hasExplicitEngInMulti ||
+        Boolean(dubLookup?.hasEnglishDub) ||
+        Boolean(localDubMeta?.hasEnglishDub),
+      hasHindi:
+        isCinema ||
+        cats.has('hindi_dub') ||
+        Boolean(dubLookup?.hasHindiDub) ||
+        Boolean(localDubMeta?.hasHindiDub),
+      hasMultiTelegram: cats.has('multi'),
     };
-  }, [directLinks, dubLookup]);
-
-  const hasOfficialEnglishDub = useMemo(() => {
-    if (isCinema) return true;
-    if (dubLookup?.hasEnglishDub) return true;
-    return directLinks.some(
-      (l) =>
-        l.languageCategory === 'eng_dub' ||
-        (l.languageCategory === 'multi' &&
-          /\b(eng|english|dual)\b/i.test(`${l.buttonLabel} ${l.qualityTag || ''} ${l.notes || ''}`))
-    );
-  }, [isCinema, dubLookup?.hasEnglishDub, directLinks]);
+  }, [isManga, isCinema, telegramDirectLinks, dubLookup, localDubMeta]);
 
   const candidateGlobalSites = useMemo(() => {
     if (!detail || isManga) return [] as SearchSiteTemplate[];
@@ -994,25 +1014,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         : CINEMA_SEARCH_TEMPLATES
       : searchTemplates;
 
-    return activeSitePool.filter((s) => {
-      if (hiddenSet.has(s.name)) return false;
-      const cat = s.languageCategory
-        ? normalizeLanguageCategory(s.languageCategory)
-        : normalizeLanguageCategory(undefined, s.name);
-      if (!isCinema && !hasOfficialEnglishDub && (cat === 'eng_dub' || cat === 'multi')) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    detail,
-    isManga,
-    hiddenStreamSites,
-    isCinema,
-    cinemaSearchTemplates,
-    searchTemplates,
-    hasOfficialEnglishDub,
-  ]);
+    // Never hide configured global websites based on audio classification or probe failures;
+    // only exclude sites explicitly hidden by the user.
+    return activeSitePool.filter((s) => !hiddenSet.has(s.name));
+  }, [detail, isManga, hiddenStreamSites, isCinema, cinemaSearchTemplates, searchTemplates]);
 
   // Gate global streaming websites via cached /api/stream/check-availability title verification
   useEffect(() => {
@@ -1058,9 +1063,27 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [detail, isManga, title, candidateGlobalSites]);
 
   const orderedLanguageGroups = useMemo(() => {
+    if (!detail || isManga) {
+      return [] as {
+        category: LanguageCategory;
+        label: string;
+        isPreferred: boolean;
+        direct: DirectLink[];
+        sites: SearchSiteTemplate[];
+      }[];
+    }
+
+    const activeCats = new Set<LanguageCategory>();
+    if (audioAvailability.hasSub) activeCats.add('sub');
+    if (audioAvailability.hasEng) activeCats.add('eng_dub');
+    if (audioAvailability.hasHindi) activeCats.add('hindi_dub');
+    if (audioAvailability.hasMultiTelegram) activeCats.add('multi');
+    if (activeCats.size === 0) activeCats.add('sub');
+
+    const baseDisplayOrder: LanguageCategory[] = ['sub', 'eng_dub', 'hindi_dub', 'multi'];
     const orderedCats = [
-      preferences.defaultAudio,
-      ...LANGUAGE_CATEGORY_ORDER.filter((c) => c !== preferences.defaultAudio),
+      ...(activeCats.has(preferences.defaultAudio) ? [preferences.defaultAudio] : []),
+      ...baseDisplayOrder.filter((c) => c !== preferences.defaultAudio && activeCats.has(c)),
     ];
 
     const grouped: {
@@ -1072,13 +1095,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }[] = [];
 
     for (const cat of orderedCats) {
-      const catDirect = directLinks.filter((l) => l.languageCategory === cat);
-      const catSites = candidateGlobalSites.filter((s) => {
-        const siteCat = s.languageCategory
-          ? normalizeLanguageCategory(s.languageCategory)
-          : normalizeLanguageCategory(undefined, s.name);
-        return siteCat === cat;
-      });
+      const catTelegram = telegramDirectLinks.filter((l) => l.languageCategory === cat);
+      const catDirect = [...catTelegram, ...websiteDirectLinks];
+      const catSites = candidateGlobalSites;
       if (catDirect.length > 0 || catSites.length > 0) {
         grouped.push({
           category: cat,
@@ -1090,7 +1109,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       }
     }
     return grouped;
-  }, [directLinks, candidateGlobalSites, preferences.defaultAudio]);
+  }, [
+    detail,
+    isManga,
+    audioAvailability,
+    telegramDirectLinks,
+    websiteDirectLinks,
+    candidateGlobalSites,
+    preferences.defaultAudio,
+  ]);
 
   const seasonPills = useMemo<SeasonPillItem[]>(() => {
     if (!detail || isManga || isCinema) {
@@ -3263,11 +3290,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                       />
                                     )}
                                     <span className="truncate">{link.buttonLabel}</span>
+                                    {!isTg && link.qualityTag && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[10px] font-mono font-semibold text-[var(--rx-accent-text)] shrink-0">
+                                        {link.qualityTag}
+                                      </span>
+                                    )}
                                     <ExternalLink className="w-3 h-3 text-slate-300 shrink-0" />
                                   </div>
                                   <div className="text-[11px] text-slate-300 truncate">
-                                    {[link.qualityTag, link.notes].filter(Boolean).join(' · ') ||
-                                      (isTg ? 'Telegram Channel' : 'Direct Website')}
+                                    {isTg
+                                      ? [link.qualityTag, link.notes].filter(Boolean).join(' · ') ||
+                                        'Telegram Channel'
+                                      : link.notes || 'Direct Website'}
                                   </div>
                                 </div>
                               </a>
@@ -3361,34 +3395,40 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
 
                     {group.sites.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {group.sites.map((site) => {
                           const url = buildSearchUrl(site.urlTemplate, title);
                           const isVerified = siteAvailability[site.id]?.available === true;
                           return (
                             <div
                               key={site.id}
-                              className="min-h-[44px] flex items-center justify-between gap-1.5 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-2 transition-colors"
+                              className="min-h-[42px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-2 transition-colors"
                             >
                               <a
                                 href={url}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={() => void recordLastUsedSite(detail, site.name, url)}
-                                className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-xs sm:text-sm font-medium text-white"
+                                title={isVerified ? `${site.name} · Verified match` : `Search on ${site.name}`}
+                                className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-xs font-medium text-white"
                               >
-                                <span className="truncate">{site.name}</span>
-                                <span className="inline-flex items-center gap-1 shrink-0">
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide ${
-                                      isVerified
-                                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                        : 'bg-white/8 text-slate-400 border border-white/10'
-                                    }`}
-                                  >
-                                    {isVerified ? 'Verified' : 'Search'}
-                                  </span>
-                                  <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="flex items-center gap-1 min-w-0">
+                                  {isVerified && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                                    />
+                                  )}
+                                  <span className="truncate">{site.name}</span>
+                                  {site.qualityTag && (
+                                    <span className="px-1 py-0.5 rounded bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
+                                      {site.qualityTag}
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="inline-flex items-center gap-1 shrink-0 text-slate-400">
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                  <Search className="w-3 h-3 shrink-0 opacity-80" />
                                 </span>
                               </a>
                               <button
@@ -3396,7 +3436,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 onClick={() => void toggleHiddenStreamSite(site.name)}
                                 title={`Hide ${site.name}`}
                                 aria-label={`Hide ${site.name}`}
-                                className="p-1 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
+                                className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
                               >
                                 <EyeOff className="w-3 h-3" />
                               </button>
