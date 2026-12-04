@@ -173,7 +173,11 @@ const AppShell: React.FC = () => {
   const prevAuthUidRef = useRef<string | null | undefined>(undefined);
 
   const [activeMusicTrack, setActiveMusicTrack] = useState<ResolvedMusicTrack | null>(null);
+  const [musicQueue, setMusicQueue] = useState<ResolvedMusicTrack[]>([]);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [musicCurrentTime, setMusicCurrentTime] = useState(0);
+  const [musicDuration, setMusicDuration] = useState(0);
+  const [isMusicMuted, setIsMusicMuted] = useState(false);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const handleCloseMusicPlayer = useCallback(() => {
@@ -184,25 +188,50 @@ const AppShell: React.FC = () => {
       audio.load();
     }
     setActiveMusicTrack(null);
+    setMusicQueue([]);
     setIsMusicPlaying(false);
+    setMusicCurrentTime(0);
+    setMusicDuration(0);
   }, []);
 
-  const handlePlayMusicTrack = useCallback((track: ResolvedMusicTrack) => {
-    const audio = musicAudioRef.current;
-    setActiveMusicTrack(track);
-    if (!audio) return;
-    if (audio.src === track.streamUrl && !audio.paused) {
-      audio.pause();
-      setIsMusicPlaying(false);
-      return;
-    }
-    audio.src = track.streamUrl;
-    audio.load();
-    void audio
-      .play()
-      .then(() => setIsMusicPlaying(true))
-      .catch(() => setIsMusicPlaying(false));
-  }, []);
+  const handlePlayMusicTrack = useCallback(
+    (track: ResolvedMusicTrack, queue?: ResolvedMusicTrack[]) => {
+      if (Array.isArray(queue) && queue.length > 0) {
+        setMusicQueue(queue);
+      } else {
+        setMusicQueue((prev) =>
+          prev.some((t) => t.id === track.id) ? prev : [track, ...prev]
+        );
+      }
+      const audio = musicAudioRef.current;
+      const isSameTrack = activeMusicTrack?.id === track.id;
+      setActiveMusicTrack(track);
+      if (!audio) return;
+      if (isSameTrack && audio.src === track.streamUrl) {
+        if (!audio.paused) {
+          audio.pause();
+          setIsMusicPlaying(false);
+        } else {
+          audio.muted = isMusicMuted;
+          void audio
+            .play()
+            .then(() => setIsMusicPlaying(true))
+            .catch(() => setIsMusicPlaying(false));
+        }
+        return;
+      }
+      setMusicCurrentTime(0);
+      setMusicDuration(0);
+      audio.muted = isMusicMuted;
+      audio.src = track.streamUrl;
+      audio.load();
+      void audio
+        .play()
+        .then(() => setIsMusicPlaying(true))
+        .catch(() => setIsMusicPlaying(false));
+    },
+    [activeMusicTrack?.id, isMusicMuted]
+  );
 
   const handleToggleMiniMusicPlay = useCallback(() => {
     const audio = musicAudioRef.current;
@@ -215,12 +244,58 @@ const AppShell: React.FC = () => {
         audio.src = activeMusicTrack.streamUrl;
         audio.load();
       }
+      audio.muted = isMusicMuted;
       void audio
         .play()
         .then(() => setIsMusicPlaying(true))
         .catch(() => setIsMusicPlaying(false));
     }
-  }, [activeMusicTrack, isMusicPlaying]);
+  }, [activeMusicTrack, isMusicPlaying, isMusicMuted]);
+
+  const handleSeekMusic = useCallback((nextTime: number) => {
+    const audio = musicAudioRef.current;
+    const clamped = Math.max(0, nextTime);
+    setMusicCurrentTime(clamped);
+    if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+      audio.currentTime = Math.min(clamped, audio.duration);
+    }
+  }, []);
+
+  const handleToggleMusicMute = useCallback(() => {
+    setIsMusicMuted((prev) => {
+      const next = !prev;
+      if (musicAudioRef.current) {
+        musicAudioRef.current.muted = next;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSkipMusic = useCallback(
+    (direction: -1 | 1) => {
+      if (musicQueue.length <= 1) return;
+      const curIdx = activeMusicTrack
+        ? musicQueue.findIndex((t) => t.id === activeMusicTrack.id)
+        : 0;
+      const baseIdx = curIdx >= 0 ? curIdx : 0;
+      const nextIdx = (baseIdx + direction + musicQueue.length) % musicQueue.length;
+      const nextTrack = musicQueue[nextIdx];
+      if (!nextTrack) return;
+      const audio = musicAudioRef.current;
+      setActiveMusicTrack(nextTrack);
+      setMusicCurrentTime(0);
+      setMusicDuration(0);
+      if (!audio) return;
+      audio.muted = isMusicMuted;
+      audio.src = nextTrack.streamUrl;
+      audio.load();
+      void audio
+        .play()
+        .then(() => setIsMusicPlaying(true))
+        .catch(() => setIsMusicPlaying(false));
+    },
+    [musicQueue, activeMusicTrack, isMusicMuted]
+  );
 
   useEffect(() => () => handleCloseMusicPlayer(), [handleCloseMusicPlayer]);
 
@@ -1140,13 +1215,39 @@ const AppShell: React.FC = () => {
         preload="none"
         onPlay={() => setIsMusicPlaying(true)}
         onPause={() => setIsMusicPlaying(false)}
-        onEnded={() => setIsMusicPlaying(false)}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          setMusicDuration(Number.isFinite(d) ? d : 0);
+        }}
+        onDurationChange={(e) => {
+          const d = e.currentTarget.duration;
+          setMusicDuration(Number.isFinite(d) ? d : 0);
+        }}
+        onTimeUpdate={(e) => {
+          setMusicCurrentTime(e.currentTarget.currentTime || 0);
+        }}
+        onEnded={() => {
+          if (musicQueue.length > 1) {
+            handleSkipMusic(1);
+          } else {
+            setIsMusicPlaying(false);
+            setMusicCurrentTime(0);
+          }
+        }}
         onError={() => setIsMusicPlaying(false)}
       />
       <MiniMusicPlayer
         track={activeMusicTrack}
         isPlaying={isMusicPlaying}
+        currentTime={musicCurrentTime}
+        duration={musicDuration}
+        isMuted={isMusicMuted}
+        hasMultipleTracks={musicQueue.length > 1}
         onTogglePlay={handleToggleMiniMusicPlay}
+        onSeek={handleSeekMusic}
+        onPrevTrack={() => handleSkipMusic(-1)}
+        onNextTrack={() => handleSkipMusic(1)}
+        onToggleMute={handleToggleMusicMute}
         onClose={handleCloseMusicPlayer}
       />
 
@@ -1163,8 +1264,15 @@ const AppShell: React.FC = () => {
         onClose={() => setRaphaelOpen(false)}
         onSelectAnime={openMedia}
         onPlayMusic={handlePlayMusicTrack}
+        onSeekMusic={handleSeekMusic}
+        onPrevTrack={() => handleSkipMusic(-1)}
+        onNextTrack={() => handleSkipMusic(1)}
+        onToggleMute={handleToggleMusicMute}
         activeMusicTrackId={activeMusicTrack?.id ?? null}
         isMusicPlaying={isMusicPlaying}
+        musicCurrentTime={musicCurrentTime}
+        musicDuration={musicDuration}
+        isMusicMuted={isMusicMuted}
       />
       <PublicProfileModal onSelectAnimeId={openMediaById} />
       <OnboardingModal />

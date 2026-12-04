@@ -519,6 +519,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
   const [deletingTargetUser, setDeletingTargetUser] = useState(false);
   const [staffActionMsg, setStaffActionMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [adminToast, setAdminToast] = useState<{ok: boolean; text: string} | null>(null);
   const [profileModSearch, setProfileModSearch] = useState('');
   const [profileModMsg, setProfileModMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [moderatingUid, setModeratingUid] = useState<string | null>(null);
@@ -622,6 +623,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [preferences.customHex]);
 
   useEffect(() => {
+    if (!adminToast) return;
+    const timer = window.setTimeout(() => setAdminToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [adminToast]);
+
+  useEffect(() => {
+    if (editingProfile) return;
     setNameDraft(currentUserProfile.displayName);
     setUsernameDraft(currentUserProfile.username);
     setAvatarDraft(currentUserProfile.photoURL);
@@ -630,7 +638,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setTopFavsDraft(
       Array.isArray(currentUserProfile?.topFavorites) ? currentUserProfile.topFavorites : []
     );
-  }, [currentUserProfile]);
+  }, [currentUserProfile, editingProfile]);
 
   useEffect(() => {
     setTemplatesDraft(searchTemplates);
@@ -1465,15 +1473,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       await adminDeleteUserAccount(clean);
       setDeleteUserUidDraft('');
       setConfirmDeleteUserUid(null);
-      setStaffActionMsg({
-        ok: true,
-        text: `Permanently deleted profile & access for ${clean}.`,
-      });
+      const msg = `Permanently deleted profile, friends, username & access for ${clean}.`;
+      setStaffActionMsg({ok: true, text: msg});
+      setAdminToast({ok: true, text: msg});
     } catch (err) {
-      setStaffActionMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Unable to delete user account.',
-      });
+      const msg = err instanceof Error ? err.message : 'Unable to delete user account.';
+      setStaffActionMsg({ok: false, text: msg});
+      setAdminToast({ok: false, text: msg});
     } finally {
       setDeletingTargetUser(false);
     }
@@ -1507,12 +1513,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   };
 
   const safeBrokenReports = Array.isArray(brokenLinkReports) ? brokenLinkReports : [];
-  const safeProfileReports = Array.isArray(profileReports) ? profileReports : [];
   const safeFriendProfiles = Array.isArray(friendProfiles) ? friendProfiles : [];
   const safePendingSubmissions = Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : [];
   const safeSentinelUids = Array.isArray(sentinelUids) ? sentinelUids : [];
   const safeBannedUids = Array.isArray(staffSettings?.bannedUids) ? staffSettings.bannedUids : [];
   const safeDeletedUids = Array.isArray(deletedUids) ? deletedUids : [];
+  const safeProfileReports = (Array.isArray(profileReports) ? profileReports : []).filter(
+    (r) => !safeBannedUids.includes(r.targetUid) && !safeDeletedUids.includes(r.targetUid)
+  );
   const safeStaffLogs = Array.isArray(staffLogs) ? staffLogs : [];
   const safeTrophies = Array.isArray(xpStats?.pastSeasonTrophies)
     ? xpStats.pastSeasonTrophies
@@ -5509,6 +5517,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </div>,
           document.body
         )}
+
+      {adminToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6 right-4 left-4 sm:left-auto sm:max-w-sm z-[120] rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl flex items-center gap-2.5 text-xs font-semibold ${
+            adminToast.ok
+              ? 'bg-emerald-950/90 border-emerald-400/40 text-emerald-100'
+              : 'bg-rose-950/90 border-rose-400/40 text-rose-100'
+          }`}
+        >
+          {adminToast.ok ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          )}
+          <span className="flex-1">{adminToast.text}</span>
+          <button
+            type="button"
+            onClick={() => setAdminToast(null)}
+            className="text-white/70 hover:text-white px-1"
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 };

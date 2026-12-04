@@ -428,6 +428,7 @@ export interface FriendProfile {
 export interface PublicUserDoc {
   uid: string;
   displayName: string;
+  name?: string;
   username?: string;
   avatar?: string;
   photoURL?: string;

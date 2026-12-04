@@ -136,9 +136,10 @@ service cloud.firestore {
     // Validation blueprint: UserPrivateProfile (strictly non-PII)
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 80))
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
         && (!('linkedProviders' in data) || (
           data.linkedProviders is list &&
@@ -771,15 +772,16 @@ service cloud.firestore {
             isOwner(userId) && (
               (
                 isVerifiedMonarchToken() &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
               ) || (
                 !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner', 'isMonarch']) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
               )
             )
           ) || (
             isMonarch() && (
               incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'name', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['isDeleted', 'updatedAt'])
             )
@@ -788,7 +790,10 @@ service cloud.firestore {
             && (!('isOwner' in existing()) || existing().isOwner == false)
             && (!('isMonarch' in existing()) || existing().isMonarch == false)
             && (!('role' in existing()) || !(existing().role in ['owner', 'monarch']))
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'name', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            )
           )
         );
       allow delete: if isValidId(userId) && (isOwner(userId) || isMonarch());
@@ -796,7 +801,7 @@ service cloud.firestore {
       // /users/{userId}/watchlist/{anilistId} - Owner-only personal tracking
       match /watchlist/{anilistId} {
         allow get: if isValidId(userId) && isValidId(anilistId) && isOwner(userId);
-        allow list: if isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid;
+        allow list: if isMonarch() || (isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid);
         allow create: if isValidId(userId) && isValidId(anilistId) && isOwner(userId)
           && isValidWatchlistEntry(incoming(), userId)
           && incoming().updatedAt == request.time;
@@ -812,7 +817,7 @@ service cloud.firestore {
       // /users/{userId}/settings/{settingId} - Owner-only per-user app configuration
       match /settings/{settingId} {
         allow get: if isValidId(userId) && isValidId(settingId) && isOwner(userId);
-        allow list: if isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid;
+        allow list: if isMonarch() || (isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid);
         allow create: if isValidId(userId) && settingId == 'app' && isOwner(userId)
           && isValidUserAppSettings(incoming(), userId)
           && incoming().updatedAt == request.time;
@@ -822,11 +827,31 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow delete: if isValidId(userId) && isValidId(settingId) && (isOwner(userId) || isMonarch());
       }
+
+      // Legacy /users/{userId} subcollections cleanup (Monarch delete or owner cleanup)
+      match /lists/{listId} {
+        allow get: if isValidId(userId) && isValidId(listId) && (isOwner(userId) || isMonarch());
+        allow list: if isMonarch() || (isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(listId) && (isOwner(userId) || isMonarch());
+      }
+
+      match /friends/{friendId} {
+        allow get: if isValidId(userId) && isValidId(friendId) && (isOwner(userId) || isMonarch());
+        allow list: if isMonarch() || (isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(friendId) && (isOwner(userId) || isMonarch());
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isMonarch());
+        allow list: if isMonarch() || (isSignedIn() && request.auth.uid == userId && resource.data.uid == request.auth.uid);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isMonarch());
+      }
     }
 
     // /usernames/{handle} - Unique handle claims
     match /usernames/{handle} {
       allow get: if isValidUsername(handle) && isSignedIn();
+      allow list: if isMonarch() || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isValidUsername(handle) && isVerifiedUser()
         && isValidUsernameClaim(incoming(), handle)
         && incoming().updatedAt == request.time;
@@ -892,8 +917,8 @@ service cloud.firestore {
 
     // /friend_requests/{requestId} - Friend connection requests
     match /friend_requests/{requestId} {
-      allow get: if isValidId(requestId) && isSignedIn() && (resource == null || existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
-      allow list: if isSignedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow get: if isValidId(requestId) && isSignedIn() && (isMonarch() || resource == null || existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow list: if isMonarch() || (isSignedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid));
       allow create: if isValidId(requestId) && isVerifiedUser()
         && isValidFriendRequest(incoming(), requestId)
         && incoming().fromUid == request.auth.uid
@@ -911,20 +936,20 @@ service cloud.firestore {
           (request.auth.uid == existing().toUid && existing().status == 'pending' && incoming().status in ['accepted', 'declined'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           (request.auth.uid == existing().fromUid && existing().status == 'declined' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'fromName', 'fromUsername', 'fromPhoto', 'updatedAt']))
         );
-      allow delete: if isValidId(requestId) && isVerifiedUser() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid);
+      allow delete: if isValidId(requestId) && (isMonarch() || (isVerifiedUser() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid)));
     }
 
     // /friendships/{friendshipId} - Confirmed friend pairs
     match /friendships/{friendshipId} {
-      allow get: if isValidId(friendshipId) && isSignedIn() && (resource == null || request.auth.uid in existing().uids);
-      allow list: if isSignedIn() && request.auth.uid in resource.data.uids;
+      allow get: if isValidId(friendshipId) && isSignedIn() && (isMonarch() || resource == null || request.auth.uid in existing().uids);
+      allow list: if isMonarch() || (isSignedIn() && request.auth.uid in resource.data.uids);
       allow create: if isValidId(friendshipId) && isVerifiedUser()
         && isValidFriendship(incoming(), friendshipId)
         && request.auth.uid in incoming().uids
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(friendshipId) && isVerifiedUser() && request.auth.uid in existing().uids;
+      allow delete: if isValidId(friendshipId) && (isMonarch() || (isVerifiedUser() && request.auth.uid in existing().uids));
     }
 
     // /activity/{activityId} - Shared friend group feed & emoji reactions
@@ -1048,10 +1073,10 @@ service cloud.firestore {
         existing().uid == request.auth.uid ||
         (existing().visibility == 'friends' && isSentinelOrMonarch())
       );
-      allow list: if isSignedIn() && (
+      allow list: if isMonarch() || (isSignedIn() && (
         resource.data.uid == request.auth.uid ||
         (resource.data.visibility == 'friends' && isSentinelOrMonarch())
-      );
+      ));
       allow create: if isValidId(submissionId) && isVerifiedUser()
         && isValidLinkSubmission(incoming())
         && incoming().uid == request.auth.uid
@@ -1126,8 +1151,8 @@ service cloud.firestore {
 
     // /custom_lists/{listId} - User custom colored emoji folders
     match /custom_lists/{listId} {
-      allow get: if isValidId(listId) && isSignedIn() && (existing().uid == request.auth.uid || existing().visibility == 'friends');
-      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.visibility == 'friends');
+      allow get: if isValidId(listId) && isSignedIn() && (isMonarch() || existing().uid == request.auth.uid || existing().visibility == 'friends');
+      allow list: if isMonarch() || (isSignedIn() && (resource.data.uid == request.auth.uid || resource.data.visibility == 'friends'));
       allow create: if isValidId(listId) && isVerifiedUser()
         && isValidCustomList(incoming())
         && incoming().createdAt == request.time

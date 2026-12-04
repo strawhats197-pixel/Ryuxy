@@ -1,3 +1,6 @@
+import {Capacitor} from '@capacitor/core';
+import {openExternalReaderUrl} from './mangaReader';
+
 export interface ResolvedMusicTrack {
   id: string;
   title: string;
@@ -5,7 +8,100 @@ export interface ResolvedMusicTrack {
   artworkUrl?: string;
   streamUrl: string;
   spotifyUrl: string;
+  spotifyQuery?: string;
   isLiveStream?: boolean;
+}
+
+export function formatMusicDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+export function extractSpotifySearchQuery(queryOrUrl: string): string {
+  const raw = queryOrUrl.trim();
+  if (!raw) return 'chill lofi beats';
+  const webMatch = raw.match(/open\.spotify\.com\/search\/([^/?#]+)/i);
+  if (webMatch?.[1]) {
+    try {
+      return decodeURIComponent(webMatch[1]).trim() || 'chill lofi beats';
+    } catch {
+      return webMatch[1];
+    }
+  }
+  const appMatch = raw.match(/^spotify:search:(.+)$/i);
+  if (appMatch?.[1]) {
+    try {
+      return decodeURIComponent(appMatch[1]).trim() || 'chill lofi beats';
+    } catch {
+      return appMatch[1];
+    }
+  }
+  return raw;
+}
+
+export function buildSpotifyDeepLinks(queryOrUrl: string): {
+  query: string;
+  webUrl: string;
+  appUri: string;
+  androidIntentUrl: string;
+} {
+  const query = extractSpotifySearchQuery(queryOrUrl);
+  const encoded = encodeURIComponent(query);
+  const webUrl = `https://open.spotify.com/search/${encoded}`;
+  const appUri = `spotify:search:${encoded}`;
+  const androidIntentUrl = `intent://search/${encoded}#Intent;scheme=spotify;package=com.spotify.music;S.browser_fallback_url=${webUrl};end`;
+  return {query, webUrl, appUri, androidIntentUrl};
+}
+
+export async function openSpotifySearch(queryOrUrl: string): Promise<void> {
+  const {webUrl, appUri, androidIntentUrl} = buildSpotifyDeepLinks(queryOrUrl);
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const platform = Capacitor.getPlatform();
+  const isNativeAndroid = Capacitor.isNativePlatform() && platform === 'android';
+  const isNativeIos = Capacitor.isNativePlatform() && platform === 'ios';
+  const isMobileAndroidWeb = !Capacitor.isNativePlatform() && /Android/i.test(ua);
+  const isMobileIosWeb = !Capacitor.isNativePlatform() && /iPhone|iPad|iPod/i.test(ua);
+
+  if (isMobileAndroidWeb) {
+    window.location.href = androidIntentUrl;
+    return;
+  }
+
+  if (isNativeAndroid || isNativeIos || isMobileIosWeb) {
+    let appOpened = false;
+    const markBackgrounded = () => {
+      if (document.visibilityState === 'hidden') {
+        appOpened = true;
+      }
+    };
+    const onBlur = () => {
+      appOpened = true;
+    };
+
+    document.addEventListener('visibilitychange', markBackgrounded);
+    window.addEventListener('blur', onBlur);
+
+    try {
+      // Trigger spotify:search:<query> so Capacitor BridgeActivity launches ACTION_VIEW directly
+      window.location.href = appUri;
+    } catch {
+      // Fallback handled by timer below
+    }
+
+    window.setTimeout(() => {
+      document.removeEventListener('visibilitychange', markBackgrounded);
+      window.removeEventListener('blur', onBlur);
+      if (!appOpened && document.visibilityState === 'visible') {
+        void openExternalReaderUrl(webUrl);
+      }
+    }, 900);
+    return;
+  }
+
+  await openExternalReaderUrl(webUrl);
 }
 
 const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
@@ -14,7 +110,8 @@ const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
     title: 'Groove Salad · Chill & Downtempo Beats',
     artist: 'SomaFM Radio (24/7 Chill)',
     streamUrl: 'https://ice2.somafm.com/groovesalad-128-mp3',
-    spotifyUrl: 'https://open.spotify.com/search/chill%20lofi%20beats',
+    spotifyUrl: 'spotify:search:chill%20lofi%20beats',
+    spotifyQuery: 'chill lofi beats',
     isLiveStream: true,
   },
   {
@@ -22,7 +119,8 @@ const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
     title: 'ChillSynth · Late Night Lo-Fi & Synth',
     artist: 'Nightride FM (24/7 Stream)',
     streamUrl: 'https://stream.nightride.fm/chillsynth.m4a',
-    spotifyUrl: 'https://open.spotify.com/search/chillsynth%20lofi',
+    spotifyUrl: 'spotify:search:chillsynth%20lofi',
+    spotifyQuery: 'chillsynth lofi',
     isLiveStream: true,
   },
   {
@@ -30,7 +128,8 @@ const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
     title: 'Lush · Ambient Vocals & Dreamwave',
     artist: 'SomaFM Radio (24/7 Chill)',
     streamUrl: 'https://ice2.somafm.com/lush-128-mp3',
-    spotifyUrl: 'https://open.spotify.com/search/ambient%20chill%20vocals',
+    spotifyUrl: 'spotify:search:ambient%20chill%20vocals',
+    spotifyQuery: 'ambient chill vocals',
     isLiveStream: true,
   },
 ];
@@ -73,7 +172,7 @@ export async function resolveMusicFromPrompt(rawPrompt: string): Promise<{
   cleanQuery: string;
 }> {
   const {query, preferSpotify, isChillPreset} = cleanMusicQuery(rawPrompt);
-  const spotifyBaseUrl = `https://open.spotify.com/search/${encodeURIComponent(query)}`;
+  const {appUri: spotifyBaseUrl} = buildSpotifyDeepLinks(query);
 
   if (isChillPreset) {
     const stream = CURATED_CHILL_STREAMS[0];
@@ -81,10 +180,12 @@ export async function resolveMusicFromPrompt(rawPrompt: string): Promise<{
       primary: {
         ...stream,
         spotifyUrl: spotifyBaseUrl,
+        spotifyQuery: query,
       },
       alternates: CURATED_CHILL_STREAMS.slice(1).map((s) => ({
         ...s,
         spotifyUrl: spotifyBaseUrl,
+        spotifyQuery: s.spotifyQuery || query,
       })),
       preferSpotify,
       cleanQuery: query,
@@ -111,15 +212,15 @@ export async function resolveMusicFromPrompt(rawPrompt: string): Promise<{
         .map((r) => {
           const title = (r.trackName || query).trim();
           const artist = (r.artistName || 'Unknown Artist').trim();
+          const trackQuery = `${title} ${artist}`.trim();
           return {
             id: `itunes-${r.trackId || Math.random().toString(36).slice(2)}`,
             title,
             artist,
             artworkUrl: r.artworkUrl100?.replace('100x100bb', '200x200bb'),
             streamUrl: r.previewUrl!,
-            spotifyUrl: `https://open.spotify.com/search/${encodeURIComponent(
-              `${title} ${artist}`
-            )}`,
+            spotifyUrl: buildSpotifyDeepLinks(trackQuery).appUri,
+            spotifyQuery: trackQuery,
             isLiveStream: false,
           };
         });
@@ -145,11 +246,13 @@ export async function resolveMusicFromPrompt(rawPrompt: string): Promise<{
       artist: 'Ambient Radio Fallback · Use Spotify for full track',
       streamUrl: fallbackStream.streamUrl,
       spotifyUrl: spotifyBaseUrl,
+      spotifyQuery: query,
       isLiveStream: true,
     },
     alternates: CURATED_CHILL_STREAMS.slice(1).map((s) => ({
       ...s,
       spotifyUrl: spotifyBaseUrl,
+      spotifyQuery: s.spotifyQuery || query,
     })),
     preferSpotify,
     cleanQuery: query,

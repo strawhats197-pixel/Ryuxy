@@ -937,6 +937,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     email?: string;
     username?: string;
     displayName?: string;
+    name?: string;
     photoURL?: string;
     avatar?: string;
     mood?: string;
@@ -1431,9 +1432,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const safeEmailPrefix = primaryEmail ? primaryEmail.split('@')[0] : '';
     return {
       displayName: (
-        myFriendDoc?.displayName ||
-        localProfileMeta.displayName ||
         userPrivateDoc?.displayName ||
+        userPrivateDoc?.name ||
+        localProfileMeta.displayName ||
+        myFriendDoc?.displayName ||
         safeAuthName ||
         safeEmailPrefix ||
         'Ryuxy Member'
@@ -1658,8 +1660,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
       }
 
+      const activeAuthUser = auth.currentUser ?? user;
       try {
-        await updateProfile(user, {
+        await updateProfile(activeAuthUser, {
           displayName: nextDisplayName,
           ...(nextPhoto && /^https?:\/\//i.test(nextPhoto) && nextPhoto.length <= 500
             ? {photoURL: nextPhoto}
@@ -1669,7 +1672,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         // ignore Firebase Auth rejections (e.g. data: URLs)
       }
 
-      const linkedProviders = getSanitizedLinkedProviders(user);
+      const linkedProviders = getSanitizedLinkedProviders(activeAuthUser);
 
       let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = userPrivateDoc;
       try {
@@ -1685,6 +1688,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           resolvedUserDoc = existingUser;
           const updatePayload: Record<string, unknown> = {
             displayName: nextDisplayName,
+            name: nextDisplayName,
             username: nextUsername,
             linkedProviders,
             avatar: nextPhoto || '',
@@ -1706,6 +1710,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           await setDoc(userRef, {
             uid: user.uid,
             displayName: nextDisplayName,
+            name: nextDisplayName,
             username: nextUsername,
             linkedProviders,
             ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
@@ -1722,6 +1727,39 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       } catch (err) {
         throw new Error(formatAuthErrorMessage(err, 'Could not save profile changes. Please try again.'));
       }
+
+      setUserPrivateDoc((prev) => ({
+        ...(prev || {}),
+        displayName: nextDisplayName,
+        name: nextDisplayName,
+        username: nextUsername,
+        avatar: nextPhoto || '',
+        photoURL: nextPhoto || '',
+        mood: nextMood,
+        favoriteCharacter: nextFavChar,
+        topFavorites: nextTopFavorites,
+        isListPublic: isListPublicRef.current,
+      }));
+      setFriendProfiles((prev) =>
+        prev.map((fp) =>
+          fp.uid === user.uid
+            ? {
+                ...fp,
+                displayName: nextDisplayName,
+                username: nextUsername,
+                ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
+                mood: nextMood,
+                favoriteCharacter: nextFavChar,
+                topFavorites: nextTopFavorites,
+                isListPublic: isListPublicRef.current,
+              }
+            : fp
+        )
+      );
+      if (auth.currentUser) {
+        setUser(auth.currentUser);
+      }
+      setAuthRefreshTick((t) => t + 1);
 
       try {
         const friendRef = doc(db, 'friendProfiles', user.uid);
@@ -2437,6 +2475,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const existingData = snap.exists()
             ? (snap.data() as {
                 displayName?: string;
+                name?: string;
                 username?: string;
                 avatar?: string;
                 photoURL?: string;
@@ -2474,6 +2513,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const safeEmailPrefix = resolvedEmail ? resolvedEmail.split('@')[0] : '';
           const safeName = (
             existingData?.displayName ||
+            existingData?.name ||
             safeAuthDisplayName ||
             safeEmailPrefix ||
             'Ryuxy Member'
@@ -2667,6 +2707,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               email?: string;
               username?: string;
               displayName?: string;
+              name?: string;
+              photoURL?: string;
+              avatar?: string;
+              mood?: string;
+              favoriteCharacter?: string;
+              topFavorites?: FavoriteSlot[];
               isListPublic?: boolean;
               hasCompletedOnboarding?: boolean;
             };
@@ -2946,7 +2992,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       let mergedLastDate = safeLastDate;
       let mergedStreak = safeStreak;
 
-      let resolvedUserDoc = userPrivateFromRef;
+      let resolvedUserDoc = userPrivateFromRef as {
+        role?: string;
+        isOwner?: boolean;
+        email?: string;
+        username?: string;
+        displayName?: string;
+        name?: string;
+        isListPublic?: boolean;
+      } | null;
       if (!resolvedUserDoc) {
         const uSnap = await getDoc(doc(db, 'users', firebaseUser.uid)).catch(() => null);
         if (uSnap?.exists()) {
@@ -2956,6 +3010,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             email?: string;
             username?: string;
             displayName?: string;
+            name?: string;
             isListPublic?: boolean;
           };
         }
@@ -3036,7 +3091,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             firebaseUser.displayName && !isSyntheticPhoneEmail(firebaseUser.displayName)
               ? firebaseUser.displayName.trim()
               : '';
+          const userDocName =
+            (typeof resolvedUserDoc?.displayName === 'string' &&
+              resolvedUserDoc.displayName.trim()) ||
+            (typeof resolvedUserDoc?.name === 'string' && resolvedUserDoc.name.trim()) ||
+            '';
           const safeName = (
+            userDocName ||
             safeAuthName ||
             (safeEmail ? safeEmail.split('@')[0].trim() : '') ||
             'Friend'
@@ -3260,6 +3321,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             hasInvalidTopFavorites ||
             Object.keys(existingData).some((k) => !allowedKeys.has(k));
 
+          const userDocPreferredName = (
+            (typeof resolvedUserDoc?.displayName === 'string' &&
+              resolvedUserDoc.displayName.trim()) ||
+            (typeof resolvedUserDoc?.name === 'string' && resolvedUserDoc.name.trim()) ||
+            ''
+          ).slice(0, 80);
+
           const buildRecreatePayload = () => {
             const safeEmail = resolvePrimaryEmail(firebaseUser);
             const safeAuthName =
@@ -3267,6 +3335,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ? firebaseUser.displayName.trim()
                 : '';
             const preservedName = (
+              userDocPreferredName ||
               (typeof existingData.displayName === 'string' && existingData.displayName.trim()) ||
               safeAuthName ||
               (safeEmail ? safeEmail.split('@')[0].trim() : '') ||
@@ -3405,10 +3474,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ? existingData.role === writableRole
               : true;
 
+            const nameNeedsSync = Boolean(
+              userDocPreferredName && existingData.displayName !== userDocPreferredName
+            );
             const alreadyInSync =
               !overrideXp &&
               overrideIsListPublic === undefined &&
               roleAlreadyMatches &&
+              !nameNeedsSync &&
               existingData.episodesWatched === safeEpCount &&
               existingData.chaptersRead === safeChapterCount &&
               existingData.moviesWatched === safeMovieCount &&
@@ -3427,6 +3500,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
             if (!alreadyInSync) {
               const baseUpdatePayload = {
+                ...(nameNeedsSync ? {displayName: userDocPreferredName} : {}),
                 episodesWatched: safeEpCount,
                 chaptersRead: safeChapterCount,
                 moviesWatched: safeMovieCount,
@@ -6775,16 +6849,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('Enter a valid non-owner Firebase UID.');
       }
 
-      const [userSnap, friendSnap] = await Promise.all([
+      const [userSnap, friendSnap, claimedUsernameSnap] = await Promise.all([
         getDoc(doc(db, 'users', cleanUid)).catch(() => null),
         getDoc(doc(db, 'friendProfiles', cleanUid)).catch(() => null),
+        getDocs(query(collection(db, 'usernames'), where('uid', '==', cleanUid))).catch(() => null),
       ]);
 
       const inMemoryFriend = friendProfiles.find((p) => p.uid === cleanUid);
 
       const targetName =
         (friendSnap?.exists() && (friendSnap.data() as {displayName?: string}).displayName) ||
-        (userSnap?.exists() && (userSnap.data() as {displayName?: string}).displayName) ||
+        (userSnap?.exists() &&
+          ((userSnap.data() as {displayName?: string; name?: string}).displayName ||
+            (userSnap.data() as {displayName?: string; name?: string}).name)) ||
         inMemoryFriend?.displayName ||
         cleanUid;
 
@@ -6800,19 +6877,135 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (inMemoryFriend?.username) {
         usernamesToRelease.add(inMemoryFriend.username);
       }
+      claimedUsernameSnap?.docs.forEach((d) => usernamesToRelease.add(d.id));
+
+      const refsToDelete: Array<ReturnType<typeof doc>> = [];
+
+      // 1. Subcollections under users/{cleanUid}
+      const subcollections = ['watchlist', 'settings', 'lists', 'friends', 'notifications'] as const;
+      const subSnaps = await Promise.all(
+        subcollections.map((sub) =>
+          getDocs(collection(db, 'users', cleanUid, sub)).catch(() => null)
+        )
+      );
+      subSnaps.forEach((snap) => {
+        snap?.docs.forEach((d) => refsToDelete.push(d.ref));
+      });
+      refsToDelete.push(doc(db, 'users', cleanUid, 'settings', 'app'));
+
+      // 2. Friendships, friend requests, and user social/list docs
+      const queryDeletes = await Promise.all([
+        getDocs(query(collection(db, 'friend_requests'), where('fromUid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'friend_requests'), where('toUid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'friendships'), where('uids', 'array-contains', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'custom_lists'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'shared_watchlists'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'groupWatchlist'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'arena_scores'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'activity'), where('uid', '==', cleanUid))).catch(() => null),
+        getDocs(query(collection(db, 'requests'), where('uid', '==', cleanUid))).catch(() => null),
+        getDocs(query(collection(db, 'polls'), where('uid', '==', cleanUid))).catch(() => null),
+        getDocs(query(collection(db, 'broken_link_reports'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'profile_reports'), where('targetUid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(
+          query(collection(db, 'profile_reports'), where('reporterUid', '==', cleanUid))
+        ).catch(() => null),
+        getDocs(query(collection(db, 'community_chat'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+        getDocs(query(collection(db, 'link_submissions'), where('uid', '==', cleanUid))).catch(
+          () => null
+        ),
+      ]);
+      queryDeletes.forEach((snap) => {
+        snap?.docs.forEach((d) => refsToDelete.push(d.ref));
+      });
+
+      // Merge any in-memory docs belonging to cleanUid in case queries returned partial sets
+      friendRequests
+        .filter((r) => r.fromUid === cleanUid || r.toUid === cleanUid)
+        .forEach((r) => refsToDelete.push(doc(db, 'friend_requests', r.id)));
+      friendships
+        .filter((f) => f.uids.includes(cleanUid))
+        .forEach((f) => refsToDelete.push(doc(db, 'friendships', f.id)));
+      customLists
+        .filter((l) => l.uid === cleanUid)
+        .forEach((l) => refsToDelete.push(doc(db, 'custom_lists', l.id)));
+      sharedWatchlists
+        .filter((s) => s.uid === cleanUid)
+        .forEach((s) => refsToDelete.push(doc(db, 'shared_watchlists', s.id)));
+      groupWatchlist
+        .filter((g) => g.uid === cleanUid && g.id)
+        .forEach((g) => refsToDelete.push(doc(db, 'groupWatchlist', g.id!)));
+      arenaScores
+        .filter((a) => a.uid === cleanUid)
+        .forEach((a) => refsToDelete.push(doc(db, 'arena_scores', a.id)));
+      activities
+        .filter((a) => a.uid === cleanUid && a.id)
+        .forEach((a) => refsToDelete.push(doc(db, 'activity', a.id!)));
+      requests
+        .filter((r) => r.uid === cleanUid && r.id)
+        .forEach((r) => refsToDelete.push(doc(db, 'requests', r.id!)));
+      polls
+        .filter((p) => p.uid === cleanUid)
+        .forEach((p) => refsToDelete.push(doc(db, 'polls', p.id)));
+      brokenLinkReports
+        .filter((b) => b.uid === cleanUid)
+        .forEach((b) => refsToDelete.push(doc(db, 'broken_link_reports', b.id)));
+      profileReports
+        .filter((r) => r.targetUid === cleanUid || r.reporterUid === cleanUid)
+        .forEach((r) => refsToDelete.push(doc(db, 'profile_reports', r.id)));
+      communityMessages
+        .filter((m) => m.uid === cleanUid && m.id)
+        .forEach((m) => refsToDelete.push(doc(db, 'community_chat', m.id!)));
+      linkSubmissions
+        .filter((s) => s.uid === cleanUid)
+        .forEach((s) => refsToDelete.push(doc(db, 'link_submissions', s.id)));
+
+      // 3. Username claims & root account records
+      Array.from(usernamesToRelease)
+        .filter((u) => /^[a-z0-9_]{3,24}$/.test(u))
+        .forEach((u) => refsToDelete.push(doc(db, 'usernames', u)));
+      refsToDelete.push(doc(db, 'friendProfiles', cleanUid));
+      refsToDelete.push(doc(db, 'users', cleanUid));
+      refsToDelete.push(doc(db, 'admins', cleanUid));
+
+      // Deduplicate and execute batched deletes (falling back to individual deleteDoc per ref if any batch rule fails)
+      const uniqueRefMap = new Map<string, ReturnType<typeof doc>>();
+      refsToDelete.forEach((r) => uniqueRefMap.set(r.path, r));
+      const uniqueRefs = Array.from(uniqueRefMap.values());
+      for (let i = 0; i < uniqueRefs.length; i += 400) {
+        const chunk = uniqueRefs.slice(i, i + 400);
+        const batch = writeBatch(db);
+        chunk.forEach((ref) => batch.delete(ref));
+        try {
+          await batch.commit();
+        } catch {
+          await Promise.allSettled(chunk.map((ref) => deleteDoc(ref)));
+        }
+      }
 
       const nextSentinels = sentinelUids.filter((id) => id !== cleanUid);
       const nextBanned = Array.from(new Set([...staffSettings.bannedUids, cleanUid])).slice(0, 500);
       const nextDeleted = Array.from(new Set([...deletedUids, cleanUid])).slice(0, 500);
-
-      await Promise.allSettled([
-        deleteDoc(doc(db, 'friendProfiles', cleanUid)),
-        deleteDoc(doc(db, 'users', cleanUid)),
-        deleteDoc(doc(db, 'admins', cleanUid)),
-        ...Array.from(usernamesToRelease)
-          .filter((u) => /^[a-z0-9_]{3,24}$/.test(u))
-          .map((u) => deleteDoc(doc(db, 'usernames', u))),
-      ]);
 
       await Promise.all([
         setDoc(doc(db, 'systemConfig', 'roles'), {
@@ -6835,10 +7028,62 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       ]);
 
       setDeletedUids(nextDeleted);
+      setStaffSettings((prev) => ({
+        ...prev,
+        sentinelUid: nextSentinels[0] || '',
+        sentinelUids: nextSentinels,
+        bannedUids: nextBanned,
+        updatedBy: user.uid,
+      }));
+      setSystemRoles((prev) => ({
+        ...prev,
+        sentinels: nextSentinels,
+        updatedBy: user.uid,
+      }));
+      setAdminRecords((prev) => prev.filter((r) => r.uid !== cleanUid));
       setFriendProfiles((prev) => prev.filter((p) => p.uid !== cleanUid));
+      setFriendships((prev) => prev.filter((f) => !f.uids.includes(cleanUid)));
+      setFriendRequests((prev) =>
+        prev.filter((r) => r.fromUid !== cleanUid && r.toUid !== cleanUid)
+      );
+      setGroupWatchlist((prev) => prev.filter((g) => g.uid !== cleanUid));
+      setActivities((prev) => prev.filter((a) => a.uid !== cleanUid));
+      setRequests((prev) => prev.filter((r) => r.uid !== cleanUid));
+      setPolls((prev) => prev.filter((p) => p.uid !== cleanUid));
+      setBrokenLinkReports((prev) => prev.filter((b) => b.uid !== cleanUid));
+      setProfileReports((prev) =>
+        prev.filter((r) => r.targetUid !== cleanUid && r.reporterUid !== cleanUid)
+      );
+      setCustomLists((prev) => prev.filter((l) => l.uid !== cleanUid));
+      setSharedWatchlists((prev) => prev.filter((s) => s.uid !== cleanUid));
+      setCommunityMessages((prev) => prev.filter((m) => m.uid !== cleanUid));
+      setArenaScores((prev) => prev.filter((a) => a.uid !== cleanUid));
+      setLinkSubmissions((prev) => prev.filter((s) => s.uid !== cleanUid));
+
       void writeStaffLog('Permanently deleted user account', targetName, cleanUid);
     },
-    [user, isOwner, friendProfiles, sentinelUids, staffSettings.bannedUids, deletedUids, writeStaffLog]
+    [
+      user,
+      isOwner,
+      friendProfiles,
+      friendRequests,
+      friendships,
+      customLists,
+      sharedWatchlists,
+      groupWatchlist,
+      arenaScores,
+      activities,
+      requests,
+      polls,
+      brokenLinkReports,
+      profileReports,
+      communityMessages,
+      linkSubmissions,
+      sentinelUids,
+      staffSettings.bannedUids,
+      deletedUids,
+      writeStaffLog,
+    ]
   );
 
   const reportUserProfile = useCallback(

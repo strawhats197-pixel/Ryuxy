@@ -161,6 +161,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     deletedUids,
     staffSettings,
     activeAvatarUrl,
+    currentUserProfile,
   } = useVault();
 
   const [busyAction, setBusyAction] = useState(false);
@@ -468,8 +469,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     : [];
 
   const displayName =
-    profile?.displayName ||
+    (isSelf ? currentUserProfile.displayName : '') ||
     userProfileDoc?.displayName ||
+    userProfileDoc?.name ||
+    profile?.displayName ||
     userEntries[0]?.userName ||
     'Ryuxy Member';
   const usernameHandle = profile?.username || userProfileDoc?.username;

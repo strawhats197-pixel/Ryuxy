@@ -348,6 +348,7 @@ function buildDailyQuestions(
 export const TriviaArenaPanel: React.FC = () => {
   const {
     user,
+    currentUserProfile,
     watchlistArray,
     arenaScores,
     submitArenaScore,
@@ -458,12 +459,23 @@ export const TriviaArenaPanel: React.FC = () => {
       .filter((s) => s.dateKey === todayKey && !excluded.has(s.uid))
       .map((s) => ({
         ...s,
+        displayName:
+          (user && s.uid === user.uid ? currentUserProfile.displayName : undefined) ||
+          s.displayName,
         photoURL:
           resolveSafeMemberAvatar(s.uid, s.photoURL, user?.uid, activeAvatarUrl) || undefined,
       }))
       .sort((a, b) => b.score - a.score)
       .slice(0, 15);
-  }, [arenaScores, todayKey, deletedUids, staffSettings.bannedUids, user?.uid, activeAvatarUrl]);
+  }, [
+    arenaScores,
+    todayKey,
+    deletedUids,
+    staffSettings.bannedUids,
+    user?.uid,
+    currentUserProfile.displayName,
+    activeAvatarUrl,
+  ]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

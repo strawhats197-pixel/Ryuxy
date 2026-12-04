@@ -74,6 +74,7 @@ import {
   openExternalReaderUrl,
   probeMangaSourcesAvailability,
 } from '../services/mangaReader';
+import {openSpotifySearch} from '../services/musicPlayer';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
 import {
   cancelTitleAiringNotification,
@@ -475,9 +476,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   useEffect(() => () => stopThemeAudio(), [stopThemeAudio]);
 
   const handleTogglePlayTrack = useCallback(
-    (track: AnimeThemeTrack, spotifyUrl: string) => {
+    (track: AnimeThemeTrack, spotifyQuery: string) => {
       if (!track.audioUrl) {
-        void openExternalReaderUrl(spotifyUrl);
+        void openSpotifySearch(spotifyQuery);
         return;
       }
 
@@ -3521,9 +3522,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           <button
                             type="button"
                             onClick={() => {
-                              const q = `https://open.spotify.com/search/${encodeURIComponent(
-                                `${activeThemeTrack.title} ${activeThemeTrack.artist}`.trim()
-                              )}`;
+                              const q = `${activeThemeTrack.title} ${activeThemeTrack.artist}`.trim();
                               handleTogglePlayTrack(activeThemeTrack, q);
                             }}
                             aria-label={isThemePlaying ? 'Pause theme audio' : 'Play theme audio'}
@@ -3603,9 +3602,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   ) : (
                     <div className="space-y-2">
                       {visibleTracks.map((track) => {
-                        const spotifyUrl = `https://open.spotify.com/search/${encodeURIComponent(
-                          `${track.title} ${track.artist}`.trim()
-                        )}`;
+                        const spotifyQuery = `${track.title} ${track.artist}`.trim();
                         const isThisActive = activeThemeTrack?.id === track.id;
                         const isThisPlaying = isThisActive && isThemePlaying;
                         return (
@@ -3634,7 +3631,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => handleTogglePlayTrack(track, spotifyUrl)}
+                                onClick={() => handleTogglePlayTrack(track, spotifyQuery)}
                                 title={
                                   track.audioUrl
                                     ? isThisPlaying
@@ -3664,7 +3661,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                               <button
                                 type="button"
-                                onClick={() => void openExternalReaderUrl(spotifyUrl)}
+                                onClick={() => void openSpotifySearch(spotifyQuery)}
                                 title={`Open ${track.title} on Spotify`}
                                 className="min-h-[32px] px-2.5 rounded-lg bg-[#1DB954]/15 hover:bg-[#1DB954]/25 border border-[#1DB954]/40 text-[#1DB954] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                               >
