@@ -1266,7 +1266,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       {showExtensions &&
         createPortal(
           <div
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pb-28 sm:pb-6"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={(e) => {
               if (e.target === e.currentTarget) setShowExtensions(false);
             }}
@@ -1275,7 +1275,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
               role="dialog"
               aria-modal="true"
               aria-label="Manga Extensions & Repositories"
-              className="w-full sm:max-w-3xl max-h-[82dvh] rounded-t-3xl sm:rounded-2xl bg-[var(--rx-bg)] border border-white/15 shadow-2xl overflow-y-auto no-scrollbar pb-28 sm:pb-6"
+              className="w-full sm:max-w-3xl h-auto max-h-[88vh] rounded-t-3xl sm:rounded-2xl bg-[var(--rx-bg)] border border-white/15 shadow-2xl overflow-y-auto no-scrollbar pb-4 sm:pb-6"
             >
               <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3.5 bg-[var(--rx-bg)]/95 backdrop-blur-md border-b border-white/10">
                 <div className="flex items-center gap-2">

@@ -69,6 +69,42 @@ export async function fetchAnimeEpisodes(malId: number, page = 1): Promise<Jikan
   });
 }
 
+export async function resolveMalIdByTitle(title: string): Promise<number | null> {
+  const clean = title.trim();
+  if (!clean) return null;
+  const cacheKey = `mal_lookup_${clean.toLowerCase()}`;
+  const cached = await idbCacheGet<{malId: number | null}>('jikan', cacheKey, {
+    ttlMs: ANIMETHEMES_TTL_MS,
+    allowExpired: !navigator.onLine,
+  });
+  if (cached !== null) {
+    return typeof cached.malId === 'number' && cached.malId > 0 ? cached.malId : null;
+  }
+
+  try {
+    return await enqueueJikan(async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(
+          `${JIKAN_BASE}/anime?q=${encodeURIComponent(clean)}&limit=1`,
+          {signal: controller.signal}
+        );
+        if (!res.ok) return null;
+        const json = (await res.json()) as {data?: Array<{mal_id?: number}>};
+        const found = json.data?.[0]?.mal_id;
+        const malId = typeof found === 'number' && Number.isFinite(found) && found > 0 ? found : null;
+        void idbCacheSet('jikan', cacheKey, {malId}, {maxBytes: 1024});
+        return malId;
+      } finally {
+        clearTimeout(timer);
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchAnimeThemes(malId: number): Promise<JikanThemes> {
   const cacheKey = `themes_${malId}`;
   const cached = await idbCacheGet<JikanThemes>('jikan', cacheKey, {
@@ -80,16 +116,12 @@ export async function fetchAnimeThemes(malId: number): Promise<JikanThemes> {
   }
 
   return enqueueJikan(async () => {
-    let attempt = 0;
-    while (attempt < 3) {
-      attempt += 1;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
       const res = await fetch(`${JIKAN_BASE}/anime/${malId}/themes`, {
-        signal: AbortSignal.timeout(8000),
+        signal: controller.signal,
       });
-      if (res.status === 429) {
-        await new Promise((r) => setTimeout(r, 900 * attempt));
-        continue;
-      }
       if (!res.ok) {
         throw new Error(`Jikan themes returned ${res.status}`);
       }
@@ -102,8 +134,9 @@ export async function fetchAnimeThemes(malId: number): Promise<JikanThemes> {
       };
       void idbCacheSet('jikan', cacheKey, result, {maxBytes: 100_000});
       return result;
+    } finally {
+      clearTimeout(timer);
     }
-    throw new Error('Jikan themes rate limit exceeded.');
   });
 }
 
@@ -125,6 +158,82 @@ interface RawAnimeThemeNode {
       } | null;
     }>;
   }>;
+}
+
+function parseAnimeThemesNodes(rawThemes: RawAnimeThemeNode[]): AnimeThemesResult {
+  const openings: AnimeThemeTrack[] = [];
+  const endings: AnimeThemeTrack[] = [];
+  let opCounter = 0;
+  let edCounter = 0;
+
+  for (const node of rawThemes) {
+    const upperType = (node.type || '').toUpperCase();
+    if (upperType !== 'OP' && upperType !== 'ED') continue;
+    const kind: 'OP' | 'ED' = upperType;
+    if (kind === 'OP') opCounter += 1;
+    else edCounter += 1;
+
+    const seq =
+      typeof node.sequence === 'number' && node.sequence > 0
+        ? node.sequence
+        : kind === 'OP'
+        ? opCounter
+        : edCounter;
+    const badge = `${kind} ${seq}`;
+    const title = node.song?.title?.trim() || `${node.slug || badge} Theme`;
+    const artist =
+      (node.song?.artists ?? [])
+        .map((a) => a?.name?.trim())
+        .filter((name): name is string => Boolean(name))
+        .join(', ') || 'Unknown Artist';
+
+    const entries = node.animethemeentries ?? [];
+    const sortedEntries = [...entries].sort(
+      (a, b) => Number(Boolean(a?.spoiler)) - Number(Boolean(b?.spoiler))
+    );
+    let audioUrl = '';
+    for (const entry of sortedEntries) {
+      const vid = (entry?.videos ?? []).find((v) => v?.audio?.link);
+      if (vid?.audio?.link) {
+        audioUrl = vid.audio.link.trim().replace(/^http:\/\//i, 'https://');
+        break;
+      }
+    }
+
+    const track: AnimeThemeTrack = {
+      id: `at-${node.id ?? `${kind}-${seq}-${opCounter + edCounter}`}`,
+      type: kind,
+      badge,
+      sequence: seq,
+      title,
+      artist,
+      ...(audioUrl ? {audioUrl} : {}),
+    };
+
+    if (kind === 'OP') openings.push(track);
+    else endings.push(track);
+  }
+
+  openings.sort((a, b) => a.sequence - b.sequence);
+  endings.sort((a, b) => a.sequence - b.sequence);
+  return {openings, endings};
+}
+
+async function fetchAnimeThemesEndpoint(url: string): Promise<AnimeThemesResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, {signal: controller.signal});
+    if (!res.ok) return {openings: [], endings: []};
+    const json = (await res.json()) as {
+      anime?: Array<{animethemes?: RawAnimeThemeNode[]}>;
+    };
+    return parseAnimeThemesNodes(json.anime?.[0]?.animethemes ?? []);
+  } catch {
+    return {openings: [], endings: []};
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function parseJikanThemeLine(raw: string, type: 'OP' | 'ED', idx: number): AnimeThemeTrack {
@@ -166,12 +275,16 @@ function parseJikanThemeLine(raw: string, type: 'OP' | 'ED', idx: number): Anime
 
 export async function fetchUnifiedAnimeThemes(
   anilistId: number,
-  malId?: number | null
+  malId?: number | null,
+  animeTitle?: string
 ): Promise<AnimeThemesResult> {
   const safeAniListId = Math.round(anilistId || 0);
-  const safeMalId = malId && Number.isFinite(malId) && malId > 0 ? Math.round(malId) : 0;
-  const cacheKey = `animethemes_al_${safeAniListId}_mal_${safeMalId}`;
+  let safeMalId = malId && Number.isFinite(malId) && malId > 0 ? Math.round(malId) : 0;
+  if (!safeMalId && animeTitle?.trim()) {
+    safeMalId = (await resolveMalIdByTitle(animeTitle)) ?? 0;
+  }
 
+  const cacheKey = `animethemes_al_${safeAniListId}_mal_${safeMalId}`;
   const cached = await idbCacheGet<AnimeThemesResult>('jikan', cacheKey, {
     ttlMs: ANIMETHEMES_TTL_MS,
     allowExpired: !navigator.onLine,
@@ -180,90 +293,59 @@ export async function fetchUnifiedAnimeThemes(
     return cached;
   }
 
-  const openings: AnimeThemeTrack[] = [];
-  const endings: AnimeThemeTrack[] = [];
+  const atInclude = 'include=animethemes.animethemeentries.videos.audio,animethemes.song.artists';
+  const [atAniList, atMal, jikanRaw] = await Promise.all([
+    safeAniListId > 0
+      ? fetchAnimeThemesEndpoint(
+          `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=AniList&filter[external_id]=${safeAniListId}&${atInclude}`
+        )
+      : Promise.resolve({openings: [], endings: []}),
+    safeMalId > 0
+      ? fetchAnimeThemesEndpoint(
+          `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=MyAnimeList&filter[external_id]=${safeMalId}&${atInclude}`
+        )
+      : Promise.resolve({openings: [], endings: []}),
+    safeMalId > 0
+      ? fetchAnimeThemes(safeMalId).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
-  if (safeAniListId > 0) {
-    try {
-      const url = `${ANIMETHEMES_BASE}/anime?filter[has]=resources&filter[site]=AniList&filter[external_id]=${safeAniListId}&include=animethemes.animethemeentries.videos.audio,animethemes.song.artists`;
-      const res = await fetch(url, {signal: AbortSignal.timeout(8500)});
-      if (res.ok) {
-        const json = (await res.json()) as {
-          anime?: Array<{animethemes?: RawAnimeThemeNode[]}>;
-        };
-        const rawThemes = json.anime?.[0]?.animethemes ?? [];
-        let opCounter = 0;
-        let edCounter = 0;
+  const atMerged: AnimeThemesResult =
+    atMal.openings.length + atMal.endings.length >=
+    atAniList.openings.length + atAniList.endings.length
+      ? atMal
+      : atAniList;
 
-        for (const node of rawThemes) {
-          const upperType = (node.type || '').toUpperCase();
-          if (upperType !== 'OP' && upperType !== 'ED') continue;
-          const kind: 'OP' | 'ED' = upperType;
-          if (kind === 'OP') opCounter += 1;
-          else edCounter += 1;
+  const jikanOps = (jikanRaw?.openings ?? []).map((raw, idx) =>
+    parseJikanThemeLine(raw, 'OP', idx)
+  );
+  const jikanEds = (jikanRaw?.endings ?? []).map((raw, idx) =>
+    parseJikanThemeLine(raw, 'ED', idx)
+  );
 
-          const seq =
-            typeof node.sequence === 'number' && node.sequence > 0
-              ? node.sequence
-              : kind === 'OP'
-              ? opCounter
-              : edCounter;
-          const badge = `${kind} ${seq}`;
-          const title = node.song?.title?.trim() || `${node.slug || badge} Theme`;
-          const artist =
-            (node.song?.artists ?? [])
-              .map((a) => a?.name?.trim())
-              .filter((name): name is string => Boolean(name))
-              .join(', ') || 'Unknown Artist';
+  const mergeLists = (primary: AnimeThemeTrack[], secondary: AnimeThemeTrack[]) => {
+    if (primary.length === 0) return secondary;
+    if (secondary.length === 0) return primary;
+    return primary.map((item) => {
+      if (item.audioUrl) return item;
+      const matched = secondary.find(
+        (s) =>
+          s.audioUrl &&
+          (s.sequence === item.sequence ||
+            s.title.toLowerCase() === item.title.toLowerCase())
+      );
+      return matched?.audioUrl ? {...item, audioUrl: matched.audioUrl} : item;
+    });
+  };
 
-          const entries = node.animethemeentries ?? [];
-          const sortedEntries = [...entries].sort(
-            (a, b) => Number(Boolean(a?.spoiler)) - Number(Boolean(b?.spoiler))
-          );
-          let audioUrl = '';
-          for (const entry of sortedEntries) {
-            const vid = (entry?.videos ?? []).find((v) => v?.audio?.link);
-            if (vid?.audio?.link) {
-              audioUrl = vid.audio.link.trim().replace(/^http:\/\//i, 'https://');
-              break;
-            }
-          }
-
-          const track: AnimeThemeTrack = {
-            id: `at-${node.id ?? `${kind}-${seq}-${opCounter + edCounter}`}`,
-            type: kind,
-            badge,
-            sequence: seq,
-            title,
-            artist,
-            ...(audioUrl ? {audioUrl} : {}),
-          };
-
-          if (kind === 'OP') openings.push(track);
-          else endings.push(track);
-        }
-
-        openings.sort((a, b) => a.sequence - b.sequence);
-        endings.sort((a, b) => a.sequence - b.sequence);
-      }
-    } catch {
-      // Fall back to Jikan v4 below
-    }
-  }
-
-  if (openings.length === 0 && endings.length === 0 && safeMalId > 0) {
-    try {
-      const jikan = await fetchAnimeThemes(safeMalId);
-      jikan.openings.forEach((raw, idx) => {
-        openings.push(parseJikanThemeLine(raw, 'OP', idx));
-      });
-      jikan.endings.forEach((raw, idx) => {
-        endings.push(parseJikanThemeLine(raw, 'ED', idx));
-      });
-    } catch {
-      // Non-fatal empty themes fallback
-    }
-  }
+  const openings =
+    atMerged.openings.length >= jikanOps.length
+      ? mergeLists(atMerged.openings, jikanOps)
+      : mergeLists(jikanOps, atMerged.openings);
+  const endings =
+    atMerged.endings.length >= jikanEds.length
+      ? mergeLists(atMerged.endings, jikanEds)
+      : mergeLists(jikanEds, atMerged.endings);
 
   const result: AnimeThemesResult = {openings, endings};
   if (openings.length > 0 || endings.length > 0) {

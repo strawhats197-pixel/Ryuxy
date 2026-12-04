@@ -559,7 +559,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const withSafeAvatar = (fp: FriendProfile): FriendProfile => ({
     ...fp,
     photoURL:
-      resolveSafeMemberAvatar(fp.uid, fp.photoURL, user?.uid, activeAvatarUrl) || undefined,
+      resolveSafeMemberAvatar(
+        fp.uid,
+        fp.avatar || fp.photoURL,
+        user?.uid,
+        activeAvatarUrl
+      ) || undefined,
   });
 
   const activeIncomingRequests = useMemo(
@@ -2404,14 +2409,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               <div className="flex items-center gap-3.5 min-w-0">
                 {resolveSafeMemberAvatar(
                   selectedFriend.uid,
-                  selectedFriend.photoURL,
+                  selectedFriend.avatar || selectedFriend.photoURL,
                   user.uid,
                   activeAvatarUrl
                 ) ? (
                   <img
                     src={resolveSafeMemberAvatar(
                       selectedFriend.uid,
-                      selectedFriend.photoURL,
+                      selectedFriend.avatar || selectedFriend.photoURL,
                       user.uid,
                       activeAvatarUrl
                     )}

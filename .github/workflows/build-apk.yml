@@ -8,12 +8,21 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      release_notes:
+        description: 'Optional custom release notes override'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
   build-apk:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/v') ||
+      contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
 
     steps:
@@ -498,6 +507,7 @@ jobs:
         id: relnotes
         env:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          CUSTOM_RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           python3 - << 'PYEOF'
           import os, re, subprocess
@@ -581,7 +591,10 @@ jobs:
               whats_new = ["- New refinements and performance improvements for Ryuxy."]
               bug_fixes = ["- Stability fixes and reliability improvements across tracking and sync."]
 
+          custom_notes = (os.environ.get("CUSTOM_RELEASE_NOTES") or "").strip()
           sections = [f"**Codename: {codename}**"]
+          if custom_notes:
+              sections.append(custom_notes)
           if whats_new:
               sections.append("### What's New\n" + "\n".join(whats_new[:6]))
           if improvements:

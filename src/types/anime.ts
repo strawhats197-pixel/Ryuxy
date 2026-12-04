@@ -241,6 +241,12 @@ export interface AnimeMedia {
     airDate?: string | null;
     posterPath?: string | null;
   }[];
+  cinemaCollection?: {
+    id: number;
+    name: string;
+    posterPath?: string | null;
+    backdropPath?: string | null;
+  } | null;
 }
 
 export type RatingSource = 'imdb' | 'tmdb' | 'mal';
@@ -385,10 +391,13 @@ export interface FriendProfile {
   uid: string;
   displayName: string;
   username?: string;
+  avatar?: string;
   photoURL?: string;
   mood?: string;
+  bio?: string;
   favoriteCharacter?: string;
   topFavorites?: FavoriteSlot[];
+  top3x3?: FavoriteSlot[];
   role?: StaffRole;
   episodesWatched: number;
   chaptersRead?: number;
@@ -420,7 +429,13 @@ export interface PublicUserDoc {
   uid: string;
   displayName: string;
   username?: string;
+  avatar?: string;
   photoURL?: string;
+  mood?: string;
+  bio?: string;
+  favoriteCharacter?: string;
+  topFavorites?: FavoriteSlot[];
+  top3x3?: FavoriteSlot[];
   linkedProviders?: string[];
   role?: StaffRole;
   isOwner?: boolean;

@@ -1068,9 +1068,12 @@ export function resolveSafeMemberAvatar(
   currentUserAvatar: string | undefined | null
 ): string {
   const cleanMemberPhoto = typeof memberPhoto === 'string' ? memberPhoto.trim() : '';
-  if (!cleanMemberPhoto) return '';
   const cleanCurrentAvatar =
     typeof currentUserAvatar === 'string' ? currentUserAvatar.trim() : '';
+  if (memberUid && currentUserUid && memberUid === currentUserUid) {
+    return cleanCurrentAvatar || cleanMemberPhoto;
+  }
+  if (!cleanMemberPhoto) return '';
   if (
     memberUid &&
     currentUserUid &&
@@ -2638,7 +2641,7 @@ interface StoredRatingEntry {
   value: ResolvedMediaRating | null;
 }
 
-const RESOLVED_RATINGS_LS_KEY = 'ryuxy_imdb_ratings_cache_v1';
+const RESOLVED_RATINGS_LS_KEY = 'ryuxy_imdb_cache_v3';
 const CLIENT_RATING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CLIENT_RATING_FALLBACK_TTL_MS = 12 * 60 * 60 * 1000;
 const clientRatingMemCache = new Map<string, StoredRatingEntry>();
@@ -2649,6 +2652,183 @@ let ratingPersistTimer: ReturnType<typeof setTimeout> | null = null;
 const MAX_CONCURRENT_RATINGS = 4;
 let activeRatingFetches = 0;
 const ratingWaitQueue: Array<() => void> = [];
+
+export function isUnreleasedMedia(media?: AnimeMedia | null): boolean {
+  if (!media) return false;
+  if (media.status === 'NOT_YET_RELEASED') return true;
+  const sd = media.startDate;
+  if (sd?.year) {
+    const now = new Date();
+    const nowYear = now.getFullYear();
+    const nowMonth = now.getMonth() + 1;
+    const nowDay = now.getDate();
+    if (sd.year > nowYear) return true;
+    if (sd.year === nowYear && sd.month) {
+      if (sd.month > nowMonth) return true;
+      if (sd.month === nowMonth && sd.day && sd.day > nowDay) return true;
+    }
+  }
+  return false;
+}
+
+function stripAnimeSeasonForImdb(raw: string): string {
+  return raw
+    .replace(/\s*[:\-–]\s*(season|part|cour)\s*\d+.*$/i, '')
+    .replace(/\s+\d+(st|nd|rd|th)\s+season.*$/i, '')
+    .replace(/\s+season\s+\d+.*$/i, '')
+    .replace(/\s+(final\s+season|the\s+final\s+chapters).*$/i, '')
+    .replace(/\s*\(tv\)\s*$/i, '')
+    .trim();
+}
+
+function normalizeRatingTitleMatch(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchCinemetaImdbRating(
+  imdbId: string,
+  mediaType: 'anime' | 'movie' | 'tv'
+): Promise<number | null> {
+  const cleanId = imdbId.trim();
+  if (!/^tt\d{5,12}$/i.test(cleanId)) return null;
+  const kindOrder: Array<'movie' | 'series'> =
+    mediaType === 'movie' ? ['movie', 'series'] : ['series', 'movie'];
+  for (const kind of kindOrder) {
+    try {
+      const resp = await fetch(
+        `https://v3-cinemeta.strem.io/meta/${kind}/${encodeURIComponent(cleanId)}.json`,
+        {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+      );
+      if (!resp.ok) continue;
+      const json = (await resp.json()) as {meta?: {imdbRating?: string | number | null}};
+      const num = Number(json?.meta?.imdbRating);
+      if (Number.isFinite(num) && num > 0 && num <= 10) {
+        return Math.round(num * 10) / 10;
+      }
+    } catch {
+      // try next kind or fallback
+    }
+  }
+  return null;
+}
+
+async function lookupClientImdbIdViaSuggestion(
+  title: string,
+  year: number | null,
+  mediaType: 'anime' | 'movie' | 'tv',
+  isAnimeMovie = false
+): Promise<string | null> {
+  const cleanTitle =
+    mediaType === 'anime' ? stripAnimeSeasonForImdb(title) || title : title;
+  const slug = cleanTitle
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .slice(0, 80);
+  if (!slug) return null;
+
+  try {
+    const resp = await fetch(
+      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(slug)}.json`,
+      {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+    );
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      d?: Array<{id?: string; l?: string; qid?: string; y?: number}>;
+    };
+    const rows = (json.d ?? []).filter(
+      (item) => typeof item.id === 'string' && /^tt\d{5,12}$/i.test(item.id)
+    );
+    if (rows.length === 0) return null;
+
+    const normTarget = normalizeRatingTitleMatch(cleanTitle);
+    let best: {id: string; score: number} | null = null;
+    for (const row of rows) {
+      const qid = (row.qid || '').toLowerCase();
+      if (
+        qid &&
+        qid !== 'movie' &&
+        qid !== 'tvmovie' &&
+        qid !== 'tvseries' &&
+        qid !== 'tvminiseries' &&
+        qid !== 'tvspecial'
+      ) {
+        continue;
+      }
+      let score = 0;
+      const rowTitle = normalizeRatingTitleMatch(row.l || '');
+      if (rowTitle === normTarget) score += 60;
+      else if (rowTitle.startsWith(normTarget) || normTarget.startsWith(rowTitle)) score += 32;
+      else if (rowTitle.includes(normTarget) || normTarget.includes(rowTitle)) score += 16;
+
+      if (mediaType === 'movie' || isAnimeMovie) {
+        if (qid === 'movie' || qid === 'tvmovie') score += 20;
+        else if (qid === 'tvseries' || qid === 'tvminiseries') score -= 12;
+      } else {
+        if (qid === 'tvseries' || qid === 'tvminiseries') score += 20;
+        else if (qid === 'movie' || qid === 'tvmovie') score -= 10;
+      }
+
+      if (year && typeof row.y === 'number') {
+        const diff = Math.abs(year - row.y);
+        if (diff === 0) score += 20;
+        else if (diff === 1) score += 10;
+        else if (diff >= 6) score -= 12;
+      }
+
+      if (!best || score > best.score) {
+        best = {id: row.id!, score};
+      }
+    }
+    return best && best.score >= 15 ? best.id : rows[0]?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function lookupClientTmdbExternalImdbId(
+  tmdbId: number,
+  mediaType: 'movie' | 'tv'
+): Promise<string | null> {
+  const keys = getStoredCinemaKeys();
+  if (keys.tmdbKey) {
+    try {
+      const resp = await fetch(
+        `https://api.themoviedb.org/3/${mediaType}/${Math.round(tmdbId)}/external_ids?api_key=${encodeURIComponent(keys.tmdbKey)}`,
+        {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4000)}
+      );
+      if (resp.ok) {
+        const json = (await resp.json()) as {imdb_id?: string | null};
+        if (json.imdb_id && /^tt\d{5,12}$/i.test(json.imdb_id.trim())) {
+          return json.imdb_id.trim();
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    const resp = await fetch(
+      apiUrl(`/api/tmdb/detail/${mediaType}/${Math.round(tmdbId)}?source=tmdb`),
+      {
+        headers: keys.tmdbKey ? {'x-tmdb-api-key': keys.tmdbKey} : undefined,
+        signal: AbortSignal.timeout(4500),
+      }
+    );
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      detail?: {imdb_id?: string | null; external_ids?: {imdb_id?: string | null}};
+    };
+    const ext = json.detail?.external_ids?.imdb_id || json.detail?.imdb_id || '';
+    return /^tt\d{5,12}$/i.test(ext.trim()) ? ext.trim() : null;
+  } catch {
+    return null;
+  }
+}
 
 function runLimitedRatingTask<T>(fn: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -2719,6 +2899,7 @@ function getRatingResolverMeta(media: AnimeMedia): {
     media.format === 'MANGA' ||
     media.format === 'NOVEL' ||
     media.format === 'ONE_SHOT';
+  const unreleased = isUnreleasedMedia(media);
   const isCinema = media.type === 'CINEMA' || media.id >= 100_000_000;
   const mediaType: 'anime' | 'movie' | 'tv' = isCinema
     ? media.cinemaKind === 'movie' || media.format === 'MOVIE'
@@ -2728,7 +2909,13 @@ function getRatingResolverMeta(media: AnimeMedia): {
   const title = (media.title?.english || media.title?.romaji || media.title?.native || '').trim();
   const year = media.seasonYear || media.startDate?.year || null;
   const cacheKey = `${mediaType}::${title.toLowerCase()}::${year || ''}`;
-  return {skip: isManga || !title || title === 'Untitled', mediaType, title, year, cacheKey};
+  return {
+    skip: isManga || unreleased || !title || title === 'Untitled',
+    mediaType,
+    title,
+    year,
+    cacheKey,
+  };
 }
 
 export function getCachedResolvedMediaRating(
@@ -2763,7 +2950,7 @@ export function getCachedResolvedMediaRating(
     }
   }
 
-  if (typeof media.tmdbRating === 'number' && media.tmdbRating > 0) {
+  if (meta.mediaType !== 'anime' && typeof media.tmdbRating === 'number' && media.tmdbRating > 0) {
     return {rating: media.tmdbRating, source: 'tmdb', imdbId: media.imdbId ?? null};
   }
   return null;
@@ -2794,7 +2981,7 @@ export async function fetchResolvedMediaRating(
   const cached = clientRatingMemCache.get(meta.cacheKey);
   if (cached) {
     const ttl = cached.value?.source === 'imdb' ? CLIENT_RATING_TTL_MS : CLIENT_RATING_FALLBACK_TTL_MS;
-    if (Date.now() - cached.ts < ttl) {
+    if (Date.now() - cached.ts < ttl && cached.value?.source === 'imdb') {
       return cached.value;
     }
   }
@@ -2803,18 +2990,58 @@ export async function fetchResolvedMediaRating(
   if (existing) return existing;
 
   const task = runLimitedRatingTask(async (): Promise<ResolvedMediaRating | null> => {
+    let resolvedImdbId = media.imdbId || null;
+
+    // 1. Direct zero-key IMDb ID lookup (TMDB external_ids or IMDb Suggestion JSON) + Stremio Cinemeta
+    if (!resolvedImdbId && meta.mediaType !== 'anime' && media.tmdbId) {
+      resolvedImdbId = await lookupClientTmdbExternalImdbId(media.tmdbId, meta.mediaType);
+    }
+    if (!resolvedImdbId) {
+      const searchTitle =
+        media.title?.romaji && media.title?.english && meta.mediaType === 'anime'
+          ? media.title.english || media.title.romaji
+          : meta.title;
+      resolvedImdbId = await lookupClientImdbIdViaSuggestion(
+        searchTitle,
+        meta.year,
+        meta.mediaType,
+        media.format === 'MOVIE'
+      );
+    }
+
+    if (resolvedImdbId) {
+      const cinemetaScore = await fetchCinemetaImdbRating(resolvedImdbId, meta.mediaType);
+      if (typeof cinemetaScore === 'number' && cinemetaScore > 0) {
+        const resolved: ResolvedMediaRating = {
+          rating: cinemetaScore,
+          source: 'imdb',
+          imdbId: resolvedImdbId,
+          url: `https://www.imdb.com/title/${encodeURIComponent(resolvedImdbId)}/`,
+        };
+        clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+        schedulePersistClientRatings();
+        return resolved;
+      }
+    }
+
+    // 2. Backend /api/ratings/imdb (checks TMDB external_ids, OMDb, Cinemeta, and IMDb JSON-LD)
     const serverRes = await fetchImdbRating(
       meta.title,
       meta.year,
-      media.imdbId,
+      resolvedImdbId || media.imdbId,
       meta.mediaType
     );
 
-    if (serverRes && typeof serverRes.rating === 'number' && serverRes.rating > 0) {
+    if (
+      serverRes &&
+      typeof serverRes.rating === 'number' &&
+      serverRes.rating > 0 &&
+      serverRes.source !== 'tmdb'
+    ) {
       const resolved: ResolvedMediaRating = {
         rating: serverRes.rating,
-        source: serverRes.source === 'tmdb' ? 'tmdb' : 'imdb',
-        imdbId: serverRes.imdbId || media.imdbId || null,
+        source: 'imdb',
+        imdbId: serverRes.imdbId || resolvedImdbId || media.imdbId || null,
         votes: serverRes.votes,
         url: serverRes.url || null,
       };
@@ -2823,28 +3050,48 @@ export async function fetchResolvedMediaRating(
       return resolved;
     }
 
-    if (typeof media.tmdbRating === 'number' && media.tmdbRating > 0) {
-      const fallbackTmdb: ResolvedMediaRating = {
-        rating: media.tmdbRating,
-        source: 'tmdb',
-        imdbId: serverRes?.imdbId || media.imdbId || null,
-      };
-      clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: fallbackTmdb});
-      schedulePersistClientRatings();
-      return fallbackTmdb;
-    }
-
-    if (meta.mediaType === 'anime' && media.idMal) {
-      const malScore = await fetchMalScore(media.idMal);
+    // 3. Strict Fallback Rule:
+    //    - Anime: MAL score only (Jikan MAL score, or AniList scaled fallback as MAL if Jikan misses)
+    //    - Movies & Series: TMDB score only
+    if (meta.mediaType === 'anime') {
+      const malScore = media.idMal ? await fetchMalScore(media.idMal) : null;
       if (typeof malScore === 'number' && malScore > 0) {
         const fallbackMal: ResolvedMediaRating = {
           rating: malScore,
           source: 'mal',
-          imdbId: serverRes?.imdbId || media.imdbId || null,
+          imdbId: serverRes?.imdbId || resolvedImdbId || media.imdbId || null,
         };
         clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: fallbackMal});
         schedulePersistClientRatings();
         return fallbackMal;
+      }
+      if (typeof media.averageScore === 'number' && media.averageScore > 0) {
+        const scaledMal: ResolvedMediaRating = {
+          rating: Math.round((media.averageScore / 10) * 10) / 10,
+          source: 'mal',
+          imdbId: serverRes?.imdbId || resolvedImdbId || media.imdbId || null,
+        };
+        clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: scaledMal});
+        schedulePersistClientRatings();
+        return scaledMal;
+      }
+    } else {
+      const tmdbFallbackScore =
+        (typeof media.tmdbRating === 'number' && media.tmdbRating > 0
+          ? media.tmdbRating
+          : null) ??
+        (serverRes && typeof serverRes.rating === 'number' && serverRes.rating > 0
+          ? serverRes.rating
+          : null);
+      if (tmdbFallbackScore !== null) {
+        const fallbackTmdb: ResolvedMediaRating = {
+          rating: Math.round(tmdbFallbackScore * 10) / 10,
+          source: 'tmdb',
+          imdbId: serverRes?.imdbId || resolvedImdbId || media.imdbId || null,
+        };
+        clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: fallbackTmdb});
+        schedulePersistClientRatings();
+        return fallbackTmdb;
       }
     }
 

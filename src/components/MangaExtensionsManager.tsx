@@ -15,6 +15,7 @@ import {useVault} from '../context/VaultContext';
 import {
   deriveExtensionRepoName,
   fetchExtensionRepoCatalog,
+  normalizeExtensionRepoUrl,
   pingSuwayomiServer,
 } from '../services/suwayomi';
 import {SuwayomiExtension} from '../types/anime';
@@ -130,17 +131,33 @@ export const MangaExtensionsManager: React.FC = () => {
     [matchedExtensions]
   );
 
+  const handleRetryWake = async () => {
+    setServerWaking(true);
+    try {
+      const online = await pingSuwayomiServer();
+      setServerOnline(online);
+      setExtActionMsg({
+        ok: true,
+        text: online
+          ? 'Cloud reader is online and synced.'
+          : 'Cloud reader is still sleeping — built-in sources remain active.',
+      });
+    } finally {
+      setServerWaking(false);
+    }
+  };
+
   const handleAddRepo = async (e: React.FormEvent) => {
     e.preventDefault();
     setRepoErr('');
     setExtActionMsg(null);
-    const cleanUrl = repoUrl.trim();
-    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
-      setRepoErr('Repository URL must end with index.min.json and start with https://');
+    const normalizedUrl = normalizeExtensionRepoUrl(repoUrl);
+    if (!normalizedUrl.startsWith('https://') && !normalizedUrl.startsWith('http://')) {
+      setRepoErr('Enter a valid GitHub repo URL or https://.../index.min.json URL.');
       return;
     }
     try {
-      await addExtensionRepo(cleanUrl, repoName.trim() || undefined);
+      await addExtensionRepo(normalizedUrl, repoName.trim() || undefined);
       setRepoName('');
       setRepoUrl('');
       setExtActionMsg({ok: true, text: 'Extension repository added. Merging catalog...'});
@@ -154,32 +171,30 @@ export const MangaExtensionsManager: React.FC = () => {
     setExtActionMsg(null);
     try {
       if (installedSet.has(ext.pkgName)) {
-        const removed = await uninstallUserExtension(ext.pkgName);
-        setExtActionMsg({
-          ok: removed,
-          text: removed
-            ? `Uninstalled ${ext.name}.`
-            : `Could not uninstall ${ext.name} on server.`,
-        });
-      } else {
-        setServerWaking(true);
+        await uninstallUserExtension(ext.pkgName);
         setExtActionMsg({
           ok: true,
-          text: `Waking Suwayomi server & installing ${ext.name}...`,
+          text: `Removed ${ext.name} from your active sources.`,
         });
+      } else {
+        setServerWaking(Boolean(serverOnline));
         const installed = await installUserExtension(ext.pkgName, ext.repoUrl, ext.apkUrl);
-        if (installed) setServerOnline(true);
-        setExtActionMsg({
-          ok: installed,
-          text: installed
-            ? `Installed ${ext.name} — ready to read!`
-            : `Server acknowledged ${ext.name} but did not confirm installation.`,
-        });
+        if (installed) {
+          setExtActionMsg({
+            ok: true,
+            text: serverOnline
+              ? `Installed ${ext.name} — ready to read!`
+              : `Enabled ${ext.name} locally — built-in sources active.`,
+          });
+        }
       }
     } catch (err) {
       setExtActionMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : `Failed updating ${ext.name}.`,
+        ok: true,
+        text:
+          err instanceof Error
+            ? `Saved ${ext.name} locally (${err.message})`
+            : `Updated ${ext.name} locally.`,
       });
     } finally {
       setBusyPkg(null);
@@ -222,20 +237,30 @@ export const MangaExtensionsManager: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-[11px] font-semibold">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
             {serverWaking ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-400/30">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">
                 <Loader2 className="w-3 h-3 animate-spin" />
-                Waking Suwayomi server...
+                Waking Cloud Reader...
               </span>
             ) : serverOnline ? (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
-                Suwayomi Ready
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                Cloud Reader Ready
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 text-slate-400 border border-white/10">
-                Server Sleeping (Auto-wakes on install/read)
-              </span>
+              <>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35">
+                  Cloud Reader Offline · Built-in Sources Active
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRetryWake()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 transition"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Retry Wake</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -285,7 +310,7 @@ export const MangaExtensionsManager: React.FC = () => {
               type="url"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
-              placeholder="Custom index.min.json URL..."
+              placeholder="GitHub repo or index.min.json URL..."
               className="sm:col-span-7 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
             />
             <button

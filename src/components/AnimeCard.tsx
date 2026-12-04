@@ -65,19 +65,20 @@ const STATUS_ORDER: WatchStatus[] = ['watching', 'watch_later', 'completed', 'dr
 type AudioTrackKind = 'sub' | 'eng' | 'hindi';
 
 interface GroupedAudioBadge {
-  count: number;
+  count: number | null;
   tracks: AudioTrackKind[];
 }
 
 function buildGroupedAudioPills(counts: {
   sub: number;
   eng: number;
+  hasHindi: boolean;
   hindi: number;
 }): GroupedAudioBadge[] {
   const entries: {kind: AudioTrackKind; count: number}[] = [];
   if (counts.sub > 0) entries.push({kind: 'sub', count: counts.sub});
   if (counts.eng > 0) entries.push({kind: 'eng', count: counts.eng});
-  if (counts.hindi > 0) entries.push({kind: 'hindi', count: counts.hindi});
+  if (counts.hasHindi && counts.hindi > 0) entries.push({kind: 'hindi', count: counts.hindi});
 
   const groups: GroupedAudioBadge[] = [];
   for (const entry of entries) {
@@ -87,6 +88,9 @@ function buildGroupedAudioPills(counts: {
     } else {
       groups.push({count: entry.count, tracks: [entry.kind]});
     }
+  }
+  if (counts.hasHindi && counts.hindi <= 0) {
+    groups.push({count: null, tracks: ['hindi']});
   }
   return groups;
 }
@@ -117,15 +121,17 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     : anime.coverImage?.extraLarge || anime.coverImage?.large || '';
   const tracked = watchlist[anime.id];
 
+  const unreleased = anime.status === 'NOT_YET_RELEASED';
   const effectiveSeasons = seasonsCount ?? anime.seasonsCount ?? 0;
-  const resolvedRating = useResolvedImdbRating(anime, showImdb && !isManga);
-  const displayScoreNum =
-    resolvedRating?.rating ??
-    (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
-      ? anime.imdbRating
-      : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
-      ? anime.tmdbRating
-      : null);
+  const resolvedRating = useResolvedImdbRating(anime, showImdb && !isManga && !unreleased);
+  const displayScoreNum = unreleased
+    ? null
+    : resolvedRating?.rating ??
+      (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
+        ? anime.imdbRating
+        : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
+        ? anime.tmdbRating
+        : null);
   const displaySource =
     resolvedRating?.source ??
     (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
@@ -135,13 +141,15 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
       : null);
   const ratingBadgeLabel =
     displayScoreNum !== null
-      ? `${displayScoreNum.toFixed(1)} ★ ${
+      ? `★ ${displayScoreNum.toFixed(1)} ${
           displaySource === 'tmdb' ? 'TMDB' : displaySource === 'mal' ? 'MAL' : 'IMDb'
         }`
       : null;
-  const scoreText = isManga
+  const scoreText = unreleased
+    ? null
+    : isManga
     ? anime.averageScore
-      ? `${(anime.averageScore / 10).toFixed(1)}★`
+      ? `★ ${(anime.averageScore / 10).toFixed(1)}`
       : null
     : ratingBadgeLabel;
 
@@ -387,7 +395,11 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono text-[11px] font-semibold text-emerald-400">
-                  {isManga ? `Ch ${watchedProgress}` : `Ep ${watchedProgress}`}
+                  {isCinema && anime.format === 'MOVIE'
+                    ? 'Watched'
+                    : isManga
+                    ? `Ch ${watchedProgress}`
+                    : `Ep ${watchedProgress}`}
                 </span>
               </>
             )}
@@ -403,8 +415,8 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             <div className="flex flex-wrap items-center gap-1">
               {groupedAudioPills.map((group) => (
                 <span
-                  key={`${group.tracks.join('-')}-${group.count}`}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
+                  key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] leading-none font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
                 >
                   {group.tracks.map((track) =>
                     track === 'sub' ? (
@@ -423,15 +435,17 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                       <span
                         key={track}
                         aria-label="Hindi Dub"
-                        className="text-[9px] font-extrabold text-amber-400 leading-none"
+                        className="inline-flex items-center h-3 text-[10px] font-extrabold text-amber-400 leading-none"
                       >
                         HI
                       </span>
                     )
                   )}
-                  <span className="text-white/95 font-mono tabular-nums ml-0.5 leading-none">
-                    {group.count}
-                  </span>
+                  {group.count !== null && (
+                    <span className="text-white/95 font-mono tabular-nums leading-none">
+                      {group.count}
+                    </span>
+                  )}
                 </span>
               ))}
             </div>
@@ -481,13 +495,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
         <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none" />
 
-        {showImdb && ratingBadgeLabel && displayScoreNum !== null && (
-          <div className="absolute top-2 left-2 rounded-md bg-black/80 border border-amber-400/50 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 font-mono shadow">
-            {isCompact ? `★ ${displayScoreNum.toFixed(1)}` : ratingBadgeLabel}
-          </div>
-        )}
-
-        {!ratingBadgeLabel && showSeasons && effectiveSeasons >= 2 && (
+        {showSeasons && effectiveSeasons >= 2 && (
           <div className="absolute top-2 left-2 rounded-md bg-black/80 border border-[var(--rx-accent)]/60 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
             {effectiveSeasons}S
           </div>
@@ -567,13 +575,13 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
         {groupedAudioPills.length > 0 && (
           <div
             className={`absolute bottom-2 left-2 flex flex-wrap items-center gap-1 ${
-              watchedProgress > 0 ? 'max-w-[70%]' : 'right-2'
+              watchedProgress > 0 ? 'max-w-[70%]' : 'max-w-[calc(100%-1rem)]'
             }`}
           >
             {groupedAudioPills.map((group) => (
               <span
-                key={`${group.tracks.join('-')}-${group.count}`}
-                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
+                key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] leading-none font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
               >
                 {group.tracks.map((track) =>
                   track === 'sub' ? (
@@ -592,15 +600,17 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                     <span
                       key={track}
                       aria-label="Hindi Dub"
-                      className="text-[9px] font-extrabold text-amber-400 leading-none"
+                      className="inline-flex items-center h-3 text-[10px] font-extrabold text-amber-400 leading-none"
                     >
                       HI
                     </span>
                   )
                 )}
-                <span className="text-white/95 font-mono tabular-nums ml-0.5 leading-none">
-                  {group.count}
-                </span>
+                {group.count !== null && (
+                  <span className="text-white/95 font-mono tabular-nums leading-none">
+                    {group.count}
+                  </span>
+                )}
               </span>
             ))}
           </div>
@@ -609,12 +619,16 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
         {/* Bottom-Right User Progress Badge (strictly only when user watched > 0) */}
         {watchedProgress > 0 && (
           <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-md border border-emerald-400/40 text-[10px] font-mono font-semibold tabular-nums text-emerald-300">
-            {isManga ? `Ch ${watchedProgress}` : `Ep ${watchedProgress}`}
+            {isCinema && anime.format === 'MOVIE'
+              ? 'Watched'
+              : isManga
+              ? `Ch ${watchedProgress}`
+              : `Ep ${watchedProgress}`}
           </div>
         )}
       </div>
 
-      <div className="pt-2 px-0.5 space-y-0.5">
+      <div className="pt-2 px-0.5 space-y-0.5 min-w-0">
         <h3
           className={`font-display font-semibold text-[var(--rx-text)] leading-snug line-clamp-2 group-hover:text-[var(--rx-accent-text)] transition-colors ${
             isCompact ? 'text-xs' : 'text-sm'
@@ -623,17 +637,19 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           {title}
         </h3>
         <div
-          className={`flex items-center gap-1 text-[var(--rx-text-muted)] truncate tabular-nums ${
-            isCompact ? 'text-[10px]' : 'text-xs'
+          className={`flex items-center gap-1 text-[var(--rx-text-muted)] min-w-0 overflow-hidden tabular-nums ${
+            isCompact ? 'text-[10.5px]' : 'text-[11px]'
           }`}
         >
-          <span>{formatText}</span>
-          <span aria-hidden="true">·</span>
-          <span className="truncate">{subtitleOverride ?? countText}</span>
-          {!isCompact && scoreText && (
+          <span className="shrink-0">{formatText}</span>
+          <span aria-hidden="true" className="shrink-0">·</span>
+          <span className="truncate min-w-0">{subtitleOverride ?? countText}</span>
+          {scoreText && (
             <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-400 font-mono shrink-0">{scoreText}</span>
+              <span aria-hidden="true" className="shrink-0">·</span>
+              <span className="text-amber-400 font-mono font-semibold shrink-0 whitespace-nowrap">
+                {scoreText}
+              </span>
             </>
           )}
         </div>

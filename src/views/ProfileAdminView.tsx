@@ -5048,7 +5048,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           const isBusy = moderatingUid === member.uid;
                           const safeMemberPhoto = resolveSafeMemberAvatar(
                             member.uid,
-                            member.photoURL,
+                            member.avatar || member.photoURL,
                             user?.uid,
                             activeAvatarUrl
                           );

@@ -185,8 +185,45 @@ function repoApkUrl(repoUrl: string, apkName: string): string {
   return cleanBase ? `${cleanBase}/apk/${cleanApk}` : '';
 }
 
-export function deriveExtensionRepoName(rawUrl: string): string {
+export function normalizeExtensionRepoUrl(rawUrl: string): string {
   const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const parts = parsed.pathname.split('/').filter(Boolean);
+
+    if (host === 'github.com' && parts.length >= 2) {
+      const owner = parts[0];
+      const repo = parts[1].replace(/\.git$/i, '');
+      const mode = parts[2];
+      if ((mode === 'tree' || mode === 'blob') && parts.length >= 4) {
+        const branch = parts[3];
+        const rest = parts.slice(4);
+        const restPath = rest.join('/').replace(/\/+$/, '');
+        if (/\.json$/i.test(restPath)) {
+          return `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${restPath}`;
+        }
+        return restPath
+          ? `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${restPath}/index.min.json`
+          : `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/index.min.json`;
+      }
+      return `https://raw.githubusercontent.com/${owner}/${repo}/repo/index.min.json`;
+    }
+
+    if (host === 'raw.githubusercontent.com' && parts.length >= 3 && !/\.json$/i.test(parsed.pathname)) {
+      return `${trimmed.replace(/\/+$/, '')}/index.min.json`;
+    }
+
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
+export function deriveExtensionRepoName(rawUrl: string): string {
+  const normalized = normalizeExtensionRepoUrl(rawUrl);
+  const trimmed = (normalized || rawUrl || '').trim();
   if (!trimmed) return 'Custom Repo';
   if (trimmed === DEFAULT_KEIYOUSHI_REPO.url) {
     return DEFAULT_KEIYOUSHI_REPO.name;
@@ -223,35 +260,64 @@ export function deriveExtensionRepoName(rawUrl: string): string {
   }
 }
 
-async function fetchSingleRepoEntries(repoUrl: string): Promise<RawKeiyoushiEntry[]> {
-  // Try direct fetch first (works on GitHub raw & permissive CORS repos), then proxy via Render backend
+function buildRepoCandidateUrls(repoUrl: string): string[] {
+  const primary = normalizeExtensionRepoUrl(repoUrl);
+  const candidates = [primary];
   try {
-    const directRes = await fetch(repoUrl, {
-      headers: {Accept: 'application/json'},
-      signal: AbortSignal.timeout(9000),
-    });
-    if (directRes.ok) {
-      const json = (await directRes.json()) as unknown;
-      if (Array.isArray(json)) return json as RawKeiyoushiEntry[];
+    const u = new URL(primary);
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (
+      u.hostname === 'raw.githubusercontent.com' &&
+      parts.length >= 4 &&
+      parts[parts.length - 1] === 'index.min.json'
+    ) {
+      const [owner, repo, branch] = parts;
+      if (branch === 'repo') {
+        candidates.push(`https://raw.githubusercontent.com/${owner}/${repo}/main/index.min.json`);
+        candidates.push(`https://raw.githubusercontent.com/${owner}/${repo}/master/index.min.json`);
+      }
     }
   } catch {
-    // Fall back to server proxy (bypasses CORS / mobile WebView origin restrictions)
+    // ignore invalid URL
+  }
+  return Array.from(new Set(candidates.filter(Boolean)));
+}
+
+async function fetchSingleRepoEntries(repoUrl: string): Promise<RawKeiyoushiEntry[]> {
+  const candidateUrls = buildRepoCandidateUrls(repoUrl);
+
+  // Try direct fetch first (works on GitHub raw & permissive CORS repos even if Suwayomi proxy is offline)
+  for (const candidateUrl of candidateUrls) {
+    try {
+      const directRes = await fetch(candidateUrl, {
+        headers: {Accept: 'application/json'},
+        signal: AbortSignal.timeout(8000),
+      });
+      if (directRes.ok) {
+        const json = (await directRes.json()) as unknown;
+        if (Array.isArray(json)) return json as RawKeiyoushiEntry[];
+      }
+    } catch {
+      // Try next branch candidate or backend proxy
+    }
   }
 
-  try {
-    const proxyRes = await fetch(
-      apiUrl(`/api/suwayomi/repo-index?url=${encodeURIComponent(repoUrl)}`),
-      {
-        headers: {Accept: 'application/json'},
-        signal: AbortSignal.timeout(15000),
-      }
-    );
-    if (!proxyRes.ok) return [];
-    const payload = (await proxyRes.json()) as {ok?: boolean; entries?: RawKeiyoushiEntry[]} | RawKeiyoushiEntry[];
-    if (Array.isArray(payload)) return payload;
-    if (payload && Array.isArray(payload.entries)) return payload.entries;
-  } catch {
-    // ignore unreachable custom repo
+  for (const candidateUrl of candidateUrls) {
+    try {
+      const proxyRes = await fetch(
+        apiUrl(`/api/suwayomi/repo-index?url=${encodeURIComponent(candidateUrl)}`),
+        {
+          headers: {Accept: 'application/json'},
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (!proxyRes.ok) continue;
+      const payload = (await proxyRes.json()) as {ok?: boolean; entries?: RawKeiyoushiEntry[]} | RawKeiyoushiEntry[];
+      if (Array.isArray(payload)) return payload;
+      if (payload && Array.isArray(payload.entries)) return payload.entries;
+    } catch {
+      // ignore unreachable custom repo
+    }
   }
 
   return [];

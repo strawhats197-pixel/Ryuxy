@@ -55,16 +55,17 @@ import {
   resolveKnownEpisodeCount,
   stripHtml,
 } from '../services/anilist';
+import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   checkStreamLinksAvailability,
   computeSeasonalRank,
   fetchAnimeEpisodesAndArcs,
   fetchCatchMeUp,
   fetchFillerRanges,
-  fetchImdbRating,
+  isUnreleasedMedia,
 } from '../services/appMeta';
 import {DubLookupResult, fetchAnimeDubInfo} from '../services/dubMetadata';
-import {fetchAnimeEpisodes, fetchMalScore, fetchUnifiedAnimeThemes} from '../services/jikan';
+import {fetchAnimeEpisodes, fetchUnifiedAnimeThemes} from '../services/jikan';
 import {
   MangaChapterSource,
   MangaFetchSourceMode,
@@ -87,7 +88,12 @@ import {
   fetchSuwayomiChaptersForSource,
   fetchSuwayomiSources,
 } from '../services/suwayomi';
-import {fetchCinemaDetail, isCinemaMedia} from '../services/tmdb';
+import {
+  fetchCinemaCollection,
+  fetchCinemaDetail,
+  fetchCinemaRecommendations,
+  isCinemaMedia,
+} from '../services/tmdb';
 import {
   CINEMA_SEARCH_TEMPLATES,
   LANGUAGE_CATEGORY_LABEL,
@@ -273,8 +279,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [epUsingFallback, setEpUsingFallback] = useState(false);
   const [hideFillers, setHideFillers] = useState(false);
   const [fillerRanges, setFillerRanges] = useState<FillerRange[]>([]);
-  const [imdbInfo, setImdbInfo] = useState<ImdbRating | null>(null);
-  const [malFallbackRating, setMalFallbackRating] = useState<number | null>(null);
+  const [cinemaCollectionParts, setCinemaCollectionParts] = useState<AnimeMedia[]>([]);
+  const [cinemaRelated, setCinemaRelated] = useState<AnimeMedia[]>([]);
   const [watchedUpToDraft, setWatchedUpToDraft] = useState<number>(0);
   const [editingInlineProgress, setEditingInlineProgress] = useState(false);
 
@@ -362,11 +368,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setEpUsingFallback(false);
     setHideFillers(false);
     setFillerRanges([]);
-    setImdbInfo(null);
-    setMalFallbackRating(null);
+    setCinemaCollectionParts([]);
+    setCinemaRelated([]);
     setCatchUpResult(null);
     setCatchUpError('');
     setThemes({openings: [], endings: []});
+    setLoadingThemes(false);
     setThemeTab('OP');
     setShowAllThemes(false);
     if (themeAudioRef.current) {
@@ -536,52 +543,28 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const isCinema = isCinemaMedia(detail);
   const resolvedTotalCount = useMemo(() => resolveKnownEpisodeCount(detail), [detail]);
   const title = useMemo(() => getPreferredTitle(detail?.title), [detail?.title]);
+  const resolvedRating = useResolvedImdbRating(detail, !isManga);
 
-  // Fetch IMDb score (with TMDB/MAL fallback) + AI filler ranges when applicable
+  // Fetch AI filler ranges when applicable
   useEffect(() => {
     if (!detail || !title || title === 'Untitled') return;
+    if (isManga || isCinema || detail.format === 'MOVIE' || !resolvedTotalCount || resolvedTotalCount < 12) {
+      return;
+    }
     let active = true;
-    if (!isManga) {
-      const year = detail.seasonYear || detail.startDate?.year || null;
-      const mediaType: 'anime' | 'movie' | 'tv' = isCinema
-        ? detail.cinemaKind === 'movie' || detail.format === 'MOVIE'
-          ? 'movie'
-          : 'tv'
-        : 'anime';
-      fetchImdbRating(title, year, detail.imdbId, mediaType)
-        .then((res) => {
-          if (!active) return;
-          setImdbInfo(res);
-          if (!isCinema && !(res?.rating && res.rating > 0) && detail.idMal) {
-            void fetchMalScore(detail.idMal).then((malScore) => {
-              if (active && malScore) setMalFallbackRating(malScore);
-            });
-          }
-        })
-        .catch(() => {
-          if (!isCinema && detail.idMal) {
-            void fetchMalScore(detail.idMal).then((malScore) => {
-              if (active && malScore) setMalFallbackRating(malScore);
-            });
-          }
-        });
-    }
-
-    if (!isManga && !isCinema && detail.format !== 'MOVIE' && resolvedTotalCount && resolvedTotalCount >= 12) {
-      fetchFillerRanges({
-        anilistId: detail.id,
-        title,
-        totalEpisodes: resolvedTotalCount,
-        apiKey: preferences.aiApiKey,
-        aiProvider: preferences.aiProvider,
-        aiModel: preferences.aiModel,
-        aiBaseUrl: preferences.aiBaseUrl,
+    fetchFillerRanges({
+      anilistId: detail.id,
+      title,
+      totalEpisodes: resolvedTotalCount,
+      apiKey: preferences.aiApiKey,
+      aiProvider: preferences.aiProvider,
+      aiModel: preferences.aiModel,
+      aiBaseUrl: preferences.aiBaseUrl,
+    })
+      .then((ranges) => {
+        if (active) setFillerRanges(ranges);
       })
-        .then((ranges) => {
-          if (active) setFillerRanges(ranges);
-        })
-        .catch(() => undefined);
-    }
+      .catch(() => undefined);
 
     return () => {
       active = false;
@@ -650,12 +633,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     [detail, isManga, epPage, fallbackEpisodeTotal, fillerRanges]
   );
 
+  // Dedicated OP/ED Themes Loader (keyed strictly by title identity so episode pagination never aborts it)
   useEffect(() => {
-    if (!detail || isManga || isCinema) return;
+    if (!detail?.id || isManga || isCinema) {
+      setLoadingThemes(false);
+      return;
+    }
 
     let active = true;
     setLoadingThemes(true);
-    fetchUnifiedAnimeThemes(detail.id, detail.idMal)
+    const safetyTimer = setTimeout(() => {
+      if (active) setLoadingThemes(false);
+    }, 6000);
+
+    fetchUnifiedAnimeThemes(detail.id, detail.idMal, title && title !== 'Untitled' ? title : undefined)
       .then((res) => {
         if (!active) return;
         setThemes(res);
@@ -664,27 +655,82 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       })
       .catch(() => undefined)
       .finally(() => {
+        clearTimeout(safetyTimer);
         if (active) setLoadingThemes(false);
       });
 
-    if (detail.format !== 'MOVIE') {
-      void loadEpisodeChecklist(() => active);
-      void fetchAnimeEpisodesAndArcs({
-        anilistId: detail.id,
-        malId: detail.idMal,
-        title,
-        totalEpisodes: resolvedTotalCount,
-      })
-        .then((res) => {
+    return () => {
+      active = false;
+      clearTimeout(safetyTimer);
+    };
+  }, [detail?.id, detail?.idMal, title, isManga, isCinema]);
+
+  // Cinema Franchise Collection & Related Movies/Series Loader
+  useEffect(() => {
+    if (!detail || !isCinema) {
+      setCinemaCollectionParts([]);
+      setCinemaRelated([]);
+      return;
+    }
+    let active = true;
+    const colId = detail.cinemaCollection?.id;
+    if (colId) {
+      void fetchCinemaCollection(colId)
+        .then((parts) => {
           if (!active) return;
-          if (res.episodes.length > 0) setRichEpisodes(res.episodes);
-          if (res.arcs.length > 0) {
-            setStoryArcs(res.arcs);
-            setExpandedArcNames({[res.arcs[0].name]: true});
-          }
+          const sorted = [...parts].sort((a, b) => {
+            const ya = a.startDate?.year || a.seasonYear || 9999;
+            const yb = b.startDate?.year || b.seasonYear || 9999;
+            if (ya !== yb) return ya - yb;
+            const ma = a.startDate?.month || 13;
+            const mb = b.startDate?.month || 13;
+            if (ma !== mb) return ma - mb;
+            return (a.startDate?.day || 32) - (b.startDate?.day || 32);
+          });
+          setCinemaCollectionParts(sorted);
         })
         .catch(() => undefined);
+    } else {
+      setCinemaCollectionParts([]);
     }
+
+    if (detail.tmdbId) {
+      const kind: 'movie' | 'tv' =
+        detail.cinemaKind === 'movie' || detail.format === 'MOVIE' ? 'movie' : 'tv';
+      void fetchCinemaRecommendations(kind, detail.tmdbId)
+        .then((items) => {
+          if (active) setCinemaRelated(items);
+        })
+        .catch(() => undefined);
+    } else {
+      setCinemaRelated([]);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [detail?.id, detail?.tmdbId, detail?.cinemaCollection?.id, detail?.cinemaKind, detail?.format, isCinema]);
+
+  useEffect(() => {
+    if (!detail || isManga || isCinema || detail.format === 'MOVIE') return;
+
+    let active = true;
+    void loadEpisodeChecklist(() => active);
+    void fetchAnimeEpisodesAndArcs({
+      anilistId: detail.id,
+      malId: detail.idMal,
+      title,
+      totalEpisodes: resolvedTotalCount,
+    })
+      .then((res) => {
+        if (!active) return;
+        if (res.episodes.length > 0) setRichEpisodes(res.episodes);
+        if (res.arcs.length > 0) {
+          setStoryArcs(res.arcs);
+          setExpandedArcNames({[res.arcs[0].name]: true});
+        }
+      })
+      .catch(() => undefined);
 
     return () => {
       active = false;
@@ -1030,8 +1076,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         const siteCat = s.languageCategory
           ? normalizeLanguageCategory(s.languageCategory)
           : normalizeLanguageCategory(undefined, s.name);
-        if (siteCat !== cat) return false;
-        return siteAvailability[s.id]?.available === true;
+        return siteCat === cat;
       });
       if (catDirect.length > 0 || catSites.length > 0) {
         grouped.push({
@@ -1044,12 +1089,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       }
     }
     return grouped;
-  }, [
-    directLinks,
-    candidateGlobalSites,
-    siteAvailability,
-    preferences.defaultAudio,
-  ]);
+  }, [directLinks, candidateGlobalSites, preferences.defaultAudio]);
 
   const seasonPills = useMemo<SeasonPillItem[]>(() => {
     if (!detail || isManga || isCinema) {
@@ -1100,6 +1140,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       id: number;
       label: string;
       format: string;
+      relationType: string;
       coverImage: string;
       year: number | null;
       month: number;
@@ -1112,6 +1153,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       id: detail.id,
       label: getPreferredTitle(detail.title),
       format: detail.format || 'TV',
+      relationType: 'CURRENT',
       coverImage: detail.coverImage?.extraLarge || detail.coverImage?.large || '',
       year: detail.seasonYear || detail.startDate?.year || null,
       month: detail.startDate?.month || 13,
@@ -1132,6 +1174,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           id: e.node.id,
           label: getPreferredTitle(e.node.title),
           format: e.node.format || 'TV',
+          relationType: e.relationType,
           coverImage: e.node.coverImage?.extraLarge || e.node.coverImage?.large || '',
           year: e.node.seasonYear || e.node.startDate?.year || null,
           month: e.node.startDate?.month || 13,
@@ -1155,7 +1198,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     const computed: SeasonPillItem[] = sorted.map((item) => {
       let prefix: string;
       let typeLabel: string;
-      if (item.format === 'MOVIE') {
+      if (item.relationType === 'SPIN_OFF') {
+        prefix = 'Spin-off';
+        typeLabel = 'Spin-off';
+      } else if (item.format === 'MOVIE') {
         prefix = 'Movie';
         typeLabel = 'Movie';
       } else if (item.format === 'OVA') {
@@ -1770,10 +1816,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           : 'TV Series'
                         : detail?.format?.replace('_', ' ') || 'TV'}
                     </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      {isManga
-                        ? detail?.chapters
+                    {(() => {
+                      if (isManga) {
+                        const mangaLabel = detail?.chapters
                           ? `${detail.chapters} Chapters`
                           : fetchedMaxChapter > 0
                           ? `${fetchedMaxChapter}+ Chapters`
@@ -1781,80 +1826,102 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           ? `${detail.volumes} Volumes`
                           : detail?.status === 'NOT_YET_RELEASED'
                           ? 'Upcoming'
-                          : 'Ongoing'
-                        : detail?.format === 'MOVIE'
-                        ? detail?.status === 'NOT_YET_RELEASED'
-                          ? 'Upcoming Movie'
-                          : '1 Movie'
-                        : detail?.status === 'NOT_YET_RELEASED'
-                        ? 'Upcoming'
-                        : detail?.episodes
-                        ? `${detail.episodes} Episodes`
-                        : totalCount && totalCount > 0
-                        ? `${totalCount}+ Episodes`
-                        : detail?.status === 'RELEASING'
-                        ? 'Ongoing'
-                        : 'Episodes TBA'}
-                    </span>
+                          : 'Ongoing';
+                        return (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{mangaLabel}</span>
+                          </>
+                        );
+                      }
+                      if (detail?.format === 'MOVIE') {
+                        if (detail?.status === 'NOT_YET_RELEASED') {
+                          return (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>Upcoming</span>
+                            </>
+                          );
+                        }
+                        const mins = detail.runtimeMinutes || detail.duration || 0;
+                        if (mins > 0) {
+                          const hrs = Math.floor(mins / 60);
+                          const rem = mins % 60;
+                          const runtimeFmt = hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+                          return (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{runtimeFmt}</span>
+                            </>
+                          );
+                        }
+                        return null;
+                      }
+                      const epLabel =
+                        detail?.status === 'NOT_YET_RELEASED'
+                          ? 'Upcoming'
+                          : detail?.episodes
+                          ? `${detail.episodes} Episodes`
+                          : totalCount && totalCount > 0
+                          ? `${totalCount}+ Episodes`
+                          : detail?.status === 'RELEASING'
+                          ? 'Ongoing'
+                          : 'Episodes TBA';
+                      return (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{epLabel}</span>
+                        </>
+                      );
+                    })()}
                     {detail?.seasonsCount && detail.seasonsCount > 1 && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span>{detail.seasonsCount} Seasons</span>
                       </>
                     )}
-                    {!isManga && (detail?.runtimeMinutes || detail?.duration) && (
+                    {!isManga && detail?.format !== 'MOVIE' && (detail?.runtimeMinutes || detail?.duration) && (
                       <>
                         <span aria-hidden="true">·</span>
                         <span>{detail.runtimeMinutes || detail.duration} min</span>
                       </>
                     )}
                     {(() => {
+                      if (isUnreleasedMedia(detail)) return null;
                       if (isManga) {
                         if (!detail?.averageScore) return null;
                         return (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span className="text-amber-400 font-mono font-semibold">
-                              {(detail.averageScore / 10).toFixed(1)} ★
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold">
+                              ★ {(detail.averageScore / 10).toFixed(1)} MAL
                             </span>
                           </>
                         );
                       }
-                      const officialImdb =
-                        imdbInfo?.rating && imdbInfo.source !== 'tmdb'
-                          ? imdbInfo.rating
-                          : detail?.imdbRating && detail.ratingSource !== 'tmdb'
-                          ? detail.imdbRating
-                          : null;
-                      const tmdbFallback =
-                        imdbInfo?.source === 'tmdb' && imdbInfo.rating
-                          ? imdbInfo.rating
-                          : isCinema
-                          ? detail?.tmdbRating ?? null
-                          : null;
-                      const score = officialImdb ?? tmdbFallback ?? malFallbackRating;
-                      if (!score) return null;
-                      const sourceLabel = officialImdb
-                        ? 'IMDb'
-                        : tmdbFallback
-                        ? 'TMDB'
-                        : 'MAL';
-                      if (officialImdb || imdbInfo?.imdbId || detail?.imdbId) {
+                      if (!resolvedRating) return null;
+                      const sourceLabel =
+                        resolvedRating.source === 'imdb'
+                          ? 'IMDb'
+                          : resolvedRating.source === 'tmdb'
+                          ? 'TMDB'
+                          : 'MAL';
+                      if (resolvedRating.source === 'imdb' || resolvedRating.imdbId || detail?.imdbId) {
                         return (
                           <>
                             <span aria-hidden="true">·</span>
                             <a
                               href={
-                                imdbInfo?.url ||
-                                (detail?.imdbId
-                                  ? `https://www.imdb.com/title/${detail.imdbId}/`
+                                resolvedRating.url ||
+                                (resolvedRating.imdbId || detail?.imdbId
+                                  ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
                                   : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
                               }
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold hover:bg-amber-400/25"
                             >
-                              {score.toFixed(1)} ★ {sourceLabel}
+                              ★ {resolvedRating.rating.toFixed(1)} {sourceLabel}
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           </>
@@ -1864,7 +1931,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold">
-                            {score.toFixed(1)} ★ {sourceLabel}
+                            ★ {resolvedRating.rating.toFixed(1)} {sourceLabel}
                           </span>
                         </>
                       );
@@ -2011,14 +2078,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </div>
           </div>
 
-          {/* Horizontal Poster Card Carousel for Franchise Seasons, Movies & Specials */}
+          {/* Horizontal Poster Card Carousel for Franchise Seasons, Movies & Spin-offs */}
           {detail && !detail.cinemaSeasons?.length && seasonPills.length > 1 && (
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                   <h2 className="font-display text-base font-semibold text-white">
-                    Seasons, Movies &amp; Specials
+                    Seasons, Movies &amp; Spin-offs
                   </h2>
                 </div>
                 {combinedSeasonEpisodes > 0 && (
@@ -2071,6 +2138,72 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   </button>
                 ))}
+              </div>
+            </section>
+          )}
+
+          {/* Horizontal Poster Card Carousel for Cinema Franchise & Sequels */}
+          {detail && isCinema && cinemaCollectionParts.length > 1 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Franchise &amp; Sequels
+                  </h2>
+                </div>
+                <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums">
+                  {cinemaCollectionParts.length} Titles
+                </span>
+              </div>
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                {cinemaCollectionParts.map((part, idx) => {
+                  const isCurrent = part.id === detail.id;
+                  const partTitle = getPreferredTitle(part.title);
+                  const partCover = part.coverImage?.extraLarge || part.coverImage?.large || '';
+                  const partYear = part.startDate?.year || part.seasonYear || null;
+                  return (
+                    <button
+                      key={part.id}
+                      type="button"
+                      onClick={() => {
+                        if (!isCurrent) onNavigateAnime(part.id);
+                      }}
+                      className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
+                        isCurrent
+                          ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
+                          : 'bg-[var(--rx-surface)]/80 border-white/8 hover:border-[var(--rx-accent)]/60'
+                      }`}
+                    >
+                      <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                        {partCover ? (
+                          <img
+                            src={partCover}
+                            alt={partTitle}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Film className="w-6 h-6 text-slate-600" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-2.5 space-y-1">
+                        <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
+                          Part {idx + 1}
+                        </div>
+                        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                          {partTitle}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                          {partYear || 'Movie'}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -2221,7 +2354,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 <div className="flex-1 min-w-0 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-slate-400 truncate">
+                      <span className="text-slate-400 shrink-0 whitespace-nowrap">
                         {isManga
                           ? 'Chapters Read'
                           : detail.format === 'MOVIE'
@@ -2233,7 +2366,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           type="button"
                           disabled={catchUpLoading}
                           onClick={() => void handleCatchMeUp()}
-                          className="min-h-[24px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[10px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 shrink-0 transition"
+                          className="min-h-[24px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[10px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 shrink-0 transition whitespace-nowrap"
                         >
                           {catchUpLoading ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
@@ -2291,13 +2424,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         title={
                           detail.format === 'MOVIE' ? undefined : 'Tap to type episode count'
                         }
-                        className={`font-mono text-white font-semibold shrink-0 inline-flex items-center gap-1 ${
+                        className={`font-mono text-white font-semibold shrink-0 inline-flex items-center gap-1 whitespace-nowrap ${
                           detail.format !== 'MOVIE'
-                            ? 'hover:text-[var(--rx-accent-text)] underline decoration-dotted underline-offset-2 cursor-pointer'
+                            ? 'hover:text-[var(--rx-accent-text)] cursor-pointer'
                             : ''
                         }`}
                       >
-                        {totalCount ? (
+                        {!isManga && detail.format === 'MOVIE' ? (
+                          <span className={currentProgress >= 1 ? 'text-emerald-400' : 'text-slate-300'}>
+                            {currentProgress >= 1 || entry?.status === 'completed' ? 'Watched' : 'Unwatched'}
+                          </span>
+                        ) : totalCount ? (
                           <>
                             {currentProgress} /{' '}
                             {detail.status === 'RELEASING' ? `${totalCount}+` : totalCount}{' '}
@@ -2352,7 +2489,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       {isManga
                         ? '+1 Ch'
                         : detail.format === 'MOVIE'
-                        ? 'Watched'
+                        ? currentProgress >= 1
+                          ? 'Watched'
+                          : 'Mark Watched'
                         : '+1 Ep'}
                     </span>
                   </button>
@@ -2935,11 +3074,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     Watch &amp; Stream Launcher
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Organized by audio track with your preferred{' '}
-                    <span className="text-[var(--rx-accent-text)] font-medium">
-                      {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
-                    </span>{' '}
-                    sources prioritized first
+                    {isCinema ? (
+                      'Organized by language & quality with your preferred audio tracks prioritized first'
+                    ) : (
+                      <>
+                        Organized by audio track with your preferred{' '}
+                        <span className="text-[var(--rx-accent-text)] font-medium">
+                          {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
+                        </span>{' '}
+                        sources prioritized first
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -3220,10 +3365,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {group.sites.map((site) => {
                           const url = buildSearchUrl(site.urlTemplate, title);
+                          const isVerified = siteAvailability[site.id]?.available === true;
                           return (
                             <div
                               key={site.id}
-                              className="min-h-[44px] flex items-center justify-between gap-1.5 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-3 py-2 transition-colors"
+                              className="min-h-[44px] flex items-center justify-between gap-1.5 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-2 transition-colors"
                             >
                               <a
                                 href={url}
@@ -3233,7 +3379,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-xs sm:text-sm font-medium text-white"
                               >
                                 <span className="truncate">{site.name}</span>
-                                <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span className="inline-flex items-center gap-1 shrink-0">
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase tracking-wide ${
+                                      isVerified
+                                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                        : 'bg-white/8 text-slate-400 border border-white/10'
+                                    }`}
+                                  >
+                                    {isVerified ? 'Verified' : 'Search'}
+                                  </span>
+                                  <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                </span>
                               </a>
                               <button
                                 type="button"
@@ -3628,13 +3785,73 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           )}
 
-          {/* Related Titles, Spin-offs, ONAs & Movies */}
+          {/* Related Movies & Series (Cinema) */}
+          {isCinema && cinemaRelated.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                <h2 className="font-display text-base font-semibold text-white">
+                  Related Movies &amp; Series
+                </h2>
+              </div>
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                {cinemaRelated.map((item) => {
+                  const relTitle = getPreferredTitle(item.title);
+                  const relCover = item.coverImage?.extraLarge || item.coverImage?.large || '';
+                  const relYear = item.startDate?.year || item.seasonYear || null;
+                  const relType = item.format === 'MOVIE' ? 'Movie' : 'TV Series';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onNavigateAnime(item.id)}
+                      className="w-36 shrink-0 text-left group rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-[var(--rx-accent)]/60 overflow-hidden transition-colors"
+                    >
+                      <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                        {relCover ? (
+                          <img
+                            src={relCover}
+                            alt={relTitle}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Film className="w-6 h-6 text-slate-600" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="p-2.5 space-y-1">
+                        <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
+                          {relType}
+                        </div>
+                        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                          {relTitle}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                          {relYear || relType}
+                          {item.tmdbRating && item.tmdbRating > 0
+                            ? ` · ★ ${item.tmdbRating.toFixed(1)}`
+                            : ''}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Related Source Material & Adaptations (Anime / Manga) */}
           {connectedRelations.length > 0 && (
             <section className="space-y-3">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                 <h2 className="font-display text-base font-semibold text-white">
-                  {isManga ? 'Related Titles & Adaptations' : 'Related / Spin-offs & Movies'}
+                  {isManga
+                    ? 'Related Titles & Adaptations'
+                    : 'Source Material & Manga Adaptations'}
                 </h2>
               </div>
               <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">

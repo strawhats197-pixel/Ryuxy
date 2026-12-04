@@ -26,6 +26,7 @@ import {
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
 import {AstralRankBadge} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
+import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PublicProfileModal} from './components/PublicProfileModal';
@@ -37,6 +38,7 @@ import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
 import {db, getAppLockConfig, verifyAppLockPin} from './lib/firebase';
 import {computeSeasonalRank} from './services/appMeta';
+import {ResolvedMusicTrack} from './services/musicPlayer';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
 import {ExploreView} from './views/ExploreView';
 import {FriendsView} from './views/FriendsView';
@@ -169,6 +171,58 @@ const AppShell: React.FC = () => {
   const [verifyingAppLock, setVerifyingAppLock] = useState(false);
   const appLockUnlockedSessionRef = useRef(false);
   const prevAuthUidRef = useRef<string | null | undefined>(undefined);
+
+  const [activeMusicTrack, setActiveMusicTrack] = useState<ResolvedMusicTrack | null>(null);
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  const handleCloseMusicPlayer = useCallback(() => {
+    const audio = musicAudioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    setActiveMusicTrack(null);
+    setIsMusicPlaying(false);
+  }, []);
+
+  const handlePlayMusicTrack = useCallback((track: ResolvedMusicTrack) => {
+    const audio = musicAudioRef.current;
+    setActiveMusicTrack(track);
+    if (!audio) return;
+    if (audio.src === track.streamUrl && !audio.paused) {
+      audio.pause();
+      setIsMusicPlaying(false);
+      return;
+    }
+    audio.src = track.streamUrl;
+    audio.load();
+    void audio
+      .play()
+      .then(() => setIsMusicPlaying(true))
+      .catch(() => setIsMusicPlaying(false));
+  }, []);
+
+  const handleToggleMiniMusicPlay = useCallback(() => {
+    const audio = musicAudioRef.current;
+    if (!audio || !activeMusicTrack) return;
+    if (isMusicPlaying) {
+      audio.pause();
+      setIsMusicPlaying(false);
+    } else {
+      if (!audio.src) {
+        audio.src = activeMusicTrack.streamUrl;
+        audio.load();
+      }
+      void audio
+        .play()
+        .then(() => setIsMusicPlaying(true))
+        .catch(() => setIsMusicPlaying(false));
+    }
+  }, [activeMusicTrack, isMusicPlaying]);
+
+  useEffect(() => () => handleCloseMusicPlayer(), [handleCloseMusicPlayer]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -1080,6 +1134,22 @@ const AppShell: React.FC = () => {
         </div>
       )}
 
+      {/* Background Audio Element + Floating Mini Music Player */}
+      <audio
+        ref={musicAudioRef}
+        preload="none"
+        onPlay={() => setIsMusicPlaying(true)}
+        onPause={() => setIsMusicPlaying(false)}
+        onEnded={() => setIsMusicPlaying(false)}
+        onError={() => setIsMusicPlaying(false)}
+      />
+      <MiniMusicPlayer
+        track={activeMusicTrack}
+        isPlaying={isMusicPlaying}
+        onTogglePlay={handleToggleMiniMusicPlay}
+        onClose={handleCloseMusicPlayer}
+      />
+
       {/* Modals, Water Ripple & Offline Banner */}
       <AnimeDetailSheet
         animeId={detailId}
@@ -1092,6 +1162,9 @@ const AppShell: React.FC = () => {
         open={raphaelOpen}
         onClose={() => setRaphaelOpen(false)}
         onSelectAnime={openMedia}
+        onPlayMusic={handlePlayMusicTrack}
+        activeMusicTrackId={activeMusicTrack?.id ?? null}
+        isMusicPlaying={isMusicPlaying}
       />
       <PublicProfileModal onSelectAnimeId={openMediaById} />
       <OnboardingModal />

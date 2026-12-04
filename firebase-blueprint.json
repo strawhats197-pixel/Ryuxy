@@ -25,9 +25,31 @@
         "linkedProviders": {
           "type": "array"
         },
+        "avatar": {
+          "type": "string",
+          "maxLength": 150000
+        },
         "photoURL": {
           "type": "string",
           "maxLength": 150000
+        },
+        "mood": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "favoriteCharacter": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "topFavorites": {
+          "type": "array"
+        },
+        "top3x3": {
+          "type": "array"
         },
         "role": {
           "type": "string",
@@ -150,6 +172,10 @@
           "maxLength": 24,
           "pattern": "^[a-z0-9_]{3,24}$"
         },
+        "avatar": {
+          "type": "string",
+          "maxLength": 150000
+        },
         "photoURL": {
           "type": "string",
           "maxLength": 150000
@@ -158,11 +184,18 @@
           "type": "string",
           "maxLength": 120
         },
+        "bio": {
+          "type": "string",
+          "maxLength": 120
+        },
         "favoriteCharacter": {
           "type": "string",
           "maxLength": 80
         },
         "topFavorites": {
+          "type": "array"
+        },
+        "top3x3": {
           "type": "array"
         },
         "role": {

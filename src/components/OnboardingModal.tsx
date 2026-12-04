@@ -2,12 +2,21 @@ import React, {useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   BookOpen,
+  Captions,
   Check,
   Compass,
+  Download,
   ExternalLink,
   KeyRound,
+  Layers,
+  LucideIcon,
+  Music,
+  Play,
+  Share2,
   Sparkles,
+  Star,
   Trophy,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -15,35 +24,152 @@ import {useVault} from '../context/VaultContext';
 import {AI_PROVIDER_CONFIGS, detectAiProviderFromKey} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
 
-const STEPS = [
+interface OnboardingHighlight {
+  icon: LucideIcon;
+  label: string;
+  detail: string;
+}
+
+interface OnboardingStep {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  accent: string;
+  highlights: OnboardingHighlight[];
+  hasGeminiSetup?: boolean;
+}
+
+const STEPS: OnboardingStep[] = [
   {
     icon: Compass,
-    title: 'Track Anime, Manga & Cinema in One Place',
+    title: 'Unified Tracking & Smart Ratings',
     description:
-      'Tap + Add on any card for instant 1-tap tracking, explore Movies, Series & K-Dramas with zero API keys required, and organize custom shelves effortlessly.',
+      'Track Anime, Manga, Movies & Series in one place with live IMDb-first ratings, audio track badges, season-isolated progress steppers, and one-tap watchlist imports.',
     accent: 'from-rose-500/25 to-orange-500/15',
+    highlights: [
+      {
+        icon: Layers,
+        label: 'Anime, Manga & Cinema',
+        detail: 'Shows, movies, K-dramas, and manga organized in one unified library.',
+      },
+      {
+        icon: Star,
+        label: 'Live IMDb-First Ratings',
+        detail: 'Accurate ★ IMDb scores with MAL & TMDB fallbacks on cards and details.',
+      },
+      {
+        icon: Captions,
+        label: 'Sub / Dub / HI Badges',
+        detail: 'Instant audio availability badges plus season-isolated progress steppers.',
+      },
+      {
+        icon: Upload,
+        label: '1-Tap Watchlist Imports',
+        detail: 'Import directly from AniList/MAL usernames or AI screenshot scans.',
+      },
+    ],
+  },
+  {
+    icon: Music,
+    title: 'In-App Music, OP/ED Themes & Stream Launcher',
+    description:
+      'Listen to anime Opening & Ending theme songs directly inside Anime Details, ask Raphael AI to play any song or chill lofi vibe, and jump straight to your streaming sites or Spotify.',
+    accent: 'from-violet-500/25 to-rose-500/15',
+    highlights: [
+      {
+        icon: Music,
+        label: 'OP & ED Theme Player',
+        detail: 'Play Opening & Ending themes right inside the Anime Details modal.',
+      },
+      {
+        icon: Sparkles,
+        label: 'Raphael AI Music & Lofi',
+        detail: 'Ask by text or voice to play any track or 24/7 chill radio vibe.',
+      },
+      {
+        icon: Play,
+        label: 'Floating Mini-Player',
+        detail: 'Keep music playing across tabs with instant Open in Spotify handoff.',
+      },
+      {
+        icon: ExternalLink,
+        label: 'Smart Stream Launcher',
+        detail: 'Launch your configured Anime & Cinema streaming sites in one tap.',
+      },
+    ],
   },
   {
     icon: BookOpen,
-    title: 'In-App Manga Reader & Offline Cache',
+    title: 'Manga Reader, Extensions & Offline Downloads',
     description:
-      'Install Keiyoushi extensions per account, probe multi-source chapters smoothly, and batch-download chapters into offline storage for plane or commute reading.',
+      'Read and download manga chapters offline using built-in sources and Ryuxy-compatible extension catalogs.',
     accent: 'from-sky-500/25 to-indigo-500/15',
-  },
-  {
-    icon: KeyRound,
-    title: 'Power Up Raphael AI with Your API Key',
-    description:
-      'Add a Gemini, OpenRouter, or OpenAI-compatible API key below to unlock Raphael AI screenshot identification, vibe recommendations, and spoiler-capped Catch Me Up recaps. (Explore Cinema already works with zero API keys!)',
-    accent: 'from-amber-500/25 to-emerald-500/15',
-    hasGeminiSetup: true,
+    highlights: [
+      {
+        icon: BookOpen,
+        label: 'Built-In Manga Reader',
+        detail: 'Webtoon vertical strip, paged, RTL/LTR modes & adjustable background.',
+      },
+      {
+        icon: Compass,
+        label: 'Sources & Catalog Repos',
+        detail: 'Built-in multi-source reader plus GitHub & Keiyoushi extension catalogs.',
+      },
+      {
+        icon: Download,
+        label: 'Offline Chapter Storage',
+        detail: 'Batch-download chapters cleanly to read anytime without internet.',
+      },
+    ],
   },
   {
     icon: Trophy,
-    title: 'Astral Ranks, Friend IDs & Spoiler-Safe Trivia',
+    title: 'Squad Social, Wrapped Story Cards & Daily Trivia Arena',
     description:
-      'Earn XP up to Transcendent rank, share your unique Friend ID (RYX-XXXX) to compare Taste Match %, and play daily Trivia Arena capped strictly to titles you have watched.',
-    accent: 'from-violet-500/25 to-emerald-500/15',
+      'Compare Content Mix & shared favorites with friends, climb the Squad Leaderboard, generate 9:16 Instagram Story Wrapped cards, and earn XP in the personal Daily Trivia Arena.',
+    accent: 'from-emerald-500/25 to-amber-500/15',
+    highlights: [
+      {
+        icon: Users,
+        label: 'Content Mix & Taste Match',
+        detail: 'Share your Friend ID to compare favorite 3x3s and medium breakdowns.',
+      },
+      {
+        icon: Trophy,
+        label: 'Squad Leaderboard & XP',
+        detail: 'Level up seasonal Astral Ranks and defend your daily streak.',
+      },
+      {
+        icon: Share2,
+        label: '9:16 Wrapped Story Cards',
+        detail: 'Generate Instagram Story-ready Monthly & Yearly Wrapped recaps.',
+      },
+      {
+        icon: Sparkles,
+        label: 'Daily Trivia Arena',
+        detail: 'Spoiler-safe trivia questions generated strictly from titles you watch.',
+      },
+    ],
+  },
+  {
+    icon: KeyRound,
+    title: 'Optional Gemini AI Setup',
+    description:
+      'Power up Raphael AI with a free Gemini, OpenRouter, or OpenAI-compatible key for voice music requests, screenshot imports, and Catch Me Up recaps — or skip now and add it anytime in Profile → API Key.',
+    accent: 'from-amber-500/25 to-emerald-500/15',
+    hasGeminiSetup: true,
+    highlights: [
+      {
+        icon: Sparkles,
+        label: 'Skippable & Private',
+        detail: 'Core tracking, Cinema, ratings, and music already work without any key.',
+      },
+      {
+        icon: KeyRound,
+        label: 'Profile → API Key',
+        detail: 'Add, test, or swap your key anytime from Profile settings.',
+      },
+    ],
   },
 ];
 
@@ -83,7 +209,7 @@ export const OnboardingModal: React.FC = () => {
         role="dialog"
         aria-modal="true"
         aria-label="Welcome to Ryuxy"
-        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl overflow-hidden max-h-[82dvh] overflow-y-auto"
+        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl overflow-hidden max-h-[85dvh] overflow-y-auto"
       >
         <div className={`p-5 sm:p-6 bg-gradient-to-br ${step.accent} border-b border-white/10`}>
           <div className="flex items-center justify-between gap-3">
@@ -101,13 +227,13 @@ export const OnboardingModal: React.FC = () => {
             </button>
           </div>
 
-          <div className="mt-5 flex items-center gap-3.5">
+          <div className="mt-4 flex items-center gap-3.5">
             <div className="w-12 h-12 rounded-2xl bg-black/35 border border-white/15 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
               <Icon className="w-6 h-6" />
             </div>
             <div>
               <div className="text-[11px] font-mono text-slate-300">
-                Step {stepIdx + 1} of {STEPS.length}
+                Slide {stepIdx + 1} of {STEPS.length}
               </div>
               <h2 className="font-display text-lg font-bold text-white leading-snug">
                 {step.title}
@@ -116,8 +242,36 @@ export const OnboardingModal: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-4">
           <p className="text-sm text-slate-200 leading-relaxed">{step.description}</p>
+
+          <div
+            className={`grid gap-2.5 ${
+              step.highlights.length === 2 || step.highlights.length >= 4
+                ? 'grid-cols-1 sm:grid-cols-2'
+                : 'grid-cols-1'
+            }`}
+          >
+            {step.highlights.map((item) => {
+              const HighlightIcon = item.icon;
+              return (
+                <div
+                  key={item.label}
+                  className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex items-start gap-2.5"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
+                    <HighlightIcon className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white leading-snug">
+                      {item.label}
+                    </div>
+                    <p className="text-[11px] text-slate-400 leading-snug mt-0.5">{item.detail}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
 
           {step.hasGeminiSetup && (
             <div className="rounded-2xl bg-[var(--rx-bg)]/85 border border-white/12 p-3.5 space-y-3">
@@ -160,7 +314,7 @@ export const OnboardingModal: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-400">
-                Supports Gemini, OpenRouter &amp; OpenAI-compatible keys. Cinema works with zero API keys required.
+                Optional: skip anytime or configure later in <span className="text-slate-200 font-medium">Profile → API Key</span>.
               </p>
             </div>
           )}
@@ -179,11 +333,11 @@ export const OnboardingModal: React.FC = () => {
 
           {/* Step Dots */}
           <div className="flex items-center justify-center gap-2">
-            {STEPS.map((_, idx) => (
+            {STEPS.map((s, idx) => (
               <button
-                key={idx}
+                key={s.title}
                 type="button"
-                aria-label={`Go to step ${idx + 1}`}
+                aria-label={`Go to slide ${idx + 1}: ${s.title}`}
                 onClick={() => setStepIdx(idx)}
                 className={`h-2 rounded-full transition-all ${
                   idx === stepIdx ? 'w-6 bg-[var(--rx-accent)]' : 'w-2 bg-white/20'

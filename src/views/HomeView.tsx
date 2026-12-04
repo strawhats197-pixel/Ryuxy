@@ -519,7 +519,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
                 {heroResolvedRating ? (
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums font-semibold">
-                    {heroResolvedRating.rating.toFixed(1)} ★{' '}
+                    ★ {heroResolvedRating.rating.toFixed(1)}{' '}
                     {heroResolvedRating.source === 'tmdb'
                       ? 'TMDB'
                       : heroResolvedRating.source === 'mal'

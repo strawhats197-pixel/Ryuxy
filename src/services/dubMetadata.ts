@@ -94,7 +94,7 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
     return null;
   }
   const airedEps = getReleasedSubEpisodeCount(anime);
-  const key = `v2_${anime.id}_${airedEps}_${anime.status || ''}`;
+  const key = `v3_${anime.id}_${airedEps}_${anime.status || ''}`;
   const cached = await readDubCache(key);
   if (cached) return cached;
 
@@ -150,13 +150,13 @@ export function useAnimeAudioCounts(
   anime: AnimeMedia,
   directLinks: DirectLink[],
   enabled: boolean
-): {sub: number; eng: number; hindi: number} {
+): {sub: number; eng: number; hasHindi: boolean; hindi: number} {
   const isManga = isMangaMedia(anime);
   const isCinema = isCinemaMedia(anime);
   const airedSubCount = useMemo(() => getReleasedSubEpisodeCount(anime), [anime]);
   const [dubResult, setDubResult] = useState<DubLookupResult | null>(() => {
     if (!enabled || isManga || isCinema || anime.status === 'NOT_YET_RELEASED') return null;
-    const key = `v2_${anime.id}_${airedSubCount}_${anime.status || ''}`;
+    const key = `v3_${anime.id}_${airedSubCount}_${anime.status || ''}`;
     return readDubMemCache(key);
   });
 
@@ -165,7 +165,7 @@ export function useAnimeAudioCounts(
       setDubResult(null);
       return;
     }
-    const key = `v2_${anime.id}_${airedSubCount}_${anime.status || ''}`;
+    const key = `v3_${anime.id}_${airedSubCount}_${anime.status || ''}`;
     const hit = readDubMemCache(key);
     if (hit) {
       setDubResult(hit);
@@ -182,7 +182,7 @@ export function useAnimeAudioCounts(
 
   return useMemo(() => {
     if (!enabled || isManga || anime.status === 'NOT_YET_RELEASED') {
-      return {sub: 0, eng: 0, hindi: 0};
+      return {sub: 0, eng: 0, hasHindi: false, hindi: 0};
     }
 
     const links = directLinks.filter((l) => l.anilistId === anime.id);
@@ -200,7 +200,7 @@ export function useAnimeAudioCounts(
     }
 
     if (isCinema) {
-      return {sub: linkSub, eng: linkEng, hindi: linkHindi};
+      return {sub: linkSub, eng: linkEng, hasHindi: linkHindi > 0, hindi: 0};
     }
 
     const sub = airedSubCount > 0 ? airedSubCount : linkSub;
@@ -208,11 +208,10 @@ export function useAnimeAudioCounts(
       dubResult?.hasEnglishDub && dubResult.dubEpisodes > 0 ? dubResult.dubEpisodes : 0,
       linkEng > 0 ? (airedSubCount > 0 ? airedSubCount : linkEng) : 0
     );
-    const hindi = Math.max(
-      dubResult?.hasHindiDub && dubResult.hindiEpisodes > 0 ? dubResult.hindiEpisodes : 0,
-      linkHindi > 0 ? (airedSubCount > 0 ? airedSubCount : linkHindi) : 0
-    );
+    const hasHindi = Boolean(dubResult?.hasHindiDub) || linkHindi > 0;
+    const hindi =
+      dubResult?.hasHindiDub && dubResult.hindiEpisodes > 0 ? dubResult.hindiEpisodes : 0;
 
-    return {sub, eng, hindi};
+    return {sub, eng, hasHindi, hindi};
   }, [enabled, isManga, isCinema, directLinks, anime.id, airedSubCount, dubResult]);
 }

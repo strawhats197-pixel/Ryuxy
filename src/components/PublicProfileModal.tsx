@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Copy,
+  Crown,
   Flag,
   Flame,
   Heart,
@@ -458,7 +459,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const trophies = Array.isArray(profile?.pastSeasonTrophies)
     ? profile!.pastSeasonTrophies.slice(-6)
     : [];
-  const topFavs = Array.isArray(profile?.topFavorites) ? profile!.topFavorites.slice(0, 9) : [];
+  const topFavs = Array.isArray(profile?.topFavorites) && profile!.topFavorites.length > 0
+    ? profile!.topFavorites.slice(0, 9)
+    : Array.isArray(userProfileDoc?.topFavorites)
+    ? userProfileDoc!.topFavorites.slice(0, 9)
+    : Array.isArray(profile?.top3x3)
+    ? profile!.top3x3.slice(0, 9)
+    : [];
 
   const displayName =
     profile?.displayName ||
@@ -469,10 +476,18 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const avatarPhoto =
     resolveSafeMemberAvatar(
       publicProfileUid,
-      profile?.photoURL || userProfileDoc?.photoURL,
+      profile?.avatar || profile?.photoURL || userProfileDoc?.avatar || userProfileDoc?.photoURL,
       user?.uid,
       activeAvatarUrl
     ) || undefined;
+  const bioMood = profile?.mood || profile?.bio || userProfileDoc?.mood || userProfileDoc?.bio || '';
+  const favCharacter =
+    profile?.favoriteCharacter || userProfileDoc?.favoriteCharacter || '';
+  const resolvedRole = profile?.role || userProfileDoc?.role;
+  const isMonarchProfile =
+    resolvedRole === 'owner' ||
+    resolvedRole === 'monarch' ||
+    userProfileDoc?.isOwner === true;
   const friendCodeLabel =
     profile?.friendCode || `RYX-${publicProfileUid.slice(0, 4).toUpperCase()}`;
 
@@ -540,9 +555,17 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           <div className="flex items-center gap-2 min-w-0">
             <AstralRankBadge rank={seasonalRank.rank} color={seasonalRank.color} size="sm" />
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
-                {displayName}
-              </h2>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                  {displayName}
+                </h2>
+                {isMonarchProfile && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
+                    <Crown className="w-3 h-3 text-amber-300" />
+                    <span>Monarch</span>
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
                 {usernameHandle && <span className="truncate">@{usernameHandle}</span>}
                 <button
@@ -605,18 +628,18 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               <div className="space-y-1">
                 <p
                   className={`text-xs leading-relaxed ${
-                    profile?.mood?.trim()
+                    bioMood.trim()
                       ? 'text-slate-200 italic'
                       : 'text-slate-500 italic'
                   }`}
                 >
-                  {profile?.mood?.trim() ? `“${profile.mood.trim()}”` : 'No bio added yet'}
+                  {bioMood.trim() ? `“${bioMood.trim()}”` : 'No bio added yet'}
                 </p>
-                {profile?.favoriteCharacter && (
+                {favCharacter && (
                   <p className="text-[11px] text-slate-400 truncate">
                     Favorite Character:{' '}
                     <span className="text-[var(--rx-accent-text)] font-semibold">
-                      {profile.favoriteCharacter}
+                      {favCharacter}
                     </span>
                   </p>
                 )}

@@ -476,14 +476,14 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       )}
 
       {/* Row 1: Category Filter (All | Anime | Manga | Cinema) + Tracked Count + Share */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
+      <div className="flex items-center justify-between flex-nowrap gap-1.5">
+        <div className="inline-flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shrink-0">
           {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setMediaFilter(key)}
-              className={`min-h-[34px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
                 mediaFilter === key
                   ? 'rx-pill-cta text-white'
                   : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
@@ -494,8 +494,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           ))}
         </div>
 
-        <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums px-2.5 py-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums px-2 py-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] whitespace-nowrap">
             {scopedList.length} tracked
           </span>
           <button
@@ -503,9 +503,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             onClick={handleShareCurrentShelf}
             disabled={filtered.length === 0}
             aria-label="Share current shelf"
-            className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
+            className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[11px] sm:text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-45 shrink-0 whitespace-nowrap"
           >
-            <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+            <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
             <span>Share</span>
           </button>
         </div>
@@ -692,16 +692,20 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 mediaStatus: entry.mediaStatus,
               }) ?? (isMovie ? 1 : null);
             const total = availableCap ?? entry.totalEpisodes ?? (isMovie ? 1 : null);
+            const watchedCount =
+              total !== null && total > 0
+                ? Math.min(Math.max(0, entry.episodesWatched || 0), total)
+                : Math.max(0, entry.episodesWatched || 0);
             const pct = total
-              ? Math.min(100, Math.round((entry.episodesWatched / total) * 100))
-              : Math.min(100, entry.episodesWatched * 6);
+              ? Math.min(100, Math.round((watchedCount / total) * 100))
+              : Math.min(100, watchedCount * 6);
             const isDone =
               entry.mediaStatus === 'RELEASING'
-                ? availableCap !== null && entry.episodesWatched >= availableCap
+                ? availableCap !== null && watchedCount >= availableCap
                 : total
-                ? entry.episodesWatched >= total
+                ? watchedCount >= total
                 : false;
-            const remaining = total && total > 0 ? Math.max(0, total - entry.episodesWatched) : 0;
+            const remaining = total && total > 0 ? Math.max(0, total - watchedCount) : 0;
             const unit = isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
             const tags = entry.customTags ?? [];
             const isEditingTag = editingTagEntryId === entry.anilistId;
@@ -740,14 +744,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 : null;
 
             const primaryGenre = entry.genres?.[0]?.trim() || null;
-            const progressLabel =
-              total && total > 0
-                ? remaining > 0
-                  ? `${pct}% · ${remaining} left`
-                  : `${pct}%`
-                : entry.episodesWatched > 0
-                ? `${entry.episodesWatched} ${unit}`
-                : '0%';
+            const progressLabel = isMovie
+              ? watchedCount >= 1 || entry.status === 'completed'
+                ? 'Watched'
+                : 'Unwatched'
+              : total && total > 0
+              ? remaining > 0
+                ? `${pct}% · ${remaining} left`
+                : `${pct}%`
+              : watchedCount > 0
+              ? `${watchedCount} ${unit}`
+              : '0%';
 
             return (
               <div
@@ -890,17 +897,24 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                         <button
                           type="button"
                           onClick={() => {
+                            if (isMovie) return;
                             setEditingProgressId(entry.anilistId);
-                            setProgressInput(String(entry.episodesWatched));
+                            setProgressInput(String(watchedCount));
                           }}
-                          title="Tap to edit progress"
-                          className="font-mono font-medium text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] transition-colors whitespace-nowrap"
+                          title={isMovie ? undefined : 'Tap to edit progress'}
+                          className={`font-mono font-medium text-[var(--rx-text)] transition-colors whitespace-nowrap ${
+                            isMovie ? '' : 'hover:text-[var(--rx-accent-text)]'
+                          }`}
                         >
-                          {total
-                            ? `${entry.episodesWatched} / ${total}${
+                          {isMovie
+                            ? watchedCount >= 1 || entry.status === 'completed'
+                              ? 'Completed · Movie'
+                              : 'Unwatched · Movie'
+                            : total
+                            ? `${watchedCount} / ${total}${
                                 entry.mediaStatus === 'RELEASING' ? '+' : ''
                               } ${unit}`
-                            : `${entry.episodesWatched} ${unit}`}
+                            : `${watchedCount} ${unit}`}
                         </button>
                       )}
 

@@ -1139,7 +1139,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                       ) : null}
                       {diceResolvedRating ? (
                         <span className="text-[11px] font-semibold font-mono text-amber-300">
-                          {diceResolvedRating.rating.toFixed(1)} ★{' '}
+                          ★ {diceResolvedRating.rating.toFixed(1)}{' '}
                           {diceResolvedRating.source === 'tmdb'
                             ? 'TMDB'
                             : diceResolvedRating.source === 'mal'

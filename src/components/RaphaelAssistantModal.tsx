@@ -3,7 +3,13 @@ import {createPortal} from 'react-dom';
 import {
   Camera,
   Check,
+  ExternalLink,
   Loader2,
+  Mic,
+  MicOff,
+  Music2,
+  Pause,
+  Play,
   Plus,
   Send,
   Sparkles,
@@ -15,12 +21,21 @@ import {
 import {useVault} from '../context/VaultContext';
 import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
 import {streamRaphaelAi} from '../services/appMeta';
+import {openExternalReaderUrl} from '../services/mangaReader';
+import {
+  ResolvedMusicTrack,
+  isMusicPlayPrompt,
+  resolveMusicFromPrompt,
+} from '../services/musicPlayer';
 import {AnimeMedia, MediaType} from '../types/anime';
 
 interface RaphaelAssistantModalProps {
   open: boolean;
   onClose: () => void;
   onSelectAnime: (anime: AnimeMedia) => void;
+  onPlayMusic?: (track: ResolvedMusicTrack) => void;
+  activeMusicTrackId?: string | null;
+  isMusicPlaying?: boolean;
 }
 
 interface EnrichedSuggestion {
@@ -35,6 +50,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   open,
   onClose,
   onSelectAnime,
+  onPlayMusic,
+  activeMusicTrackId,
+  isMusicPlaying,
 }) => {
   const {watchlist, watchlistArray, preferences, upsertWatchlist} = useVault();
   const [queryText, setQueryText] = useState('');
@@ -46,9 +64,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [replyText, setReplyText] = useState('');
   const [detectedTitle, setDetectedTitle] = useState('');
   const [results, setResults] = useState<EnrichedSuggestion[]>([]);
+  const [musicCard, setMusicCard] = useState<{
+    primary: ResolvedMusicTrack;
+    alternates: ResolvedMusicTrack[];
+  } | null>(null);
+  const [listeningVoice, setListeningVoice] = useState(false);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const speechRecRef = useRef<{stop: () => void} | null>(null);
 
   if (!open) return null;
 
@@ -89,6 +113,35 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     setReplyText('');
     setDetectedTitle('');
     setResults([]);
+    setMusicCard(null);
+
+    if (!imageDataUrl && isMusicPlayPrompt(activePrompt)) {
+      setStatusMsg('Finding music stream...');
+      try {
+        const musicRes = await resolveMusicFromPrompt(activePrompt);
+        if (controller.signal.aborted) return;
+        setMusicCard({primary: musicRes.primary, alternates: musicRes.alternates});
+        setReplyText(
+          musicRes.preferSpotify
+            ? `Found "${musicRes.primary.title}" by ${musicRes.primary.artist}. Playing preview now — tap Open in Spotify for the full track.`
+            : `Now playing "${musicRes.primary.title}" by ${musicRes.primary.artist}. You can also launch Spotify anytime below.`
+        );
+        onPlayMusic?.(musicRes.primary);
+        setStatusMsg('');
+      } catch {
+        if (!controller.signal.aborted) {
+          setErrorMsg('Could not resolve that music request right now.');
+          setStatusMsg('');
+        }
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
+        setLoading(false);
+      }
+      return;
+    }
+
     setStatusMsg('Streaming from Raphael...');
 
     try {
@@ -208,7 +261,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               'Dark psychological thriller like Death Note',
               'Hype battle shonen with god-tier animation',
               'Best Solo Leveling-style manhwa to binge',
-              'Cozy slice-of-life for tonight',
+              'Play chill music',
             ].map((chip) => (
               <button
                 key={chip}
@@ -226,8 +279,14 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             <textarea
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void handleAsk();
+                }
+              }}
               rows={2}
-              placeholder="Ask Raphael anything or drop an anime screenshot to identify the series..."
+              placeholder='Ask Raphael anything, say "play chill music", or drop a screenshot...'
               className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
             />
 
@@ -266,7 +325,67 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   className="min-h-10 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5"
                 >
                   <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  Identify Screenshot
+                  <span className="hidden sm:inline">Identify Screenshot</span>
+                  <span className="sm:hidden">Screenshot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (listeningVoice) {
+                      speechRecRef.current?.stop();
+                      setListeningVoice(false);
+                      return;
+                    }
+                    const win = window as unknown as {
+                      SpeechRecognition?: new () => {
+                        lang: string;
+                        interimResults: boolean;
+                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+                        onerror: (() => void) | null;
+                        onend: (() => void) | null;
+                        start: () => void;
+                        stop: () => void;
+                      };
+                      webkitSpeechRecognition?: new () => {
+                        lang: string;
+                        interimResults: boolean;
+                        onresult: ((ev: {results: ArrayLike<ArrayLike<{transcript: string}>>}) => void) | null;
+                        onerror: (() => void) | null;
+                        onend: (() => void) | null;
+                        start: () => void;
+                        stop: () => void;
+                      };
+                    };
+                    const RecCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+                    if (!RecCtor) {
+                      setErrorMsg('Voice dictation is not supported on this device.');
+                      return;
+                    }
+                    const rec = new RecCtor();
+                    rec.lang = 'en-US';
+                    rec.interimResults = false;
+                    rec.onresult = (ev) => {
+                      const spoken = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+                      if (spoken) {
+                        setQueryText(spoken);
+                        void handleAsk(spoken);
+                      }
+                    };
+                    rec.onerror = () => setListeningVoice(false);
+                    rec.onend = () => setListeningVoice(false);
+                    speechRecRef.current = rec;
+                    setListeningVoice(true);
+                    rec.start();
+                  }}
+                  aria-label={listeningVoice ? 'Stop voice input' : 'Speak prompt'}
+                  title="Voice command (e.g. Play chill music)"
+                  className={`min-h-10 w-10 rounded-xl border flex items-center justify-center transition-colors ${
+                    listeningVoice
+                      ? 'bg-rose-500/20 border-rose-400/50 text-rose-300 animate-pulse'
+                      : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
+                  }`}
+                >
+                  {listeningVoice ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                 </button>
               </div>
 
@@ -326,6 +445,97 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 </div>
               )}
               <p className="text-sm text-slate-200 leading-relaxed">{replyText}</p>
+            </div>
+          )}
+
+          {/* Inline Music Card + Spotify Launcher */}
+          {musicCard && (
+            <div className="rx-glass-card rounded-2xl p-3.5 space-y-3 border border-[var(--rx-accent)]/35">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl overflow-hidden bg-[var(--rx-accent-soft)] border border-white/10 shrink-0 flex items-center justify-center">
+                  {musicCard.primary.artworkUrl ? (
+                    <img
+                      src={musicCard.primary.artworkUrl}
+                      alt={musicCard.primary.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Music2 className="w-5 h-5 text-[var(--rx-accent-bright)]" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {musicCard.primary.title}
+                  </div>
+                  <div className="text-xs text-slate-400 truncate">
+                    {musicCard.primary.artist}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onPlayMusic?.(musicCard.primary)}
+                  className="flex-1 min-h-10 px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                >
+                  {activeMusicTrackId === musicCard.primary.id && isMusicPlaying ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" />
+                      <span>Pause Player</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" />
+                      <span>Play in Mini Player</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openExternalReaderUrl(musicCard.primary.spotifyUrl)}
+                  className="min-h-10 px-3.5 rounded-xl bg-[#1DB954]/20 hover:bg-[#1DB954]/30 border border-[#1DB954]/45 text-[#1DB954] text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+                >
+                  <span>Open in Spotify</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {musicCard.alternates.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-white/10">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    More Matches
+                  </div>
+                  {musicCard.alternates.map((alt) => (
+                    <div
+                      key={alt.id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.03] px-2.5 py-2"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onPlayMusic?.(alt)}
+                        className="flex-1 min-w-0 text-left flex items-center gap-2"
+                      >
+                        <Play className="w-3 h-3 text-[var(--rx-accent-bright)] shrink-0" />
+                        <span className="text-xs font-medium text-white truncate">
+                          {alt.title}
+                        </span>
+                        <span className="text-[11px] text-slate-400 truncate">
+                          · {alt.artist}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void openExternalReaderUrl(alt.spotifyUrl)}
+                        className="text-[10px] font-bold text-[#1DB954] hover:underline shrink-0"
+                      >
+                        Spotify
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

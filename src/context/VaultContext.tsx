@@ -82,6 +82,7 @@ import {
   DEFAULT_KEIYOUSHI_REPO,
   deriveExtensionRepoName,
   installSuwayomiExtension,
+  normalizeExtensionRepoUrl,
   syncSavedExtensionsOnBoot,
   uninstallSuwayomiExtension,
 } from '../services/suwayomi';
@@ -867,11 +868,21 @@ function sanitizeWatchlistCacheMap(
   if (rawMap && typeof rawMap === 'object') {
     for (const [k, v] of Object.entries(rawMap)) {
       if (!v || typeof v !== 'object') continue;
+      const cap = computeAvailableEpisodeCap(v);
+      const sanitizedEps =
+        cap !== null
+          ? Math.min(Math.max(0, v.episodesWatched || 0), cap)
+          : Math.max(0, v.episodesWatched || 0);
+      const safeWatchedNums = toSafeArray<number>(v.watchedEpisodeNumbers).filter((n) =>
+        cap !== null && cap > 0 ? n >= 1 && n <= cap : n >= 1
+      );
       cleanMap[Number(k)] = {
         ...v,
+        episodesWatched: sanitizedEps,
+        status: v.mediaStatus === 'RELEASING' && v.status === 'completed' ? 'watching' : v.status,
         genres: toSafeArray<string>(v.genres),
         customTags: toSafeArray<string>(v.customTags),
-        watchedEpisodeNumbers: toSafeArray<number>(v.watchedEpisodeNumbers),
+        watchedEpisodeNumbers: safeWatchedNums,
       };
     }
   }
@@ -926,6 +937,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     email?: string;
     username?: string;
     displayName?: string;
+    photoURL?: string;
+    avatar?: string;
+    mood?: string;
+    favoriteCharacter?: string;
+    topFavorites?: FavoriteSlot[];
     isListPublic?: boolean;
     hasCompletedOnboarding?: boolean;
   } | null>(null);
@@ -1345,11 +1361,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (!user) return '';
     return sanitizeAvatarString(
       localAvatarUrl ||
+        myFriendDoc?.avatar ||
         myFriendDoc?.photoURL ||
+        userPrivateDoc?.avatar ||
+        userPrivateDoc?.photoURL ||
         localProfileMeta.photoURL ||
         user?.photoURL
     );
-  }, [user, localAvatarUrl, myFriendDoc?.photoURL, localProfileMeta.photoURL]);
+  }, [
+    user,
+    localAvatarUrl,
+    myFriendDoc?.avatar,
+    myFriendDoc?.photoURL,
+    userPrivateDoc?.avatar,
+    userPrivateDoc?.photoURL,
+    localProfileMeta.photoURL,
+  ]);
 
   const isListPublic = useMemo(() => {
     if (typeof userPrivateDoc?.isListPublic === 'boolean') return userPrivateDoc.isListPublic;
@@ -1413,12 +1440,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       ).slice(0, 80),
       username: myFriendDoc?.username || localProfileMeta.username || userPrivateDoc?.username || '',
       photoURL: activeAvatarUrl,
-      mood: myFriendDoc?.mood || localProfileMeta.mood || '',
+      mood: myFriendDoc?.mood || userPrivateDoc?.mood || localProfileMeta.mood || '',
       favoriteCharacter:
-        myFriendDoc?.favoriteCharacter || localProfileMeta.favoriteCharacter || '',
+        myFriendDoc?.favoriteCharacter ||
+        userPrivateDoc?.favoriteCharacter ||
+        localProfileMeta.favoriteCharacter ||
+        '',
       topFavorites: toSafeArray<FavoriteSlot>(
         Array.isArray(myFriendDoc?.topFavorites)
           ? myFriendDoc.topFavorites
+          : Array.isArray(userPrivateDoc?.topFavorites)
+          ? userPrivateDoc.topFavorites
           : localProfileMeta.topFavorites
       ),
     };
@@ -1608,15 +1640,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (!check.available) {
           throw new Error(check.reason || 'That username is already taken.');
         }
-        await setDoc(doc(db, 'usernames', nextUsername), {
-          uid: user.uid,
-          username: nextUsername,
-          updatedAt: serverTimestamp(),
-        });
-        if (currentUserProfile.username && currentUserProfile.username !== nextUsername) {
-          await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(
-            () => undefined
-          );
+        try {
+          await setDoc(doc(db, 'usernames', nextUsername), {
+            uid: user.uid,
+            username: nextUsername,
+            updatedAt: serverTimestamp(),
+          });
+          if (currentUserProfile.username && currentUserProfile.username !== nextUsername) {
+            await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(
+              () => undefined
+            );
+          }
+        } catch {
+          // Non-fatal if usernames reservation write is rejected on an unverified provider edge case
         }
       } else if (!nextUsername && currentUserProfile.username) {
         await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
@@ -1651,7 +1687,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             displayName: nextDisplayName,
             username: nextUsername,
             linkedProviders,
+            avatar: nextPhoto || '',
             photoURL: nextPhoto || '',
+            mood: nextMood,
+            favoriteCharacter: nextFavChar,
+            topFavorites: nextTopFavorites,
             isListPublic: isListPublicRef.current,
             updatedAt: serverTimestamp(),
           };
@@ -1668,7 +1708,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             displayName: nextDisplayName,
             username: nextUsername,
             linkedProviders,
-            ...(nextPhoto ? {photoURL: nextPhoto} : {}),
+            ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
+            ...(nextMood ? {mood: nextMood} : {}),
+            ...(nextFavChar ? {favoriteCharacter: nextFavChar} : {}),
+            ...(nextTopFavorites.length > 0 ? {topFavorites: nextTopFavorites} : {}),
             role: isOwner ? 'owner' : 'member',
             isOwner,
             isListPublic: isListPublicRef.current,
@@ -1680,7 +1723,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error(formatAuthErrorMessage(err, 'Could not save profile changes. Please try again.'));
       }
 
-      const friendPath = `friendProfiles/${user.uid}`;
       try {
         const friendRef = doc(db, 'friendProfiles', user.uid);
         const friendSnap = await getDocFromServer(friendRef).catch((srvErr) => {
@@ -1700,7 +1742,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const baseUpdate = {
             displayName: nextDisplayName,
             username: nextUsername,
-            photoURL: nextPhoto,
+            avatar: nextPhoto || '',
+            photoURL: nextPhoto || '',
             mood: nextMood,
             favoriteCharacter: nextFavChar,
             topFavorites: nextTopFavorites,
@@ -1753,7 +1796,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 uid: user.uid,
                 displayName: nextDisplayName,
                 username: nextUsername,
-                ...(nextPhoto ? {photoURL: nextPhoto} : {}),
+                ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
                 mood: nextMood,
                 favoriteCharacter: nextFavChar,
                 topFavorites: nextTopFavorites,
@@ -1793,7 +1836,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             uid: user.uid,
             displayName: nextDisplayName,
             username: nextUsername,
-            ...(nextPhoto ? {photoURL: nextPhoto} : {}),
+            ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
             mood: nextMood,
             favoriteCharacter: nextFavChar,
             topFavorites: nextTopFavorites,
@@ -2395,7 +2438,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             ? (snap.data() as {
                 displayName?: string;
                 username?: string;
+                avatar?: string;
                 photoURL?: string;
+                mood?: string;
+                favoriteCharacter?: string;
+                topFavorites?: FavoriteSlot[];
                 email?: string;
                 phoneNumber?: string;
                 role?: string;
@@ -2441,7 +2488,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             // ignore
           }
           const safePhoto = sanitizeAvatarString(
-            existingData?.photoURL || storedUidAvatar || firebaseUser.photoURL || ''
+            existingData?.avatar ||
+              existingData?.photoURL ||
+              storedUidAvatar ||
+              firebaseUser.photoURL ||
+              ''
           );
           setLocalAvatarUrl(safePhoto);
           if (safePhoto) {
@@ -2457,7 +2508,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               uid: firebaseUser.uid,
               displayName: safeName,
               linkedProviders,
-              ...(safePhoto ? {photoURL: safePhoto} : {}),
+              ...(safePhoto ? {avatar: safePhoto, photoURL: safePhoto} : {}),
               role: ownerNow ? 'owner' : 'member',
               isOwner: ownerNow,
               isListPublic: isListPublicRef.current,
@@ -2478,6 +2529,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             const basePatch: Record<string, unknown> = {
               linkedProviders,
               ...(!existingData?.photoURL && safePhoto ? {photoURL: safePhoto} : {}),
+              ...(!existingData?.avatar && safePhoto ? {avatar: safePhoto} : {}),
               ...(existingData?.isListPublic === undefined ? {isListPublic: true} : {}),
               updatedAt: serverTimestamp(),
             };
@@ -2947,10 +2999,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           'uid',
           'displayName',
           'username',
+          'avatar',
           'photoURL',
           'mood',
+          'bio',
           'favoriteCharacter',
           'topFavorites',
+          'top3x3',
           'role',
           'episodesWatched',
           'chaptersRead',
@@ -3218,7 +3273,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               'Friend'
             ).slice(0, 80);
             const preservedPhoto = sanitizeAvatarString(
-              (typeof existingData.photoURL === 'string' && existingData.photoURL) ||
+              (typeof existingData.avatar === 'string' && existingData.avatar) ||
+                (typeof existingData.photoURL === 'string' && existingData.photoURL) ||
                 customAvatarNow ||
                 firebaseUser.photoURL ||
                 ''
@@ -3253,7 +3309,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               uid: firebaseUser.uid,
               displayName: preservedName,
               ...(preservedUsername ? {username: preservedUsername} : {}),
-              ...(preservedPhoto ? {photoURL: preservedPhoto} : {}),
+              ...(preservedPhoto ? {avatar: preservedPhoto, photoURL: preservedPhoto} : {}),
               ...(typeof existingData.mood === 'string' && existingData.mood
                 ? {mood: existingData.mood.slice(0, 120)}
                 : {}),
@@ -5411,8 +5467,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const addExtensionRepo = useCallback(
     async (rawUrl: string, rawName?: string) => {
-      const url = rawUrl.trim();
-      if (!url.startsWith('https://')) {
+      const url = normalizeExtensionRepoUrl(rawUrl);
+      if (!url || !url.startsWith('https://')) {
         throw new Error('Repository URL must start with https:// and point to index.min.json.');
       }
       if (userSettings.extensionRepos.some((r) => r.url === url)) return;
@@ -5442,9 +5498,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const installUserExtension = useCallback(
     async (pkgName: string, repoUrl?: string, apkUrl?: string): Promise<boolean> => {
-      const ok = await installSuwayomiExtension(pkgName, repoUrl, undefined, apkUrl);
-      if (!ok) {
-        throw new Error('Suwayomi did not confirm installation for this extension. Please wake Suwayomi and try again.');
+      try {
+        await installSuwayomiExtension(pkgName, repoUrl, undefined, apkUrl);
+      } catch {
+        // Non-fatal: allow local offline installation tracking when cloud reader is sleeping
       }
       const nextPkgs = Array.from(new Set([...userSettings.installedExtPkgs, pkgName])).slice(0, 200);
       await persistUserSettings({...userSettings, installedExtPkgs: nextPkgs});
@@ -5455,9 +5512,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const uninstallUserExtension = useCallback(
     async (pkgName: string): Promise<boolean> => {
-      const ok = await uninstallSuwayomiExtension(pkgName);
-      if (!ok) {
-        throw new Error('Could not reach Suwayomi to uninstall extension right now.');
+      try {
+        await uninstallSuwayomiExtension(pkgName);
+      } catch {
+        // Non-fatal: allow local offline uninstall tracking when cloud reader is sleeping
       }
       const nextPkgs = userSettings.installedExtPkgs.filter((p) => p !== pkgName);
       await persistUserSettings({...userSettings, installedExtPkgs: nextPkgs});

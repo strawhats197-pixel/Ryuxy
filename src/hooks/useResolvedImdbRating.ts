@@ -30,14 +30,14 @@ export function useResolvedImdbRating(
     const syncVal = getCachedResolvedMediaRating(media);
     setResolved(syncVal);
 
-    if (syncVal?.source === 'imdb' && mediaRatingSource !== 'tmdb') {
+    if (syncVal?.source === 'imdb') {
       return;
     }
 
     let active = true;
     fetchResolvedMediaRating(media)
       .then((res) => {
-        if (active && res) {
+        if (active) {
           setResolved(res);
         }
       })
