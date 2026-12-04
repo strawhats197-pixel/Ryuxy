@@ -319,16 +319,24 @@ export async function generateRankShareCardBlob(params: {
 
 export async function generateWrappedShareCardBlob(params: {
   displayName: string;
-  monthLabel: string;
+  mode?: 'monthly' | 'yearly';
+  periodLabel?: string;
+  monthLabel?: string;
+  avatarUrl?: string | null;
+  seasonalRank?: string;
   titlesCompleted: number;
   episodesLogged: number;
   chaptersLogged: number;
   moviesLogged: number;
   topGenre: string;
   streak: number;
+  animePct?: number;
+  mangaPct?: number;
+  cinemaPct?: number;
+  personaTitle?: string;
 }): Promise<Blob> {
   const w = 1080;
-  const h = 1350;
+  const h = 1920;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -337,28 +345,125 @@ export async function generateWrappedShareCardBlob(params: {
 
   drawObsidianBackdrop(ctx, w, h);
 
-  ctx.fillStyle = '#F59E0B';
-  ctx.font = '800 24px Montserrat, system-ui, sans-serif';
-  ctx.fillText(`${params.monthLabel.toUpperCase()} WRAPPED`, 76, 200);
+  const mode = params.mode ?? 'monthly';
+  const rawPeriod = (params.periodLabel || params.monthLabel || '2026').trim().toUpperCase();
+  const wrappedBadgeText =
+    mode === 'yearly'
+      ? `${rawPeriod.replace(/\s*YEAR$/i, '')} WRAPPED`
+      : `${rawPeriod} WRAPPED`;
+
+  // Top-right Wrapped badge pill
+  ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+  roundRectPath(ctx, 640, 68, 364, 54, 18);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#FBBF24';
+  ctx.font = '800 20px Montserrat, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(wrappedBadgeText.slice(0, 22), 822, 102);
+  ctx.textAlign = 'left';
+
+  // Profile Header Card (Avatar + Display Name + Rank)
+  const headerGrad = ctx.createLinearGradient(76, 178, w - 76, 398);
+  headerGrad.addColorStop(0, 'rgba(229, 9, 20, 0.20)');
+  headerGrad.addColorStop(1, 'rgba(139, 92, 246, 0.16)');
+  ctx.fillStyle = headerGrad;
+  roundRectPath(ctx, 76, 178, w - 152, 230, 32);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const avatarImg = await loadImageSafe(params.avatarUrl);
+  const avatarX = 114;
+  const avatarY = 218;
+  const avatarSize = 150;
+  let avatarDrawn = false;
+  if (avatarImg) {
+    try {
+      ctx.save();
+      roundRectPath(ctx, avatarX, avatarY, avatarSize, avatarSize, 36);
+      ctx.clip();
+      ctx.drawImage(avatarImg, avatarX, avatarY, avatarSize, avatarSize);
+      ctx.restore();
+      avatarDrawn = true;
+    } catch {
+      avatarDrawn = false;
+    }
+  }
+  if (!avatarDrawn) {
+    const monoGrad = ctx.createLinearGradient(
+      avatarX,
+      avatarY,
+      avatarX + avatarSize,
+      avatarY + avatarSize
+    );
+    monoGrad.addColorStop(0, '#E11D48');
+    monoGrad.addColorStop(1, '#7C3AED');
+    ctx.fillStyle = monoGrad;
+    roundRectPath(ctx, avatarX, avatarY, avatarSize, avatarSize, 36);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 66px Montserrat, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    const initial = (params.displayName || 'R').trim().slice(0, 1).toUpperCase() || 'R';
+    ctx.fillText(initial, avatarX + avatarSize / 2, avatarY + 98);
+    ctx.textAlign = 'left';
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 3;
+  roundRectPath(ctx, avatarX, avatarY, avatarSize, avatarSize, 36);
+  ctx.stroke();
+
+  ctx.fillStyle = '#FDA4AF';
+  ctx.font = '800 20px Montserrat, system-ui, sans-serif';
+  ctx.fillText(mode === 'yearly' ? 'ANNUAL VAULT RECAP' : 'MONTHLY VAULT RECAP', 296, 246);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 54px Montserrat, system-ui, sans-serif';
-  drawWrappedText(ctx, `${params.displayName}'s Monthly Recap`, 76, 274, 920, 66, 2);
+  ctx.font = '900 46px Montserrat, system-ui, sans-serif';
+  drawWrappedText(ctx, params.displayName || 'Ryuxy Explorer', 296, 304, 676, 52, 1);
 
+  const rankLabel = (params.seasonalRank || 'Spark').toUpperCase();
+  ctx.fillStyle = 'rgba(255,255,255,0.10)';
+  roundRectPath(ctx, 296, 330, 320, 44, 14);
+  ctx.fill();
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '800 20px Montserrat, system-ui, sans-serif';
+  ctx.fillText(`★ ${rankLabel} TIER  •  ${params.streak}D STREAK`, 316, 359);
+
+  if (params.personaTitle) {
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    roundRectPath(ctx, 76, 438, w - 152, 114, 24);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '700 18px Montserrat, system-ui, sans-serif';
+    ctx.fillText('ASTRAL ARCHETYPE', 112, 478);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '800 34px Montserrat, system-ui, sans-serif';
+    drawWrappedText(ctx, params.personaTitle, 112, 522, w - 224, 40, 1);
+  }
+
+  // 4 Stat Tiles (2x2 generous Story layout)
+  const gridTop = params.personaTitle ? 586 : 458;
   const stats = [
-    {label: 'TITLES COMPLETED', value: String(params.titlesCompleted), accent: '#34D399'},
-    {label: 'EPISODES LOGGED', value: String(params.episodesLogged), accent: '#F43F5E'},
-    {label: 'CHAPTERS READ', value: String(params.chaptersLogged), accent: '#A78BFA'},
-    {label: 'MOVIES & SHOWS', value: String(params.moviesLogged), accent: '#22D3EE'},
+    {label: 'TITLES COMPLETED', value: params.titlesCompleted.toLocaleString(), accent: '#34D399'},
+    {label: 'EPISODES WATCHED', value: params.episodesLogged.toLocaleString(), accent: '#F43F5E'},
+    {label: 'CHAPTERS READ', value: params.chaptersLogged.toLocaleString(), accent: '#A78BFA'},
+    {label: 'CINEMA LOGGED', value: params.moviesLogged.toLocaleString(), accent: '#22D3EE'},
   ];
 
   stats.forEach((item, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
     const bx = 76 + col * 474;
-    const by = 390 + row * 235;
+    const by = gridTop + row * 268;
     ctx.fillStyle = 'rgba(255,255,255,0.045)';
-    roundRectPath(ctx, bx, by, 454, 210, 24);
+    roundRectPath(ctx, bx, by, 454, 240, 28);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1.5;
@@ -366,31 +471,85 @@ export async function generateWrappedShareCardBlob(params: {
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '700 20px Montserrat, system-ui, sans-serif';
-    ctx.fillText(item.label, bx + 34, by + 62);
+    ctx.fillText(item.label, bx + 36, by + 68);
 
     ctx.fillStyle = item.accent;
-    ctx.font = '900 66px Montserrat, system-ui, sans-serif';
-    ctx.fillText(item.value, bx + 34, by + 154);
+    ctx.font = '900 76px Montserrat, system-ui, sans-serif';
+    ctx.fillText(item.value, bx + 36, by + 174);
   });
 
+  // Top Genre & Streak Highlight Box
+  const highlightTop = gridTop + 556;
   ctx.fillStyle = 'rgba(229, 9, 20, 0.14)';
-  roundRectPath(ctx, 76, 895, w - 152, 260, 26);
+  roundRectPath(ctx, 76, highlightTop, w - 152, 236, 28);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(229, 9, 20, 0.4)';
+  ctx.strokeStyle = 'rgba(229, 9, 20, 0.40)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.fillStyle = '#FDA4AF';
   ctx.font = '700 22px Montserrat, system-ui, sans-serif';
-  ctx.fillText('SIGNATURE GENRE & STREAK', 112, 960);
+  ctx.fillText('SIGNATURE GENRE & VELOCITY', 114, highlightTop + 62);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 46px Montserrat, system-ui, sans-serif';
-  ctx.fillText(params.topGenre || 'Action & Fantasy', 112, 1032);
+  ctx.font = '900 50px Montserrat, system-ui, sans-serif';
+  drawWrappedText(ctx, params.topGenre || 'Action & Fantasy', 114, highlightTop + 132, w - 228, 56, 1);
 
   ctx.fillStyle = '#FBBF24';
-  ctx.font = '800 30px Montserrat, system-ui, sans-serif';
-  ctx.fillText(`🔥 ${params.streak}-Day Longest Active Streak`, 112, 1098);
+  ctx.font = '800 28px Montserrat, system-ui, sans-serif';
+  ctx.fillText(
+    `🔥 ${params.streak}-Day Active Streak  •  ${wrappedBadgeText}`,
+    114,
+    highlightTop + 194
+  );
+
+  // Content Mix Bar
+  const mixTop = highlightTop + 270;
+  const rawAnime = Math.max(0, Math.round(params.animePct ?? 60));
+  const rawManga = Math.max(0, Math.round(params.mangaPct ?? 25));
+  const rawCinema = Math.max(0, Math.round(params.cinemaPct ?? 15));
+  const totalPct = Math.max(1, rawAnime + rawManga + rawCinema);
+  const animeShare = rawAnime / totalPct;
+  const mangaShare = rawManga / totalPct;
+  const cinemaShare = Math.max(0, 1 - animeShare - mangaShare);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  roundRectPath(ctx, 76, mixTop, w - 152, 230, 28);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#E2E8F0';
+  ctx.font = '800 22px Montserrat, system-ui, sans-serif';
+  ctx.fillText('VAULT CONTENT MIX', 114, mixTop + 56);
+
+  const barX = 114;
+  const barY = mixTop + 90;
+  const barW = w - 228;
+  const barH = 34;
+
+  ctx.save();
+  roundRectPath(ctx, barX, barY, barW, barH, 17);
+  ctx.clip();
+  const wAnime = barW * animeShare;
+  const wManga = barW * mangaShare;
+  const wCinema = Math.max(0, barW - wAnime - wManga);
+  ctx.fillStyle = '#F43F5E';
+  ctx.fillRect(barX, barY, wAnime, barH);
+  ctx.fillStyle = '#A78BFA';
+  ctx.fillRect(barX + wAnime, barY, wManga, barH);
+  ctx.fillStyle = '#22D3EE';
+  ctx.fillRect(barX + wAnime + wManga, barY, wCinema, barH);
+  ctx.restore();
+
+  ctx.font = '700 24px Montserrat, system-ui, sans-serif';
+  ctx.fillStyle = '#FDA4AF';
+  ctx.fillText(`● Anime ${rawAnime}%`, 114, mixTop + 178);
+  ctx.fillStyle = '#C4B5FD';
+  ctx.fillText(`● Manga ${rawManga}%`, 420, mixTop + 178);
+  ctx.fillStyle = '#67E8F9';
+  ctx.fillText(`● Cinema ${rawCinema}%`, 726, mixTop + 178);
 
   return canvasToBlob(canvas);
 }

@@ -43,7 +43,7 @@ import {
 import {DirectLinkModal} from './DirectLinkModal';
 import {MangaReaderOverlay} from './MangaReaderOverlay';
 import {SubmitLinkModal} from './SubmitLinkModal';
-import {useVault} from '../context/VaultContext';
+import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {
   fetchMediaDetail,
   formatAniListDate,
@@ -1165,11 +1165,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }
     const current = entry?.episodesWatched ?? 0;
     const isMovie = !isManga && detail.format === 'MOVIE';
-    const totalLimit = isManga
-      ? totalCount ?? 5000
-      : totalCount ?? (isMovie ? 1 : 5000);
+    const availableCap = computeAvailableEpisodeCap(detail, totalCount);
+    const totalLimit =
+      availableCap ??
+      (isManga ? totalCount ?? 5000 : totalCount ?? (isMovie ? 1 : 5000));
     const next = Math.max(0, Math.min(totalLimit, current + delta));
-    const maxKnown = totalCount;
+    const maxKnown = availableCap ?? totalCount;
     const isReleasing = detail.status === 'RELEASING';
     const nextStatus: WatchStatus =
       isMovie
@@ -1205,8 +1206,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handleSetWatchedUpTo = async (targetCount: number) => {
     if (!detail) return;
+    const availableCap = computeAvailableEpisodeCap(detail, resolvedTotalCount);
     const totalLimit =
-      resolvedTotalCount ?? (detail.format === 'MOVIE' ? 1 : 5000);
+      availableCap ??
+      resolvedTotalCount ??
+      (detail.format === 'MOVIE' ? 1 : 5000);
     const clamped = Math.max(0, Math.min(totalLimit, Math.round(targetCount)));
     const nextNums = Array.from({length: Math.min(clamped, 1000)}, (_, idx) => idx + 1);
     const isReleasing = detail.status === 'RELEASING';
@@ -1320,6 +1324,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     ? resolvedTotalCount ?? (fetchedMaxChapter > 0 ? fetchedMaxChapter : null)
     : resolvedTotalCount ??
       (detail?.format === 'MOVIE' ? 1 : fetchedEpisodeMax > 0 ? fetchedEpisodeMax : null);
+  const availableCap = detail ? computeAvailableEpisodeCap(detail, totalCount) : null;
   const currentProgress = entry?.episodesWatched ?? 0;
   const canonRemaining =
     totalCount !== null
@@ -2157,7 +2162,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <input
                           type="number"
                           min={0}
-                          max={totalCount ? Math.max(totalCount, 5000) : 5000}
+                          max={availableCap ?? totalCount ?? 5000}
                           value={watchedUpToDraft}
                           autoFocus
                           onChange={(e) =>
@@ -2230,16 +2235,23 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    disabled={currentProgress <= 0}
                     onClick={() => void handleProgressDelta(-1)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-base flex items-center justify-center"
+                    className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-base flex items-center justify-center disabled:opacity-40"
                     aria-label="Decrease progress"
                   >
                     -
                   </button>
                   <button
                     type="button"
+                    disabled={availableCap !== null && currentProgress >= availableCap}
                     onClick={() => void handleProgressDelta(1)}
-                    className="rx-pill-cta min-h-[38px] px-3 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap"
+                    title={
+                      availableCap !== null && currentProgress >= availableCap
+                        ? `All ${availableCap} available ${unitLabel} tracked`
+                        : undefined
+                    }
+                    className="rx-pill-cta min-h-[38px] px-3 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <span>
                       {isManga
@@ -3558,13 +3570,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       const checked =
                         watchedSet.has(ep.mal_id) ||
                         (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                      const lockedUnaired =
+                        availableCap !== null && ep.mal_id > availableCap;
                       return (
                         <button
                           key={ep.mal_id}
                           type="button"
+                          disabled={lockedUnaired}
                           onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                          title={`Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`}
-                          className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition ${
+                          title={
+                            lockedUnaired
+                              ? `Ep ${ep.mal_id} has not aired yet`
+                              : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
+                          }
+                          className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition disabled:opacity-35 disabled:cursor-not-allowed ${
                             checked
                               ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
                               : ep.kind === 'filler'
@@ -3643,12 +3662,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     watchedSet.has(ep.mal_id) ||
                                     (!entry?.watchedEpisodeNumbers?.length &&
                                       currentProgress >= ep.mal_id);
+                                  const lockedUnaired =
+                                    availableCap !== null && ep.mal_id > availableCap;
                                   return (
                                     <button
                                       key={ep.mal_id}
                                       type="button"
+                                      disabled={lockedUnaired}
                                       onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                                      className="w-full min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03]"
+                                      className="w-full min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] disabled:opacity-40 disabled:cursor-not-allowed"
                                     >
                                       <div className="flex items-center gap-3 min-w-0">
                                         <div
@@ -3702,6 +3724,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         const checked =
                           watchedSet.has(ep.mal_id) ||
                           (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                        const lockedUnaired =
+                          availableCap !== null && ep.mal_id > availableCap;
                         const airDateText = ep.aired
                           ? new Date(ep.aired).toLocaleDateString('en-US', {
                               month: 'short',
@@ -3714,8 +3738,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           <button
                             key={ep.mal_id}
                             type="button"
+                            disabled={lockedUnaired}
                             onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                            className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors"
+                            className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             <div className="flex items-center gap-3 min-w-0">
                               <div

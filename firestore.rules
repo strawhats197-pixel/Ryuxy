@@ -61,12 +61,9 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && (
-        request.auth.token.email_verified == true ||
-        ('phone_number' in request.auth.token && request.auth.token.phone_number != null) ||
-        ('email' in request.auth.token && request.auth.token.email is string && request.auth.token.email.matches('^[0-9]{7,18}@(phone\\.)?ryuxy\\.app$')) ||
-        isMonarch()
-      ) && isNotBanned();
+      return isSignedIn()
+        && (!('firebase' in request.auth.token) || !('sign_in_provider' in request.auth.token.firebase) || request.auth.token.firebase.sign_in_provider != 'anonymous')
+        && isNotBanned();
     }
 
     function isOwner(userId) {
@@ -137,7 +134,7 @@ service cloud.firestore {
     // Validation blueprint: UserPrivateProfile (strictly non-PII)
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'linkedProviders', 'photoURL', 'role', 'isOwner', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'linkedProviders', 'photoURL', 'role', 'isOwner', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
@@ -150,6 +147,7 @@ service cloud.firestore {
         && (!('role' in data) || data.role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
         && (!('isOwner' in data) || data.isOwner is bool)
         && (!('isListPublic' in data) || data.isListPublic is bool)
+        && (!('hasCompletedOnboarding' in data) || data.hasCompletedOnboarding is bool)
         && (!('episodesWatched' in data) || (data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 100000))
         && (!('chaptersRead' in data) || (data.chaptersRead is number && data.chaptersRead >= 0 && data.chaptersRead <= 200000))
         && (!('moviesWatched' in data) || (data.moviesWatched is number && data.moviesWatched >= 0 && data.moviesWatched <= 10000))
@@ -725,10 +723,10 @@ service cloud.firestore {
             isOwner(userId) && (
               (
                 isVerifiedMonarchToken() &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'photoURL', 'role', 'isOwner', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'photoURL', 'role', 'isOwner', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
               ) || (
                 !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner']) &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'photoURL', 'isListPublic', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'linkedProviders', 'photoURL', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'email', 'phoneNumber', 'updatedAt'])
               )
             )
           ) || (

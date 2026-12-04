@@ -150,8 +150,8 @@ const AppShell: React.FC = () => {
     signInPromptOpen,
     setSignInPromptOpen,
   } = useVault();
-  const [activeTab, setActiveTab] = useState<TabKey>('anime');
-  const [visualTab, setVisualTab] = useState<TabKey>('anime');
+  const [activeTab, setActiveTab] = useState<TabKey>('explore');
+  const [visualTab, setVisualTab] = useState<TabKey>('explore');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
   const [exploreAiPanel, setExploreAiPanel] = useState<'picks' | 'wallpapers' | null>(null);
 
@@ -168,6 +168,26 @@ const AppShell: React.FC = () => {
   const [appLockError, setAppLockError] = useState('');
   const [verifyingAppLock, setVerifyingAppLock] = useState(false);
   const appLockUnlockedSessionRef = useRef(false);
+  const prevAuthUidRef = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!authReady) return;
+    const nextUid = user?.uid ?? null;
+    if (prevAuthUidRef.current === undefined) {
+      prevAuthUidRef.current = nextUid;
+      return;
+    }
+    if (prevAuthUidRef.current !== nextUid) {
+      prevAuthUidRef.current = nextUid;
+      setDetailId(null);
+      setDetailInitial(null);
+      setRaphaelOpen(false);
+      setVisualTab('explore');
+      startTransition(() => {
+        setActiveTab('explore');
+      });
+    }
+  }, [authReady, user?.uid]);
 
   useEffect(() => {
     if (!authReady || appLockUnlockedSessionRef.current) return;
@@ -377,10 +397,10 @@ const AppShell: React.FC = () => {
         setSignInPromptOpen(false);
         return;
       }
-      if (activeTab !== 'anime') {
-        setVisualTab('anime');
+      if (activeTab !== 'explore') {
+        setVisualTab('explore');
         startTransition(() => {
-          setActiveTab('anime');
+          setActiveTab('explore');
         });
         return;
       }
@@ -604,7 +624,7 @@ const AppShell: React.FC = () => {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[var(--rx-sidebar)] border-r border-[var(--rx-border)] p-5 justify-between relative z-10">
         <div className="space-y-6">
           <button
-            onClick={() => handleSelectTab('anime')}
+            onClick={() => handleSelectTab('explore')}
             className="flex items-center gap-3 text-left focus:outline-none"
           >
             <img src="/icon.svg" alt="Ryuxy" className="w-9 h-9 rounded-xl shrink-0" />
@@ -751,12 +771,12 @@ const AppShell: React.FC = () => {
       <header className="lg:hidden sticky top-0 z-30 pt-9 pt-[max(env(safe-area-inset-top,2.25rem),2.25rem)] rx-glass-panel border-b border-[var(--rx-border)]">
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
-            onClick={() => handleSelectTab('anime')}
+            onClick={() => handleSelectTab('explore')}
             className="flex items-center gap-2.5 min-h-[44px] shrink-0"
           >
             <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg" />
             <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight">
-              {activeTab === 'anime'
+              {activeTab === 'explore'
                 ? 'Ryuxy'
                 : activeTab === 'profile'
                 ? 'Profile'

@@ -13,8 +13,8 @@ import {
 } from 'lucide-react';
 import {useAppUpdater} from '../context/AppUpdateContext';
 import {
-  getReadableReleaseNotes,
   isNativeAndroidUpdaterAvailable,
+  parseStructuredReleaseNotes,
 } from '../services/appMeta';
 
 function formatBytesMb(bytes: number): string {
@@ -48,6 +48,9 @@ export const UpdateAvailableModal: React.FC = () => {
   const nativeInstallerReady = isNativeAndroid && isNativeAndroidUpdaterAvailable();
   const downloadedMb = formatBytesMb(bytesDownloaded);
   const totalMb = formatBytesMb(totalBytes || release?.apkAsset?.sizeBytes || 0);
+  const structuredNotes = release?.hasUpdate
+    ? parseStructuredReleaseNotes(release.body, release.tagName, release.publishedAt)
+    : null;
 
   return createPortal(
     <div
@@ -56,15 +59,22 @@ export const UpdateAvailableModal: React.FC = () => {
       aria-modal="true"
       aria-label="Ryuxy Update Available"
     >
-      <div className="w-full max-w-md sm:max-w-lg max-h-[82dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl">
+      <div className="w-full max-w-md sm:max-w-lg max-h-[84dvh] overflow-y-auto rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl">
         <div className="p-5 border-b border-[var(--rx-border)] flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
-                New Update Available
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                  New Update Available
+                </span>
+                {structuredNotes && (
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[10px] font-bold text-[var(--rx-accent-text)]">
+                    {structuredNotes.codename}
+                  </span>
+                )}
               </div>
               <h2 className="font-display text-lg font-bold text-[var(--rx-text)] truncate">
                 {release?.hasUpdate ? `Ryuxy ${release.tagName}` : 'Web App Update Ready'}
@@ -73,6 +83,7 @@ export const UpdateAvailableModal: React.FC = () => {
                 <p className="text-xs text-[var(--rx-text-muted)] tabular-nums">
                   Installed: {installedVersion} → Latest: {release.tagName}
                   {release.apkAsset && totalMb ? ` · ${totalMb}` : ''}
+                  {structuredNotes?.publishedLabel ? ` · ${structuredNotes.publishedLabel}` : ''}
                 </p>
               )}
             </div>
@@ -89,11 +100,73 @@ export const UpdateAvailableModal: React.FC = () => {
         </div>
 
         <div className="p-5 space-y-4">
-          {release?.hasUpdate && (
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[var(--rx-text)]">Release Notes</div>
-              <div className="max-h-44 overflow-y-auto rounded-2xl bg-[var(--rx-bg)]/70 border border-[var(--rx-border)] p-3.5 text-xs text-[var(--rx-text-muted)] whitespace-pre-wrap leading-relaxed">
-                {getReadableReleaseNotes(release.body)}
+          {release?.hasUpdate && structuredNotes && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[var(--rx-text)]">Release Highlights</div>
+              <div className="max-h-56 overflow-y-auto rounded-2xl bg-[var(--rx-bg)]/70 border border-[var(--rx-border)] p-3.5 space-y-3 text-xs leading-relaxed">
+                {structuredNotes.whatsNew.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      What&apos;s New
+                    </div>
+                    <ul className="space-y-1 text-[var(--rx-text-muted)]">
+                      {structuredNotes.whatsNew.map((line, i) => (
+                        <li key={`new-${i}`} className="flex gap-2">
+                          <span className="text-emerald-400 shrink-0">•</span>
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {structuredNotes.improvements.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                      Improvements &amp; Changes
+                    </div>
+                    <ul className="space-y-1 text-[var(--rx-text-muted)]">
+                      {structuredNotes.improvements.map((line, i) => (
+                        <li key={`imp-${i}`} className="flex gap-2">
+                          <span className="text-sky-400 shrink-0">•</span>
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {structuredNotes.bugFixes.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-rose-400">
+                      Bug Fixes
+                    </div>
+                    <ul className="space-y-1 text-[var(--rx-text-muted)]">
+                      {structuredNotes.bugFixes.map((line, i) => (
+                        <li key={`fix-${i}`} className="flex gap-2">
+                          <span className="text-rose-400 shrink-0">•</span>
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {structuredNotes.importantNotes.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                      Important Notes
+                    </div>
+                    <ul className="space-y-1 text-[var(--rx-text-muted)]">
+                      {structuredNotes.importantNotes.map((line, i) => (
+                        <li key={`note-${i}`} className="flex gap-2">
+                          <span className="text-amber-400 shrink-0">•</span>
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             </div>
           )}

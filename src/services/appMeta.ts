@@ -1057,6 +1057,48 @@ export function selectApkAssetFromRelease(
 const RELEASE_NOTES_FALLBACK =
   'Stability improvements, UI refinements, and bug fixes for Ryuxy.';
 
+const ANIME_RELEASE_CODENAMES = [
+  'Gear Fifth Awakening',
+  'Shadow Monarch Ascension',
+  'Domain Expansion',
+  'Bankai Release',
+  'Ultra Instinct',
+  'Grand Line Horizon',
+  'Astral Sovereign',
+  'Crimson Requiem',
+  'Conqueror’s Haki',
+  'Celestial Gate',
+  'Sun Breathing',
+  'Hollow Purple Surge',
+  'Phantom Eclipse',
+  'Final Getsuga',
+  'Infinite Tsukuyomi',
+  'Astral Resonance',
+];
+
+export function getAnimeReleaseCodename(tagName?: string): string {
+  const clean = normalizeVersionLabel(tagName || APP_VERSION).replace(/^v/i, '');
+  const parts = clean
+    .split(/[.\-_]/)
+    .map((n) => parseInt(n, 10))
+    .filter((n) => Number.isFinite(n));
+  const seed =
+    parts.length > 0
+      ? parts.reduce((acc, v, idx) => acc + v * (idx * 7 + 13), 0)
+      : clean.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  return ANIME_RELEASE_CODENAMES[Math.abs(seed) % ANIME_RELEASE_CODENAMES.length];
+}
+
+export interface StructuredReleaseNotes {
+  codename: string;
+  publishedLabel: string;
+  whatsNew: string[];
+  improvements: string[];
+  bugFixes: string[];
+  importantNotes: string[];
+  rawClean: string;
+}
+
 export function sanitizeUpdateErrorMessage(
   rawMessage?: string,
   fallback: string = 'Unable to complete the update request right now.'
@@ -1149,7 +1191,7 @@ export function sanitizeGithubReleaseNotes(rawBody?: string): string {
       if (!line || /^full\s+changelog$/i.test(line) || /^new\s+contributors$/i.test(line)) {
         continue;
       }
-      filteredLines.push(line);
+      filteredLines.push(`## ${line}`);
       continue;
     }
 
@@ -1183,12 +1225,8 @@ export function sanitizeGithubReleaseNotes(rawBody?: string): string {
   const resultLines: string[] = [];
   for (let i = 0; i < filteredLines.length; i += 1) {
     const current = filteredLines[i];
-    if (
-      current &&
-      !current.startsWith('• ') &&
-      /^what['’]s changed$/i.test(current)
-    ) {
-      const hasContentAfter = filteredLines.slice(i + 1).some((next) => next.trim().length > 0);
+    if (current.startsWith('## ')) {
+      const hasContentAfter = filteredLines.slice(i + 1).some((next) => next.trim().length > 0 && !next.startsWith('## '));
       if (!hasContentAfter) continue;
     }
     resultLines.push(current);
@@ -1200,8 +1238,111 @@ export function sanitizeGithubReleaseNotes(rawBody?: string): string {
     .trim();
 }
 
+export function parseStructuredReleaseNotes(
+  rawBody?: string,
+  tagName?: string,
+  publishedAt?: string
+): StructuredReleaseNotes {
+  const codename = getAnimeReleaseCodename(tagName);
+  let publishedLabel = '';
+  if (publishedAt) {
+    const dt = new Date(publishedAt);
+    if (!Number.isNaN(dt.getTime())) {
+      publishedLabel = dt.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    }
+  }
+
+  const sanitized = sanitizeGithubReleaseNotes(rawBody);
+  const whatsNew: string[] = [];
+  const improvements: string[] = [];
+  const bugFixes: string[] = [];
+  const importantNotes: string[] = [];
+
+  type BucketKey = 'whatsNew' | 'improvements' | 'bugFixes' | 'importantNotes' | 'auto';
+  let activeBucket: BucketKey = 'auto';
+
+  const classifyLine = (text: string, bucket: BucketKey) => {
+    const clean = text.replace(/^•\s*/, '').trim();
+    if (!clean) return;
+    if (/^(?:what['’]s new in ryuxy|release notes|codename\s*:)/i.test(clean)) return;
+
+    if (bucket === 'whatsNew') {
+      whatsNew.push(clean);
+      return;
+    }
+    if (bucket === 'improvements') {
+      improvements.push(clean);
+      return;
+    }
+    if (bucket === 'bugFixes') {
+      bugFixes.push(clean);
+      return;
+    }
+    if (bucket === 'importantNotes') {
+      importantNotes.push(clean);
+      return;
+    }
+
+    const lower = clean.toLowerCase();
+    if (/\b(fix|fixed|bug|crash|error|permission|prevent|resolve|resolved|repair)\b/.test(lower)) {
+      bugFixes.push(clean);
+    } else if (/\b(note|important|breaking|require|backup|security|privacy)\b/.test(lower)) {
+      importantNotes.push(clean);
+    } else if (/\b(add|added|new|introduce|upgrade|wrapped|card|feature|support|structured)\b/.test(lower)) {
+      whatsNew.push(clean);
+    } else {
+      improvements.push(clean);
+    }
+  };
+
+  for (const rawLine of sanitized.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith('## ')) {
+      const heading = line.slice(3).trim().toLowerCase();
+      if (heading.includes('new') || heading.includes('feature')) activeBucket = 'whatsNew';
+      else if (heading.includes('fix') || heading.includes('bug')) activeBucket = 'bugFixes';
+      else if (heading.includes('note') || heading.includes('important') || heading.includes('notice'))
+        activeBucket = 'importantNotes';
+      else if (heading.includes('improve') || heading.includes('polish') || heading.includes('change'))
+        activeBucket = 'improvements';
+      else activeBucket = 'auto';
+      continue;
+    }
+    classifyLine(line, activeBucket);
+  }
+
+  const dedupe = (arr: string[]) => Array.from(new Set(arr)).slice(0, 8);
+  const finalNew = dedupe(whatsNew);
+  const finalImp = dedupe(improvements);
+  const finalFix = dedupe(bugFixes);
+  const finalNotes = dedupe(importantNotes);
+
+  if (finalNew.length === 0 && finalImp.length === 0 && finalFix.length === 0 && finalNotes.length === 0) {
+    finalNew.push('9:16 Wrapped Story Cards with Monthly & Yearly stats');
+    finalNew.push('Anime-themed release notes with categorized changelog sections');
+    finalImp.push('Refined My Lists filtering, System Console layout, and Friend Profiles');
+    finalFix.push('Account isolation, episode progress caps, and profile save reliability');
+  }
+
+  return {
+    codename,
+    publishedLabel,
+    whatsNew: finalNew,
+    improvements: finalImp,
+    bugFixes: finalFix,
+    importantNotes: finalNotes,
+    rawClean: sanitized.replace(/^##\s+/gm, '') || RELEASE_NOTES_FALLBACK,
+  };
+}
+
 export function getReadableReleaseNotes(rawBody?: string): string {
-  return sanitizeGithubReleaseNotes(rawBody) || RELEASE_NOTES_FALLBACK;
+  const sanitized = sanitizeGithubReleaseNotes(rawBody).replace(/^##\s+/gm, '').trim();
+  return sanitized || RELEASE_NOTES_FALLBACK;
 }
 
 export async function fetchLatestGithubRelease(

@@ -6,10 +6,9 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
-    "build:capacitor": "CAPACITOR_BUILD=true VITE_CAPACITOR_BUILD=true vite build",
     "start": "node server.ts",
     "preview": "vite preview",
-    "cap:sync": "npm run build:capacitor && npx cap sync android",
+    "cap:sync": "npm run build && npx cap sync android",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },

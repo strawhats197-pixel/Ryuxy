@@ -39,6 +39,9 @@
         "isListPublic": {
           "type": "boolean"
         },
+        "hasCompletedOnboarding": {
+          "type": "boolean"
+        },
         "episodesWatched": {
           "type": "number"
         },

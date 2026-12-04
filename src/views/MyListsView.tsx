@@ -6,7 +6,6 @@ import {
   Check,
   Clapperboard,
   Copy,
-  Dices,
   Download,
   Film,
   Flame,
@@ -16,7 +15,6 @@ import {
   Lock,
   Minus,
   MoreVertical,
-  Play,
   Plus,
   RotateCcw,
   Search,
@@ -28,7 +26,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import {useVault} from '../context/VaultContext';
+import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
@@ -154,38 +152,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [downloadingMangaId, setDownloadingMangaId] = useState<number | null>(null);
   const [offlineDownloadedMap, setOfflineDownloadedMap] = useState<Record<number, string>>({});
 
-  type DiceListFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA' | 'SHORT';
-  const [diceOpen, setDiceOpen] = useState(false);
-  const [diceFilter, setDiceFilter] = useState<DiceListFilter>('ALL');
-  const [dicePick, setDicePick] = useState<WatchlistEntry | null>(null);
-
-  const rollMyListPick = (filter: DiceListFilter, previousId?: number) => {
-    setDiceFilter(filter);
-    const pool = watchlistArray.filter((entry) => {
-      if (entry.status === 'dropped') return false;
-      const manga = isEntryManga(entry);
-      const cinema = isEntryCinema(entry);
-      if (filter === 'MANGA') return manga;
-      if (filter === 'CINEMA') return cinema;
-      if (filter === 'ANIME') return !manga && !cinema;
-      if (filter === 'SHORT') {
-        return !manga && (entry.totalEpisodes ?? 0) > 0 && (entry.totalEpisodes ?? 0) <= 13;
-      }
-      return true;
-    });
-    if (pool.length === 0) {
-      setDicePick(null);
-      return;
-    }
-    const preferred = pool.filter((e) => e.status === 'watch_later' || e.status === 'watching');
-    const source = preferred.length > 0 ? preferred : pool;
-    const candidates =
-      previousId && source.length > 1
-        ? source.filter((e) => e.anilistId !== previousId)
-        : source;
-    setDicePick(candidates[Math.floor(Math.random() * candidates.length)] ?? null);
-  };
-
   const selectedCustomList = useMemo(
     () => customLists.find((l) => l.id === selectedCustomListId) ?? null,
     [customLists, selectedCustomListId]
@@ -248,12 +214,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       },
       {
         value: 'watch_later',
-        label:
-          mediaFilter === 'MANGA'
-            ? 'Read Later'
-            : mediaFilter === 'ALL'
-            ? 'Watch / Read Later'
-            : 'Watch Later',
+        label: mediaFilter === 'MANGA' ? 'Read Later' : 'Watch Later',
       },
       {value: 'completed', label: 'Completed'},
       {value: 'dropped', label: 'Dropped'},
@@ -416,15 +377,23 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       setEditingProgressId(null);
       return;
     }
-    const clamped =
-      entry.totalEpisodes && entry.totalEpisodes > 0 ? Math.min(entry.totalEpisodes, num) : num;
+    const isMovie = entry.format === 'MOVIE';
+    const cap =
+      computeAvailableEpisodeCap({
+        type: entry.mediaType,
+        mediaType: entry.mediaType,
+        format: entry.format,
+        totalEpisodes: entry.totalEpisodes,
+        mediaStatus: entry.mediaStatus,
+      }) ?? (isMovie ? 1 : null);
+    const clamped = cap !== null && cap > 0 ? Math.min(cap, num) : num;
     await upsertWatchlist(entryToMedia(entry), {
       episodesWatched: clamped,
       status:
         entry.mediaStatus !== 'RELEASING' &&
-        entry.totalEpisodes &&
-        entry.totalEpisodes > 0 &&
-        clamped >= entry.totalEpisodes
+        cap &&
+        cap > 0 &&
+        clamped >= cap
           ? 'completed'
           : clamped > 0 && (entry.status === 'watch_later' || (entry.mediaStatus === 'RELEASING' && entry.status === 'completed'))
           ? 'watching'
@@ -506,8 +475,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Compact Row 1: Category Filter (All | Anime | Manga | Cinema) + Tracked Count + Sort + Share */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Row 1: Category Filter (All | Anime | Manga | Cinema) + Tracked Count + Share */}
+      <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
           {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => (
             <button
@@ -525,42 +494,19 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           ))}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums px-2 py-1 rounded-lg bg-[var(--rx-surface)] border border-[var(--rx-border)]">
+        <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums px-2.5 py-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)]">
             {scopedList.length} tracked
           </span>
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'recent' | 'az' | 'rating')}
-            aria-label="Sort my list"
-            className="min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-2.5 text-xs font-semibold text-[var(--rx-text)] focus:outline-none"
-          >
-            <option value="recent" className="bg-[var(--rx-surface)]">Recent</option>
-            <option value="az" className="bg-[var(--rx-surface)]">A–Z</option>
-            <option value="rating" className="bg-[var(--rx-surface)]">Rating</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => {
-              setDiceOpen(true);
-              rollMyListPick(diceFilter);
-            }}
-            disabled={watchlistArray.filter((e) => e.status !== 'dropped').length === 0}
-            aria-label="Random Pick from my lists"
-            className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
-          >
-            <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-            <span className="hidden sm:inline">Dice</span>
-          </button>
           <button
             type="button"
             onClick={handleShareCurrentShelf}
             disabled={filtered.length === 0}
             aria-label="Share current shelf"
-            className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-45 shrink-0"
+            className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
           >
             <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-            <span className="hidden sm:inline">Share</span>
+            <span>Share</span>
           </button>
         </div>
       </div>
@@ -637,9 +583,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </button>
       </div>
 
-      {/* Inline Search + Optional Tags Filter Bar */}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
+      {/* Row 3: Search Input + Sort Dropdown Side-by-Side */}
+      <div className="flex flex-row items-center gap-2">
+        <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
@@ -659,6 +605,16 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             </button>
           )}
         </div>
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as 'recent' | 'az' | 'rating')}
+          aria-label="Sort my list"
+          className="min-h-[42px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 text-xs font-semibold text-[var(--rx-text)] focus:outline-none shrink-0"
+        >
+          <option value="recent" className="bg-[var(--rx-surface)]">Recent</option>
+          <option value="az" className="bg-[var(--rx-surface)]">A–Z</option>
+          <option value="rating" className="bg-[var(--rx-surface)]">Rating</option>
+        </select>
       </div>
 
       {!selectedCustomList && availableTags.length > 0 && (
@@ -727,29 +683,82 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             const isManga = isEntryManga(entry);
             const isCinema = isEntryCinema(entry);
             const isMovie = entry.format === 'MOVIE';
-            const total = entry.totalEpisodes ?? (isMovie ? 1 : null);
+            const availableCap =
+              computeAvailableEpisodeCap({
+                type: entry.mediaType,
+                mediaType: entry.mediaType,
+                format: entry.format,
+                totalEpisodes: entry.totalEpisodes,
+                mediaStatus: entry.mediaStatus,
+              }) ?? (isMovie ? 1 : null);
+            const total = availableCap ?? entry.totalEpisodes ?? (isMovie ? 1 : null);
             const pct = total
               ? Math.min(100, Math.round((entry.episodesWatched / total) * 100))
               : Math.min(100, entry.episodesWatched * 6);
             const isDone =
               entry.mediaStatus === 'RELEASING'
-                ? false
+                ? availableCap !== null && entry.episodesWatched >= availableCap
                 : total
                 ? entry.episodesWatched >= total
                 : false;
+            const remaining = total && total > 0 ? Math.max(0, total - entry.episodesWatched) : 0;
             const unit = isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
             const tags = entry.customTags ?? [];
             const isEditingTag = editingTagEntryId === entry.anilistId;
 
+            const statusMeta =
+              entry.mediaStatus === 'RELEASING'
+                ? {
+                    label: 'Ongoing',
+                    classes: 'bg-sky-500/12 border-sky-500/25 text-sky-400',
+                  }
+                : entry.mediaStatus === 'FINISHED'
+                ? {
+                    label: 'Finished',
+                    classes: 'bg-emerald-500/12 border-emerald-500/25 text-emerald-400',
+                  }
+                : entry.mediaStatus === 'HIATUS'
+                ? {
+                    label: 'Hiatus',
+                    classes: 'bg-amber-500/12 border-amber-500/25 text-amber-400',
+                  }
+                : entry.mediaStatus === 'CANCELLED'
+                ? {
+                    label: 'Cancelled',
+                    classes: 'bg-rose-500/12 border-rose-500/25 text-rose-400',
+                  }
+                : entry.mediaStatus === 'NOT_YET_RELEASED'
+                ? {
+                    label: 'Upcoming',
+                    classes: 'bg-violet-500/12 border-violet-500/25 text-violet-400',
+                  }
+                : !total && !isMovie
+                ? {
+                    label: 'Ongoing',
+                    classes: 'bg-sky-500/12 border-sky-500/25 text-sky-400',
+                  }
+                : null;
+
+            const primaryGenre = entry.genres?.[0]?.trim() || null;
+            const progressLabel =
+              total && total > 0
+                ? remaining > 0
+                  ? `${pct}% · ${remaining} left`
+                  : `${pct}%`
+                : entry.episodesWatched > 0
+                ? `${entry.episodesWatched} ${unit}`
+                : '0%';
+
             return (
               <div
                 key={entry.anilistId}
-                className="rx-glass-card rounded-2xl p-3.5 space-y-3 transition-colors hover:border-[var(--rx-accent)]/40"
+                className="rx-glass-card rounded-2xl p-3.5 transition-colors hover:border-[var(--rx-accent)]/40"
               >
-                <div className="flex items-center gap-4">
+                <div className="flex items-start gap-3">
                   <button
+                    type="button"
                     onClick={() => onSelectAnimeId(entry.anilistId)}
-                    className="w-18 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
+                    className="w-16 h-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
                   >
                     {entry.coverImage ? (
                       <img
@@ -762,34 +771,93 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     ) : (
                       <div className="w-full h-full flex items-center justify-center">
                         {isManga ? (
-                          <BookOpen className="w-6 h-6 text-[var(--rx-accent)]" />
+                          <BookOpen className="w-5 h-5 text-[var(--rx-accent)]" />
                         ) : isCinema ? (
-                          <Clapperboard className="w-6 h-6 text-[var(--rx-accent)]" />
+                          <Clapperboard className="w-5 h-5 text-[var(--rx-accent)]" />
                         ) : (
-                          <Film className="w-6 h-6 text-[var(--rx-accent)]" />
+                          <Film className="w-5 h-5 text-[var(--rx-accent)]" />
                         )}
                       </div>
                     )}
                   </button>
 
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <button
-                      onClick={() => onSelectAnimeId(entry.anilistId)}
-                      className="text-left block w-full"
-                    >
-                      <h3 className="font-display text-sm sm:text-base font-semibold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
-                        {entry.title}
-                      </h3>
-                    </button>
+                  <div className="flex-1 min-w-0 min-h-24 flex flex-col justify-between gap-1.5">
+                    {/* Row 1: Title + Top-Right Rating Pill */}
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectAnimeId(entry.anilistId)}
+                        className="text-left min-w-0 flex-1"
+                      >
+                        <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
+                          {entry.title}
+                        </h3>
+                      </button>
 
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--rx-text-muted)] tabular-nums">
-                      <span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingRatingId(
+                            editingRatingId === entry.anilistId ? null : entry.anilistId
+                          )
+                        }
+                        aria-label={
+                          entry.rating
+                            ? `Rated ${entry.rating} out of 10, edit rating`
+                            : `Rate ${entry.title}`
+                        }
+                        className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border transition-colors whitespace-nowrap ${
+                          entry.rating
+                            ? 'bg-amber-500/15 border-amber-400/40 text-amber-400 hover:bg-amber-500/25'
+                            : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-amber-400 hover:border-amber-400/40'
+                        }`}
+                      >
+                        <Star className={`w-3 h-3 ${entry.rating ? 'fill-current' : ''}`} />
+                        <span>{entry.rating ?? 'Rate'}</span>
+                      </button>
+                    </div>
+
+                    {editingRatingId === entry.anilistId && (
+                      <div className="flex flex-wrap items-center gap-1 py-0.5">
+                        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => {
+                              void upsertWatchlist(entryToMedia(entry), {
+                                rating: entry.rating === val ? null : val,
+                              });
+                              setEditingRatingId(null);
+                            }}
+                            className={`h-5 px-1.5 rounded text-[10px] font-mono border transition-colors ${
+                              entry.rating === val
+                                ? 'bg-amber-500 text-black border-amber-400 font-bold'
+                                : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-amber-400/40'
+                            }`}
+                          >
+                            {val}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setEditingRatingId(null)}
+                          aria-label="Close rating selector"
+                          className="h-5 px-1.5 rounded text-[10px] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Row 2: Progress Fraction & Status Chip + Genre / Badges */}
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--rx-text-muted)] tabular-nums">
+                      <span className="whitespace-nowrap">
                         {isManga
                           ? getOriginLabel(entry.countryOfOrigin, entry.format)
                           : isCinema
                           ? isMovie
-                            ? 'Cinema Movie'
-                            : 'Cinema Series'
+                            ? 'Movie'
+                            : 'Series'
                           : entry.format.replace('_', ' ')}
                       </span>
                       <span aria-hidden="true">·</span>
@@ -805,7 +873,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                           <input
                             type="number"
                             min={0}
-                            max={total ?? 5000}
+                            max={availableCap ?? total ?? 5000}
                             value={progressInput}
                             onChange={(e) => setProgressInput(e.target.value)}
                             autoFocus
@@ -826,200 +894,200 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                             setProgressInput(String(entry.episodesWatched));
                           }}
                           title="Tap to edit progress"
-                          className="font-mono text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] underline decoration-dotted underline-offset-2"
+                          className="font-mono font-medium text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] transition-colors whitespace-nowrap"
                         >
                           {total
                             ? `${entry.episodesWatched} / ${total}${
                                 entry.mediaStatus === 'RELEASING' ? '+' : ''
                               } ${unit}`
-                            : `${entry.episodesWatched} ${unit} · Ongoing`}
+                            : `${entry.episodesWatched} ${unit}`}
                         </button>
                       )}
 
-                      {typeof entry.imdbRating === 'number' && entry.imdbRating > 0 && (
-                        <span className="text-amber-400 font-mono">
-                          ★ {entry.imdbRating.toFixed(1)} IMDb
+                      {statusMeta && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold leading-none whitespace-nowrap ${statusMeta.classes}`}
+                        >
+                          {statusMeta.label}
                         </span>
                       )}
 
-                      {editingRatingId === entry.anilistId ? (
-                        <div className="flex flex-wrap items-center gap-1">
-                          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((val) => (
-                            <button
-                              key={val}
-                              type="button"
-                              onClick={() => {
-                                void upsertWatchlist(entryToMedia(entry), {
-                                  rating: entry.rating === val ? null : val,
-                                });
-                                setEditingRatingId(null);
-                              }}
-                              className={`h-5 px-1.5 rounded text-[10px] font-mono border ${
-                                entry.rating === val
-                                  ? 'bg-amber-500 text-black border-amber-400 font-bold'
-                                  : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                              }`}
-                            >
-                              {val}
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() => setEditingRatingId(null)}
-                            className="text-[10px] text-[var(--rx-text-muted)] ml-1"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setEditingRatingId(entry.anilistId)}
-                          className={`inline-flex items-center gap-0.5 font-mono text-xs ${
-                            entry.rating
-                              ? 'text-amber-400'
-                              : 'text-[var(--rx-text-muted)] hover:text-amber-400'
-                          }`}
-                        >
-                          <Star className={`w-3 h-3 ${entry.rating ? 'fill-current' : ''}`} />
-                          <span>{entry.rating ?? 'Rate'}</span>
-                        </button>
+                      {primaryGenre && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[11px] text-[var(--rx-text-muted)] truncate max-w-[110px]">
+                            {primaryGenre}
+                          </span>
+                        </>
+                      )}
+
+                      {typeof entry.imdbRating === 'number' && entry.imdbRating > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[11px] text-amber-400 font-mono whitespace-nowrap">
+                            IMDb {entry.imdbRating.toFixed(1)}
+                          </span>
+                        </>
                       )}
 
                       {entry.mustWatch && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-0.5 text-[var(--rx-secondary)]">
+                          <span className="inline-flex items-center gap-0.5 text-[11px] text-[var(--rx-secondary)] whitespace-nowrap">
                             <Flame className="w-3 h-3" />
-                            Must
+                            <span>Must</span>
                           </span>
                         </>
                       )}
                     </div>
 
-                    <div className="h-1.5 w-full rounded-full bg-[var(--rx-bg)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-200"
-                        style={{
-                          width: `${pct}%`,
-                          background:
-                            'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {isManga && (
-                      <button
-                        type="button"
-                        disabled={downloadingMangaId === entry.anilistId}
-                        onClick={() => void handleQuickOfflineDownload(entry)}
-                        title={
-                          offlineDownloadedMap[entry.anilistId]
-                            ? `Saved ${offlineDownloadedMap[entry.anilistId]} offline`
-                            : `Download next chapter of ${entry.title} offline`
-                        }
-                        aria-label={`Download next chapter for ${entry.title}`}
-                        className={`min-h-[38px] min-w-[34px] px-2 rounded-xl border flex items-center justify-center transition-colors ${
-                          offlineDownloadedMap[entry.anilistId]
-                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                            : 'bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-                        }`}
-                      >
-                        {downloadingMangaId === entry.anilistId ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : offlineDownloadedMap[entry.anilistId] ? (
-                          <Check className="w-3.5 h-3.5" />
-                        ) : (
-                          <Download className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-
-                    {!isMovie && entry.episodesWatched > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDecrementEntry(entry)}
-                        aria-label={`Decrease progress for ${entry.title}`}
-                        className="min-h-[38px] min-w-[34px] px-2 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-
-                    {!isDone ? (
-                      <button
-                        type="button"
-                        onClick={() => void incrementEpisode(entry)}
-                        className="min-h-[38px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
-                      >
-                        {isMovie ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Done</span>
-                          </>
-                        ) : (
-                          <span>{isManga ? '+1 Ch' : '+1 Ep'}</span>
-                        )}
-                      </button>
-                    ) : (
-                      <div className="min-h-[38px] px-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Done</span>
+                    {/* Row 3: Sleek Progress Bar + Percentage / Remaining Label */}
+                    <div className="flex items-center gap-2.5">
+                      <div className="h-1.5 flex-1 rounded-full bg-[var(--rx-bg)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-200"
+                          style={{
+                            width: `${pct}%`,
+                            background:
+                              'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                          }}
+                        />
                       </div>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setMenuEntry(entry)}
-                      aria-label={`Actions for ${entry.title}`}
-                      className="min-h-[38px] min-w-[34px] rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
-                    >
-                      <MoreVertical className="w-4 h-4" />
-                    </button>
+                      <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
+                        {progressLabel}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Custom Personal Tags Row */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--rx-border)]">
-                  {selectedCustomList && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void toggleItemInCustomList(selectedCustomList.id, entry.anilistId)
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/30 text-[11px] text-rose-400 hover:bg-rose-500/25"
-                    >
-                      <X className="w-3 h-3" />
-                      <span>Remove from {selectedCustomList.name}</span>
-                    </button>
-                  )}
+                {/* Compact Bottom Action Bar: Tags left + Progress/Actions right */}
+                <div className="pt-2 mt-2 border-t border-[var(--rx-border)] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                      {selectedCustomList && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleItemInCustomList(selectedCustomList.id, entry.anilistId)
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/30 text-[11px] text-rose-400 hover:bg-rose-500/25"
+                        >
+                          <X className="w-3 h-3" />
+                          <span>Remove from {selectedCustomList.name}</span>
+                        </button>
+                      )}
 
-                  {tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] text-[var(--rx-text)]"
-                    >
+                      {tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] text-[var(--rx-text)]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTag(tag)}
+                            className="hover:text-[var(--rx-accent-text)]"
+                          >
+                            {tag}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveTagFromEntry(entry, tag)}
+                            aria-label={`Remove tag ${tag}`}
+                            className="text-[var(--rx-text-muted)] hover:text-rose-400"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+
+                      {!isEditingTag && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTagEntryId(entry.anilistId);
+                            setTagInput('');
+                          }}
+                          className="h-7 inline-flex items-center gap-1 px-2 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Tag</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      {isManga && (
+                        <button
+                          type="button"
+                          disabled={downloadingMangaId === entry.anilistId}
+                          onClick={() => void handleQuickOfflineDownload(entry)}
+                          title={
+                            offlineDownloadedMap[entry.anilistId]
+                              ? `Saved ${offlineDownloadedMap[entry.anilistId]} offline`
+                              : `Download next chapter of ${entry.title} offline`
+                          }
+                          aria-label={`Download next chapter for ${entry.title}`}
+                          className={`h-8 w-8 rounded-xl border flex items-center justify-center transition-colors ${
+                            offlineDownloadedMap[entry.anilistId]
+                              ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                              : 'bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                          }`}
+                        >
+                          {downloadingMangaId === entry.anilistId ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : offlineDownloadedMap[entry.anilistId] ? (
+                            <Check className="w-3.5 h-3.5" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+
+                      {!isMovie && entry.episodesWatched > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDecrementEntry(entry)}
+                          aria-label={`Decrease progress for ${entry.title}`}
+                          className="h-8 w-8 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {!isDone ? (
+                        <button
+                          type="button"
+                          onClick={() => void incrementEpisode(entry)}
+                          className="h-8 px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
+                        >
+                          {isMovie ? (
+                            <>
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Done</span>
+                            </>
+                          ) : (
+                            <span>{isManga ? '+1 Ch' : '+1 Ep'}</span>
+                          )}
+                        </button>
+                      ) : (
+                        <div className="h-8 px-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-1">
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Done</span>
+                        </div>
+                      )}
+
                       <button
                         type="button"
-                        onClick={() => setSelectedTag(tag)}
-                        className="hover:text-[var(--rx-accent-text)]"
+                        onClick={() => setMenuEntry(entry)}
+                        aria-label={`Actions for ${entry.title}`}
+                        className="h-8 w-8 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
                       >
-                        {tag}
+                        <MoreVertical className="w-4 h-4" />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleRemoveTagFromEntry(entry, tag)}
-                        aria-label={`Remove tag ${tag}`}
-                        className="text-[var(--rx-text-muted)] hover:text-rose-400"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
+                    </div>
+                  </div>
 
-                  {isEditingTag ? (
+                  {isEditingTag && (
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -1065,18 +1133,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                         ))}
                       </div>
                     </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingTagEntryId(entry.anilistId);
-                        setTagInput('');
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>Tag</span>
-                    </button>
                   )}
                 </div>
               </div>
@@ -1390,161 +1446,6 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               <Undo2 className="w-3 h-3" />
               <span>Undo</span>
             </button>
-          </div>,
-          document.body
-        )}
-
-      {/* Random Pick (Dice) Modal from My Lists (Portal z-[100]) */}
-      {diceOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            onClick={() => setDiceOpen(false)}
-            className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Random Pick from My Lists"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md max-h-[86dvh] overflow-y-auto rounded-3xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-5 space-y-4 shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center">
-                    <Dices className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-display text-base font-bold text-[var(--rx-text)]">
-                      Random Pick · My Lists
-                    </h3>
-                    <p className="text-[11px] text-[var(--rx-text-muted)]">
-                      Spin from your tracked backlog &amp; active shelf
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setDiceOpen(false)}
-                  className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                {(
-                  [
-                    {id: 'ALL', label: 'All'},
-                    {id: 'ANIME', label: 'Anime'},
-                    {id: 'MANGA', label: 'Manga'},
-                    {id: 'CINEMA', label: 'Cinema'},
-                    {id: 'SHORT', label: 'Short <= 13 Eps'},
-                  ] as const
-                ).map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => rollMyListPick(chip.id)}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
-                      diceFilter === chip.id
-                        ? 'rx-pill-cta border-transparent text-white'
-                        : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                ))}
-              </div>
-
-              {dicePick ? (
-                <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-3.5 flex gap-3.5">
-                  <div className="w-24 aspect-[2/3] rounded-xl overflow-hidden bg-white/5 shrink-0 border border-white/10">
-                    {dicePick.coverImage ? (
-                      <img
-                        src={dicePick.coverImage}
-                        alt={dicePick.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <Film className="w-5 h-5 text-[var(--rx-text-muted)]" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-[10px] font-bold uppercase">
-                        {isEntryCinema(dicePick)
-                          ? 'Cinema'
-                          : isEntryManga(dicePick)
-                          ? 'Manga'
-                          : dicePick.format || 'Anime'}
-                      </span>
-                      <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
-                        {isEntryManga(dicePick) ? 'Ch' : 'Ep'} {dicePick.episodesWatched}
-                        {dicePick.totalEpisodes ? ` / ${dicePick.totalEpisodes}` : ''}
-                      </span>
-                      {dicePick.rating ? (
-                        <span className="text-[11px] font-semibold text-amber-300">
-                          ★ {dicePick.rating}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <h4 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] line-clamp-2">
-                      {dicePick.title}
-                    </h4>
-
-                    {(dicePick.genres ?? []).length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {(dicePick.genres ?? []).slice(0, 3).map((g) => (
-                          <span
-                            key={g}
-                            className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] text-[var(--rx-text-muted)]"
-                          >
-                            {g}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="rounded-2xl bg-[var(--rx-bg)] border border-[var(--rx-border)] p-6 text-center text-xs text-[var(--rx-text-muted)]">
-                  No matching non-dropped titles found in this category.
-                </div>
-              )}
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => rollMyListPick(diceFilter, dicePick?.anilistId)}
-                  className="flex-1 min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5"
-                >
-                  <Dices className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <span>Spin Again</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!dicePick}
-                  onClick={() => {
-                    if (!dicePick) return;
-                    const chosen = dicePick;
-                    if (chosen.status !== 'watching') {
-                      void upsertWatchlist(entryToMedia(chosen), {status: 'watching'});
-                    }
-                    setDiceOpen(false);
-                    onSelectAnimeId(chosen.anilistId);
-                  }}
-                  className="flex-1 rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>Start Watching</span>
-                </button>
-              </div>
-            </div>
           </div>,
           document.body
         )}

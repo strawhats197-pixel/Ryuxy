@@ -1,44 +1,63 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
-import html2canvas from 'html2canvas';
-import {Crown, Download, Flame, Loader2, Sparkles, Star, Trophy, X} from 'lucide-react';
+import React, {useEffect, useMemo, useState} from 'react';
+import {Download, Loader2, Share2, Sparkles, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {computeLifetimeLevel, computeSeasonalRank, fetchWrappedPersona} from '../services/appMeta';
+import {
+  computeLifetimeLevel,
+  computeSeasonalRank,
+  fetchWrappedPersona,
+} from '../services/appMeta';
+import {
+  generateWrappedShareCardBlob,
+  shareOrDownloadCardBlob,
+} from '../services/shareCard';
 
 interface RyuxyWrappedModalProps {
   open: boolean;
   onClose: () => void;
+  initialMode?: 'monthly' | 'yearly';
 }
 
-export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({open, onClose}) => {
-  const {watchlistArray, currentUserProfile, xpStats, preferences} = useVault();
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [persona, setPersona] = useState<{personaTitle: string; tagline: string}>({
-    personaTitle: 'Crimson Vault Tactician',
-    tagline: 'Every season conquered leaves a sharper legend behind.',
-  });
-  const [loadingPersona, setLoadingPersona] = useState(false);
-  const [exporting, setExporting] = useState(false);
+export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
+  open,
+  onClose,
+  initialMode = 'monthly',
+}) => {
+  const {
+    watchlistArray,
+    currentUserProfile,
+    activeAvatarUrl,
+    xpStats,
+    preferences,
+    monthlyWrappedStats,
+    yearlyWrappedStats,
+    contentMix,
+  } = useVault();
 
-  const stats = useMemo(() => {
-    let totalEpisodes = 0;
-    let totalChapters = 0;
-    let completedCount = 0;
+  const [mode, setMode] = useState<'monthly' | 'yearly'>(initialMode);
+  const [personaTitle, setPersonaTitle] = useState('Crimson Vault Tactician');
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [cardBlob, setCardBlob] = useState<Blob | null>(null);
+  const [renderingCard, setRenderingCard] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setFeedback(null);
+    }
+  }, [open, initialMode]);
+
+  const activeWrapped = mode === 'yearly' ? yearlyWrappedStats : monthlyWrappedStats;
+  const {level} = computeLifetimeLevel(xpStats.lifetimeXP);
+  const seasonal = computeSeasonalRank(xpStats.seasonalXP);
+
+  const overallSummary = useMemo(() => {
     let ratedSum = 0;
     let ratedCount = 0;
     const genreCounts = new Map<string, number>();
-
     for (const item of watchlistArray) {
-      const isManga =
-        item.mediaType === 'MANGA' ||
-        item.format === 'MANGA' ||
-        item.format === 'NOVEL' ||
-        item.format === 'ONE_SHOT';
-      if (isManga) {
-        totalChapters += Math.max(0, item.episodesWatched || 0);
-      } else {
-        totalEpisodes += Math.max(0, item.episodesWatched || 0);
-      }
-      if (item.status === 'completed') completedCount += 1;
       if (typeof item.rating === 'number' && item.rating > 0) {
         ratedSum += item.rating;
         ratedCount += 1;
@@ -47,42 +66,29 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({open, onClo
         genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
       }
     }
-
     const topGenres = Array.from(genreCounts.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 4);
-
-    const topRated = [...watchlistArray]
-      .filter((w) => Boolean(w.coverImage))
-      .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-      .slice(0, 4);
+      .slice(0, 4)
+      .map(([g]) => g);
 
     return {
       totalTitles: watchlistArray.length,
-      totalEpisodes,
-      totalChapters,
-      completedCount,
       avgRating: ratedCount > 0 ? (ratedSum / ratedCount).toFixed(1) : '—',
-      topGenres,
-      topRated,
+      topGenres: topGenres.length > 0 ? topGenres : [activeWrapped.topGenre || 'Action'],
     };
-  }, [watchlistArray]);
-
-  const {level} = computeLifetimeLevel(xpStats.lifetimeXP);
-  const seasonal = computeSeasonalRank(xpStats.seasonalXP);
+  }, [watchlistArray, activeWrapped.topGenre]);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setLoadingPersona(true);
     void fetchWrappedPersona({
       stats: {
-        totalTitles: stats.totalTitles,
-        totalEpisodes: stats.totalEpisodes,
-        totalChapters: stats.totalChapters,
-        completedCount: stats.completedCount,
-        avgRating: stats.avgRating,
-        topGenres: stats.topGenres.map(([g]) => g),
+        totalTitles: overallSummary.totalTitles,
+        totalEpisodes: activeWrapped.episodesLogged,
+        totalChapters: activeWrapped.chaptersLogged,
+        completedCount: activeWrapped.titlesCompleted,
+        avgRating: overallSummary.avgRating,
+        topGenres: overallSummary.topGenres,
         seasonalRank: seasonal.rank,
         level,
       },
@@ -90,20 +96,22 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({open, onClo
       aiProvider: preferences.aiProvider,
       aiModel: preferences.aiModel,
       aiBaseUrl: preferences.aiBaseUrl,
-    })
-      .then((res) => {
-        if (!cancelled) setPersona(res);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPersona(false);
-      });
-
+    }).then((res) => {
+      if (!cancelled && res.personaTitle) {
+        setPersonaTitle(res.personaTitle);
+      }
+    });
     return () => {
       cancelled = true;
     };
   }, [
     open,
-    stats,
+    overallSummary.totalTitles,
+    overallSummary.avgRating,
+    overallSummary.topGenres,
+    activeWrapped.episodesLogged,
+    activeWrapped.chaptersLogged,
+    activeWrapped.titlesCompleted,
     seasonal.rank,
     level,
     preferences.aiApiKey,
@@ -112,196 +120,230 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({open, onClo
     preferences.aiBaseUrl,
   ]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setRenderingCard(true);
+
+    void generateWrappedShareCardBlob({
+      displayName: currentUserProfile.displayName || 'Ryuxy Explorer',
+      mode,
+      periodLabel: activeWrapped.monthLabel,
+      avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
+      seasonalRank: seasonal.rank,
+      titlesCompleted: activeWrapped.titlesCompleted,
+      episodesLogged: activeWrapped.episodesLogged,
+      chaptersLogged: activeWrapped.chaptersLogged,
+      moviesLogged: activeWrapped.moviesLogged,
+      topGenre: activeWrapped.topGenre,
+      streak: activeWrapped.streak,
+      animePct: contentMix.animePct,
+      mangaPct: contentMix.mangaPct,
+      cinemaPct: contentMix.cinemaPct,
+      personaTitle,
+    })
+      .then((blob) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(blob);
+        setCardBlob(blob);
+        setPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return createdUrl;
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setFeedback('Could not render 9:16 card preview.');
+      })
+      .finally(() => {
+        if (!cancelled) setRenderingCard(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    mode,
+    activeWrapped,
+    currentUserProfile.displayName,
+    currentUserProfile.photoURL,
+    activeAvatarUrl,
+    seasonal.rank,
+    contentMix.animePct,
+    contentMix.mangaPct,
+    contentMix.cinemaPct,
+    personaTitle,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   if (!open) return null;
 
-  const handleDownloadPng = async () => {
-    if (!cardRef.current) return;
-    setExporting(true);
+  const ensureBlob = async () => {
+    if (cardBlob) return cardBlob;
+    return generateWrappedShareCardBlob({
+      displayName: currentUserProfile.displayName || 'Ryuxy Explorer',
+      mode,
+      periodLabel: activeWrapped.monthLabel,
+      avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
+      seasonalRank: seasonal.rank,
+      titlesCompleted: activeWrapped.titlesCompleted,
+      episodesLogged: activeWrapped.episodesLogged,
+      chaptersLogged: activeWrapped.chaptersLogged,
+      moviesLogged: activeWrapped.moviesLogged,
+      topGenre: activeWrapped.topGenre,
+      streak: activeWrapped.streak,
+      animePct: contentMix.animePct,
+      mangaPct: contentMix.mangaPct,
+      cinemaPct: contentMix.cinemaPct,
+      personaTitle,
+    });
+  };
+
+  const handleShare = async () => {
+    setSharing(true);
+    setFeedback(null);
     try {
-      const canvas = await html2canvas(cardRef.current, {
-        scale: 2,
-        useCORS: true,
-        backgroundColor: '#090A0F',
+      const blob = await ensureBlob();
+      const res = await shareOrDownloadCardBlob({
+        blob,
+        fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}.png`,
+        title: `Ryuxy ${activeWrapped.monthLabel} Wrapped`,
+        text: `${currentUserProfile.displayName}'s ${activeWrapped.monthLabel} Recap on Ryuxy`,
       });
-      const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ryuxy-wrapped-${Date.now()}.png`;
-      a.click();
+      setFeedback(res === 'shared' ? 'Story card shared!' : 'Saved 9:16 card image!');
+    } catch {
+      setFeedback('Could not share right now — try Save Image instead.');
     } finally {
-      setExporting(false);
+      setSharing(false);
     }
   };
 
-  const maxGenre = stats.topGenres[0]?.[1] || 1;
+  const handleDownload = async () => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const blob = await ensureBlob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setFeedback('Saved 1080×1920 Story PNG!');
+    } catch {
+      setFeedback('Could not save PNG image.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[78] flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-4 overflow-y-auto">
       <div className="w-full max-w-md space-y-3 my-auto">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between gap-2 px-1">
           <div className="text-sm font-bold text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            Ryuxy Wrapped · 9:16 Share Card
+            Ryuxy Wrapped · 9:16 Story
           </div>
+          <div className="flex items-center gap-2">
+            <div className="grid grid-cols-2 rounded-xl bg-white/10 p-0.5 border border-white/10 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => setMode('monthly')}
+                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                  mode === 'monthly'
+                    ? 'bg-[var(--rx-accent)] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('yearly')}
+                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                  mode === 'yearly'
+                    ? 'bg-[var(--rx-accent)] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                Yearly
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Wrapped"
+              className="h-9 w-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Live 9:16 Story Preview */}
+        <div className="relative mx-auto w-full max-w-[300px] aspect-[9/16] rounded-3xl overflow-hidden border border-white/20 bg-[#090A0F] shadow-2xl flex items-center justify-center">
+          {previewUrl ? (
+            <img
+              src={previewUrl}
+              alt={`${activeWrapped.monthLabel} Ryuxy Wrapped 9:16 Story Card`}
+              className="w-full h-full object-contain"
+            />
+          ) : (
+            <div className="flex flex-col items-center gap-2 text-xs text-slate-300">
+              <Loader2 className="w-5 h-5 animate-spin text-[var(--rx-accent-bright)]" />
+              <span>Rendering 9:16 Story Card...</span>
+            </div>
+          )}
+          {renderingCard && previewUrl && (
+            <div className="absolute top-3 right-3 px-2 py-1 rounded-lg bg-black/70 text-[10px] text-white inline-flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              Updating...
+            </div>
+          )}
+        </div>
+
+        {feedback && (
+          <div className="text-center text-xs font-medium text-emerald-300">{feedback}</div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close Wrapped"
-            className="h-9 w-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+            disabled={sharing || renderingCard}
+            onClick={() => void handleShare()}
+            className="rx-pill-cta min-h-11 px-3 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60"
           >
-            <X className="w-4 h-4" />
+            {sharing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Share2 className="w-4 h-4" />
+            )}
+            <span>Share Story</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={saving || renderingCard}
+            onClick={() => void handleDownload()}
+            className="min-h-11 px-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            <span>Save Image</span>
           </button>
         </div>
-
-        {/* 9:16 Shareable Card Canvas */}
-        <div
-          ref={cardRef}
-          className="relative rounded-3xl overflow-hidden border border-white/20 bg-gradient-to-br from-[#141622] via-[#0B0C12] to-[#07080D] p-5 shadow-2xl space-y-4"
-        >
-          <div
-            className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full opacity-35 blur-3xl"
-            style={{background: 'var(--rx-accent)'}}
-          />
-          <div
-            className="pointer-events-none absolute -bottom-16 -left-16 h-48 w-48 rounded-full opacity-25 blur-3xl"
-            style={{background: 'var(--rx-secondary)'}}
-          />
-
-          <div className="relative flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              {currentUserProfile.photoURL ? (
-                <img
-                  src={currentUserProfile.photoURL}
-                  alt={currentUserProfile.displayName}
-                  className="h-11 w-11 rounded-2xl object-cover border border-white/20"
-                />
-              ) : (
-                <div className="h-11 w-11 rounded-2xl bg-[var(--rx-accent-soft)] flex items-center justify-center font-bold text-white">
-                  {currentUserProfile.displayName.slice(0, 1).toUpperCase()}
-                </div>
-              )}
-              <div>
-                <div className="text-sm font-bold text-white">{currentUserProfile.displayName}</div>
-                <div className="text-[11px] text-slate-400">
-                  Lv.{level} · {seasonal.rank} Tier
-                </div>
-              </div>
-            </div>
-            <div className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-[10px] font-bold uppercase tracking-widest text-[var(--rx-accent-text)]">
-              RYUXY WRAPPED
-            </div>
-          </div>
-
-          {/* Persona Banner */}
-          <div className="relative rounded-2xl p-4 bg-white/[0.04] border border-white/15 space-y-1">
-            <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-              <Crown className="w-3.5 h-3.5 text-amber-400" />
-              Otaku Persona
-            </div>
-            <div className="text-lg font-extrabold text-white">
-              {loadingPersona ? 'Analyzing Vault...' : persona.personaTitle}
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">{persona.tagline}</p>
-          </div>
-
-          {/* Stats Grid */}
-          <div className="relative grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl p-3 bg-white/[0.04] border border-white/10">
-              <div className="text-[11px] text-slate-400">Episodes Watched</div>
-              <div className="text-xl font-extrabold text-white tabular-nums">
-                {stats.totalEpisodes.toLocaleString()}
-              </div>
-            </div>
-            <div className="rounded-2xl p-3 bg-white/[0.04] border border-white/10">
-              <div className="text-[11px] text-slate-400">Manga Chapters</div>
-              <div className="text-xl font-extrabold text-white tabular-nums">
-                {stats.totalChapters.toLocaleString()}
-              </div>
-            </div>
-            <div className="rounded-2xl p-3 bg-white/[0.04] border border-white/10">
-              <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Trophy className="w-3 h-3 text-amber-400" /> Completed
-              </div>
-              <div className="text-xl font-extrabold text-white tabular-nums">
-                {stats.completedCount}
-              </div>
-            </div>
-            <div className="rounded-2xl p-3 bg-white/[0.04] border border-white/10">
-              <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                <Flame className="w-3 h-3 text-orange-400" /> Daily Streak
-              </div>
-              <div className="text-xl font-extrabold text-white tabular-nums">
-                {xpStats.dailyStreak}d · ★ {stats.avgRating}
-              </div>
-            </div>
-          </div>
-
-          {/* Top Genres */}
-          {stats.topGenres.length > 0 && (
-            <div className="relative space-y-2">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Top Genres
-              </div>
-              {stats.topGenres.map(([genre, count]) => (
-                <div key={genre} className="space-y-1">
-                  <div className="flex justify-between text-xs text-slate-200">
-                    <span>{genre}</span>
-                    <span className="tabular-nums text-slate-400">{count} titles</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.round((count / maxGenre) * 100)}%`,
-                        background: 'var(--rx-accent)',
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Top Posters */}
-          {stats.topRated.length > 0 && (
-            <div className="relative space-y-1.5">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
-                <Star className="w-3 h-3 text-amber-400" /> Standout Picks
-              </div>
-              <div className="grid grid-cols-4 gap-2">
-                {stats.topRated.map((item) => (
-                  <div key={item.anilistId} className="space-y-1">
-                    <img
-                      src={item.coverImage}
-                      alt={item.title}
-                      className="w-full aspect-[2/3] object-cover rounded-xl border border-white/15"
-                    />
-                    <div className="text-[10px] text-slate-300 truncate">{item.title}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          disabled={exporting}
-          onClick={() => void handleDownloadPng()}
-          className="rx-pill-cta w-full min-h-11 rounded-2xl text-sm font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60"
-        >
-          {exporting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Rendering PNG...
-            </>
-          ) : (
-            <>
-              <Download className="w-4 h-4" />
-              Download Wrapped Card (9:16 PNG)
-            </>
-          )}
-        </button>
       </div>
     </div>
   );

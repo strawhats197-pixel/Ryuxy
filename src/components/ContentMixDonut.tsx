@@ -221,7 +221,79 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
     return {size, cx, cy, r, circumference, arcs};
   }, [segments]);
 
-  if (total <= 0 || segments.length === 0) return null;
+  if (total <= 0 || segments.length === 0) {
+    return (
+      <div
+        className={
+          compact
+            ? 'rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3.5 space-y-3'
+            : 'space-y-3 pt-3 border-t border-white/8'
+        }
+      >
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <span>Content Mix Breakdown</span>
+          <span className="font-mono text-slate-400 tabular-nums">0 titles</span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
+          <div
+            className={`relative shrink-0 flex items-center justify-center ${
+              compact ? 'w-32 h-32' : 'w-36 h-36 sm:w-40 sm:h-40'
+            }`}
+          >
+            <svg
+              viewBox={`0 0 ${svgMetrics.size} ${svgMetrics.size}`}
+              className="w-full h-full -rotate-90 overflow-visible"
+              role="img"
+              aria-label="Content Mix donut chart: 0 tracked titles"
+            >
+              <circle
+                cx={svgMetrics.cx}
+                cy={svgMetrics.cy}
+                r={svgMetrics.r}
+                fill="none"
+                stroke="rgba(255,255,255,0.10)"
+                strokeWidth={20}
+              />
+            </svg>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+              <span
+                className={`font-mono font-extrabold text-slate-300 tabular-nums leading-none ${
+                  compact ? 'text-xl' : 'text-2xl'
+                }`}
+              >
+                0
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mt-1">
+                TITLES
+              </span>
+            </div>
+          </div>
+
+          <div className="flex-1 w-full space-y-2">
+            <div className="flex flex-wrap gap-2">
+              {(['anime', 'manga', 'cinema'] as DonutMediumKey[]).map((key) => {
+                const meta = MEDIUM_META[key];
+                return (
+                  <span
+                    key={key}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border bg-white/[0.03] border-white/10 text-slate-400"
+                  >
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 opacity-50 ${meta.dotClass}`} />
+                    <span>{meta.label} 0% • 0</span>
+                  </span>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+              <Sparkles className="w-3 h-3 text-slate-500 shrink-0" />
+              <span>No tracked titles synced yet</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const activeSeg = selectedMedium
     ? segments.find((s) => s.key === selectedMedium) ?? null

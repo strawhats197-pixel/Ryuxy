@@ -222,8 +222,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     sendFriendRequest,
     acceptFriendRequest,
     declineFriendRequest,
+    cancelFriendRequest,
     removeFriend,
     openPublicProfile,
+    staffSettings,
+    xpStats,
+    activeAvatarUrl,
+    currentUserProfile,
   } = useVault();
 
   const [section, setSection] = useState<FriendsSection>('friends');
@@ -531,18 +536,34 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const pendingReqCount = requests.filter((r) => r.status === 'Pending').length;
 
+  const bannedUidSet = useMemo(
+    () => new Set(staffSettings.bannedUids ?? []),
+    [staffSettings.bannedUids]
+  );
+
+  const isActiveMemberProfile = (fp: FriendProfile): boolean => {
+    if (!fp || !fp.uid) return false;
+    if (bannedUidSet.has(fp.uid)) return false;
+    if (!fp.displayName || !fp.displayName.trim()) return false;
+    if ((fp as FriendProfile & {deleted?: boolean}).deleted === true) return false;
+    return true;
+  };
+
   const myFriendsList = useMemo(() => {
-    const profileMap = new Map(friendProfiles.map((fp) => [fp.uid, fp]));
+    const profileMap = new Map(
+      friendProfiles.filter(isActiveMemberProfile).map((fp) => [fp.uid, fp])
+    );
     return myFriendUids
       .map((uid) => profileMap.get(uid))
       .filter((fp): fp is FriendProfile => Boolean(fp));
-  }, [friendProfiles, myFriendUids]);
+  }, [friendProfiles, myFriendUids, bannedUidSet]);
 
   const friendSearchMatches = useMemo(() => {
     const q = friendSearch.trim().toLowerCase().replace(/^@+/, '');
     if (!q) return [];
     return friendProfiles
       .filter((fp) => {
+        if (!isActiveMemberProfile(fp)) return false;
         if (user && fp.uid === user.uid) return false;
         const code = (fp.friendCode || `RYX-${fp.uid.slice(0, 4).toUpperCase()}`).toLowerCase();
         const uname = (fp.username || '').toLowerCase();
@@ -550,7 +571,73 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         return code.includes(q) || uname.includes(q) || dname.includes(q);
       })
       .slice(0, 12);
-  }, [friendSearch, friendProfiles, user]);
+  }, [friendSearch, friendProfiles, user, bannedUidSet]);
+
+  const leaderboardProfiles = useMemo(() => {
+    const liveSelfEpisodes = watchlistArray.reduce(
+      (sum, entry) => sum + (entry.format === 'MOVIE' ? 0 : entry.episodesWatched || 0),
+      0
+    );
+    const liveSelfMovies = watchlistArray.filter(
+      (entry) =>
+        entry.format === 'MOVIE' && (entry.status === 'completed' || entry.episodesWatched >= 1)
+    ).length;
+    const liveSelfCompleted = watchlistArray.filter((entry) => entry.status === 'completed').length;
+
+    const mapped = friendProfiles
+      .filter(isActiveMemberProfile)
+      .map((fp) => {
+        if (user && fp.uid === user.uid) {
+          return {
+            ...fp,
+            displayName: currentUserProfile.displayName || user.displayName || fp.displayName,
+            username: currentUserProfile.username || fp.username,
+            photoURL: activeAvatarUrl || undefined,
+            seasonalXP: xpStats.seasonalXP,
+            lifetimeXP: xpStats.lifetimeXP,
+            dailyStreak: xpStats.dailyStreak,
+            episodesWatched: liveSelfEpisodes,
+            moviesWatched: liveSelfMovies,
+            completedCount: liveSelfCompleted,
+          };
+        }
+        return fp;
+      });
+
+    if (user && !bannedUidSet.has(user.uid) && !mapped.some((p) => p.uid === user.uid)) {
+      mapped.push({
+        uid: user.uid,
+        displayName: currentUserProfile.displayName || user.displayName || 'Ryuxy Member',
+        username: currentUserProfile.username || undefined,
+        photoURL: activeAvatarUrl || undefined,
+        episodesWatched: liveSelfEpisodes,
+        moviesWatched: liveSelfMovies,
+        completedCount: liveSelfCompleted,
+        seasonalXP: xpStats.seasonalXP,
+        lifetimeXP: xpStats.lifetimeXP,
+        dailyStreak: xpStats.dailyStreak,
+        visibility: 'friends',
+      });
+    }
+
+    return mapped.sort(
+      (a, b) =>
+        (b.seasonalXP ?? 0) - (a.seasonalXP ?? 0) ||
+        (b.episodesWatched ?? 0) - (a.episodesWatched ?? 0) ||
+        (b.completedCount ?? 0) - (a.completedCount ?? 0)
+    );
+  }, [
+    friendProfiles,
+    user,
+    bannedUidSet,
+    currentUserProfile.displayName,
+    currentUserProfile.username,
+    activeAvatarUrl,
+    xpStats.seasonalXP,
+    xpStats.lifetimeXP,
+    xpStats.dailyStreak,
+    watchlistArray,
+  ]);
 
   const handleCopyFriendCode = async () => {
     const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
@@ -996,10 +1083,28 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void declineFriendRequest(req.id)}
-                      className="min-h-[32px] px-2.5 rounded-lg bg-white/6 hover:bg-white/12 text-[11px] font-medium text-slate-300 shrink-0"
+                      disabled={friendBusyUid === req.id}
+                      onClick={async () => {
+                        setFriendBusyUid(req.id);
+                        setFriendMsg(null);
+                        try {
+                          await cancelFriendRequest(req.id);
+                          setFriendMsg({ok: true, text: 'Friend request canceled.'});
+                        } catch (err) {
+                          setFriendMsg({
+                            ok: false,
+                            text:
+                              err instanceof Error
+                                ? err.message
+                                : 'Could not cancel friend request right now.',
+                          });
+                        } finally {
+                          setFriendBusyUid(null);
+                        }
+                      }}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-white/6 hover:bg-rose-500/20 text-[11px] font-medium text-slate-300 hover:text-rose-200 shrink-0 disabled:opacity-50"
                     >
-                      Cancel
+                      {friendBusyUid === req.id ? 'Canceling...' : 'Cancel'}
                     </button>
                   </div>
                 ))}
@@ -1150,13 +1255,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             <Trophy className="w-5 h-5 text-amber-300 shrink-0" />
           </div>
 
-          {friendProfiles.length === 0 ? (
+          {leaderboardProfiles.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
               Watch episodes or mark movies complete to appear on the group leaderboard.
             </div>
           ) : (
             <div className="divide-y divide-white/8">
-              {friendProfiles.map((fp, idx) => {
+              {leaderboardProfiles.map((fp, idx) => {
                 const matchPct = friendMatchScores.get(fp.uid) ?? null;
                 const seasonal = computeSeasonalRank(fp.seasonalXP ?? 0);
                 const {level} = computeLifetimeLevel(fp.lifetimeXP ?? 0);

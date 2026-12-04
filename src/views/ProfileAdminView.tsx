@@ -1,4 +1,3 @@
-import {Capacitor} from '@capacitor/core';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
@@ -27,7 +26,6 @@ import {
   Globe,
   HardDriveDownload,
   Headphones,
-  HeartPulse,
   History,
   Image as ImageIcon,
   KeyRound,
@@ -101,6 +99,7 @@ import {
   fetchAdminServerHealth,
   FONT_OPTIONS,
   isNativeAndroidUpdaterAvailable,
+  parseStructuredReleaseNotes,
   resolveAiModelName,
   testAiApiKey,
   THEME_OPTIONS,
@@ -111,7 +110,6 @@ import {openExternalReaderUrl} from '../services/mangaReader';
 import {requestAiringNotificationPermission} from '../services/notifications';
 import {
   generateRankShareCardBlob,
-  generateWrappedShareCardBlob,
   shareOrDownloadCardBlob,
 } from '../services/shareCard';
 import {
@@ -225,20 +223,41 @@ async function compressImageToDataUrl(file: File): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Unsupported image format.'));
       img.onload = () => {
-        const size = 192;
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas context unavailable.'));
-          return;
-        }
         const minSide = Math.min(img.width, img.height);
         const sx = Math.max(0, (img.width - minSide) / 2);
         const sy = Math.max(0, (img.height - minSide) / 2);
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+
+        const renderAtSize = (targetSize: number, quality: number): string => {
+          const canvas = document.createElement('canvas');
+          canvas.width = targetSize;
+          canvas.height = targetSize;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas context unavailable.');
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        try {
+          const MAX_DATA_URL_BYTES = 30 * 1024;
+          const qualitySteps = [0.75, 0.65, 0.55, 0.45];
+          for (const q of qualitySteps) {
+            const url = renderAtSize(256, q);
+            if (url.length <= MAX_DATA_URL_BYTES) {
+              resolve(url);
+              return;
+            }
+          }
+          for (const q of [0.55, 0.42]) {
+            const url = renderAtSize(192, q);
+            if (url.length <= MAX_DATA_URL_BYTES) {
+              resolve(url);
+              return;
+            }
+          }
+          resolve(renderAtSize(160, 0.4));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Canvas context unavailable.'));
+        }
       };
       img.src = String(reader.result);
     };
@@ -278,6 +297,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     friendCode,
     contentMix,
     monthlyWrappedStats,
+    yearlyWrappedStats,
     spotlightOverride,
     isListPublic,
     setIsListPublic,
@@ -292,6 +312,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setCustomAvatar,
     checkUsernameAvailable,
     updateUserProfile,
+    recalculateXp,
+    openPublicProfile,
     resolveBrokenLinkReport,
     removeBrokenLinkAndResolve,
     exportBackupJson,
@@ -319,6 +341,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [section, setSection] = useState<ProfileSection>('account');
   const [importerOpen, setImporterOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [wrappedPeriod, setWrappedPeriod] = useState<'monthly' | 'yearly'>('monthly');
+  const [recalculatingXp, setRecalculatingXp] = useState(false);
+  const [recalcMsg, setRecalcMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [ranksGuideOpen, setRanksGuideOpen] = useState(false);
   const [openGuideIds, setOpenGuideIds] = useState<Record<string, boolean>>({});
 
@@ -393,7 +418,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
   // Security (PIN, Password, App Lock), Airing Alerts & Share Cards
   const [sharingRankCard, setSharingRankCard] = useState(false);
-  const [sharingWrappedCard, setSharingWrappedCard] = useState(false);
   const [showChangePinForm, setShowChangePinForm] = useState(false);
   const [pinCountryCode, setPinCountryCode] = useState('+91');
   const [pinPhone, setPinPhone] = useState('');
@@ -641,10 +665,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [isStaff, section]);
 
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) {
-      setSwActive(false);
-      return;
-    }
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistrations()
@@ -830,30 +850,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       });
     } finally {
       setSharingRankCard(false);
-    }
-  };
-
-  const handleShareWrappedCard = async () => {
-    setSharingWrappedCard(true);
-    try {
-      const blob = await generateWrappedShareCardBlob({
-        displayName,
-        monthLabel: monthlyWrappedStats.monthLabel,
-        titlesCompleted: monthlyWrappedStats.titlesCompleted,
-        episodesLogged: monthlyWrappedStats.episodesLogged,
-        chaptersLogged: monthlyWrappedStats.chaptersLogged,
-        moviesLogged: monthlyWrappedStats.moviesLogged,
-        topGenre: monthlyWrappedStats.topGenre,
-        streak: monthlyWrappedStats.streak,
-      });
-      await shareOrDownloadCardBlob({
-        blob,
-        fileName: `ryuxy-wrapped-${monthlyWrappedStats.monthKey}.png`,
-        title: `${displayName} — ${monthlyWrappedStats.monthLabel} Wrapped`,
-        text: `My ${monthlyWrappedStats.monthLabel} Wrapped on Ryuxy!`,
-      });
-    } finally {
-      setSharingWrappedCard(false);
     }
   };
 
@@ -2205,70 +2201,99 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <ContentMixDonut contentMix={contentMix} entries={watchlistArray} />
             )}
 
-            {/* Monthly Wrapped Highlight Card */}
-            <div className="rounded-2xl bg-gradient-to-br from-rose-950/35 via-[var(--rx-bg)]/90 to-violet-950/30 border border-[var(--rx-accent)]/35 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <div>
-                    <h3 className="font-display text-sm font-bold text-white">
-                      {monthlyWrappedStats.monthLabel} Wrapped
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Your monthly pace, top genre, and longest active streak
-                    </p>
+            {/* Monthly / Yearly Wrapped Highlight Card */}
+            {(() => {
+              const activeWrapped =
+                wrappedPeriod === 'yearly' ? yearlyWrappedStats : monthlyWrappedStats;
+              return (
+                <div className="rounded-2xl bg-gradient-to-br from-rose-950/35 via-[var(--rx-bg)]/90 to-violet-950/30 border border-[var(--rx-accent)]/35 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-amber-300" />
+                      <div>
+                        <h3 className="font-display text-sm font-bold text-white">
+                          {activeWrapped.monthLabel} Wrapped
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          {wrappedPeriod === 'yearly'
+                            ? 'Your annual pace, top genre, and longest active streak'
+                            : 'Your monthly pace, top genre, and longest active streak'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="grid grid-cols-2 rounded-xl bg-black/40 p-0.5 border border-white/10 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setWrappedPeriod('monthly')}
+                          className={`px-2.5 py-1 rounded-lg transition-colors ${
+                            wrappedPeriod === 'monthly'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Monthly
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWrappedPeriod('yearly')}
+                          className={`px-2.5 py-1 rounded-lg transition-colors ${
+                            wrappedPeriod === 'yearly'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Yearly
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWrappedOpen(true)}
+                        className="min-h-[34px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Share Wrapped</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={sharingWrappedCard}
-                  onClick={() => void handleShareWrappedCard()}
-                  className="min-h-[34px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
-                >
-                  {sharingWrappedCard ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
-                  )}
-                  <span>Share Wrapped</span>
-                </button>
-              </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Titles Completed
-                  </div>
-                  <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
-                    {monthlyWrappedStats.titlesCompleted}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Titles Completed
+                      </div>
+                      <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
+                        {activeWrapped.titlesCompleted}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Episodes Logged
+                      </div>
+                      <div className="font-mono text-lg font-bold text-rose-300 tabular-nums mt-0.5">
+                        {activeWrapped.episodesLogged}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Chapters Read
+                      </div>
+                      <div className="font-mono text-lg font-bold text-violet-300 tabular-nums mt-0.5">
+                        {activeWrapped.chaptersLogged}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
+                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                        Top Genre · Streak
+                      </div>
+                      <div className="text-xs font-bold text-amber-200 truncate mt-1">
+                        {activeWrapped.topGenre} · {activeWrapped.streak}d
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Episodes Logged
-                  </div>
-                  <div className="font-mono text-lg font-bold text-rose-300 tabular-nums mt-0.5">
-                    {monthlyWrappedStats.episodesLogged}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Chapters Read
-                  </div>
-                  <div className="font-mono text-lg font-bold text-violet-300 tabular-nums mt-0.5">
-                    {monthlyWrappedStats.chaptersLogged}
-                  </div>
-                </div>
-                <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                    Top Genre · Streak
-                  </div>
-                  <div className="text-xs font-bold text-amber-200 truncate mt-1">
-                    {monthlyWrappedStats.topGenre} · {monthlyWrappedStats.streak}d
-                  </div>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </section>
 
           {/* Account Linking Card (Google + Email & Password + Mobile + PIN) */}
@@ -3500,12 +3525,23 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             )}
 
-            {latestRelease?.hasUpdate && (
+            {latestRelease?.hasUpdate && (() => {
+              const notesMeta = parseStructuredReleaseNotes(
+                latestRelease.body,
+                latestRelease.tagName,
+                latestRelease.publishedAt
+              );
+              return (
               <div className="rounded-2xl border border-[var(--rx-accent)]/50 bg-[var(--rx-accent-soft)] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-white">
-                      Update Available: {latestRelease.tagName}
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-white">
+                        Update Available: {latestRelease.tagName}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-white/15 text-[10px] font-bold text-amber-200">
+                        {notesMeta.codename}
+                      </span>
                     </div>
                     <div className="text-xs text-slate-300">
                       {latestRelease.apkAsset
@@ -3513,7 +3549,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             latestRelease.apkAsset.sizeBytes /
                             (1024 * 1024)
                           ).toFixed(1)} MB)`
-                        : 'Latest GitHub Release'}
+                        : 'Latest Release'}
+                      {notesMeta.publishedLabel ? ` · ${notesMeta.publishedLabel}` : ''}
                     </div>
                   </div>
                   <button
@@ -3521,9 +3558,23 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     onClick={openUpdateModal}
                     className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white whitespace-nowrap"
                   >
-                    Release Notes
+                    Full Release Notes
                   </button>
                 </div>
+
+                {notesMeta.whatsNew.length > 0 && (
+                  <div className="rounded-xl bg-black/25 border border-white/10 p-3 space-y-1 text-xs text-slate-200">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                      Highlights
+                    </div>
+                    {notesMeta.whatsNew.slice(0, 3).map((item, idx) => (
+                      <div key={`upd-hi-${idx}`} className="flex gap-1.5 text-slate-300">
+                        <span className="text-emerald-400">•</span>
+                        <span>{item}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {downloadPhase === 'downloading' && (
                   <div className="space-y-1.5">
@@ -3598,7 +3649,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   )}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
             {!updateCheckError && latestRelease && !latestRelease.hasUpdate && !swUpdateAvailable && (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex flex-wrap items-center justify-between gap-2">
@@ -3666,6 +3718,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
               <button
                 type="button"
+                disabled={recalculatingXp}
+                onClick={() => {
+                  setRecalculatingXp(true);
+                  setRecalcMsg(null);
+                  void recalculateXp()
+                    .then((res) => {
+                      setRecalcMsg({
+                        ok: true,
+                        text: `Synced ${res.lifetimeXP.toLocaleString()} Lifetime XP (${res.breakdown})`,
+                      });
+                    })
+                    .catch((err) => {
+                      setRecalcMsg({
+                        ok: false,
+                        text: err instanceof Error ? err.message : 'Unable to recalculate XP.',
+                      });
+                    })
+                    .finally(() => setRecalculatingXp(false));
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/35 text-emerald-200 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 text-emerald-400 ${recalculatingXp ? 'animate-spin' : ''}`} />
+                <span>{recalculatingXp ? 'Recalculating...' : 'Recalculate XP'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/12 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
               >
@@ -3680,6 +3759,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 className="hidden"
               />
             </div>
+
+            {recalcMsg && (
+              <p
+                className={`text-xs flex items-center gap-1.5 ${
+                  recalcMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>{recalcMsg.text}</span>
+              </p>
+            )}
 
             {backupMsg && (
               <p
@@ -3698,22 +3788,26 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 6: ROLE-GATED SYSTEM CONSOLE (Monarch > Sentinel) */}
       {section === 'admin' && isStaff && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Shield className="w-5 h-5 text-[var(--rx-secondary)]" />
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    System Console ({userRole === 'owner' ? 'Monarch' : 'Sentinel'})
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            {/* Compact 2-Line System Console Header */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Shield className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+                  <h2 className="font-display text-base font-bold text-white truncate">
+                    System Console
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    {isOwner
-                      ? 'Manage streams, Hero Spotlight, Sentinel roles, moderation, and live telemetry.'
-                      : 'Moderate broken link reports, offensive user profiles, announcements, and server health.'}
-                  </p>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
+                      userRole === 'owner'
+                        ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                        : 'bg-cyan-500/20 border-cyan-400/40 text-cyan-200'
+                    }`}
+                  >
+                    {userRole === 'owner' ? 'Monarch' : 'Sentinel'}
+                  </span>
                 </div>
               </div>
-
               <div className="text-xs text-slate-400 font-mono tabular-nums">
                 {isOwner
                   ? `${directLinks.length} links · ${safePendingSubmissions.length} pending`
@@ -3721,33 +3815,31 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {/* Live Server Health (All Staff) + Full System Telemetry (Monarch Only) */}
+            {/* Telemetry & Server Health */}
             <div
-              className={`rounded-2xl bg-[var(--rx-bg)]/75 border p-4 space-y-3.5 ${
+              className={`rounded-2xl bg-[var(--rx-bg)]/75 border p-3.5 space-y-3 ${
                 isOwner ? 'border-amber-400/25' : 'border-cyan-400/25'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <Activity
-                    className={`w-4 h-4 ${isOwner ? 'text-amber-300' : 'text-cyan-300'}`}
+                    className={`w-4 h-4 shrink-0 ${isOwner ? 'text-amber-300' : 'text-cyan-300'}`}
                   />
                   <span
-                    className={`text-xs font-bold uppercase tracking-wider ${
+                    className={`text-xs font-bold uppercase tracking-wider truncate ${
                       isOwner ? 'text-amber-200' : 'text-cyan-200'
                     }`}
                   >
-                    {isOwner
-                      ? 'Monarch Telemetry & Server Health'
-                      : 'Server Health & Moderation Overview'}
+                    Telemetry &amp; Server Health
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     disabled={loadingTelemetry}
                     onClick={() => void handleRefreshTelemetry()}
-                    className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingTelemetry ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
@@ -3756,7 +3848,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     type="button"
                     disabled={wakingServers}
                     onClick={() => void handleWakeServers()}
-                    className="rx-pill-cta min-h-[32px] px-3 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    className="rx-pill-cta min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-50"
                   >
                     {wakingServers ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
@@ -3768,76 +3860,89 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               </div>
 
-              <div
-                className={`grid gap-2.5 ${
-                  isOwner ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2'
-                }`}
-              >
+              {/* 3-Column Horizontal Stat Strip */}
+              <div className={`grid gap-2 ${isOwner ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 {isOwner && (
                   <>
-                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
-                      <div className="text-[11px] text-slate-400">Total Users</div>
+                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
+                      <div className="text-[11px] text-slate-400 truncate">Total Users</div>
                       <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
                         {monarchTelemetry ? monarchTelemetry.totalUsers : '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
-                      <div className="text-[11px] text-slate-400">Active Today</div>
+                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
+                      <div className="text-[11px] text-slate-400 truncate">Active Today</div>
                       <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
                         {monarchTelemetry ? monarchTelemetry.activeTodayCount : '—'}
                       </div>
                     </div>
                   </>
                 )}
-                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3">
-                  <div className="text-[11px] text-slate-400">Pending Link Reports</div>
+                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
+                  <div className="text-[11px] text-slate-400 truncate">Pending Reports</div>
                   <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">
                     {isOwner && monarchTelemetry
-                      ? monarchTelemetry.pendingBrokenLinks
-                      : openReportsCount}
+                      ? monarchTelemetry.pendingBrokenLinks + openProfileReportsCount
+                      : openReportsCount + openProfileReportsCount}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 space-y-1">
-                  <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                    <HeartPulse className="w-3 h-3 text-rose-400" />
-                    <span>API / Suwayomi / AniList</span>
+                {!isOwner && (
+                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
+                    <div className="text-[11px] text-slate-400 truncate">Link Reports</div>
+                    <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
+                      {openReportsCount}
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                )}
+              </div>
+
+              {/* Full-Width Server Status Row with Colored Status Dots */}
+              <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-400">Server Status</span>
+                <div className="flex flex-wrap items-center gap-3 text-xs font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-slate-200">
                     <span
-                      className={`px-1.5 py-0.5 rounded ${
+                      className={`w-2 h-2 rounded-full ${
                         serverHealth?.render.online
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-white/8 text-slate-400'
+                          ? 'bg-emerald-400'
+                          : serverHealth
+                          ? 'bg-amber-400'
+                          : 'bg-slate-500'
                       }`}
-                    >
-                      API {serverHealth?.render.online ? 'ON' : '—'}
-                    </span>
+                    />
+                    <span>API</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-200">
                     <span
-                      className={`px-1.5 py-0.5 rounded ${
+                      className={`w-2 h-2 rounded-full ${
                         serverHealth?.suwayomi.online
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-200'
+                          ? 'bg-emerald-400'
+                          : serverHealth
+                          ? 'bg-amber-400'
+                          : 'bg-slate-500'
                       }`}
-                    >
-                      Suwayomi {serverHealth?.suwayomi.online ? 'ON' : 'SLEEP'}
-                    </span>
+                    />
+                    <span>Suwayomi</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-200">
                     <span
-                      className={`px-1.5 py-0.5 rounded ${
+                      className={`w-2 h-2 rounded-full ${
                         serverHealth?.anilist.online
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-white/8 text-slate-400'
+                          ? 'bg-emerald-400'
+                          : serverHealth
+                          ? 'bg-amber-400'
+                          : 'bg-slate-500'
                       }`}
-                    >
-                      AniList {serverHealth?.anilist.online ? 'ON' : '—'}
-                    </span>
-                  </div>
+                    />
+                    <span>AniList</span>
+                  </span>
                 </div>
               </div>
             </div>
 
-            {/* Scoped Console Sub-Tabs (Monarch sees 3 tabs; Sentinel sees Moderation & Broadcast only) */}
+            {/* Equal-Width Segmented Console Sub-Tabs */}
             <div
-              className={`grid gap-1.5 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10 ${
+              className={`grid gap-1 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10 ${
                 isOwner ? 'grid-cols-3' : 'grid-cols-2'
               }`}
             >
@@ -3845,16 +3950,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setStaffTab('links')}
-                  className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors min-w-0 ${
                     staffTab === 'links'
                       ? 'rx-pill-cta text-white'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
                   <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Streaming Links</span>
+                  <span className="truncate">Streaming Links</span>
                   {safePendingSubmissions.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold">
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold shrink-0">
                       {safePendingSubmissions.length}
                     </span>
                   )}
@@ -3863,28 +3968,28 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setStaffTab('broadcast')}
-                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors min-w-0 ${
                   staffTab === 'broadcast'
                     ? 'rx-pill-cta text-white'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                <span>Broadcast</span>
+                <span className="truncate">Broadcast</span>
               </button>
               <button
                 type="button"
                 onClick={() => setStaffTab('moderation')}
-                className={`min-h-[40px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors min-w-0 ${
                   staffTab === 'moderation'
                     ? 'rx-pill-cta text-white'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                <span>Moderation</span>
+                <span className="truncate">Moderation</span>
                 {(openReportsCount > 0 || openProfileReportsCount > 0) && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold shrink-0">
                     {openReportsCount + openProfileReportsCount}
                   </span>
                 )}
@@ -4844,9 +4949,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           >
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-semibold text-white truncate">
+                                <button
+                                  type="button"
+                                  onClick={() => openPublicProfile(rep.targetUid)}
+                                  className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
+                                >
                                   {rep.targetDisplayName}
-                                </span>
+                                </button>
                                 <span
                                   className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
                                     isOpen
@@ -4938,9 +5047,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             >
                               <div className="min-w-0 space-y-0.5">
                                 <div className="flex items-center gap-2">
-                                  <span className="text-xs font-semibold text-white truncate">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPublicProfile(member.uid)}
+                                    className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
+                                  >
                                     {member.displayName}
-                                  </span>
+                                  </button>
                                   {member.username && (
                                     <span className="text-[11px] font-mono text-slate-400 truncate">
                                       @{member.username}
@@ -5128,7 +5241,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       )}
 
       <WatchlistImporterModal open={importerOpen} onClose={() => setImporterOpen(false)} />
-      <RyuxyWrappedModal open={wrappedOpen} onClose={() => setWrappedOpen(false)} />
+      <RyuxyWrappedModal
+        open={wrappedOpen}
+        initialMode={wrappedPeriod}
+        onClose={() => setWrappedOpen(false)}
+      />
       <RanksXpGuideModal
         open={ranksGuideOpen}
         onClose={() => setRanksGuideOpen(false)}

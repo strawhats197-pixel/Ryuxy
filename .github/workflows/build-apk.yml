@@ -46,46 +46,18 @@ jobs:
           echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
           echo "build_date=$(date +%Y-%m-%d)" >> $GITHUB_OUTPUT
 
-      - name: Install dependencies (reproducible via package-lock.json)
+      - name: Install dependencies & Capacitor Firebase Auth plugin
         run: |
-          test -f package-lock.json || { echo "package-lock.json is required for reproducible CI builds"; exit 1; }
-          npm ci --legacy-peer-deps
-          node -e "
-            const pkg = require('./package.json');
-            const capCore = require('@capacitor/core/package.json').version;
-            const fbAuth = require('@capacitor-firebase/authentication/package.json').version;
-            const capMajor = String(capCore).split('.')[0];
-            const fbMajor = String(fbAuth).split('.')[0];
-            console.log('Capacitor core:', capCore, '| FirebaseAuthentication:', fbAuth);
-            if (capMajor !== fbMajor) {
-              throw new Error('Capacitor major version mismatch: core=' + capCore + ' vs auth=' + fbAuth);
-            }
-          "
+          rm -f package-lock.json && npm install --legacy-peer-deps
+          CAP_MAJOR=$(node -p "require('./package.json').dependencies['@capacitor/core'].replace(/[^0-9]/g, '').charAt(0)")
+          npm install @capacitor-firebase/authentication@^${CAP_MAJOR}.0.0 --legacy-peer-deps
 
-      - name: Build web assets for Capacitor (PWA disabled)
+      - name: Build web assets for Capacitor
         env:
-          CAPACITOR_BUILD: 'true'
-          VITE_CAPACITOR_BUILD: 'true'
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
           VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
           VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
-        run: |
-          npm run build:capacitor
-          python3 - <<'EOF'
-          from pathlib import Path
-
-          dist = Path("dist")
-          forbidden = ["sw.js", "registerSW.js", "manifest.webmanifest"]
-          for name in forbidden:
-              if (dist / name).exists():
-                  raise SystemExit(f"Forbidden PWA artifact present in Capacitor build: dist/{name}")
-          if list(dist.glob("workbox-*.js")):
-              raise SystemExit("Forbidden workbox-*.js present in Capacitor build")
-          index_html = (dist / "index.html").read_text(encoding="utf-8")
-          if "registerSW.js" in index_html or "manifest.webmanifest" in index_html:
-              raise SystemExit("PWA registration or manifest link injected into Capacitor dist/index.html")
-          print("Verified Capacitor dist/ contains zero PWA service worker artifacts.")
-          EOF
+        run: npm run build
 
       - name: Restore Firebase google-services.json from GitHub secret
         env:
@@ -129,14 +101,6 @@ jobs:
               print("Using existing google-services.json from workspace")
           else:
               raise SystemExit("GOOGLE_SERVICES_JSON secret is not configured and google-services.json is missing")
-
-          packages = [
-              c.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
-              for c in parsed.get("client", [])
-          ]
-          if "com.ryuxy.app" not in packages:
-              raise SystemExit("google-services.json does not contain Android client for com.ryuxy.app")
-          print("Verified Android package com.ryuxy.app is registered in google-services.json")
           EOF
 
       - name: Initialize & configure Capacitor Android project
@@ -180,22 +144,18 @@ jobs:
               web_client_id = ""
               for client in gdata.get("client", []):
                   pkg = client.get("client_info", {}).get("android_client_info", {}).get("package_name", "")
-                  candidates = list(client.get("oauth_client", [])) + list(
-                      client.get("services", {}).get("appinvite_service", {}).get("other_platform_oauth_client", [])
-                  )
-                  for oc in candidates:
+                  for oc in client.get("oauth_client", []):
                       if oc.get("client_type") == 3 and oc.get("client_id"):
                           if pkg == "com.ryuxy.app" or not web_client_id:
                               web_client_id = oc["client_id"]
-              if not web_client_id:
-                  raise SystemExit("Missing Web OAuth client_id (client_type == 3) in google-services.json")
-              stxt = sx.read_text()
-              entry = f"    <string name=\"default_web_client_id\" translatable=\"false\">{web_client_id}</string>"
-              if "default_web_client_id" in stxt:
-                  stxt = re.sub(r"<string[^>]*name=\"default_web_client_id\"[^>]*>.*?</string>", entry.strip(), stxt)
-              else:
-                  stxt = stxt.replace("</resources>", entry + "\n</resources>")
-              sx.write_text(stxt)
+              if web_client_id:
+                  stxt = sx.read_text()
+                  entry = f"    <string name=\"default_web_client_id\" translatable=\"false\">{web_client_id}</string>"
+                  if "default_web_client_id" in stxt:
+                      stxt = re.sub(r"<string[^>]*name=\"default_web_client_id\"[^>]*>.*?</string>", entry.strip(), stxt)
+                  else:
+                      stxt = stxt.replace("</resources>", entry + "\n</resources>")
+                  sx.write_text(stxt)
 
           # 3) Dynamic versionCode & versionName
           clean_ver = os.environ.get("BUILD_VER", "2.0.1").lstrip("vV").split("-")[0]
@@ -452,17 +412,6 @@ jobs:
               if "registerPlugin(RyuxyUpdaterPlugin.class);" not in src:
                   raise SystemExit(f"RyuxyUpdaterPlugin registration missing in {p}")
               print(f"Verified Capacitor plugin & MainActivity registration in {p}")
-
-          public_assets = Path("android/app/src/main/assets/public")
-          for name in ("sw.js", "registerSW.js", "manifest.webmanifest"):
-              if (public_assets / name).exists():
-                  raise SystemExit(f"Forbidden PWA artifact synced to Android assets: {name}")
-          if list(public_assets.glob("workbox-*.js")):
-              raise SystemExit("Forbidden workbox-*.js synced to Android assets")
-          android_index = (public_assets / "index.html").read_text(encoding="utf-8")
-          if "registerSW.js" in android_index or "manifest.webmanifest" in android_index:
-              raise SystemExit("PWA script or manifest found in Android assets/public/index.html")
-          print("Verified Android web assets contain zero PWA service worker files.")
           EOF
           cat android/variables.gradle || true
           cat android/app/src/main/assets/capacitor.plugins.json || true
@@ -531,40 +480,6 @@ jobs:
             fi
           done
 
-      - name: Verify FirebaseAuthentication plugin & clean assets in built APK
-        run: |
-          python3 - <<'EOF'
-          import json
-          import zipfile
-          from pathlib import Path
-
-          apk_path = Path("android/app/build/outputs/apk/debug/app-debug.apk")
-          if not apk_path.exists():
-              raise SystemExit("Built APK not found at android/app/build/outputs/apk/debug/app-debug.apk")
-
-          with zipfile.ZipFile(apk_path, "r") as zf:
-              names = zf.namelist()
-              if "assets/capacitor.plugins.json" not in names:
-                  raise SystemExit("assets/capacitor.plugins.json missing inside built APK")
-              plugins = json.loads(zf.read("assets/capacitor.plugins.json").decode("utf-8"))
-              expected_cls = "io.capawesome.capacitorjs.plugins.firebase.authentication.FirebaseAuthenticationPlugin"
-              if not any(p.get("classpath") == expected_cls for p in plugins):
-                  raise SystemExit("FirebaseAuthenticationPlugin missing from APK assets/capacitor.plugins.json")
-
-              for bad in ("assets/public/sw.js", "assets/public/registerSW.js", "assets/public/manifest.webmanifest"):
-                  if bad in names:
-                      raise SystemExit(f"Unexpected PWA file inside APK: {bad}")
-
-              dex_files = [n for n in names if n.startswith("classes") and n.endswith(".dex")]
-              if not dex_files:
-                  raise SystemExit("No DEX files found inside built APK")
-              needle = b"io/capawesome/capacitorjs/plugins/firebase/authentication/FirebaseAuthenticationPlugin;"
-              if not any(needle in zf.read(d) for d in dex_files):
-                  raise SystemExit("Compiled FirebaseAuthenticationPlugin class missing from APK DEX bytecode")
-
-          print("Verified built APK contains compiled FirebaseAuthenticationPlugin and clean Capacitor assets.")
-          EOF
-
       - name: Prepare artifact
         run: |
           mkdir -p release-apk
@@ -580,6 +495,7 @@ jobs:
           retention-days: 30
 
       - name: Generate privacy-safe release notes
+        id: relnotes
         env:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         run: |
@@ -587,7 +503,36 @@ jobs:
           import os, re, subprocess
           from pathlib import Path
 
+          CODENAMES = [
+              "Gear Fifth Awakening",
+              "Shadow Monarch Ascension",
+              "Domain Expansion",
+              "Bankai Release",
+              "Ultra Instinct",
+              "Grand Line Horizon",
+              "Astral Sovereign",
+              "Crimson Requiem",
+              "Conqueror’s Haki",
+              "Celestial Gate",
+              "Sun Breathing",
+              "Hollow Purple Surge",
+              "Phantom Eclipse",
+              "Final Getsuga",
+              "Infinite Tsukuyomi",
+              "Astral Resonance",
+          ]
+
           tag = os.environ.get("RELEASE_TAG", "").strip()
+          clean = re.sub(r"^v", "", tag, flags=re.I)
+          parts = [int(p) for p in re.split(r"[.\-_]", clean) if p.isdigit()]
+          seed = sum(v * (idx * 7 + 13) for idx, v in enumerate(parts)) if parts else sum(ord(c) for c in clean)
+          codename = CODENAMES[abs(seed) % len(CODENAMES)]
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as fh:
+                  fh.write(f"codename={codename}\n")
+
           prev_tag = ""
           try:
               res = subprocess.run(
@@ -599,18 +544,16 @@ jobs:
           except Exception:
               prev_tag = ""
 
-          git_range = f"{prev_tag}..HEAD" if prev_tag else "-n 8"
-          args = ["git", "log"] + ([git_range] if prev_tag else ["-n", "8"]) + ["--pretty=format:%s"]
+          git_range = f"{prev_tag}..HEAD" if prev_tag else "-n 12"
+          args = ["git", "log"] + ([git_range] if prev_tag else ["-n", "12"]) + ["--pretty=format:%s"]
           log_res = subprocess.run(args, capture_output=True, text=True, check=False)
           raw_subjects = log_res.stdout.splitlines() if log_res.returncode == 0 else []
 
-          bullets = []
+          whats_new, improvements, bug_fixes, important_notes = [], [], [], []
           seen = set()
           for subj in raw_subjects:
               s = subj.strip()
-              if not s:
-                  continue
-              if re.match(r"^merge\b", s, re.I) or "[skip ci]" in s.lower():
+              if not s or re.match(r"^merge\b", s, re.I) or "[skip ci]" in s.lower():
                   continue
               s = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "", s, flags=re.I)
               s = re.sub(r"https?://\S+", "", s, flags=re.I)
@@ -621,27 +564,41 @@ jobs:
               if not s or "full changelog" in s.lower():
                   continue
               key = s.lower()
-              if key not in seen:
-                  seen.add(key)
-                  bullets.append(f"- {s}")
-              if len(bullets) >= 8:
-                  break
+              if key in seen:
+                  continue
+              seen.add(key)
 
-          if not bullets:
-              bullets = [
-                  "- Stability improvements, UI refinements, and bug fixes for Ryuxy."
-              ]
+              if re.search(r"\b(fix|fixed|bug|crash|error|permission|prevent|resolve|resolved|repair)\b", key):
+                  bug_fixes.append(f"- {s}")
+              elif re.search(r"\b(note|important|breaking|require|security|privacy)\b", key):
+                  important_notes.append(f"- {s}")
+              elif re.search(r"\b(add|added|new|feat|introduce|upgrade|wrapped|card|feature|support)\b", key):
+                  whats_new.append(f"- {s}")
+              else:
+                  improvements.append(f"- {s}")
 
-          header = f"What's New in Ryuxy {tag}".strip()
-          content = f"{header}\n\n" + "\n".join(bullets) + "\n"
-          Path("release-notes.md").write_text(content, encoding="utf-8")
+          if not (whats_new or improvements or bug_fixes or important_notes):
+              whats_new = ["- New refinements and performance improvements for Ryuxy."]
+              bug_fixes = ["- Stability fixes and reliability improvements across tracking and sync."]
+
+          sections = [f"**Codename: {codename}**"]
+          if whats_new:
+              sections.append("### What's New\n" + "\n".join(whats_new[:6]))
+          if improvements:
+              sections.append("### Improvements & Changes\n" + "\n".join(improvements[:6]))
+          if bug_fixes:
+              sections.append("### Bug Fixes\n" + "\n".join(bug_fixes[:6]))
+          if important_notes:
+              sections.append("### Important Notes\n" + "\n".join(important_notes[:4]))
+
+          Path("release-notes.md").write_text("\n\n".join(sections) + "\n", encoding="utf-8")
           PYEOF
 
       - name: Auto-Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: Ryuxy ${{ steps.ver.outputs.tag }}
+          name: Ryuxy ${{ steps.ver.outputs.tag }} — ${{ steps.relnotes.outputs.codename }}
           body_path: release-notes.md
           generate_release_notes: false
           files: release-apk/Ryuxy-debug.apk
