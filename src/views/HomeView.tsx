@@ -73,7 +73,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     preferences,
     spotlightOverride,
   } = useVault();
-  const {hasUpdate, release, openModal: openUpdateModal} = useAppUpdater();
+  const {
+    hasUpdate,
+    release,
+    isCurrentReleaseSkipped,
+    openModal: openUpdateModal,
+  } = useAppUpdater();
 
   const [trending, setTrending] = useState<AnimeMedia[]>([]);
   const [spotlightMedia, setSpotlightMedia] = useState<AnimeMedia | null>(null);
@@ -320,7 +325,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     touchDeltaX.current = 0;
   };
 
-  const showUpdateBanner = Boolean(hasUpdate && !dismissedUpdateBanner);
+  const showUpdateBanner = Boolean(
+    hasUpdate && !dismissedUpdateBanner && !isCurrentReleaseSkipped
+  );
   const showAnnouncementBanner = Boolean(
     !showUpdateBanner &&
       announcement?.active &&

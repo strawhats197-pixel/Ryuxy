@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {Award, CheckCircle2, Clock, Flame, Play, RotateCcw, ShieldCheck, Sparkles, Swords, Trophy, XCircle} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {resolveSafeMemberAvatar} from '../services/appMeta';
 import {WatchlistEntry} from '../types/anime';
 
 type ArenaCategory = 'all' | 'ANIME' | 'CINEMA';
@@ -345,7 +346,17 @@ function buildDailyQuestions(
 }
 
 export const TriviaArenaPanel: React.FC = () => {
-  const {watchlistArray, arenaScores, submitArenaScore, triviaDaily, openPublicProfile} = useVault();
+  const {
+    user,
+    watchlistArray,
+    arenaScores,
+    submitArenaScore,
+    triviaDaily,
+    openPublicProfile,
+    deletedUids,
+    staffSettings,
+    activeAvatarUrl,
+  } = useVault();
   const [category, setCategory] = useState<ArenaCategory>('all');
   const [phase, setPhase] = useState<'lobby' | 'playing' | 'summary'>('lobby');
   const [qIdx, setQIdx] = useState(0);
@@ -441,14 +452,18 @@ export const TriviaArenaPanel: React.FC = () => {
     }
   };
 
-  const todaysScores = useMemo(
-    () =>
-      [...arenaScores]
-        .filter((s) => s.dateKey === todayKey)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 15),
-    [arenaScores, todayKey]
-  );
+  const todaysScores = useMemo(() => {
+    const excluded = new Set([...(deletedUids ?? []), ...(staffSettings.bannedUids ?? [])]);
+    return [...arenaScores]
+      .filter((s) => s.dateKey === todayKey && !excluded.has(s.uid))
+      .map((s) => ({
+        ...s,
+        photoURL:
+          resolveSafeMemberAvatar(s.uid, s.photoURL, user?.uid, activeAvatarUrl) || undefined,
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 15);
+  }, [arenaScores, todayKey, deletedUids, staffSettings.bannedUids, user?.uid, activeAvatarUrl]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

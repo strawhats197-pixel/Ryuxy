@@ -28,6 +28,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Music2,
+  Pause,
   Pencil,
   Play,
   Plus,
@@ -63,7 +64,7 @@ import {
   fetchImdbRating,
 } from '../services/appMeta';
 import {DubLookupResult, fetchAnimeDubInfo} from '../services/dubMetadata';
-import {fetchAnimeEpisodes, fetchAnimeThemes, fetchMalScore} from '../services/jikan';
+import {fetchAnimeEpisodes, fetchMalScore, fetchUnifiedAnimeThemes} from '../services/jikan';
 import {
   MangaChapterSource,
   MangaFetchSourceMode,
@@ -99,13 +100,14 @@ import {
 import {
   AnimeEpisodeInfo,
   AnimeMedia,
+  AnimeThemeTrack,
+  AnimeThemesResult,
   CatchMeUpResult,
   DirectLink,
   DirectLinkInput,
   FillerRange,
   ImdbRating,
   JikanEpisode,
-  JikanThemes,
   LanguageCategory,
   MangaChapter,
   SearchSiteTemplate,
@@ -208,6 +210,13 @@ function buildFallbackEpisodes(
   return rows;
 }
 
+function formatAudioSeconds(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   animeId,
   initialMedia,
@@ -273,8 +282,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [catchUpResult, setCatchUpResult] = useState<CatchMeUpResult | null>(null);
   const [catchUpError, setCatchUpError] = useState('');
 
-  const [themes, setThemes] = useState<JikanThemes>({openings: [], endings: []});
+  const [themes, setThemes] = useState<AnimeThemesResult>({openings: [], endings: []});
   const [loadingThemes, setLoadingThemes] = useState(false);
+  const [themeTab, setThemeTab] = useState<'OP' | 'ED'>('OP');
+  const [showAllThemes, setShowAllThemes] = useState(false);
+  const [activeThemeTrack, setActiveThemeTrack] = useState<AnimeThemeTrack | null>(null);
+  const [isThemePlaying, setIsThemePlaying] = useState(false);
+  const [themeProgress, setThemeProgress] = useState(0);
+  const [themeDuration, setThemeDuration] = useState(0);
+  const [themeAudioError, setThemeAudioError] = useState('');
+  const themeAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [reportedLinks, setReportedLinks] = useState<Record<string, boolean>>({});
@@ -350,6 +367,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setCatchUpResult(null);
     setCatchUpError('');
     setThemes({openings: [], endings: []});
+    setThemeTab('OP');
+    setShowAllThemes(false);
+    if (themeAudioRef.current) {
+      themeAudioRef.current.pause();
+      themeAudioRef.current.removeAttribute('src');
+      themeAudioRef.current.load();
+    }
+    setActiveThemeTrack(null);
+    setIsThemePlaying(false);
+    setThemeProgress(0);
+    setThemeDuration(0);
+    setThemeAudioError('');
     setShowTrailer(false);
     setExpandSynopsis(false);
     setRevealSpoiler(false);
@@ -415,6 +444,72 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       active = false;
     };
   }, [animeId, initialMedia]);
+
+  const stopThemeAudio = useCallback(() => {
+    const audio = themeAudioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    setActiveThemeTrack(null);
+    setIsThemePlaying(false);
+    setThemeProgress(0);
+    setThemeDuration(0);
+    setThemeAudioError('');
+  }, []);
+
+  useEffect(() => {
+    if (!animeId) {
+      stopThemeAudio();
+    }
+  }, [animeId, stopThemeAudio]);
+
+  useEffect(() => () => stopThemeAudio(), [stopThemeAudio]);
+
+  const handleTogglePlayTrack = useCallback(
+    (track: AnimeThemeTrack, spotifyUrl: string) => {
+      if (!track.audioUrl) {
+        void openExternalReaderUrl(spotifyUrl);
+        return;
+      }
+
+      const audio = themeAudioRef.current;
+      if (!audio) return;
+
+      if (activeThemeTrack?.id === track.id) {
+        if (isThemePlaying) {
+          audio.pause();
+          setIsThemePlaying(false);
+        } else {
+          setThemeAudioError('');
+          void audio
+            .play()
+            .then(() => setIsThemePlaying(true))
+            .catch(() => {
+              setIsThemePlaying(false);
+              setThemeAudioError('Preview audio unavailable here — use Spotify to listen.');
+            });
+        }
+        return;
+      }
+
+      setThemeAudioError('');
+      setActiveThemeTrack(track);
+      setThemeProgress(0);
+      setThemeDuration(0);
+      audio.src = track.audioUrl;
+      audio.load();
+      void audio
+        .play()
+        .then(() => setIsThemePlaying(true))
+        .catch(() => {
+          setIsThemePlaying(false);
+          setThemeAudioError('Preview audio unavailable here — use Spotify to listen.');
+        });
+    },
+    [activeThemeTrack?.id, isThemePlaying]
+  );
 
   // Register reader overlay close handler for Android hardware back button
   useEffect(() => {
@@ -556,21 +651,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   );
 
   useEffect(() => {
-    const malId = detail?.idMal;
     if (!detail || isManga || isCinema) return;
 
     let active = true;
-    if (malId) {
-      setLoadingThemes(true);
-      fetchAnimeThemes(malId)
-        .then((res) => {
-          if (active) setThemes(res);
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          if (active) setLoadingThemes(false);
-        });
-    }
+    setLoadingThemes(true);
+    fetchUnifiedAnimeThemes(detail.id, detail.idMal)
+      .then((res) => {
+        if (!active) return;
+        setThemes(res);
+        if (res.openings.length > 0) setThemeTab('OP');
+        else if (res.endings.length > 0) setThemeTab('ED');
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setLoadingThemes(false);
+      });
 
     if (detail.format !== 'MOVIE') {
       void loadEpisodeChecklist(() => active);
@@ -3188,126 +3283,266 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           ) : null}
 
-          {/* OP & ED Soundtracks + Metrolist (Anime only, hidden when empty) */}
-          {detail && !isManga && !isCinema && (themes.openings.length > 0 || themes.endings.length > 0) && (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-[var(--rx-border)] p-4 sm:p-5 space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Music2 className="w-4 h-4 text-[var(--rx-secondary)]" />
-                  <h2 className="font-display text-base font-semibold text-[var(--rx-text)]">
-                    OP &amp; ED Soundtracks
-                  </h2>
-                </div>
-                <span className="text-[11px] text-[var(--rx-text-muted)]">Open in Metrolist / YouTube Music</span>
-              </div>
+          {/* Opening & Ending Themes (Anime only, directly below Watch & Stream Launcher) */}
+          {detail &&
+            !isManga &&
+            !isCinema &&
+            (loadingThemes || themes.openings.length > 0 || themes.endings.length > 0) && (() => {
+              const activeTracks = themeTab === 'OP' ? themes.openings : themes.endings;
+              const visibleTracks = showAllThemes ? activeTracks : activeTracks.slice(0, 5);
+              return (
+                <section className="rounded-2xl border border-white/10 bg-[#121216] p-4 space-y-3.5">
+                  <audio
+                    ref={themeAudioRef}
+                    preload="none"
+                    onTimeUpdate={(e) => setThemeProgress(e.currentTarget.currentTime || 0)}
+                    onLoadedMetadata={(e) =>
+                      setThemeDuration(
+                        Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0
+                      )
+                    }
+                    onPlay={() => setIsThemePlaying(true)}
+                    onPause={() => setIsThemePlaying(false)}
+                    onEnded={() => {
+                      setIsThemePlaying(false);
+                      setThemeProgress(0);
+                    }}
+                    onError={() => {
+                      setIsThemePlaying(false);
+                      setThemeAudioError('Preview audio unavailable here — use Spotify to listen.');
+                    }}
+                  />
 
-              {loadingThemes ? (
-                <div className="h-16 rounded-xl bg-white/5 animate-pulse" />
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {themes.openings.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
-                        Openings ({themes.openings.length})
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2">
+                      <Music2 className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+                      <h2 className="font-display text-base font-semibold text-white">
+                        Opening &amp; Ending Themes
+                      </h2>
+                    </div>
+
+                    {!loadingThemes && (themes.openings.length > 0 || themes.endings.length > 0) && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={themes.openings.length === 0}
+                          onClick={() => {
+                            setThemeTab('OP');
+                            setShowAllThemes(false);
+                          }}
+                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                            themeTab === 'OP'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          Openings ({themes.openings.length})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={themes.endings.length === 0}
+                          onClick={() => {
+                            setThemeTab('ED');
+                            setShowAllThemes(false);
+                          }}
+                          className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                            themeTab === 'ED'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                          }`}
+                        >
+                          Endings ({themes.endings.length})
+                        </button>
                       </div>
-                      <div className="space-y-2">
-                        {themes.openings.slice(0, 8).map((song, idx) => {
-                          const cleanQuery = song.replace(/^\d+:\s*/, '').replace(/\s*\(ep[^)]*\)$/i, '');
-                          const metrolistUrl = `https://music.youtube.com/search?q=${encodeURIComponent(
-                            `${cleanQuery} ${title}`
-                          )}`;
-                          const songKey = `op-${idx}`;
-                          return (
-                            <div
-                              key={songKey}
-                              className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex items-center justify-between gap-2"
-                            >
-                              <span className="text-xs text-slate-200 line-clamp-2 flex-1">
-                                {song}
+                    )}
+                  </div>
+
+                  {activeThemeTrack?.audioUrl && (
+                    <div className="rounded-xl bg-black/45 border border-[var(--rx-accent)]/35 p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const q = `https://open.spotify.com/search/${encodeURIComponent(
+                                `${activeThemeTrack.title} ${activeThemeTrack.artist}`.trim()
+                              )}`;
+                              handleTogglePlayTrack(activeThemeTrack, q);
+                            }}
+                            aria-label={isThemePlaying ? 'Pause theme audio' : 'Play theme audio'}
+                            className="w-8 h-8 rounded-lg bg-[var(--rx-accent)] text-white flex items-center justify-center shrink-0 hover:opacity-90"
+                          >
+                            {isThemePlaying ? (
+                              <Pause className="w-3.5 h-3.5" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 ml-0.5" />
+                            )}
+                          </button>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-mono text-[10px] font-bold shrink-0">
+                                {activeThemeTrack.badge}
                               </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <a
-                                  href={metrolistUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] text-[11px] font-semibold inline-flex items-center gap-1"
-                                >
-                                  <span>Metrolist</span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => void copyText(cleanQuery, songKey)}
-                                  aria-label={`Copy song ${cleanQuery}`}
-                                  className="min-h-[32px] min-w-[32px] rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center"
-                                >
-                                  {copiedKey === songKey ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
-                              </div>
+                              <span className="text-xs font-semibold text-white truncate">
+                                {activeThemeTrack.title}
+                              </span>
                             </div>
-                          );
-                        })}
+                            <p className="text-[11px] text-slate-400 truncate">
+                              {activeThemeTrack.artist}
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={stopThemeAudio}
+                          aria-label="Stop theme player"
+                          className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
+
+                      <div className="flex items-center gap-2.5">
+                        <input
+                          type="range"
+                          min={0}
+                          max={themeDuration > 0 ? themeDuration : 100}
+                          step={0.1}
+                          value={
+                            themeDuration > 0 ? Math.min(themeProgress, themeDuration) : 0
+                          }
+                          disabled={themeDuration <= 0}
+                          onChange={(e) => {
+                            const nextTime = Number(e.target.value);
+                            setThemeProgress(nextTime);
+                            if (themeAudioRef.current) {
+                              themeAudioRef.current.currentTime = nextTime;
+                            }
+                          }}
+                          aria-label="Seek theme playback position"
+                          className="flex-1 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-50"
+                        />
+                        <span className="text-[10px] font-mono text-slate-300 tabular-nums shrink-0">
+                          {formatAudioSeconds(themeProgress)} / {formatAudioSeconds(themeDuration)}
+                        </span>
+                      </div>
+
+                      {themeAudioError && (
+                        <p className="text-[11px] text-amber-300">{themeAudioError}</p>
+                      )}
                     </div>
                   )}
 
-                  {themes.endings.length > 0 && (
+                  {loadingThemes && themes.openings.length === 0 && themes.endings.length === 0 ? (
                     <div className="space-y-2">
-                      <div className="text-xs font-semibold uppercase tracking-wider text-[var(--rx-secondary-text)]">
-                        Endings ({themes.endings.length})
-                      </div>
-                      <div className="space-y-2">
-                        {themes.endings.slice(0, 8).map((song, idx) => {
-                          const cleanQuery = song.replace(/^\d+:\s*/, '').replace(/\s*\(ep[^)]*\)$/i, '');
-                          const metrolistUrl = `https://music.youtube.com/search?q=${encodeURIComponent(
-                            `${cleanQuery} ${title}`
-                          )}`;
-                          const songKey = `ed-${idx}`;
-                          return (
-                            <div
-                              key={songKey}
-                              className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex items-center justify-between gap-2"
-                            >
-                              <span className="text-xs text-slate-200 line-clamp-2 flex-1">
-                                {song}
+                      <div className="h-12 rounded-xl bg-white/5 animate-pulse" />
+                      <div className="h-12 rounded-xl bg-white/5 animate-pulse" />
+                    </div>
+                  ) : activeTracks.length === 0 ? (
+                    <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3 text-xs text-slate-400">
+                      No {themeTab === 'OP' ? 'opening' : 'ending'} themes listed for this title.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {visibleTracks.map((track) => {
+                        const spotifyUrl = `https://open.spotify.com/search/${encodeURIComponent(
+                          `${track.title} ${track.artist}`.trim()
+                        )}`;
+                        const isThisActive = activeThemeTrack?.id === track.id;
+                        const isThisPlaying = isThisActive && isThemePlaying;
+                        return (
+                          <div
+                            key={track.id}
+                            className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                              isThisActive
+                                ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)]/45'
+                                : 'bg-white/[0.03] border-white/8'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <span className="px-2 py-0.5 rounded-md bg-white/8 border border-white/10 font-mono text-[10px] font-bold text-slate-200 shrink-0">
+                                {track.badge}
                               </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <a
-                                  href={metrolistUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-secondary-soft)] hover:opacity-90 border border-[var(--rx-secondary)]/40 text-[var(--rx-secondary-text)] text-[11px] font-semibold inline-flex items-center gap-1"
-                                >
-                                  <span>Metrolist</span>
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => void copyText(cleanQuery, songKey)}
-                                  aria-label={`Copy song ${cleanQuery}`}
-                                  className="min-h-[32px] min-w-[32px] rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 flex items-center justify-center"
-                                >
-                                  {copiedKey === songKey ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
-                                  )}
-                                </button>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-white truncate">
+                                  {track.title}
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {track.artist}
+                                </div>
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePlayTrack(track, spotifyUrl)}
+                                title={
+                                  track.audioUrl
+                                    ? isThisPlaying
+                                      ? 'Pause preview'
+                                      : 'Play theme preview'
+                                    : 'Search & play on Spotify'
+                                }
+                                aria-label={
+                                  track.audioUrl
+                                    ? isThisPlaying
+                                      ? `Pause ${track.title}`
+                                      : `Play ${track.title}`
+                                    : `Search ${track.title} on Spotify`
+                                }
+                                className={`min-h-[32px] min-w-[32px] px-2 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                                  isThisActive
+                                    ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                    : 'bg-white/8 hover:bg-white/15 border-white/12 text-slate-200'
+                                }`}
+                              >
+                                {isThisPlaying ? (
+                                  <Pause className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => void openExternalReaderUrl(spotifyUrl)}
+                                title={`Open ${track.title} on Spotify`}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-[#1DB954]/15 hover:bg-[#1DB954]/25 border border-[#1DB954]/40 text-[#1DB954] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <span>Spotify</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {activeTracks.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllThemes((v) => !v)}
+                          className="w-full min-h-[34px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          {showAllThemes ? (
+                            <>
+                              <ChevronUp className="w-3.5 h-3.5" />
+                              <span>Show fewer themes</span>
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="w-3.5 h-3.5" />
+                              <span>Show all {activeTracks.length} themes</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
-            </section>
-          )}
+                </section>
+              );
+            })()}
 
           {/* Synopsis & Trailer (Spoiler-aware) */}
           {detail && (

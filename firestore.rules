@@ -650,6 +650,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: DeletedUsersRegistry
+    function isValidDeletedUsersRegistry(data) {
+      return data.keys().hasAll(['deletedUids', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['deletedUids', 'updatedBy', 'updatedAt'])
+        && data.deletedUids is list && data.deletedUids.size() <= 500
+        && (data.deletedUids.size() == 0 || isValidId(data.deletedUids[0]))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // Validation blueprint: ProfileReport
     function isValidProfileReport(data, reportId) {
       return data.keys().hasAll(['id', 'reporterUid', 'reporterName', 'targetUid', 'targetDisplayName', 'reason', 'status', 'visibility', 'createdAt', 'updatedAt'])
@@ -1187,6 +1197,18 @@ service cloud.firestore {
           (configId == 'roles' && isValidSystemRolesConfig(incoming()))
         );
       allow delete: if isValidId(configId) && configId in ['spotlight', 'roles'] && isMonarch();
+    }
+
+    // /system/{docId} - Monarch-controlled tombstones for permanently deleted accounts
+    match /system/{docId} {
+      allow get: if isValidId(docId) && docId == 'deleted_users' && isSignedIn();
+      allow list: if false;
+      allow create, update: if isValidId(docId) && docId == 'deleted_users'
+        && isMonarch()
+        && isValidDeletedUsersRegistry(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

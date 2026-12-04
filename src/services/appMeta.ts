@@ -1057,6 +1057,57 @@ export function selectApkAssetFromRelease(
 const RELEASE_NOTES_FALLBACK =
   'Stability improvements, UI refinements, and bug fixes for Ryuxy.';
 
+export function isCustomBase64Avatar(url?: string | null): boolean {
+  return typeof url === 'string' && url.trim().toLowerCase().startsWith('data:image/');
+}
+
+export function resolveSafeMemberAvatar(
+  memberUid: string | undefined | null,
+  memberPhoto: string | undefined | null,
+  currentUserUid: string | undefined | null,
+  currentUserAvatar: string | undefined | null
+): string {
+  const cleanMemberPhoto = typeof memberPhoto === 'string' ? memberPhoto.trim() : '';
+  if (!cleanMemberPhoto) return '';
+  const cleanCurrentAvatar =
+    typeof currentUserAvatar === 'string' ? currentUserAvatar.trim() : '';
+  if (
+    memberUid &&
+    currentUserUid &&
+    memberUid !== currentUserUid &&
+    isCustomBase64Avatar(cleanCurrentAvatar) &&
+    cleanMemberPhoto === cleanCurrentAvatar
+  ) {
+    return '';
+  }
+  return cleanMemberPhoto;
+}
+
+export function computeMinimumEarnedXpFromWatchlist(entries: WatchlistEntry[]): number {
+  if (!Array.isArray(entries) || entries.length === 0) return 0;
+  let total = 0;
+  for (const entry of entries) {
+    if (!entry) continue;
+    const isCinema =
+      entry.mediaType === 'CINEMA' ||
+      Boolean(entry.tmdbId) ||
+      (typeof entry.anilistId === 'number' && entry.anilistId >= 1_000_000_000);
+    const isManga =
+      !isCinema &&
+      (entry.mediaType === 'MANGA' ||
+        entry.format === 'MANGA' ||
+        entry.format === 'NOVEL' ||
+        entry.format === 'ONE_SHOT');
+    const isCinemaMovie = isCinema && entry.format === 'MOVIE';
+    const eps = Math.max(0, Math.round(entry.episodesWatched || 0));
+    const progressXp = isCinemaMovie ? 0 : eps * (isManga ? 20 : 15);
+    const completed = Boolean(entry.completionXpAwarded || entry.status === 'completed');
+    const completionXp = completed ? (isCinemaMovie ? 40 : 100) : 0;
+    total += progressXp + completionXp;
+  }
+  return Math.min(100_000_000, Math.max(0, Math.round(total)));
+}
+
 const ANIME_RELEASE_CODENAMES = [
   'Gear Fifth Awakening',
   'Shadow Monarch Ascension',
@@ -1114,6 +1165,38 @@ export function sanitizeUpdateErrorMessage(
     .replace(/[:\-–—\s]+$/, '')
     .trim();
   return cleaned || fallback;
+}
+
+const CONVENTIONAL_COMMIT_PREFIX_RE =
+  /^(feat|fix|chore|refactor|docs|style|perf|ci|build|test|revert)(?:\([^)]+\))?(!)?:\s*/i;
+
+function stripConventionalCommitPrefix(rawText: string): {
+  clean: string;
+  commitBucket: 'whatsNew' | 'bugFixes' | 'improvements' | null;
+} {
+  const trimmed = rawText.trim();
+  const match = trimmed.match(CONVENTIONAL_COMMIT_PREFIX_RE);
+  if (!match) {
+    const capitalized = trimmed.replace(/^[a-z]/, (c) => c.toUpperCase());
+    return {clean: capitalized, commitBucket: null};
+  }
+
+  const kind = match[1].toLowerCase();
+  const commitBucket: 'whatsNew' | 'bugFixes' | 'improvements' =
+    kind === 'feat'
+      ? 'whatsNew'
+      : kind === 'fix' || kind === 'revert'
+      ? 'bugFixes'
+      : 'improvements';
+
+  const rest = trimmed
+    .slice(match[0].length)
+    .replace(/\s*\(#\d+\)\s*$/g, '')
+    .replace(/\s*\[[0-9a-f]{7,40}\]\s*$/gi, '')
+    .trim();
+
+  const capitalized = rest.replace(/^[a-z]/, (c) => c.toUpperCase());
+  return {clean: capitalized, commitBucket};
 }
 
 export function sanitizeGithubReleaseNotes(rawBody?: string): string {
@@ -1206,10 +1289,14 @@ export function sanitizeGithubReleaseNotes(rawBody?: string): string {
       .replace(/\*\*([^*]+)\*\*/g, '$1')
       .replace(/__([^_]+)__/g, '$1')
       .replace(/`([^`]+)`/g, '$1')
+      .replace(/\s*\(#\d+\)\s*$/g, '')
+      .replace(/\s*\[[0-9a-f]{7,40}\]\s*$/gi, '')
       .replace(/\s+\b(?:in|by)\s*$/i, '')
       .replace(/\s{2,}/g, ' ')
       .replace(/\s+([,.;:!])/g, '$1')
       .trim();
+
+    line = stripConventionalCommitPrefix(line).clean;
 
     if (!line || /^[:\-–—•*]+$/.test(line)) {
       if (!isBullet && filteredLines.length > 0 && filteredLines[filteredLines.length - 1] !== '') {
@@ -1238,6 +1325,33 @@ export function sanitizeGithubReleaseNotes(rawBody?: string): string {
     .trim();
 }
 
+const CURATED_RELEASE_HIGHLIGHTS: Array<{
+  bucket: 'whatsNew' | 'improvements' | 'bugFixes';
+  text: string;
+  keywords: string[];
+}> = [
+  {
+    bucket: 'whatsNew',
+    text: 'In-App OP/ED Music Player & Spotify Launcher',
+    keywords: ['op/ed', 'opening & ending', 'soundtrack', 'music player', 'spotify'],
+  },
+  {
+    bucket: 'whatsNew',
+    text: '9:16 Wrapped Story Card Generator',
+    keywords: ['wrapped', 'story card', '9:16'],
+  },
+  {
+    bucket: 'bugFixes',
+    text: 'Squad Leaderboard & Avatar Deduplication Fixes',
+    keywords: ['leaderboard', 'avatar', 'dedup'],
+  },
+  {
+    bucket: 'improvements',
+    text: 'Automatic Astral XP sync & streamlined update version skipping',
+    keywords: ['astral xp', 'xp sync', 'skip', 'release notes'],
+  },
+];
+
 export function parseStructuredReleaseNotes(
   rawBody?: string,
   tagName?: string,
@@ -1256,6 +1370,24 @@ export function parseStructuredReleaseNotes(
     }
   }
 
+  // Preserve conventional commit type hints before prefix stripping
+  const commitHintMap = new Map<string, 'whatsNew' | 'bugFixes' | 'improvements'>();
+  if (rawBody && typeof rawBody === 'string') {
+    for (const rawLine of rawBody.replace(/\r\n?/g, '\n').split('\n')) {
+      const candidate = rawLine.trim().replace(/^[-*•]\s+/, '').trim();
+      const {clean, commitBucket} = stripConventionalCommitPrefix(candidate);
+      if (commitBucket && clean) {
+        const sanitizedKey = sanitizeGithubReleaseNotes(clean)
+          .replace(/^•\s*/, '')
+          .trim()
+          .toLowerCase();
+        if (sanitizedKey) {
+          commitHintMap.set(sanitizedKey, commitBucket);
+        }
+      }
+    }
+  }
+
   const sanitized = sanitizeGithubReleaseNotes(rawBody);
   const whatsNew: string[] = [];
   const improvements: string[] = [];
@@ -1266,7 +1398,7 @@ export function parseStructuredReleaseNotes(
   let activeBucket: BucketKey = 'auto';
 
   const classifyLine = (text: string, bucket: BucketKey) => {
-    const clean = text.replace(/^•\s*/, '').trim();
+    const {clean, commitBucket} = stripConventionalCommitPrefix(text.replace(/^•\s*/, ''));
     if (!clean) return;
     if (/^(?:what['’]s new in ryuxy|release notes|codename\s*:)/i.test(clean)) return;
 
@@ -1287,12 +1419,26 @@ export function parseStructuredReleaseNotes(
       return;
     }
 
+    const hintedBucket = commitBucket ?? commitHintMap.get(clean.toLowerCase()) ?? null;
+    if (hintedBucket === 'whatsNew') {
+      whatsNew.push(clean);
+      return;
+    }
+    if (hintedBucket === 'bugFixes') {
+      bugFixes.push(clean);
+      return;
+    }
+    if (hintedBucket === 'improvements') {
+      improvements.push(clean);
+      return;
+    }
+
     const lower = clean.toLowerCase();
-    if (/\b(fix|fixed|bug|crash|error|permission|prevent|resolve|resolved|repair)\b/.test(lower)) {
+    if (/\b(fix|fixed|bug|crash|error|permission|prevent|resolve|resolved|repair|dedup|duplicate)\b/.test(lower)) {
       bugFixes.push(clean);
     } else if (/\b(note|important|breaking|require|backup|security|privacy)\b/.test(lower)) {
       importantNotes.push(clean);
-    } else if (/\b(add|added|new|introduce|upgrade|wrapped|card|feature|support|structured)\b/.test(lower)) {
+    } else if (/\b(add|added|new|introduce|upgrade|wrapped|card|feature|support|structured|player|launcher)\b/.test(lower)) {
       whatsNew.push(clean);
     } else {
       improvements.push(clean);
@@ -1322,20 +1468,40 @@ export function parseStructuredReleaseNotes(
   const finalFix = dedupe(bugFixes);
   const finalNotes = dedupe(importantNotes);
 
-  if (finalNew.length === 0 && finalImp.length === 0 && finalFix.length === 0 && finalNotes.length === 0) {
-    finalNew.push('9:16 Wrapped Story Cards with Monthly & Yearly stats');
-    finalNew.push('Anime-themed release notes with categorized changelog sections');
-    finalImp.push('Refined My Lists filtering, System Console layout, and Friend Profiles');
-    finalFix.push('Account isolation, episode progress caps, and profile save reliability');
+  const meaningfulCount = finalNew.length + finalImp.length + finalFix.length + finalNotes.length;
+  const plainSanitizedLength = sanitized.replace(/^##\s+/gm, '').trim().length;
+  const isMinimalReleaseBody =
+    meaningfulCount <= 1 || (meaningfulCount === 2 && plainSanitizedLength < 70);
+
+  if (isMinimalReleaseBody) {
+    const existingLower = [...finalNew, ...finalImp, ...finalFix, ...finalNotes].map((line) =>
+      line.toLowerCase()
+    );
+    for (const highlight of CURATED_RELEASE_HIGHLIGHTS) {
+      const alreadyCovered = existingLower.some(
+        (existing) =>
+          existing === highlight.text.toLowerCase() ||
+          highlight.keywords.some((kw) => existing.includes(kw))
+      );
+      if (alreadyCovered) continue;
+      if (highlight.bucket === 'whatsNew') {
+        finalNew.push(highlight.text);
+      } else if (highlight.bucket === 'bugFixes') {
+        finalFix.push(highlight.text);
+      } else {
+        finalImp.push(highlight.text);
+      }
+      existingLower.push(highlight.text.toLowerCase());
+    }
   }
 
   return {
     codename,
     publishedLabel,
-    whatsNew: finalNew,
-    improvements: finalImp,
-    bugFixes: finalFix,
-    importantNotes: finalNotes,
+    whatsNew: dedupe(finalNew),
+    improvements: dedupe(finalImp),
+    bugFixes: dedupe(finalFix),
+    importantNotes: dedupe(finalNotes),
     rawClean: sanitized.replace(/^##\s+/gm, '') || RELEASE_NOTES_FALLBACK,
   };
 }
@@ -1424,6 +1590,7 @@ export async function fetchLatestGithubRelease(
 }
 
 const DISMISSED_UPDATE_TAG_KEY = 'ryuxy_dismissed_update_tag';
+export const SKIPPED_VERSION_KEY = 'ryuxy_skipped_version';
 
 export function isReleaseDismissed(tagName: string): boolean {
   try {
@@ -1445,6 +1612,39 @@ export function dismissReleaseTag(tagName: string): void {
 export function clearDismissedReleaseTag(): void {
   try {
     localStorage.removeItem(DISMISSED_UPDATE_TAG_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getSkippedVersionTag(): string {
+  try {
+    return localStorage.getItem(SKIPPED_VERSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function isVersionSkipped(tagName: string): boolean {
+  try {
+    const saved = localStorage.getItem(SKIPPED_VERSION_KEY);
+    return Boolean(saved && normalizeVersionLabel(saved) === normalizeVersionLabel(tagName));
+  } catch {
+    return false;
+  }
+}
+
+export function skipVersionTag(tagName: string): void {
+  try {
+    localStorage.setItem(SKIPPED_VERSION_KEY, normalizeVersionLabel(tagName));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearSkippedVersionTag(): void {
+  try {
+    localStorage.removeItem(SKIPPED_VERSION_KEY);
   } catch {
     // ignore storage errors
   }

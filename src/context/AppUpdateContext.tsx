@@ -8,11 +8,15 @@ import {
   dismissReleaseTag,
   fetchLatestGithubRelease,
   getInstalledAppInfo,
+  getSkippedVersionTag,
   GITHUB_RELEASE_REPO,
   isNativeAndroidUpdaterAvailable,
   isReleaseDismissed,
+  isVersionSkipped,
+  normalizeVersionLabel,
   RyuxyUpdater,
   sanitizeUpdateErrorMessage,
+  skipVersionTag,
 } from '../services/appMeta';
 import {GitHubReleaseInfo} from '../types/anime';
 
@@ -34,6 +38,7 @@ export interface AppUpdateContextValue {
   swUpdateAvailable: boolean;
   swStatusMessage: string;
   hasUpdate: boolean;
+  isCurrentReleaseSkipped: boolean;
   modalOpen: boolean;
   downloadPhase: DownloadPhase;
   downloadPercent: number;
@@ -43,6 +48,7 @@ export interface AppUpdateContextValue {
   downloadError: string;
   openModal: () => void;
   closeModal: (dismissForTag?: boolean) => void;
+  skipThisVersion: () => void;
   checkForUpdates: (options?: {manual?: boolean}) => Promise<void>;
   startDownloadUpdate: () => Promise<void>;
   installDownloadedApk: () => Promise<void>;
@@ -64,6 +70,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   const [swUpdateAvailable, setSwUpdateAvailable] = useState(false);
   const [swStatusMessage, setSwStatusMessage] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
+  const [skippedVersion, setSkippedVersion] = useState(() => getSkippedVersionTag());
 
   const [downloadPhase, setDownloadPhase] = useState<DownloadPhase>('idle');
   const [downloadPercent, setDownloadPercent] = useState(0);
@@ -107,7 +114,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       }
 
       if (ghRelease.hasUpdate) {
-        if (manual || !isReleaseDismissed(ghRelease.tagName)) {
+        if (
+          manual ||
+          (!isReleaseDismissed(ghRelease.tagName) && !isVersionSkipped(ghRelease.tagName))
+        ) {
           setModalOpen(true);
         }
       } else if (manual && swHasUpdate) {
@@ -144,6 +154,16 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     },
     [release]
   );
+
+  const skipThisVersion = useCallback(() => {
+    setModalOpen(false);
+    if (release?.hasUpdate && release.tagName) {
+      const normalized = normalizeVersionLabel(release.tagName);
+      skipVersionTag(normalized);
+      dismissReleaseTag(normalized);
+      setSkippedVersion(normalized);
+    }
+  }, [release]);
 
   const installDownloadedApk = useCallback(
     async (overridePath?: string) => {
@@ -298,6 +318,12 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   }, []);
 
   const hasUpdate = Boolean(release?.hasUpdate || swUpdateAvailable);
+  const isCurrentReleaseSkipped = Boolean(
+    release?.hasUpdate &&
+      release.tagName &&
+      skippedVersion &&
+      normalizeVersionLabel(skippedVersion) === normalizeVersionLabel(release.tagName)
+  );
 
   return (
     <AppUpdateContext.Provider
@@ -311,6 +337,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         swUpdateAvailable,
         swStatusMessage,
         hasUpdate,
+        isCurrentReleaseSkipped,
         modalOpen,
         downloadPhase,
         downloadPercent,
@@ -320,6 +347,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         downloadError,
         openModal,
         closeModal,
+        skipThisVersion,
         checkForUpdates,
         startDownloadUpdate,
         installDownloadedApk: () => installDownloadedApk(),

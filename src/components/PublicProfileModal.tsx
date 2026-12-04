@@ -20,7 +20,11 @@ import {
 import {useVault} from '../context/VaultContext';
 import {db} from '../lib/firebase';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
-import {computeLifetimeLevel, computeSeasonalRank} from '../services/appMeta';
+import {
+  computeLifetimeLevel,
+  computeSeasonalRank,
+  resolveSafeMemberAvatar,
+} from '../services/appMeta';
 import {
   AnimeMedia,
   ContentMix,
@@ -153,6 +157,9 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     requestSignIn,
     reportUserProfile,
     sendCommunityMessage,
+    deletedUids,
+    staffSettings,
+    activeAvatarUrl,
   } = useVault();
 
   const [busyAction, setBusyAction] = useState(false);
@@ -357,6 +364,45 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
 
   if (!publicProfileUid) return null;
 
+  const isAccountRemoved =
+    deletedUids.includes(publicProfileUid) ||
+    (staffSettings.bannedUids ?? []).includes(publicProfileUid) ||
+    profile?.deleted === true ||
+    profile?.isDeleted === true ||
+    userProfileDoc?.deleted === true ||
+    userProfileDoc?.isDeleted === true;
+
+  if (isAccountRemoved) {
+    return typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            onClick={closePublicProfile}
+            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm p-4 flex items-center justify-center"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Account Unavailable"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="rx-glass-panel w-full max-w-sm rounded-2xl border border-white/15 p-6 text-center space-y-4"
+            >
+              <p className="text-sm font-semibold text-white">
+                This account has been deleted or is no longer available.
+              </p>
+              <button
+                type="button"
+                onClick={closePublicProfile}
+                className="min-h-[40px] px-4 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white"
+              >
+                Close
+              </button>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+  }
+
   const isSelf = user?.uid === publicProfileUid;
   const isFriend = myFriendUids.includes(publicProfileUid);
   const incomingReq = incomingFriendRequests.find((r) => r.fromUid === publicProfileUid) ?? null;
@@ -420,7 +466,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     userEntries[0]?.userName ||
     'Ryuxy Member';
   const usernameHandle = profile?.username || userProfileDoc?.username;
-  const avatarPhoto = profile?.photoURL || userProfileDoc?.photoURL;
+  const avatarPhoto =
+    resolveSafeMemberAvatar(
+      publicProfileUid,
+      profile?.photoURL || userProfileDoc?.photoURL,
+      user?.uid,
+      activeAvatarUrl
+    ) || undefined;
   const friendCodeLabel =
     profile?.friendCode || `RYX-${publicProfileUid.slice(0, 4).toUpperCase()}`;
 

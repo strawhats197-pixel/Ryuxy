@@ -35,6 +35,7 @@ export const UpdateAvailableModal: React.FC = () => {
     totalBytes,
     downloadError,
     closeModal,
+    skipThisVersion,
     startDownloadUpdate,
     installDownloadedApk,
     grantInstallPermissionAndInstall,
@@ -310,6 +311,20 @@ export const UpdateAvailableModal: React.FC = () => {
                 </button>
               )}
           </div>
+
+          {release?.hasUpdate &&
+            downloadPhase !== 'downloading' &&
+            downloadPhase !== 'installing' && (
+              <div className="pt-1 flex justify-center">
+                <button
+                  type="button"
+                  onClick={skipThisVersion}
+                  className="text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-4 decoration-white/20 hover:decoration-white/50 transition-colors py-1 px-2"
+                >
+                  Skip {release.tagName}
+                </button>
+              </div>
+            )}
         </div>
       </div>
     </div>,

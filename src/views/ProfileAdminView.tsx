@@ -101,6 +101,7 @@ import {
   isNativeAndroidUpdaterAvailable,
   parseStructuredReleaseNotes,
   resolveAiModelName,
+  resolveSafeMemberAvatar,
   testAiApiKey,
   THEME_OPTIONS,
   wakeAdminServers,
@@ -288,6 +289,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     directLinks,
     pendingLinkSubmissions,
     staffSettings,
+    deletedUids,
     sentinelUids,
     adminRecords,
     staffLogs,
@@ -1510,6 +1512,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const safePendingSubmissions = Array.isArray(pendingLinkSubmissions) ? pendingLinkSubmissions : [];
   const safeSentinelUids = Array.isArray(sentinelUids) ? sentinelUids : [];
   const safeBannedUids = Array.isArray(staffSettings?.bannedUids) ? staffSettings.bannedUids : [];
+  const safeDeletedUids = Array.isArray(deletedUids) ? deletedUids : [];
   const safeStaffLogs = Array.isArray(staffLogs) ? staffLogs : [];
   const safeTrophies = Array.isArray(xpStats?.pastSeasonTrophies)
     ? xpStats.pastSeasonTrophies
@@ -1519,8 +1522,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const openProfileReportsCount = safeProfileReports.filter((r) => r.status === 'Open').length;
   const moderatedMembersList = useMemo(() => {
     const q = profileModSearch.trim().toLowerCase();
+    const excludedSet = new Set([...safeBannedUids, ...safeDeletedUids]);
     return safeFriendProfiles
       .filter((fp) => {
+        if (!fp?.uid || excludedSet.has(fp.uid)) return false;
+        if (fp.deleted === true || fp.isDeleted === true) return false;
         if (!isOwner && (fp.role === 'owner' || fp.role === 'monarch')) return false;
         if (!q) return Boolean(fp.mood?.trim() || fp.displayName);
         return (
@@ -1531,7 +1537,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         );
       })
       .slice(0, 12);
-  }, [safeFriendProfiles, profileModSearch, isOwner]);
+  }, [safeFriendProfiles, safeBannedUids, safeDeletedUids, profileModSearch, isOwner]);
 
   const sectionTabs: {
     key: ProfileSection;
@@ -5040,33 +5046,53 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <div className="space-y-1.5 max-h-56 overflow-y-auto">
                         {moderatedMembersList.map((member) => {
                           const isBusy = moderatingUid === member.uid;
+                          const safeMemberPhoto = resolveSafeMemberAvatar(
+                            member.uid,
+                            member.photoURL,
+                            user?.uid,
+                            activeAvatarUrl
+                          );
                           return (
                             <div
                               key={`mod-member-${member.uid}`}
                               className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                             >
-                              <div className="min-w-0 space-y-0.5">
-                                <div className="flex items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => openPublicProfile(member.uid)}
-                                    className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
-                                  >
-                                    {member.displayName}
-                                  </button>
-                                  {member.username && (
-                                    <span className="text-[11px] font-mono text-slate-400 truncate">
-                                      @{member.username}
-                                    </span>
-                                  )}
-                                </div>
-                                {member.mood && (
-                                  <div className="text-[11px] text-slate-300 italic truncate">
-                                    “{member.mood}”
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {safeMemberPhoto ? (
+                                  <img
+                                    src={safeMemberPhoto}
+                                    alt={member.displayName}
+                                    referrerPolicy="no-referrer"
+                                    className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/10"
+                                  />
+                                ) : (
+                                  <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                                    {(member.displayName || 'R').charAt(0).toUpperCase()}
                                   </div>
                                 )}
-                                <div className="text-[10px] font-mono text-slate-500 truncate">
-                                  {member.uid}
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => openPublicProfile(member.uid)}
+                                      className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
+                                    >
+                                      {member.displayName}
+                                    </button>
+                                    {member.username && (
+                                      <span className="text-[11px] font-mono text-slate-400 truncate">
+                                        @{member.username}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {member.mood && (
+                                    <div className="text-[11px] text-slate-300 italic truncate">
+                                      “{member.mood}”
+                                    </div>
+                                  )}
+                                  <div className="text-[10px] font-mono text-slate-500 truncate">
+                                    {member.uid}
+                                  </div>
                                 </div>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">

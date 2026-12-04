@@ -285,6 +285,21 @@ export interface JikanThemes {
   endings: string[];
 }
 
+export interface AnimeThemeTrack {
+  id: string;
+  type: 'OP' | 'ED';
+  badge: string;
+  sequence: number;
+  title: string;
+  artist: string;
+  audioUrl?: string;
+}
+
+export interface AnimeThemesResult {
+  openings: AnimeThemeTrack[];
+  endings: AnimeThemeTrack[];
+}
+
 export interface FillerRange {
   start: number;
   end: number;
@@ -395,6 +410,8 @@ export interface FriendProfile {
   watchlistItems?: UserWatchlistSummaryItem[];
   currentlyWatching?: CurrentlyWatchingSummary[];
   pastSeasonTrophies?: SeasonTrophy[];
+  deleted?: boolean;
+  isDeleted?: boolean;
   visibility: 'friends';
   updatedAt?: unknown;
 }
@@ -408,6 +425,8 @@ export interface PublicUserDoc {
   role?: StaffRole;
   isOwner?: boolean;
   isListPublic?: boolean;
+  deleted?: boolean;
+  isDeleted?: boolean;
   episodesWatched?: number;
   chaptersRead?: number;
   moviesWatched?: number;

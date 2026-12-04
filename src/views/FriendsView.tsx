@@ -39,8 +39,12 @@ import {AstralRankBadge} from '../components/AstralRankBadge';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
 import {TriviaArenaPanel} from '../components/TriviaArenaPanel';
 import {useVault} from '../context/VaultContext';
-import {getPreferredTitle, searchAnime, searchManga} from '../services/anilist';
-import {computeLifetimeLevel, computeSeasonalRank} from '../services/appMeta';
+import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
+import {
+  computeLifetimeLevel,
+  computeSeasonalRank,
+  resolveSafeMemberAvatar,
+} from '../services/appMeta';
 import {
   AnimeMedia,
   CommunityMessage,
@@ -226,6 +230,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     removeFriend,
     openPublicProfile,
     staffSettings,
+    deletedUids,
     xpStats,
     activeAvatarUrl,
     currentUserProfile,
@@ -541,22 +546,55 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     [staffSettings.bannedUids]
   );
 
+  const deletedUidSet = useMemo(() => new Set(deletedUids ?? []), [deletedUids]);
+
   const isActiveMemberProfile = (fp: FriendProfile): boolean => {
     if (!fp || !fp.uid) return false;
-    if (bannedUidSet.has(fp.uid)) return false;
+    if (bannedUidSet.has(fp.uid) || deletedUidSet.has(fp.uid)) return false;
     if (!fp.displayName || !fp.displayName.trim()) return false;
-    if ((fp as FriendProfile & {deleted?: boolean}).deleted === true) return false;
+    if (fp.deleted === true || fp.isDeleted === true) return false;
     return true;
   };
 
+  const withSafeAvatar = (fp: FriendProfile): FriendProfile => ({
+    ...fp,
+    photoURL:
+      resolveSafeMemberAvatar(fp.uid, fp.photoURL, user?.uid, activeAvatarUrl) || undefined,
+  });
+
+  const activeIncomingRequests = useMemo(
+    () =>
+      incomingFriendRequests
+        .filter((r) => !bannedUidSet.has(r.fromUid) && !deletedUidSet.has(r.fromUid))
+        .map((r) => ({
+          ...r,
+          fromPhoto:
+            resolveSafeMemberAvatar(r.fromUid, r.fromPhoto, user?.uid, activeAvatarUrl) ||
+            undefined,
+        })),
+    [incomingFriendRequests, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl]
+  );
+
+  const activeOutgoingRequests = useMemo(
+    () =>
+      outgoingFriendRequests
+        .filter((r) => !bannedUidSet.has(r.toUid) && !deletedUidSet.has(r.toUid))
+        .map((r) => ({
+          ...r,
+          toPhoto:
+            resolveSafeMemberAvatar(r.toUid, r.toPhoto, user?.uid, activeAvatarUrl) || undefined,
+        })),
+    [outgoingFriendRequests, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl]
+  );
+
   const myFriendsList = useMemo(() => {
     const profileMap = new Map(
-      friendProfiles.filter(isActiveMemberProfile).map((fp) => [fp.uid, fp])
+      friendProfiles.filter(isActiveMemberProfile).map((fp) => [fp.uid, withSafeAvatar(fp)])
     );
     return myFriendUids
       .map((uid) => profileMap.get(uid))
       .filter((fp): fp is FriendProfile => Boolean(fp));
-  }, [friendProfiles, myFriendUids, bannedUidSet]);
+  }, [friendProfiles, myFriendUids, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl]);
 
   const friendSearchMatches = useMemo(() => {
     const q = friendSearch.trim().toLowerCase().replace(/^@+/, '');
@@ -570,19 +608,32 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         const dname = (fp.displayName || '').toLowerCase();
         return code.includes(q) || uname.includes(q) || dname.includes(q);
       })
+      .map(withSafeAvatar)
       .slice(0, 12);
-  }, [friendSearch, friendProfiles, user, bannedUidSet]);
+  }, [friendSearch, friendProfiles, user, bannedUidSet, deletedUidSet, activeAvatarUrl]);
 
   const leaderboardProfiles = useMemo(() => {
-    const liveSelfEpisodes = watchlistArray.reduce(
-      (sum, entry) => sum + (entry.format === 'MOVIE' ? 0 : entry.episodesWatched || 0),
-      0
-    );
-    const liveSelfMovies = watchlistArray.filter(
-      (entry) =>
-        entry.format === 'MOVIE' && (entry.status === 'completed' || entry.episodesWatched >= 1)
-    ).length;
-    const liveSelfCompleted = watchlistArray.filter((entry) => entry.status === 'completed').length;
+    let liveSelfEpisodes = 0;
+    let liveSelfChapters = 0;
+    let liveSelfMovies = 0;
+    let liveSelfCompleted = 0;
+
+    for (const entry of watchlistArray) {
+      const isManga = isMangaMedia({type: entry.mediaType, format: entry.format});
+      const epVal = Math.max(0, entry.episodesWatched || 0);
+      if (isManga) {
+        liveSelfChapters += epVal;
+      } else if (entry.format === 'MOVIE') {
+        if (entry.status === 'completed' || epVal >= 1) {
+          liveSelfMovies += 1;
+        }
+      } else {
+        liveSelfEpisodes += epVal;
+      }
+      if (entry.status === 'completed') {
+        liveSelfCompleted += 1;
+      }
+    }
 
     const mapped = friendProfiles
       .filter(isActiveMemberProfile)
@@ -597,20 +648,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             lifetimeXP: xpStats.lifetimeXP,
             dailyStreak: xpStats.dailyStreak,
             episodesWatched: liveSelfEpisodes,
+            chaptersRead: liveSelfChapters,
             moviesWatched: liveSelfMovies,
             completedCount: liveSelfCompleted,
           };
         }
-        return fp;
+        return withSafeAvatar(fp);
       });
 
-    if (user && !bannedUidSet.has(user.uid) && !mapped.some((p) => p.uid === user.uid)) {
+    if (
+      user &&
+      !bannedUidSet.has(user.uid) &&
+      !deletedUidSet.has(user.uid) &&
+      !mapped.some((p) => p.uid === user.uid)
+    ) {
       mapped.push({
         uid: user.uid,
         displayName: currentUserProfile.displayName || user.displayName || 'Ryuxy Member',
         username: currentUserProfile.username || undefined,
         photoURL: activeAvatarUrl || undefined,
         episodesWatched: liveSelfEpisodes,
+        chaptersRead: liveSelfChapters,
         moviesWatched: liveSelfMovies,
         completedCount: liveSelfCompleted,
         seasonalXP: xpStats.seasonalXP,
@@ -620,16 +678,31 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       });
     }
 
-    return mapped.sort(
-      (a, b) =>
-        (b.seasonalXP ?? 0) - (a.seasonalXP ?? 0) ||
-        (b.episodesWatched ?? 0) - (a.episodesWatched ?? 0) ||
-        (b.completedCount ?? 0) - (a.completedCount ?? 0)
-    );
+    const getRankingMetrics = (fp: FriendProfile) => {
+      const completed = Math.max(0, fp.completedCount ?? 0);
+      const eps = Math.max(0, fp.episodesWatched ?? 0);
+      const chapters = Math.max(0, fp.chaptersRead ?? 0);
+      const movies = Math.max(0, fp.moviesWatched ?? 0);
+      const hasActivity = completed > 0 || eps > 0 || chapters > 0 || movies > 0;
+      const effectiveXp = hasActivity ? Math.max(0, fp.seasonalXP ?? 0) : 0;
+      const activityScore = completed * 100 + eps + chapters + movies * 50;
+      return {effectiveXp, activityScore, completed};
+    };
+
+    return mapped.sort((a, b) => {
+      const ma = getRankingMetrics(a);
+      const mb = getRankingMetrics(b);
+      return (
+        mb.effectiveXp - ma.effectiveXp ||
+        mb.activityScore - ma.activityScore ||
+        mb.completed - ma.completed
+      );
+    });
   }, [
     friendProfiles,
     user,
     bannedUidSet,
+    deletedUidSet,
     currentUserProfile.displayName,
     currentUserProfile.username,
     activeAvatarUrl,
@@ -976,17 +1049,17 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           </div>
 
           {/* Incoming & Outgoing Friend Requests */}
-          {(incomingFriendRequests.length > 0 || outgoingFriendRequests.length > 0) && (
+          {(activeIncomingRequests.length > 0 || activeOutgoingRequests.length > 0) && (
             <div className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
               <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                Friend Requests ({incomingFriendRequests.length} incoming
-                {outgoingFriendRequests.length > 0
-                  ? ` · ${outgoingFriendRequests.length} sent`
+                Friend Requests ({activeIncomingRequests.length} incoming
+                {activeOutgoingRequests.length > 0
+                  ? ` · ${activeOutgoingRequests.length} sent`
                   : ''}
                 )
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {incomingFriendRequests.map((req) => (
+                {activeIncomingRequests.map((req) => (
                   <div
                     key={req.id}
                     className="rounded-xl bg-[var(--rx-bg)]/80 border border-[var(--rx-accent)]/35 p-3 flex items-center justify-between gap-2.5"
@@ -1052,7 +1125,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   </div>
                 ))}
 
-                {outgoingFriendRequests.map((req) => (
+                {activeOutgoingRequests.map((req) => (
                   <div
                     key={req.id}
                     className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/10 p-3 flex items-center justify-between gap-2.5"
@@ -2329,9 +2402,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
-                {selectedFriend.photoURL ? (
+                {resolveSafeMemberAvatar(
+                  selectedFriend.uid,
+                  selectedFriend.photoURL,
+                  user.uid,
+                  activeAvatarUrl
+                ) ? (
                   <img
-                    src={selectedFriend.photoURL}
+                    src={resolveSafeMemberAvatar(
+                      selectedFriend.uid,
+                      selectedFriend.photoURL,
+                      user.uid,
+                      activeAvatarUrl
+                    )}
                     alt={selectedFriend.displayName}
                     referrerPolicy="no-referrer"
                     className="w-14 h-14 rounded-2xl object-cover border border-white/15 shrink-0"

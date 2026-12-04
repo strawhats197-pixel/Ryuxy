@@ -70,6 +70,7 @@ import {
   apiUrl,
   applyThemeToDocument,
   computeLifetimeLevel,
+  computeMinimumEarnedXpFromWatchlist,
   computeSeasonalRank,
   computeStreakMilestoneXp,
   getStoredCinemaKeys,
@@ -291,6 +292,7 @@ interface VaultContextValue {
   arenaScores: ArenaHighScore[];
   hasMoreChatMessages: boolean;
   staffSettings: StaffSettings;
+  deletedUids: string[];
   sentinelUids: string[];
   adminRecords: AdminRecord[];
   staffLogs: StaffLog[];
@@ -909,6 +911,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     bannedUids: [],
     updatedBy: '',
   });
+  const [deletedUids, setDeletedUids] = useState<string[]>([]);
   const [systemRoles, setSystemRoles] = useState<SystemRolesConfig>({
     sentinels: [],
     updatedBy: '',
@@ -1532,6 +1535,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const updateUserProfile = useCallback(
     async (patch: Partial<EditableProfileData>) => {
+      const activeAuthUid = auth.currentUser?.uid;
+      if (!user || !activeAuthUid || activeAuthUid !== user.uid) {
+        throw new Error('Sign in with your active account to save profile changes.');
+      }
+      if (isBanned) throw new Error('This account has been suspended by staff.');
+
       const nextDisplayName =
         patch.displayName !== undefined
           ? patch.displayName.trim().slice(0, 80)
@@ -1582,22 +1591,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       if (patch.photoURL !== undefined) {
         setLocalAvatarUrl(nextPhoto);
-        if (user) {
-          try {
-            const key = getUserAvatarStorageKey(user.uid);
-            if (nextPhoto) {
-              localStorage.setItem(key, nextPhoto);
-            } else {
-              localStorage.removeItem(key);
-            }
-          } catch {
-            // ignore
+        try {
+          const key = getUserAvatarStorageKey(activeAuthUid);
+          if (nextPhoto) {
+            localStorage.setItem(key, nextPhoto);
+          } else {
+            localStorage.removeItem(key);
           }
+        } catch {
+          // ignore
         }
       }
-
-      if (!user) return;
-      if (isBanned) throw new Error('This account has been suspended by staff.');
 
       if (nextUsername && nextUsername !== currentUserProfile.username) {
         const check = await checkUsernameAvailable(nextUsername);
@@ -1842,10 +1846,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const setCustomAvatar = useCallback(
     async (rawUrl: string) => {
+      const activeAuthUid = auth.currentUser?.uid;
+      if (!user || !activeAuthUid || activeAuthUid !== user.uid) {
+        throw new Error('Sign in with your account to update your avatar.');
+      }
       const cleaned = sanitizeAvatarString(rawUrl);
       await updateUserProfile({photoURL: cleaned});
     },
-    [updateUserProfile]
+    [user, updateUserProfile]
   );
 
   const addMangaExtension = useCallback((name: string, urlTemplate: string) => {
@@ -1946,6 +1954,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setCommunityMessages([]);
     setArenaScores([]);
     setSystemRoles({sentinels: [], updatedBy: ''});
+    setDeletedUids([]);
+    autoXpReconcileKeyRef.current = '';
     setSystemRolesLoaded(false);
     setMyAdminLoaded(false);
     setAdminRecords([]);
@@ -2380,6 +2390,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         try {
           const userRef = doc(db, 'users', firebaseUser.uid);
           const snap = await getDoc(userRef);
+          if (cancelled || auth.currentUser?.uid !== firebaseUser.uid) return;
           const existingData = snap.exists()
             ? (snap.data() as {
                 displayName?: string;
@@ -2660,6 +2671,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       )
     );
 
+    const unsubDeletedUsers = registerAuthUnsub(
+      onSnapshot(
+        doc(db, 'system', 'deleted_users'),
+        (snap) => {
+          if (snap.exists()) {
+            const d = snap.data() as {deletedUids?: unknown};
+            setDeletedUids(toSafeArray<string>(d.deletedUids).filter(Boolean));
+          } else {
+            setDeletedUids([]);
+          }
+        },
+        () => undefined
+      )
+    );
+
     const unsubMyAdmin = registerAuthUnsub(
       onSnapshot(
         doc(db, 'admins', user.uid),
@@ -2681,6 +2707,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubUserPrivate();
       unsubSystemRoles();
       unsubStaff();
+      unsubDeletedUsers();
       unsubMyAdmin();
     };
   }, [authReady, user, registerAuthUnsub]);
@@ -2789,12 +2816,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           rankName: String(t.rankName || '').slice(0, 40),
           xp: finiteClampInt(t.xp, 0, 100000000),
         }));
+      const minEarnedXp = entries.length > 0 ? computeMinimumEarnedXpFromWatchlist(entries) : 0;
+      const pastTrophiesXp = safeTrophies.reduce((sum, t) => sum + t.xp, 0);
       const safeEpCount = finiteClampInt(episodesWatched, 0, 100000);
       const safeChapterCount = finiteClampInt(chaptersRead, 0, 200000);
       const safeMovieCount = finiteClampInt(moviesWatched, 0, 10000);
       const safeCompleted = finiteClampInt(completedCount, 0, 20000);
-      const safeLifetimeXp = finiteClampInt(activeXp.lifetimeXP, 0, 100000000);
-      const safeSeasonalXp = finiteClampInt(activeXp.seasonalXP, 0, 100000000);
+      const rawSafeLifetime = finiteClampInt(activeXp.lifetimeXP, 0, 100000000);
+      const safeLifetimeXp =
+        !overrideXp && minEarnedXp > 0
+          ? Math.max(rawSafeLifetime, minEarnedXp)
+          : rawSafeLifetime;
+      const rawSafeSeasonal = finiteClampInt(activeXp.seasonalXP, 0, 100000000);
+      const safeSeasonalXp =
+        !overrideXp && minEarnedXp > 0
+          ? Math.max(rawSafeSeasonal, Math.max(0, safeLifetimeXp - pastTrophiesXp))
+          : rawSafeSeasonal;
       const safeSeasonKey = String(activeXp.activeSeasonKey || '2026-FALL').slice(0, 24) || '2026-FALL';
       const safeStreak = finiteClampInt(activeXp.dailyStreak, 0, 10000);
       const safeLastDate = activeXp.lastActiveDate ? String(activeXp.lastActiveDate).slice(0, 16) : '';
@@ -4091,6 +4128,60 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       };
     });
   }, [myFriendDoc]);
+
+  const autoXpReconcileKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!authReady || !user || isBanned || isSigningOutRef.current) return;
+    const entries = Object.values(watchlist);
+    if (entries.length === 0) return;
+
+    const minEarnedXp = computeMinimumEarnedXpFromWatchlist(entries);
+    if (minEarnedXp <= 0) return;
+
+    const trophies = toSafeArray<SeasonTrophy>(xpStats.pastSeasonTrophies).slice(0, 6);
+    const pastTrophiesXp = trophies.reduce((sum, t) => sum + Math.max(0, t.xp || 0), 0);
+    const minExpectedSeasonal = Math.max(0, minEarnedXp - pastTrophiesXp);
+
+    const bestLifetime = Math.max(xpStats.lifetimeXP, myFriendDoc?.lifetimeXP ?? myFriendDoc?.xp ?? 0);
+    const bestSeasonal = Math.max(xpStats.seasonalXP, myFriendDoc?.seasonalXP ?? 0);
+
+    const needsLocalBump = bestLifetime < minEarnedXp || bestSeasonal < minExpectedSeasonal;
+    const needsDocBump = Boolean(
+      myFriendDoc &&
+        ((myFriendDoc.lifetimeXP ?? myFriendDoc.xp ?? 0) < minEarnedXp ||
+          (myFriendDoc.seasonalXP ?? 0) < minExpectedSeasonal)
+    );
+    if (!needsLocalBump && !needsDocBump) return;
+
+    const nextLifetime = Math.min(100_000_000, Math.max(bestLifetime, minEarnedXp));
+    const nextSeasonal = Math.min(100_000_000, Math.max(bestSeasonal, minExpectedSeasonal));
+    const reconcileKey = `${user.uid}:${minEarnedXp}:${nextLifetime}:${nextSeasonal}`;
+    if (autoXpReconcileKeyRef.current === reconcileKey) return;
+    autoXpReconcileKeyRef.current = reconcileKey;
+
+    const reconciled: XpStats = {
+      lifetimeXP: nextLifetime,
+      seasonalXP: nextSeasonal,
+      activeSeasonKey: getCurrentAndNextSeason().current.key,
+      dailyStreak: xpStats.dailyStreak,
+      lastActiveDate: xpStats.lastActiveDate || '',
+      pastSeasonTrophies: trophies,
+    };
+    setLocalXpStats(reconciled);
+    void syncFriendProfileStats(user, entries, reconciled);
+  }, [
+    authReady,
+    user,
+    isBanned,
+    watchlist,
+    xpStats.lifetimeXP,
+    xpStats.seasonalXP,
+    xpStats.dailyStreak,
+    xpStats.lastActiveDate,
+    xpStats.pastSeasonTrophies,
+    myFriendDoc,
+    syncFriendProfileStats,
+  ]);
 
   // Automatic daily login streak tracker (once per local calendar day YYYY-MM-DD)
   useEffect(() => {
@@ -6631,9 +6722,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         getDoc(doc(db, 'friendProfiles', cleanUid)).catch(() => null),
       ]);
 
+      const inMemoryFriend = friendProfiles.find((p) => p.uid === cleanUid);
+
       const targetName =
         (friendSnap?.exists() && (friendSnap.data() as {displayName?: string}).displayName) ||
         (userSnap?.exists() && (userSnap.data() as {displayName?: string}).displayName) ||
+        inMemoryFriend?.displayName ||
         cleanUid;
 
       const usernamesToRelease = new Set<string>();
@@ -6645,9 +6739,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const handle = (friendSnap.data() as {username?: string}).username;
         if (handle) usernamesToRelease.add(handle);
       }
+      if (inMemoryFriend?.username) {
+        usernamesToRelease.add(inMemoryFriend.username);
+      }
 
       const nextSentinels = sentinelUids.filter((id) => id !== cleanUid);
       const nextBanned = Array.from(new Set([...staffSettings.bannedUids, cleanUid])).slice(0, 500);
+      const nextDeleted = Array.from(new Set([...deletedUids, cleanUid])).slice(0, 500);
 
       await Promise.allSettled([
         deleteDoc(doc(db, 'friendProfiles', cleanUid)),
@@ -6658,22 +6756,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           .map((u) => deleteDoc(doc(db, 'usernames', u))),
       ]);
 
-      await setDoc(doc(db, 'systemConfig', 'roles'), {
-        sentinels: nextSentinels,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
-      await setDoc(doc(db, 'settings', 'staff'), {
-        sentinelUid: nextSentinels[0] || '',
-        sentinelUids: nextSentinels,
-        bannedUids: nextBanned,
-        updatedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
+      await Promise.all([
+        setDoc(doc(db, 'systemConfig', 'roles'), {
+          sentinels: nextSentinels,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        }),
+        setDoc(doc(db, 'settings', 'staff'), {
+          sentinelUid: nextSentinels[0] || '',
+          sentinelUids: nextSentinels,
+          bannedUids: nextBanned,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        }),
+        setDoc(doc(db, 'system', 'deleted_users'), {
+          deletedUids: nextDeleted,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        }),
+      ]);
 
+      setDeletedUids(nextDeleted);
+      setFriendProfiles((prev) => prev.filter((p) => p.uid !== cleanUid));
       void writeStaffLog('Permanently deleted user account', targetName, cleanUid);
     },
-    [user, isOwner, sentinelUids, staffSettings.bannedUids, writeStaffLog]
+    [user, isOwner, friendProfiles, sentinelUids, staffSettings.bannedUids, deletedUids, writeStaffLog]
   );
 
   const reportUserProfile = useCallback(
@@ -7623,6 +7730,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     arenaScores,
     hasMoreChatMessages,
     staffSettings,
+    deletedUids,
     sentinelUids,
     adminRecords,
     staffLogs,

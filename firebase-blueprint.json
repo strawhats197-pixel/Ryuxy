@@ -1279,6 +1279,17 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "uids", "createdAt", "updatedAt"]
+    },
+    "DeletedUsersRegistry": {
+      "title": "DeletedUsersRegistry",
+      "description": "Monarch-controlled tombstone registry of permanently deleted Firebase UIDs under /system/deleted_users.",
+      "type": "object",
+      "properties": {
+        "deletedUids": { "type": "array" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["deletedUids", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -1389,6 +1400,10 @@
     "/systemConfig/roles": {
       "schema": { "$ref": "#/entities/SystemRolesConfig" },
       "description": "Monarch-only Sentinel Admin role registry (max 2 Sentinels)."
+    },
+    "/system/deleted_users": {
+      "schema": { "$ref": "#/entities/DeletedUsersRegistry" },
+      "description": "Monarch-controlled registry of permanently deleted UIDs filtered out of leaderboards, friend lists, and moderation."
     }
   }
 }
