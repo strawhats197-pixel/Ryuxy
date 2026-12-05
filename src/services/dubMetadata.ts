@@ -23,7 +23,7 @@ const inFlight = new Map<string, Promise<DubLookupResult | null>>();
 
 // Simple concurrency limiter so visible card grids stay responsive without bursting upstreams
 let activeRequests = 0;
-const MAX_CONCURRENT = 6;
+const MAX_CONCURRENT = 4;
 const waitQueue: (() => void)[] = [];
 
 function acquireSlot(): Promise<void> {
@@ -498,11 +498,16 @@ export function useAnimeAudioCounts(
       return;
     }
     let active = true;
-    void fetchAnimeDubInfo(anime).then((res) => {
-      if (active && res) setDubResult(res);
-    });
+    const delayMs = 80 + ((anime.id % 8) * 35);
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      void fetchAnimeDubInfo(anime).then((res) => {
+        if (active && res) setDubResult(res);
+      });
+    }, delayMs);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [enabled, isManga, isCinema, anime, airedSubCount]);
 

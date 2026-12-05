@@ -197,7 +197,8 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
   const format: MediaFormat = kind === 'movie' ? 'MOVIE' : 'TV';
   const titleText = (raw.title || raw.name || raw.original_title || raw.original_name || 'Untitled').trim();
   const originalTitle = (raw.original_title || raw.original_name || '').trim() || null;
-  const poster = resolveCinemaImageUrl(raw.poster_path, 'w500');
+  const posterCard = resolveCinemaImageUrl(raw.poster_path, 'w342');
+  const posterLarge = resolveCinemaImageUrl(raw.poster_path, 'w500');
   const backdrop = resolveCinemaImageUrl(raw.backdrop_path, 'w1280');
   const dateStr = raw.release_date || raw.first_air_date || '';
   const year = dateStr ? Number(dateStr.slice(0, 4)) || null : null;
@@ -256,8 +257,8 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
       native: originalTitle,
     },
     coverImage: {
-      large: poster,
-      extraLarge: poster,
+      large: posterCard,
+      extraLarge: posterLarge,
       color: null,
     },
     bannerImage: backdrop,
@@ -381,11 +382,71 @@ async function fetchDirectClientFallback(params: {
 
   if (query.trim()) {
     const clean = query.trim();
-    const [tvRes, movieRes] = await Promise.allSettled([
+    const firstChar = clean.toLowerCase().replace(/[^a-z0-9]/g, '').charAt(0) || 'x';
+    const [imdbRes, tvRes, movieRes] = await Promise.allSettled([
+      fetch(
+        `https://v3.sg.media-imdb.com/suggestion/${encodeURIComponent(firstChar)}/${encodeURIComponent(
+          clean
+        )}.json`,
+        {signal: AbortSignal.timeout(6000)}
+      )
+        .then((r) =>
+          r.ok
+            ? (r.json() as Promise<{
+                d?: {
+                  id: string;
+                  l?: string;
+                  qid?: string;
+                  s?: string;
+                  y?: number;
+                  i?: {imageUrl?: string};
+                }[];
+              }>)
+            : {d: []}
+        )
+        .then((json) =>
+          (json.d ?? [])
+            .filter((row) => {
+              if (!row?.id) return false;
+              const qid = (row.qid || '').toLowerCase();
+              if (kind === 'movie') return qid === 'movie' || qid === 'tvmovie';
+              if (kind === 'tv' || kind === 'kdrama') {
+                return qid === 'tvseries' || qid === 'tvminiseries';
+              }
+              return (
+                qid === 'movie' ||
+                qid === 'tvmovie' ||
+                qid === 'tvseries' ||
+                qid === 'tvminiseries'
+              );
+            })
+            .map((row) => {
+              const isTv = row.qid === 'tvseries' || row.qid === 'tvminiseries';
+              const poster = row.i?.imageUrl
+                ? row.i.imageUrl.replace(/_V1_\..*$/, '_V1_SX500.jpg')
+                : null;
+              return normalizeTmdbToAnimeMedia(
+                {
+                  id: parseInt(row.id.replace(/^tt/i, ''), 10) || 1,
+                  internal_source: 'imdb',
+                  media_type: isTv ? 'tv' : 'movie',
+                  title: isTv ? undefined : row.l || 'Untitled',
+                  name: isTv ? row.l || 'Untitled' : undefined,
+                  overview: row.s || '',
+                  poster_path: poster,
+                  backdrop_path: poster,
+                  release_date: !isTv && row.y ? `${row.y}-01-01` : '',
+                  first_air_date: isTv && row.y ? `${row.y}-01-01` : '',
+                  imdb_id: row.id,
+                },
+                isTv ? 'tv' : 'movie'
+              );
+            })
+        ),
       kind === 'movie'
         ? Promise.resolve([] as AnimeMedia[])
         : fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(clean)}`, {
-            signal: AbortSignal.timeout(6500),
+            signal: AbortSignal.timeout(6000),
           })
             .then((r) => (r.ok ? (r.json() as Promise<{show: TvMazeClientShow}[]>) : []))
             .then((rows) =>
@@ -399,7 +460,7 @@ async function fetchDirectClientFallback(params: {
             `https://itunes.apple.com/search?term=${encodeURIComponent(
               clean
             )}&media=movie&entity=movie&limit=18`,
-            {signal: AbortSignal.timeout(6500)}
+            {signal: AbortSignal.timeout(6000)}
           )
             .then((r) =>
               r.ok
@@ -441,12 +502,23 @@ async function fetchDirectClientFallback(params: {
             ),
     ]);
 
+    if (imdbRes.status === 'fulfilled') items.push(...imdbRes.value);
     if (tvRes.status === 'fulfilled') items.push(...tvRes.value);
     if (movieRes.status === 'fulfilled') items.push(...movieRes.value);
+    const seenKeys = new Set<string>();
+    const deduped = items.filter((item) => {
+      const titleKey = (item.title.english || item.title.romaji || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+      const key = item.imdbId ? `imdb:${item.imdbId}` : `${titleKey}:${item.seasonYear || ''}`;
+      if (!titleKey || seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    });
     if (kind === 'kdrama') {
-      return items.filter((i) => i.countryOfOrigin === 'KR');
+      return deduped.filter((i) => i.countryOfOrigin === 'KR');
     }
-    return items.slice(0, 24);
+    return deduped.slice(0, 32);
   }
 
   // Catalog browse fallback (TVmaze + iTunes RSS)
@@ -631,6 +703,29 @@ export async function searchCinema(params: {
           );
           if (kind === 'kdrama') {
             items = items.filter((i) => i.countryOfOrigin === 'KR');
+          }
+          if (page === 1 && items.length < 5) {
+            const extraFallback = filterOutJapaneseAnimeMedia(
+              await fetchDirectClientFallback(params).catch(() => [])
+            );
+            const seenIds = new Set(items.map((i) => i.id));
+            const seenTitles = new Set(
+              items.map(
+                (i) =>
+                  `${(i.title.english || i.title.romaji || '')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]/g, '')}:${i.seasonYear || ''}`
+              )
+            );
+            for (const extra of extraFallback) {
+              const titleKey = `${(extra.title.english || extra.title.romaji || '')
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '')}:${extra.seasonYear || ''}`;
+              if (seenIds.has(extra.id) || seenTitles.has(titleKey)) continue;
+              seenIds.add(extra.id);
+              seenTitles.add(titleKey);
+              items.push(extra);
+            }
           }
           return {items};
         }

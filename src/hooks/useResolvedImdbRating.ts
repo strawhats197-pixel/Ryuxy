@@ -40,16 +40,22 @@ export function useResolvedImdbRating(
     }
 
     let active = true;
-    fetchResolvedMediaRating(media)
-      .then((res) => {
-        if (active) {
-          setResolved(res);
-        }
-      })
-      .catch(() => undefined);
+    // Slight stagger prevents 24+ Explore cards from bursting external APIs simultaneously on mount
+    const delayMs = 60 + ((mediaId % 8) * 35);
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      fetchResolvedMediaRating(media)
+        .then((res) => {
+          if (active) {
+            setResolved(res);
+          }
+        })
+        .catch(() => undefined);
+    }, delayMs);
 
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [
     enabled,

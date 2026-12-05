@@ -2636,73 +2636,15 @@ async function startServer() {
       res.json({ok: true, results: []});
       return;
     }
-    try {
-      const queries = expandPhoneticCinemaQueries(q);
-      const primaryUrl = `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&region=IN&page=${page}`;
-      const r = await fetchTmdbJson(primaryUrl, userTmdbKey);
-      if (r.ok) {
-        const mergedMap = new Map<string, Record<string, unknown>>();
-        const pushTmdbRows = (rows: Record<string, unknown>[]) => {
-          for (const item of rows) {
-            if (!item || item.media_type === 'person') continue;
-            const idNum = Number(item.id);
-            const k = `${String(item.media_type || kind)}:${idNum}`;
-            if (!mergedMap.has(k)) mergedMap.set(k, item);
-          }
-        };
 
-        const primaryRows = (r.data as {results?: Record<string, unknown>[]}).results ?? [];
-        pushTmdbRows(primaryRows);
-
-        // Also query global (non-region) + phonetic vowel variants on page 1 or when sparse
-        if (page === 1) {
-          const extraFetches: Promise<void>[] = [
-            fetchTmdbJson(
-              `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&page=${page}`,
-              userTmdbKey
-            )
-              .then((resp) => {
-                if (resp.ok) {
-                  pushTmdbRows((resp.data as {results?: Record<string, unknown>[]}).results ?? []);
-                }
-              })
-              .catch(() => undefined),
-          ];
-          for (const altQ of queries.slice(1)) {
-            extraFetches.push(
-              fetchTmdbJson(
-                `/search/${kind}?query=${encodeURIComponent(altQ)}&include_adult=false&region=IN&page=1`,
-                userTmdbKey
-              )
-                .then((resp) => {
-                  if (resp.ok) {
-                    pushTmdbRows((resp.data as {results?: Record<string, unknown>[]}).results ?? []);
-                  }
-                })
-                .catch(() => undefined)
-            );
-          }
-          await Promise.all(extraFetches);
-        }
-
-        const results = filterOutJapaneseAnime(Array.from(mergedMap.values()));
-        res.json({ok: true, results: results.slice(0, 30)});
-        return;
-      }
-      if (!r.missingKey) {
-        res.status(r.status).json(r);
-        return;
-      }
-
-      // Keyless search via TVmaze + IMDb suggestion API across phonetic variants
-      if (page > 1) {
-        res.json({ok: true, results: []});
-        return;
-      }
+    const fetchKeylessExtras = async (
+      queries: string[],
+      limitImdbQueries = 3
+    ): Promise<Record<string, unknown>[]> => {
       const [imdbBatches, tvBatches] = await Promise.all([
         kind === 'tv'
           ? Promise.resolve([])
-          : Promise.all(queries.slice(0, 3).map((vq) => lookupImdbSuggestion(vq).catch(() => []))),
+          : Promise.all(queries.slice(0, limitImdbQueries).map((vq) => lookupImdbSuggestion(vq).catch(() => []))),
         kind === 'movie'
           ? Promise.resolve([])
           : Promise.all(
@@ -2758,11 +2700,137 @@ async function startServer() {
 
       const normalizedTv = tvRows.map((entry) => tvMazeToNormalized(entry.show));
       const tvImdbIds = new Set(normalizedTv.map((t) => String(t.imdb_id || '')).filter(Boolean));
-      const merged = [
+      return [
         ...normalizedTv,
         ...normalizedImdb.filter((m) => !tvImdbIds.has(String(m.imdb_id || ''))),
       ];
-      res.json({ok: true, results: merged.slice(0, 24)});
+    };
+
+    try {
+      const queries = expandPhoneticCinemaQueries(q);
+      const primaryUrl = `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&region=IN&page=${page}`;
+      const r = await fetchTmdbJson(primaryUrl, userTmdbKey);
+      if (r.ok) {
+        const mergedMap = new Map<string, Record<string, unknown>>();
+        const pushTmdbRows = (rows: Record<string, unknown>[], forcedType?: 'movie' | 'tv') => {
+          for (const item of rows) {
+            if (!item || item.media_type === 'person') continue;
+            const resolvedType =
+              item.media_type === 'movie' || item.media_type === 'tv'
+                ? item.media_type
+                : forcedType || (kind === 'multi' ? (item.name ? 'tv' : 'movie') : kind);
+            const normalizedItem = item.media_type ? item : {...item, media_type: resolvedType};
+            const idNum = Number(item.id);
+            const k = `${String(resolvedType)}:${idNum}`;
+            if (!mergedMap.has(k)) mergedMap.set(k, normalizedItem);
+          }
+        };
+
+        const primaryRows = (r.data as {results?: Record<string, unknown>[]}).results ?? [];
+        pushTmdbRows(primaryRows, kind === 'multi' ? undefined : kind);
+
+        // Also query global (non-region), dedicated movie+tv endpoints, and phonetic variants on page 1
+        if (page === 1) {
+          const extraRequests: {path: string; forcedType?: 'movie' | 'tv'}[] = [
+            {
+              path: `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&page=${page}`,
+              forcedType: kind === 'multi' ? undefined : kind,
+            },
+          ];
+          if (kind === 'multi') {
+            extraRequests.push(
+              {
+                path: `/search/movie?query=${encodeURIComponent(q)}&include_adult=false&region=IN&page=1`,
+                forcedType: 'movie',
+              },
+              {
+                path: `/search/movie?query=${encodeURIComponent(q)}&include_adult=false&page=1`,
+                forcedType: 'movie',
+              },
+              {
+                path: `/search/tv?query=${encodeURIComponent(q)}&include_adult=false&region=IN&page=1`,
+                forcedType: 'tv',
+              },
+              {
+                path: `/search/tv?query=${encodeURIComponent(q)}&include_adult=false&page=1`,
+                forcedType: 'tv',
+              }
+            );
+          }
+          for (const altQ of queries.slice(1)) {
+            extraRequests.push({
+              path: `/search/${kind}?query=${encodeURIComponent(altQ)}&include_adult=false&region=IN&page=1`,
+              forcedType: kind === 'multi' ? undefined : kind,
+            });
+          }
+
+          await Promise.all(
+            extraRequests.map((reqItem) =>
+              fetchTmdbJson(reqItem.path, userTmdbKey)
+                .then((resp) => {
+                  if (resp.ok) {
+                    pushTmdbRows(
+                      (resp.data as {results?: Record<string, unknown>[]}).results ?? [],
+                      reqItem.forcedType
+                    );
+                  }
+                })
+                .catch(() => undefined)
+            )
+          );
+        }
+
+        let results = filterOutJapaneseAnime(Array.from(mergedMap.values()));
+
+        // Merge keyless IMDb + TVmaze catalog if page 1 results are sparse (< 10)
+        if (page === 1 && results.length < 10) {
+          const extras = filterOutJapaneseAnime(await fetchKeylessExtras(queries, 2).catch(() => []));
+          const seenTitleYears = new Set(
+            results.map((item) => {
+              const title = String(item.title || item.name || '')
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '');
+              const yr = String(item.release_date || item.first_air_date || '').slice(0, 4);
+              return `${title}:${yr}`;
+            })
+          );
+          const seenTitlesOnly = new Set(
+            results.map((item) =>
+              String(item.title || item.name || '')
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '')
+            )
+          );
+          for (const extra of extras) {
+            const normTitle = String(extra.title || extra.name || '')
+              .toLowerCase()
+              .replace(/[^a-z0-9]/g, '');
+            const yr = String(extra.release_date || extra.first_air_date || '').slice(0, 4);
+            if (!normTitle) continue;
+            if (seenTitleYears.has(`${normTitle}:${yr}`) || (!yr && seenTitlesOnly.has(normTitle))) {
+              continue;
+            }
+            seenTitleYears.add(`${normTitle}:${yr}`);
+            seenTitlesOnly.add(normTitle);
+            results.push(extra);
+          }
+        }
+
+        res.json({ok: true, results: results.slice(0, 40)});
+        return;
+      }
+      if (!r.missingKey) {
+        res.status(r.status).json(r);
+        return;
+      }
+
+      // Keyless search via TVmaze + IMDb suggestion API across phonetic variants
+      if (page > 1) {
+        res.json({ok: true, results: []});
+        return;
+      }
+      const merged = filterOutJapaneseAnime(await fetchKeylessExtras(queries, 3));
+      res.json({ok: true, results: merged.slice(0, 36)});
     } catch (err) {
       res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema search failed'});
     }
@@ -4030,6 +4098,7 @@ async function startServer() {
   type NormalizedServerChapter = {
     id: string;
     chapterNumber: string;
+    volume?: string;
     label: string;
     url: string;
     pagesCount?: number;
@@ -4045,6 +4114,39 @@ async function startServer() {
       if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
       return a.chapterNumber.localeCompare(b.chapterNumber);
     });
+  }
+
+  function normalizeServerChapterKey(rawChap: string | null | undefined, uniqueFallbackId: string): string {
+    const trimmed = (rawChap ?? '').toString().trim();
+    if (!trimmed) return `extra:${uniqueFallbackId}`;
+    const num = parseFloat(trimmed);
+    if (Number.isFinite(num) && /^\d+(?:\.\d+)?$/.test(trimmed)) {
+      return `num:${Number(num.toFixed(4))}`;
+    }
+    return `raw:${trimmed.toLowerCase()}:${uniqueFallbackId}`;
+  }
+
+  function scoreChapterEntryQuality(ch: NormalizedServerChapter): number {
+    let score = 0;
+    const grp = (ch.scanlationGroup || '').toLowerCase();
+    if (grp && grp !== 'mangadex' && grp !== 'comick' && grp !== 'unknown' && grp !== 'no group') {
+      score += 40;
+    }
+    if (ch.label.includes('—') || ch.label.includes('-')) score += 20;
+    score += Math.min(30, ch.pagesCount ?? 0);
+    if (ch.publishedAt) score += 5;
+    return score;
+  }
+
+  function upsertBestChapter(
+    map: Map<string, NormalizedServerChapter>,
+    key: string,
+    candidate: NormalizedServerChapter
+  ): void {
+    const existing = map.get(key);
+    if (!existing || scoreChapterEntryQuality(candidate) > scoreChapterEntryQuality(existing)) {
+      map.set(key, candidate);
+    }
   }
 
   function buildSearchCandidateTitles(primaryTitle: string, rawAlts: unknown): string[] {
@@ -4156,6 +4258,7 @@ async function startServer() {
       id: string;
       attributes?: {
         chapter?: string | null;
+        volume?: string | null;
         title?: string | null;
         pages?: number;
         externalUrl?: string | null;
@@ -4164,21 +4267,22 @@ async function startServer() {
       relationships?: {type: string; attributes?: {name?: string}}[];
     };
 
-    const deadline = Date.now() + 3900;
-    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
+    const deadline = Date.now() + 14000;
+    const sig = (maxMs = 6000) => AbortSignal.timeout(Math.min(maxMs, Math.max(800, deadline - Date.now())));
     const checkedIds = new Set<string>();
     let bestFallbackUrl: string | undefined;
+    let bestResult: {chapters: NormalizedServerChapter[]; fallbackExternalUrl?: string} | null = null;
 
-    for (const qTitle of titles.slice(0, 2)) {
-      if (Date.now() >= deadline - 300) break;
+    for (const qTitle of titles.slice(0, 3)) {
+      if (Date.now() >= deadline - 600) break;
       try {
         const searchResp = await fetch(
           `https://api.mangadex.org/manga?title=${encodeURIComponent(
             qTitle
-          )}&limit=8&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc`,
+          )}&limit=12&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc`,
           {
             headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-            signal: sig(),
+            signal: sig(5000),
           }
         );
         if (!searchResp.ok) continue;
@@ -4188,6 +4292,7 @@ async function startServer() {
             attributes?: {
               title?: Record<string, string>;
               altTitles?: Record<string, string>[];
+              lastChapter?: string | null;
             };
           }[];
         };
@@ -4197,27 +4302,31 @@ async function startServer() {
               ...Object.values(manga.attributes?.title ?? {}),
               ...(manga.attributes?.altTitles ?? []).flatMap((m) => Object.values(m ?? {})),
             ];
+            const titleSimilarity = getBestTitleMatchScore([qTitle, ...titles], candidateNames);
+            const lastChHint = parseFloat(manga.attributes?.lastChapter || '0');
+            const chapBonus = Number.isFinite(lastChHint) ? Math.min(999, Math.max(0, lastChHint)) : 0;
             return {
               manga,
-              score: getBestTitleMatchScore([qTitle, ...titles], candidateNames),
+              score: titleSimilarity,
+              rankScore: titleSimilarity * 1000 + chapBonus,
             };
           })
           .filter((item) => item.manga?.id && item.score >= STRICT_TITLE_MATCH_THRESHOLD)
-          .sort((a, b) => b.score - a.score);
+          .sort((a, b) => b.rankScore - a.rankScore);
 
-        for (const {manga} of scoredCandidates.slice(0, 2)) {
-          if (!manga?.id || checkedIds.has(manga.id) || Date.now() >= deadline - 300) continue;
+        for (const {manga, score} of scoredCandidates.slice(0, 3)) {
+          if (!manga?.id || checkedIds.has(manga.id) || Date.now() >= deadline - 600) continue;
           checkedIds.add(manga.id);
           if (!bestFallbackUrl) bestFallbackUrl = `https://mangadex.org/title/${manga.id}`;
 
-          const pageLimit = 100;
+          const pageLimit = 500;
           const firstResp = await fetch(
             `https://api.mangadex.org/manga/${encodeURIComponent(
               manga.id
             )}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=0&includes[]=scanlation_group`,
             {
               headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-              signal: sig(),
+              signal: sig(6000),
             }
           );
           if (!firstResp.ok) continue;
@@ -4226,17 +4335,17 @@ async function startServer() {
             total?: number;
           };
           const allFeedRows: MangaDexFeedRow[] = [...(firstJson.data ?? [])];
-          const total = Math.min(2500, typeof firstJson.total === 'number' ? firstJson.total : allFeedRows.length);
+          const total = Math.min(10000, typeof firstJson.total === 'number' ? firstJson.total : allFeedRows.length);
 
           const remainingOffsets: number[] = [];
           for (let off = pageLimit; off < total; off += pageLimit) {
             remainingOffsets.push(off);
           }
 
-          if (remainingOffsets.length > 0 && Date.now() < deadline - 350) {
-            for (let i = 0; i < remainingOffsets.length; i += 8) {
-              if (Date.now() >= deadline - 300) break;
-              const slice = remainingOffsets.slice(i, i + 8);
+          if (remainingOffsets.length > 0 && Date.now() < deadline - 600) {
+            for (let i = 0; i < remainingOffsets.length; i += 5) {
+              if (Date.now() >= deadline - 500) break;
+              const slice = remainingOffsets.slice(i, i + 5);
               const results = await Promise.allSettled(
                 slice.map(async (off) => {
                   const feedResp = await fetch(
@@ -4245,7 +4354,7 @@ async function startServer() {
                     )}/feed?translatedLanguage[]=en&order[chapter]=asc&limit=${pageLimit}&offset=${off}&includes[]=scanlation_group`,
                     {
                       headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-                      signal: sig(),
+                      signal: sig(6000),
                     }
                   );
                   if (!feedResp.ok) return [] as MangaDexFeedRow[];
@@ -4259,68 +4368,73 @@ async function startServer() {
             }
           }
 
-          const seenChapters = new Set<string>();
-          const playable = allFeedRows
-            .filter((c) => (c.attributes?.pages ?? 0) > 0 && !c.attributes?.externalUrl)
-            .filter((c) => {
-              const key = c.attributes?.chapter || c.id;
-              if (seenChapters.has(key)) return false;
-              seenChapters.add(key);
-              return true;
-            })
-            .map((c) => {
-              const chNum = c.attributes?.chapter || 'Oneshot';
-              const chTitle = c.attributes?.title ? ` — ${c.attributes.title}` : '';
-              const group =
-                c.relationships?.find((r) => r.type === 'scanlation_group')?.attributes?.name ||
-                'MangaDex';
-              return {
-                id: c.id,
-                chapterNumber: chNum,
-                label: `Chapter ${chNum}${chTitle}`,
-                url: `https://mangadex.org/chapter/${c.id}`,
-                pagesCount: c.attributes?.pages ?? 0,
-                scanlationGroup: group,
-                publishedAt: c.attributes?.publishAt || '',
-                source: 'mangadex' as const,
-              };
+          const dedupedMap = new Map<string, NormalizedServerChapter>();
+          for (const c of allFeedRows) {
+            if ((c.attributes?.pages ?? 0) <= 0 || c.attributes?.externalUrl) continue;
+            const rawCh = (c.attributes?.chapter ?? '').toString().trim();
+            const chNum = rawCh || 'Oneshot';
+            const key = normalizeServerChapterKey(rawCh, c.id);
+            const chTitle = c.attributes?.title ? ` — ${c.attributes.title}` : '';
+            const group =
+              c.relationships?.find((r) => r.type === 'scanlation_group')?.attributes?.name ||
+              'MangaDex';
+            upsertBestChapter(dedupedMap, key, {
+              id: c.id,
+              chapterNumber: chNum,
+              volume: c.attributes?.volume || undefined,
+              label: `Chapter ${chNum}${chTitle}`,
+              url: `https://mangadex.org/chapter/${c.id}`,
+              pagesCount: c.attributes?.pages ?? 0,
+              scanlationGroup: group,
+              publishedAt: c.attributes?.publishAt || '',
+              source: 'mangadex',
             });
+          }
 
-          if (playable.length > 0) {
-            return {
-              chapters: sortChaptersAsc(playable),
+          const playable = sortChaptersAsc(Array.from(dedupedMap.values()));
+          if (playable.length > 0 && (!bestResult || playable.length > bestResult.chapters.length)) {
+            bestResult = {
+              chapters: playable,
               fallbackExternalUrl: `https://mangadex.org/title/${manga.id}`,
             };
           }
+          if (bestResult && bestResult.chapters.length >= 25 && score >= 88) {
+            return bestResult;
+          }
+        }
+        if (bestResult && bestResult.chapters.length >= 15) {
+          return bestResult;
         }
       } catch {
         // try next title candidate
       }
     }
 
-    return {chapters: [], fallbackExternalUrl: bestFallbackUrl};
+    return bestResult || {chapters: [], fallbackExternalUrl: bestFallbackUrl};
   }
 
   async function tryComicKChapters(titles: string[]): Promise<{
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
   }> {
-    const deadline = Date.now() + 3900;
-    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
+    const deadline = Date.now() + 14000;
+    const sig = (maxMs = 6000) => AbortSignal.timeout(Math.min(maxMs, Math.max(800, deadline - Date.now())));
     const hosts = ['https://api.comick.fun', 'https://api.comick.io'];
-    for (const qTitle of titles.slice(0, 2)) {
+    let bestResult: {chapters: NormalizedServerChapter[]; fallbackExternalUrl?: string} | null = null;
+
+    for (const qTitle of titles.slice(0, 3)) {
       for (const host of hosts) {
-        if (Date.now() >= deadline - 300) break;
+        if (Date.now() >= deadline - 600) break;
         try {
           const sResp = await fetch(
-            `${host}/v1.0/search?q=${encodeURIComponent(qTitle)}&limit=6&t=false`,
+            `${host}/v1.0/search?q=${encodeURIComponent(qTitle)}&limit=10&t=false`,
             {
               headers: {
                 Accept: 'application/json',
                 'User-Agent': BROWSER_UA,
                 Referer: 'https://comick.io/',
               },
-              signal: sig(),
+              signal: sig(5000),
             }
           );
           if (!sResp.ok) continue;
@@ -4328,6 +4442,8 @@ async function startServer() {
             hid?: string;
             slug?: string;
             title?: string;
+            last_chapter?: number | null;
+            chapter_count?: number | null;
             md_titles?: {title?: string}[];
           }[];
           if (!Array.isArray(results) || results.length === 0) continue;
@@ -4336,16 +4452,20 @@ async function startServer() {
             .filter((r) => r?.hid)
             .map((r) => {
               const names = [r.title || '', ...(r.md_titles ?? []).map((t) => t.title || '')];
-              return {comic: r, score: getBestTitleMatchScore([qTitle, ...titles], names)};
+              const titleSimilarity = getBestTitleMatchScore([qTitle, ...titles], names);
+              const chHint = Math.max(Number(r.last_chapter || 0), Number(r.chapter_count || 0));
+              const chapBonus = Number.isFinite(chHint) ? Math.min(999, Math.max(0, Math.round(chHint))) : 0;
+              return {comic: r, score: titleSimilarity, rankScore: titleSimilarity * 1000 + chapBonus};
             })
             .filter((item) => item.score >= STRICT_TITLE_MATCH_THRESHOLD)
-            .sort((a, b) => b.score - a.score);
+            .sort((a, b) => b.rankScore - a.rankScore);
 
-          for (const {comic} of ranked.slice(0, 2)) {
-            if (!comic?.hid || Date.now() >= deadline - 300) continue;
+          for (const {comic, score} of ranked.slice(0, 3)) {
+            if (!comic?.hid || Date.now() >= deadline - 600) continue;
             type CkChapterRow = {
               hid?: string;
               chap?: string | null;
+              vol?: string | null;
               title?: string | null;
               group_name?: string[] | null;
               created_at?: string;
@@ -4358,51 +4478,67 @@ async function startServer() {
                   'User-Agent': BROWSER_UA,
                   Referer: 'https://comick.io/',
                 },
-                signal: sig(),
+                signal: sig(6000),
               }
             );
             if (!firstResp.ok) continue;
-            const firstJson = (await firstResp.json()) as {chapters?: CkChapterRow[]};
-            const allRows: CkChapterRow[] = [...(firstJson.chapters ?? [])];
-            if ((firstJson.chapters ?? []).length >= 300 && Date.now() < deadline - 350) {
-              const extraPages = await Promise.allSettled(
-                [2, 3, 4, 5, 6].map(async (pg) => {
-                  const r = await fetch(
-                    `${host}/comic/${encodeURIComponent(comic.hid!)}/chapters?lang=en&limit=300&page=${pg}`,
-                    {
-                      headers: {
-                        Accept: 'application/json',
-                        'User-Agent': BROWSER_UA,
-                        Referer: 'https://comick.io/',
-                      },
-                      signal: sig(),
-                    }
-                  );
-                  if (!r.ok) return [] as CkChapterRow[];
-                  const j = (await r.json()) as {chapters?: CkChapterRow[]};
-                  return j.chapters ?? [];
-                })
-              );
-              for (const res of extraPages) {
-                if (res.status === 'fulfilled') allRows.push(...res.value);
+            const firstJson = (await firstResp.json()) as {chapters?: CkChapterRow[]; total?: number};
+            const firstRows = firstJson.chapters ?? [];
+            const allRows: CkChapterRow[] = [...firstRows];
+
+            // Dynamic pagination loop — never truncate at page 6 for long serializations
+            if (firstRows.length >= 300) {
+              let page = 2;
+              const maxPage = 32;
+              while (page <= maxPage && Date.now() < deadline - 600) {
+                const batchPages = [page, page + 1, page + 2, page + 3].filter((p) => p <= maxPage);
+                const extraResults = await Promise.allSettled(
+                  batchPages.map(async (pg) => {
+                    const r = await fetch(
+                      `${host}/comic/${encodeURIComponent(comic.hid!)}/chapters?lang=en&limit=300&page=${pg}`,
+                      {
+                        headers: {
+                          Accept: 'application/json',
+                          'User-Agent': BROWSER_UA,
+                          Referer: 'https://comick.io/',
+                        },
+                        signal: sig(5500),
+                      }
+                    );
+                    if (!r.ok) return [] as CkChapterRow[];
+                    const j = (await r.json()) as {chapters?: CkChapterRow[]};
+                    return j.chapters ?? [];
+                  })
+                );
+                let hitEnd = false;
+                for (const res of extraResults) {
+                  if (res.status === 'fulfilled') {
+                    allRows.push(...res.value);
+                    if (res.value.length < 300) hitEnd = true;
+                  } else {
+                    hitEnd = true;
+                  }
+                }
+                if (hitEnd) break;
+                page += batchPages.length;
               }
             }
 
-            const collected: NormalizedServerChapter[] = [];
-            const seenChap = new Set<string>();
+            const dedupedMap = new Map<string, NormalizedServerChapter>();
             for (const row of allRows) {
               if (!row.hid) continue;
-              const chNum = (row.chap ?? 'Oneshot').toString().trim() || 'Oneshot';
-              if (seenChap.has(chNum)) continue;
-              seenChap.add(chNum);
+              const rawCh = (row.chap ?? '').toString().trim();
+              const chNum = rawCh || 'Oneshot';
+              const key = normalizeServerChapterKey(rawCh, row.hid);
               const titleSuffix = row.title ? ` — ${row.title}` : '';
               const grp =
                 Array.isArray(row.group_name) && row.group_name.length > 0
                   ? row.group_name.join(', ')
                   : 'ComicK';
-              collected.push({
+              upsertBestChapter(dedupedMap, key, {
                 id: row.hid,
                 chapterNumber: chNum,
+                volume: row.vol || undefined,
                 label: `Chapter ${chNum}${titleSuffix}`,
                 url: `https://comick.io/comic/${comic.slug || comic.hid}/${row.hid}-chapter-${chNum}-en`,
                 scanlationGroup: grp,
@@ -4410,29 +4546,38 @@ async function startServer() {
                 source: 'comick',
               });
             }
-            if (collected.length > 0) {
-              return {
-                chapters: sortChaptersAsc(collected),
+            const collected = sortChaptersAsc(Array.from(dedupedMap.values()));
+            if (collected.length > 0 && (!bestResult || collected.length > bestResult.chapters.length)) {
+              bestResult = {
+                chapters: collected,
                 fallbackExternalUrl: `https://comick.io/comic/${comic.slug || comic.hid}`,
               };
             }
+            if (bestResult && bestResult.chapters.length >= 25 && score >= 88) {
+              return bestResult;
+            }
+          }
+          if (bestResult && bestResult.chapters.length >= 15) {
+            return bestResult;
           }
         } catch {
           // try next host/title
         }
       }
     }
-    return {chapters: []};
+    return bestResult || {chapters: []};
   }
 
   async function tryWeebCentralChapters(titles: string[]): Promise<{
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
   }> {
-    const deadline = Date.now() + 3900;
-    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
-    for (const qTitle of titles.slice(0, 2)) {
-      if (Date.now() >= deadline - 300) break;
+    const deadline = Date.now() + 8500;
+    const sig = (maxMs = 5500) => AbortSignal.timeout(Math.min(maxMs, Math.max(800, deadline - Date.now())));
+    let bestResult: {chapters: NormalizedServerChapter[]; fallbackExternalUrl?: string} | null = null;
+
+    for (const qTitle of titles.slice(0, 3)) {
+      if (Date.now() >= deadline - 500) break;
       try {
         const searchResp = await fetch(
           `https://weebcentral.com/search/data?text=${encodeURIComponent(
@@ -4444,7 +4589,7 @@ async function startServer() {
               Accept: 'text/html,application/xhtml+xml',
               Referer: 'https://weebcentral.com/',
             },
-            signal: sig(),
+            signal: sig(4500),
           }
         );
         if (!searchResp.ok) continue;
@@ -4469,7 +4614,7 @@ async function startServer() {
         candidates.sort((a, b) => b.score - a.score);
 
         for (const cand of candidates.slice(0, 2)) {
-          if (Date.now() >= deadline - 300) break;
+          if (Date.now() >= deadline - 500) break;
           const listResp = await fetch(
             `https://weebcentral.com/series/${encodeURIComponent(cand.id)}/full-chapter-list`,
             {
@@ -4478,24 +4623,25 @@ async function startServer() {
                 Accept: 'text/html,application/xhtml+xml',
                 Referer: cand.url,
               },
-              signal: sig(),
+              signal: sig(5500),
             }
           );
           if (!listResp.ok) continue;
           const listHtml = await listResp.text();
           const chRegex = /<a[^>]+href=["'](https?:\/\/weebcentral\.com\/chapters\/([A-Za-z0-9]+))["'][^>]*>([\s\S]*?)<\/a>/gi;
-          const chapters: NormalizedServerChapter[] = [];
-          const seenIds = new Set<string>();
+          const dedupedMap = new Map<string, NormalizedServerChapter>();
           let cm: RegExpExecArray | null;
+          let fallbackIdx = 0;
           while ((cm = chRegex.exec(listHtml)) !== null) {
             const chUrl = decodeHtmlEntities(cm[1]);
             const chId = cm[2];
-            if (!chId || seenIds.has(chId)) continue;
-            seenIds.add(chId);
+            if (!chId) continue;
+            fallbackIdx += 1;
             const rawLabel = decodeHtmlEntities(cm[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
             const numMatch = rawLabel.match(/(?:chapter|ch\.?|episode|ep\.?)\s*(\d+(?:\.\d+)?)/i) || rawLabel.match(/(\d+(?:\.\d+)?)/);
-            const chNum = numMatch?.[1] || String(chapters.length + 1);
-            chapters.push({
+            const chNum = numMatch?.[1] || String(fallbackIdx);
+            const key = normalizeServerChapterKey(chNum, chId);
+            upsertBestChapter(dedupedMap, key, {
               id: chId,
               chapterNumber: chNum,
               label: rawLabel.slice(0, 120) || `Chapter ${chNum}`,
@@ -4504,28 +4650,35 @@ async function startServer() {
               source: 'weebcentral',
             });
           }
-          if (chapters.length > 0) {
-            return {
-              chapters: sortChaptersAsc(chapters),
+          const chapters = sortChaptersAsc(Array.from(dedupedMap.values()));
+          if (chapters.length > 0 && (!bestResult || chapters.length > bestResult.chapters.length)) {
+            bestResult = {
+              chapters,
               fallbackExternalUrl: cand.url,
             };
           }
+          if (bestResult && bestResult.chapters.length >= 20 && cand.score >= 88) {
+            return bestResult;
+          }
         }
+        if (bestResult && bestResult.chapters.length >= 15) return bestResult;
       } catch {
         // try next title
       }
     }
-    return {chapters: []};
+    return bestResult || {chapters: []};
   }
 
   async function tryMangaPillChapters(titles: string[]): Promise<{
     chapters: NormalizedServerChapter[];
     fallbackExternalUrl?: string;
   }> {
-    const deadline = Date.now() + 3900;
-    const sig = () => AbortSignal.timeout(Math.max(400, deadline - Date.now()));
-    for (const qTitle of titles.slice(0, 2)) {
-      if (Date.now() >= deadline - 300) break;
+    const deadline = Date.now() + 8500;
+    const sig = (maxMs = 5500) => AbortSignal.timeout(Math.min(maxMs, Math.max(800, deadline - Date.now())));
+    let bestResult: {chapters: NormalizedServerChapter[]; fallbackExternalUrl?: string} | null = null;
+
+    for (const qTitle of titles.slice(0, 3)) {
+      if (Date.now() >= deadline - 500) break;
       try {
         const searchResp = await fetch(
           `https://mangapill.com/search?q=${encodeURIComponent(qTitle)}`,
@@ -4535,7 +4688,7 @@ async function startServer() {
               Accept: 'text/html,application/xhtml+xml',
               Referer: 'https://mangapill.com/',
             },
-            signal: sig(),
+            signal: sig(4500),
           }
         );
         if (!searchResp.ok) continue;
@@ -4558,32 +4711,32 @@ async function startServer() {
         candidates.sort((a, b) => b.score - a.score);
 
         for (const cand of candidates.slice(0, 2)) {
-          if (Date.now() >= deadline - 300) break;
+          if (Date.now() >= deadline - 500) break;
           const seriesResp = await fetch(cand.url, {
             headers: {
               'User-Agent': BROWSER_UA,
               Accept: 'text/html,application/xhtml+xml',
               Referer: 'https://mangapill.com/',
             },
-            signal: sig(),
+            signal: sig(5500),
           });
           if (!seriesResp.ok) continue;
           const seriesHtml = await seriesResp.text();
           const chRegex = /<a[^>]+href=["'](\/chapters\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-          const chapters: NormalizedServerChapter[] = [];
-          const seenUrls = new Set<string>();
+          const dedupedMap = new Map<string, NormalizedServerChapter>();
           let cm: RegExpExecArray | null;
+          let fallbackIdx = 0;
           while ((cm = chRegex.exec(seriesHtml)) !== null) {
             const chUrl = `https://mangapill.com${decodeHtmlEntities(cm[1])}`;
-            if (seenUrls.has(chUrl)) continue;
-            seenUrls.add(chUrl);
+            fallbackIdx += 1;
             const rawLabel = decodeHtmlEntities(cm[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
             const numMatch =
               rawLabel.match(/(?:chapter|ch\.?)\s*(\d+(?:\.\d+)?)/i) ||
               chUrl.match(/chapter-(\d+(?:\.\d+)?)/i) ||
               rawLabel.match(/(\d+(?:\.\d+)?)/);
-            const chNum = numMatch?.[1] || String(chapters.length + 1);
-            chapters.push({
+            const chNum = numMatch?.[1] || String(fallbackIdx);
+            const key = normalizeServerChapterKey(chNum, chUrl);
+            upsertBestChapter(dedupedMap, key, {
               id: chUrl,
               chapterNumber: chNum,
               label: rawLabel || `Chapter ${chNum}`,
@@ -4592,18 +4745,23 @@ async function startServer() {
               source: 'mangapill',
             });
           }
-          if (chapters.length > 0) {
-            return {
-              chapters: sortChaptersAsc(chapters),
+          const chapters = sortChaptersAsc(Array.from(dedupedMap.values()));
+          if (chapters.length > 0 && (!bestResult || chapters.length > bestResult.chapters.length)) {
+            bestResult = {
+              chapters,
               fallbackExternalUrl: cand.url,
             };
           }
+          if (bestResult && bestResult.chapters.length >= 20 && cand.score >= 88) {
+            return bestResult;
+          }
         }
+        if (bestResult && bestResult.chapters.length >= 15) return bestResult;
       } catch {
         // try next title
       }
     }
-    return {chapters: []};
+    return bestResult || {chapters: []};
   }
 
   function extractImagesFromHtml(html: string, baseUrl: string): {index: number; imageUrl: string; rawUrl: string}[] {
@@ -4703,28 +4861,28 @@ async function startServer() {
           tryComicKChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'comick', priority: 4, ...r}))
             .catch((): CascadeCandidate => ({source: 'comick', priority: 4, chapters: []})),
-          5500,
+          15000,
           {source: 'comick', priority: 4, chapters: []}
         ),
         withSourceTimeout(
           tryMangaPillChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'mangapill', priority: 2, ...r}))
             .catch((): CascadeCandidate => ({source: 'mangapill', priority: 2, chapters: []})),
-          5500,
+          9500,
           {source: 'mangapill', priority: 2, chapters: []}
         ),
         withSourceTimeout(
           tryWeebCentralChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'weebcentral', priority: 3, ...r}))
             .catch((): CascadeCandidate => ({source: 'weebcentral', priority: 3, chapters: []})),
-          5500,
+          9500,
           {source: 'weebcentral', priority: 3, chapters: []}
         ),
         withSourceTimeout(
           tryMangaDexChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'mangadex', priority: 4, ...r}))
             .catch((): CascadeCandidate => ({source: 'mangadex', priority: 4, chapters: []})),
-          5500,
+          15000,
           {source: 'mangadex', priority: 4, chapters: []}
         ),
       ]);
@@ -5753,6 +5911,11 @@ async function startServer() {
       return;
     }
 
+    const isGenericEp = (t: string | undefined, num: number) => {
+      const c = (t || '').trim();
+      return !c || /^(episode|ep\.?)\s*0*\d+$/i.test(c) || c.toLowerCase() === `episode ${num}`;
+    };
+
     const cacheKey = `${malId}_${totalHint}_${titleHint.slice(0, 40)}`;
     const cached = animeEpisodesCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < 7 * 24 * 60 * 60 * 1000) {
@@ -5765,12 +5928,16 @@ async function startServer() {
         const list: CachedEpisodeInfo[] = [];
         let page = 1;
         let hasNext = true;
-        const maxPages = 12;
+        const maxPages = 20;
         while (hasNext && page <= maxPages) {
           const resp = await fetch(`https://api.jikan.moe/v4/anime/${malId}/episodes?page=${page}`, {
             headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
             signal: AbortSignal.timeout(6500),
           });
+          if (resp.status === 429) {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+            continue;
+          }
           if (!resp.ok) break;
           const json = (await resp.json()) as {
             pagination?: {has_next_page?: boolean};
@@ -5788,12 +5955,20 @@ async function startServer() {
             const epNum = Number(row.mal_id);
             if (!Number.isFinite(epNum) || epNum <= 0) continue;
             const isFiller = Boolean(row.filler);
+            const isRecap = Boolean(row.recap);
+            const rawTitle = String(row.title || '').trim();
+            const rawRomaji = String(row.title_romanji || '').trim();
+            const pickedTitle = !isGenericEp(rawTitle, epNum)
+              ? rawTitle
+              : !isGenericEp(rawRomaji, epNum)
+              ? rawRomaji
+              : `Episode ${epNum}`;
             list.push({
               number: epNum,
-              title: String(row.title || row.title_romanji || `Episode ${epNum}`).trim(),
+              title: pickedTitle,
               filler: isFiller,
-              recap: Boolean(row.recap),
-              kind: isFiller ? 'filler' : 'canon',
+              recap: isRecap,
+              kind: isFiller ? 'filler' : isRecap ? 'mixed' : 'canon',
               aired: row.aired || null,
             });
           }
@@ -5806,27 +5981,101 @@ async function startServer() {
         return list;
       };
 
+      const fetchKitsuTitles = async (): Promise<Map<number, string>> => {
+        const titleMap = new Map<number, string>();
+        try {
+          let kitsuId = '';
+          const mResp = await fetch(
+            `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${malId}&include=item`,
+            {headers: {Accept: 'application/vnd.api+json'}, signal: AbortSignal.timeout(4500)}
+          );
+          if (mResp.ok) {
+            const mJson = (await mResp.json()) as {included?: {id?: string; type?: string}[]};
+            kitsuId = mJson.included?.find((i) => i.type === 'anime')?.id || '';
+          }
+          if (!kitsuId && titleHint) {
+            const sResp = await fetch(
+              `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(titleHint)}&page[limit]=1`,
+              {headers: {Accept: 'application/vnd.api+json'}, signal: AbortSignal.timeout(4500)}
+            );
+            if (sResp.ok) {
+              const sJson = (await sResp.json()) as {data?: {id?: string}[]};
+              kitsuId = sJson.data?.[0]?.id || '';
+            }
+          }
+          if (!kitsuId) return titleMap;
+          let offset = 0;
+          for (let p = 0; p < 12; p += 1) {
+            const eResp = await fetch(
+              `https://kitsu.io/api/edge/episodes?filter[mediaId]=${encodeURIComponent(
+                kitsuId
+              )}&page[limit]=20&page[offset]=${offset}&sort=number`,
+              {headers: {Accept: 'application/vnd.api+json'}, signal: AbortSignal.timeout(4500)}
+            );
+            if (!eResp.ok) break;
+            const eJson = (await eResp.json()) as {
+              data?: {
+                attributes?: {
+                  number?: number;
+                  canonicalTitle?: string | null;
+                  titles?: {en_us?: string | null; en?: string | null; en_jp?: string | null};
+                };
+              }[];
+            };
+            const rows = eJson.data ?? [];
+            for (const row of rows) {
+              const n = Number(row.attributes?.number);
+              const t = (
+                row.attributes?.titles?.en_us ||
+                row.attributes?.titles?.en ||
+                row.attributes?.canonicalTitle ||
+                row.attributes?.titles?.en_jp ||
+                ''
+              ).trim();
+              if (Number.isFinite(n) && n > 0 && !isGenericEp(t, n)) {
+                titleMap.set(n, t);
+              }
+            }
+            if (rows.length < 20) break;
+            offset += 20;
+          }
+        } catch {
+          // ignore kitsu failure
+        }
+        return titleMap;
+      };
+
       const [jikanEps, aflMap] = await Promise.all([
         fetchJikanEpisodes(),
         fetchAnimeFillerListTypes(titleHint),
       ]);
 
+      const genericCount = jikanEps.filter((e) => isGenericEp(e.title, e.number)).length;
+      const kitsuMap =
+        jikanEps.length === 0 || genericCount > Math.floor(jikanEps.length * 0.25)
+          ? await fetchKitsuTitles()
+          : new Map<number, string>();
+
       const mergedByNum = new Map<number, CachedEpisodeInfo>();
       for (const ep of jikanEps) {
         const afl = aflMap.get(ep.number);
-        const kind = afl?.kind ?? (ep.filler ? 'filler' : 'canon');
+        const kind = afl?.kind ?? (ep.filler ? 'filler' : ep.recap ? 'mixed' : 'canon');
+        const resolvedTitle = !isGenericEp(ep.title, ep.number)
+          ? ep.title
+          : afl?.title || kitsuMap.get(ep.number) || ep.title;
         mergedByNum.set(ep.number, {
           ...ep,
           kind,
           filler: kind === 'filler',
-          title: ep.title && ep.title !== `Episode ${ep.number}` ? ep.title : afl?.title || ep.title,
+          title: resolvedTitle,
         });
       }
 
       const maxEp = Math.max(
         totalHint,
         jikanEps.length > 0 ? jikanEps[jikanEps.length - 1].number : 0,
-        aflMap.size > 0 ? Math.max(...aflMap.keys()) : 0
+        aflMap.size > 0 ? Math.max(...aflMap.keys()) : 0,
+        kitsuMap.size > 0 ? Math.max(...kitsuMap.keys()) : 0
       );
 
       for (let num = 1; num <= maxEp; num += 1) {
@@ -5835,7 +6084,7 @@ async function startServer() {
           const kind = afl?.kind ?? 'canon';
           mergedByNum.set(num, {
             number: num,
-            title: afl?.title || `Episode ${num}`,
+            title: afl?.title || kitsuMap.get(num) || `Episode ${num}`,
             filler: kind === 'filler',
             recap: false,
             kind,

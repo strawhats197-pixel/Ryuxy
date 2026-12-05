@@ -367,6 +367,42 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function formatFirestoreErrorMessage(
+  error: unknown,
+  fallback = 'Unable to sync right now. Please try again.'
+): string {
+  let raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{') && (trimmed.includes('"authInfo"') || trimmed.includes('"operationType"'))) {
+    try {
+      const parsed = JSON.parse(trimmed) as {error?: string};
+      if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+        raw = parsed.error.trim();
+      }
+    } catch {
+      raw = '';
+    }
+  }
+  const lower = raw.toLowerCase();
+  if (!lower) return fallback;
+  if (lower.includes('missing or insufficient permissions') || lower.includes('permission-denied')) {
+    return 'Cloud sync permission denied. Please make sure you are signed in and try again.';
+  }
+  if (lower.includes('unauthenticated')) {
+    return 'Please sign in again to save changes to your cloud list.';
+  }
+  if (lower.includes('unavailable') || lower.includes('network') || lower.includes('offline') || lower.includes('failed to fetch')) {
+    return 'Connection issue detected. Please check your internet and try again.';
+  }
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return 'Storage or sync quota reached temporarily. Please try again shortly.';
+  }
+  if (raw.startsWith('{') || raw.includes('authInfo') || raw.includes('providerInfo') || raw.includes('userId')) {
+    return fallback;
+  }
+  return raw;
+}
+
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));

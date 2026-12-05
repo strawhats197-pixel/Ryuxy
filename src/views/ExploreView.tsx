@@ -50,6 +50,43 @@ interface ExploreDisplayPrefs extends CardBadgePrefs {
 }
 
 const EXPLORE_PREFS_KEY = 'ryuxy_explore_display_prefs_v1';
+const EXPLORE_SWR_KEY = 'ryuxy_explore_swr_v1';
+const EXPLORE_SWR_TTL_MS = 20 * 60 * 1000;
+
+interface ExploreSwrEntry {
+  ts: number;
+  items: AnimeMedia[];
+}
+
+function loadExploreSwr(cacheKey: string): AnimeMedia[] | null {
+  try {
+    const raw = localStorage.getItem(EXPLORE_SWR_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, ExploreSwrEntry>;
+    const hit = map?.[cacheKey];
+    if (!hit || !Array.isArray(hit.items) || Date.now() - hit.ts > EXPLORE_SWR_TTL_MS) {
+      return null;
+    }
+    return hit.items;
+  } catch {
+    return null;
+  }
+}
+
+function saveExploreSwr(cacheKey: string, items: AnimeMedia[]): void {
+  if (!Array.isArray(items) || items.length === 0) return;
+  try {
+    const raw = localStorage.getItem(EXPLORE_SWR_KEY);
+    const map: Record<string, ExploreSwrEntry> = raw ? (JSON.parse(raw) as Record<string, ExploreSwrEntry>) : {};
+    map[cacheKey] = {ts: Date.now(), items: items.slice(0, 36)};
+    const entries = Object.entries(map)
+      .sort((a, b) => b[1].ts - a[1].ts)
+      .slice(0, 12);
+    localStorage.setItem(EXPLORE_SWR_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const DEFAULT_DISPLAY_PREFS: ExploreDisplayPrefs = {
   density: '2col',
@@ -161,8 +198,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   const seasonInfo = useMemo(() => getCurrentAndNextSeason(), []);
 
-  const [results, setResults] = useState<AnimeMedia[]>([]);
-  const [loading, setLoading] = useState(true);
+  const defaultSwrKey = `anime||${initialStatusFilter}||TRENDING_DESC|false|current`;
+  const [results, setResults] = useState<AnimeMedia[]>(() => loadExploreSwr(defaultSwrKey) ?? []);
+  const [loading, setLoading] = useState(() => !loadExploreSwr(defaultSwrKey));
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
 
@@ -278,14 +316,41 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     seasonMode,
   ]);
 
+  const exploreCacheKey = useMemo(() => {
+    const qNorm = debouncedQuery.trim().toLowerCase();
+    return exploreMode === 'cinema'
+      ? `cinema|${qNorm}|${cinemaKind}|${cinemaGenreId}|${cinemaSort}`
+      : `anime|${qNorm}|${status}|${genre}|${format}|${animeSort}|${showSeasonal}|${seasonMode}`;
+  }, [
+    exploreMode,
+    debouncedQuery,
+    cinemaKind,
+    cinemaGenreId,
+    cinemaSort,
+    status,
+    genre,
+    format,
+    animeSort,
+    showSeasonal,
+    seasonMode,
+  ]);
+
   useEffect(() => {
     let active = true;
+    const cachedPage1 = page === 1 ? loadExploreSwr(exploreCacheKey) : null;
     if (page === 1) {
-      setLoading(true);
+      if (cachedPage1 && cachedPage1.length > 0) {
+        setResults(cachedPage1);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
     } else {
       setLoadingMore(true);
     }
     setError('');
+
+    const isSearching = Boolean(debouncedQuery.trim());
 
     if (exploreMode === 'cinema') {
       searchCinema({
@@ -297,9 +362,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       })
         .then((res) => {
           if (!active) return;
-          if (res.error) setError(res.error);
+          if (res.error && !(cachedPage1 && cachedPage1.length > 0)) {
+            setError(res.error);
+          }
           if (page === 1) {
-            setResults(res.items);
+            if (res.items.length > 0 || !cachedPage1) {
+              setResults(res.items);
+              if (res.items.length > 0) saveExploreSwr(exploreCacheKey, res.items);
+            }
           } else {
             setResults((prev) => {
               const seen = new Set(prev.map((m) => m.id));
@@ -309,7 +379,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         })
         .catch((err) => {
           if (!active) return;
-          setError(err instanceof Error ? err.message : 'Unable to load Cinema.');
+          if (!(cachedPage1 && cachedPage1.length > 0)) {
+            setError(err instanceof Error ? err.message : 'Unable to load Cinema.');
+          }
         })
         .finally(() => {
           if (active) {
@@ -318,6 +390,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }
         });
     } else {
+      const perPage = isSearching ? 50 : 24;
       const loader = showSeasonal
         ? fetchSeasonalAnime(
             seasonMode === 'current' ? seasonInfo.current.season : seasonInfo.next.season,
@@ -332,14 +405,17 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             status,
             sort: animeSort,
             page,
-            perPage: 24,
+            perPage,
           });
 
       loader
         .then((items) => {
           if (!active) return;
           if (page === 1) {
-            setResults(items);
+            if (items.length > 0 || !cachedPage1) {
+              setResults(items);
+              if (items.length > 0) saveExploreSwr(exploreCacheKey, items);
+            }
           } else {
             setResults((prev) => {
               const existingIds = new Set(prev.map((m) => m.id));
@@ -349,7 +425,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         })
         .catch((err) => {
           if (!active) return;
-          setError(err instanceof Error ? err.message : 'Search failed.');
+          if (!(cachedPage1 && cachedPage1.length > 0)) {
+            setError(err instanceof Error ? err.message : 'Search failed.');
+          }
         })
         .finally(() => {
           if (active) {
@@ -363,6 +441,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       active = false;
     };
   }, [
+    exploreCacheKey,
     exploreMode,
     debouncedQuery,
     genre,
@@ -695,8 +774,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         <div className={gridClass}>
           {Array.from({length: 12}).map((_, idx) => (
             <div key={idx} className="space-y-2">
-              <div className="aspect-[2/3] rounded-2xl bg-white/5 animate-pulse" />
-              <div className="h-4 w-3/4 rounded bg-white/5 animate-pulse" />
+              <div className="aspect-[2/3] rounded-2xl rx-skeleton" />
+              <div className="h-3.5 w-3/4 rounded-md rx-skeleton" />
             </div>
           ))}
         </div>
@@ -722,7 +801,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       ) : (
         <>
           <div className={gridClass}>
-            {exploreMode === 'anime' && combineSeasons
+            {exploreMode === 'anime' && combineSeasons && !debouncedQuery.trim()
               ? groupUnifiedFranchises(visibleResults).map((group) => (
                   <AnimeCard
                     key={group.primaryMedia.id}

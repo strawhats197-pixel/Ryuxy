@@ -40,6 +40,7 @@ import {
   deleteCurrentFirebaseUser,
   ensureAuthPersistenceReady,
   formatAuthErrorMessage,
+  formatFirestoreErrorMessage,
   getLinkedProviderStatus,
   getSanitizedLinkedProviders,
   getUserAvatarStorageKey,
@@ -389,6 +390,9 @@ interface VaultContextValue {
   updateWatchlistTags: (media: AnimeMedia, tags: string[]) => Promise<boolean>;
   removeFromWatchlist: (anilistId: number) => Promise<WatchlistEntry | null>;
   restoreWatchlistEntry: (entry: WatchlistEntry) => Promise<void>;
+  toastNotification: {id: number; message: string; tone: 'error' | 'info' | 'success'} | null;
+  showToast: (message: string, tone?: 'error' | 'info' | 'success') => void;
+  dismissToast: () => void;
   syncPendingWidgetUpdates: () => Promise<void>;
   postReviewActivity: (
     anime: AnimeMedia,
@@ -1089,6 +1093,36 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         entry,
         expiresAt: Date.now() + durationMs,
       });
+    },
+    []
+  );
+
+  const [toastNotification, setToastNotification] = useState<{
+    id: number;
+    message: string;
+    tone: 'error' | 'info' | 'success';
+  } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToastNotification(null);
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, tone: 'error' | 'info' | 'success' = 'info') => {
+      if (!message.trim()) return;
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToastNotification({id: Date.now(), message: message.trim(), tone});
+      toastTimerRef.current = window.setTimeout(() => {
+        setToastNotification(null);
+        toastTimerRef.current = null;
+      }, 3600);
     },
     []
   );
@@ -4682,49 +4716,56 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         });
       }
 
-      const groupDocId = `${firebaseUser.uid}_${anime.id}`;
-      const groupRef = doc(db, 'groupWatchlist', groupDocId);
-      const groupSnap = await getDoc(groupRef);
-      const userName = currentUserProfile.displayName.slice(0, 80);
-      const groupFields = {
-        userName,
-        ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
-        ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
-          ? {imdbRating: Math.round(imdbRating * 10) / 10}
-          : {}),
-        title,
-        ...(coverImage ? {coverImage} : {}),
-        format,
-        mediaType,
-        ...(origin ? {countryOfOrigin: origin} : {}),
-        status: nextStatus,
-        episodesWatched: nextEps,
-        mustWatch: Boolean(nextMustWatch),
-        genres: nextGenres,
-        updatedAt: serverTimestamp(),
-      };
-
-      if (!groupSnap.exists()) {
-        await setDoc(groupRef, {
-          uid: firebaseUser.uid,
-          anilistId: anime.id,
-          visibility: 'friends' as const,
-          ...groupFields,
-          ...(nextRating !== null && nextRating !== undefined
-            ? {rating: Math.min(10, Math.max(1, Math.round(nextRating)))}
+      // Secondary fan-out writes (group trend summary, friend stats, social feed) must never break primary watchlist saves
+      try {
+        const groupDocId = `${firebaseUser.uid}_${anime.id}`;
+        const groupRef = doc(db, 'groupWatchlist', groupDocId);
+        const groupSnap = await getDoc(groupRef);
+        const userName = currentUserProfile.displayName.slice(0, 80);
+        const groupFields = {
+          userName,
+          ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+          ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+            ? {imdbRating: Math.round(imdbRating * 10) / 10}
             : {}),
-        });
-      } else {
-        await updateDoc(groupRef, {
-          ...groupFields,
-          rating:
-            nextRating !== null && nextRating !== undefined
-              ? Math.min(10, Math.max(1, Math.round(nextRating)))
-              : deleteField(),
-        });
+          title,
+          ...(coverImage ? {coverImage} : {}),
+          format,
+          mediaType,
+          ...(origin ? {countryOfOrigin: origin} : {}),
+          status: nextStatus,
+          episodesWatched: nextEps,
+          mustWatch: Boolean(nextMustWatch),
+          genres: nextGenres,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (!groupSnap.exists()) {
+          await setDoc(groupRef, {
+            uid: firebaseUser.uid,
+            anilistId: anime.id,
+            visibility: 'friends' as const,
+            ...groupFields,
+            ...(nextRating !== null && nextRating !== undefined
+              ? {rating: Math.min(10, Math.max(1, Math.round(nextRating)))}
+              : {}),
+          });
+        } else {
+          await updateDoc(groupRef, {
+            ...groupFields,
+            rating:
+              nextRating !== null && nextRating !== undefined
+                ? Math.min(10, Math.max(1, Math.round(nextRating)))
+                : deleteField(),
+          });
+        }
+      } catch {
+        // Non-critical group fan-out failure; primary user watchlist entry succeeded
       }
 
-      void syncFriendProfileStats(firebaseUser, Object.values(watchlistRef.current), nextXp);
+      void syncFriendProfileStats(firebaseUser, Object.values(watchlistRef.current), nextXp).catch(
+        () => undefined
+      );
 
       const becameWatching =
         nextStatus === 'watching' && (!existing || existing.status !== 'watching');
@@ -4749,7 +4790,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           mustWatch: nextMustWatch,
           note: nextNotes,
           actionType,
-        });
+        }).catch(() => false);
       } else if (becameWatching || becameCompleted || progressedUnits) {
         const autoActionType: ActivityItem['actionType'] = becameCompleted
           ? 'completed'
@@ -4878,6 +4919,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedAt: Date.now(),
       };
 
+      const previousEntry = existing ?? null;
       setOptimisticWatchlistLock(anime.id, optimisticEntry);
       setWatchlist((prev) => {
         const next = {...prev, [anime.id]: optimisticEntry};
@@ -4904,7 +4946,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         return true;
       } catch (err) {
         const msg = err instanceof Error ? err.message.toLowerCase() : '';
-        if (msg.includes('offline') || msg.includes('network')) {
+        if (msg.includes('offline') || msg.includes('network') || msg.includes('unavailable')) {
           enqueueOfflineMutation({
             id: `off_${anime.id}_${Date.now()}`,
             kind: 'upsert',
@@ -4916,7 +4958,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           });
           return true;
         }
-        handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/watchlist/${anime.id}`);
+        // Roll back optimistic state cleanly on write failure and notify user smoothly
+        optimisticLocksRef.current.delete(anime.id);
+        setWatchlist((prev) => {
+          const rolledBack = {...prev};
+          if (previousEntry) {
+            rolledBack[anime.id] = previousEntry;
+          } else {
+            delete rolledBack[anime.id];
+          }
+          watchlistRef.current = rolledBack;
+          persistWatchlistCache(rolledBack, user.uid);
+          return rolledBack;
+        });
+        console.error('Watchlist save failed:', err);
+        showToast(
+          formatFirestoreErrorMessage(
+            err,
+            'Could not save title to your list right now. Please try again.'
+          ),
+          'error'
+        );
+        return false;
       }
     },
     [
@@ -4925,8 +4988,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       watchlist,
       isOnline,
       requestSignIn,
+      setOptimisticWatchlistLock,
       enqueueOfflineMutation,
       executeFirestoreUpsert,
+      showToast,
     ]
   );
 
@@ -5413,13 +5478,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         return removedEntry;
       }
 
-      const docPath = `users/${user.uid}/watchlist/${anilistId}`;
       try {
         await deleteDoc(doc(db, 'users', user.uid, 'watchlist', String(anilistId)));
         await deleteDoc(doc(db, 'groupWatchlist', `${user.uid}_${anilistId}`)).catch(() => undefined);
-        void syncFriendProfileStats(user, Object.values(nextWatchlistMap), nextXp);
+        void syncFriendProfileStats(user, Object.values(nextWatchlistMap), nextXp).catch(
+          () => undefined
+        );
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, docPath);
+        // Roll back removal on error
+        optimisticLocksRef.current.delete(anilistId);
+        if (removedEntry) {
+          setWatchlist((prev) => {
+            const restored = {...prev, [anilistId]: removedEntry};
+            watchlistRef.current = restored;
+            persistWatchlistCache(restored, user.uid);
+            return restored;
+          });
+        }
+        console.error('Watchlist delete failed:', err);
+        showToast(
+          formatFirestoreErrorMessage(err, 'Could not remove title right now. Please try again.'),
+          'error'
+        );
+        return null;
       }
       return removedEntry;
     },
@@ -5432,7 +5513,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       computeNextXpStats,
       persistUserSettings,
       enqueueOfflineMutation,
+      setOptimisticWatchlistLock,
       syncFriendProfileStats,
+      showToast,
     ]
   );
 
@@ -8117,6 +8200,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     updateWatchlistTags,
     removeFromWatchlist,
     restoreWatchlistEntry,
+    toastNotification,
+    showToast,
+    dismissToast,
     syncPendingWidgetUpdates,
     postReviewActivity,
     toggleActivityReaction,

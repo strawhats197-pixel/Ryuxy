@@ -60,6 +60,31 @@ interface HomeViewProps {
 
 const FALLBACK_HERO = '/src/assets/images/anivault_hero_backdrop_1795958439511.jpg';
 
+const HOME_SWR_KEY = 'ryuxy_home_swr_v1';
+const HOME_SWR_TTL_MS = 15 * 60 * 1000;
+
+interface HomeSwrSnapshot {
+  ts: number;
+  trending: AnimeMedia[];
+  airingToday: AiringScheduleItem[];
+  weeklyAllAiring: AiringScheduleItem[];
+  upcoming: AnimeMedia[];
+}
+
+function loadHomeSwr(): HomeSwrSnapshot | null {
+  try {
+    const raw = localStorage.getItem(HOME_SWR_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as HomeSwrSnapshot;
+    if (!parsed || Date.now() - parsed.ts > HOME_SWR_TTL_MS || !Array.isArray(parsed.trending)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export const HomeView: React.FC<HomeViewProps> = ({
   onSelectAnime,
   onSelectAnimeId,
@@ -84,10 +109,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
     openModal: openUpdateModal,
   } = useAppUpdater();
 
-  const [trending, setTrending] = useState<AnimeMedia[]>([]);
+  const initialSwr = useMemo(() => loadHomeSwr(), []);
+  const [trending, setTrending] = useState<AnimeMedia[]>(() => initialSwr?.trending ?? []);
   const [spotlightMedia, setSpotlightMedia] = useState<AnimeMedia | null>(null);
-  const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>([]);
-  const [weeklyAllAiring, setWeeklyAllAiring] = useState<AiringScheduleItem[]>([]);
+  const [airingToday, setAiringToday] = useState<AiringScheduleItem[]>(() => initialSwr?.airingToday ?? []);
+  const [weeklyAllAiring, setWeeklyAllAiring] = useState<AiringScheduleItem[]>(() => initialSwr?.weeklyAllAiring ?? []);
   const [weeklySchedule, setWeeklySchedule] = useState<AiringScheduleItem[]>([]);
   const [scheduleScope, setScheduleScope] = useState<'watching' | 'all'>('watching');
   const userToggledScheduleRef = useRef(false);
@@ -98,8 +124,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
   const [heatmapOpen, setHeatmapOpen] = useState(false);
-  const [upcoming, setUpcoming] = useState<AnimeMedia[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [upcoming, setUpcoming] = useState<AnimeMedia[]>(() => initialSwr?.upcoming ?? []);
+  const [loading, setLoading] = useState(() => !initialSwr);
   const [error, setError] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
@@ -126,31 +152,63 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!initialSwr) {
+      setLoading(true);
+    }
     setError('');
 
-    Promise.all([
+    Promise.allSettled([
       fetchTrendingAnime(1, 14),
       fetchAiringToday(48),
       fetchUpcomingAnime(1, 12),
-      fetchWeeklyAllAiring().catch(() => [] as AiringScheduleItem[]),
+      fetchWeeklyAllAiring(),
     ])
-      .then(([trendRes, airingRes, upRes, weeklyAllRes]) => {
+      .then(([trendSettled, airingSettled, upSettled, weeklySettled]) => {
         if (!active) return;
-        setTrending(trendRes);
+        const trendRes = trendSettled.status === 'fulfilled' ? trendSettled.value : [];
+        const airingRes = airingSettled.status === 'fulfilled' ? airingSettled.value : [];
+        const upRes = upSettled.status === 'fulfilled' ? upSettled.value : [];
+        const weeklyAllRes = weeklySettled.status === 'fulfilled' ? weeklySettled.value : [];
+
+        if (
+          trendSettled.status === 'rejected' &&
+          airingSettled.status === 'rejected' &&
+          upSettled.status === 'rejected' &&
+          !initialSwr
+        ) {
+          setError('Unable to reach AniList.');
+          return;
+        }
+
         const seen = new Set<number>();
-        const dedupAiring = airingRes.filter((item) => {
-          if (seen.has(item.media.id)) return false;
-          seen.add(item.media.id);
-          return true;
-        });
-        setAiringToday(dedupAiring.slice(0, 12));
-        setWeeklyAllAiring(weeklyAllRes.length > 0 ? weeklyAllRes : airingRes);
-        setUpcoming(upRes);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : 'Unable to reach AniList.');
+        const dedupAiring = airingRes
+          .filter((item) => {
+            if (seen.has(item.media.id)) return false;
+            seen.add(item.media.id);
+            return true;
+          })
+          .slice(0, 12);
+        const nextWeekly = weeklyAllRes.length > 0 ? weeklyAllRes : airingRes;
+
+        if (trendRes.length > 0) setTrending(trendRes);
+        if (dedupAiring.length > 0) setAiringToday(dedupAiring);
+        if (nextWeekly.length > 0) setWeeklyAllAiring(nextWeekly);
+        if (upRes.length > 0) setUpcoming(upRes);
+
+        try {
+          const snapshot: HomeSwrSnapshot = {
+            ts: Date.now(),
+            trending: trendRes.length > 0 ? trendRes : initialSwr?.trending ?? [],
+            airingToday: dedupAiring.length > 0 ? dedupAiring : initialSwr?.airingToday ?? [],
+            weeklyAllAiring: nextWeekly.length > 0 ? nextWeekly : initialSwr?.weeklyAllAiring ?? [],
+            upcoming: upRes.length > 0 ? upRes : initialSwr?.upcoming ?? [],
+          };
+          if (snapshot.trending.length > 0 || snapshot.airingToday.length > 0) {
+            localStorage.setItem(HOME_SWR_KEY, JSON.stringify(snapshot));
+          }
+        } catch {
+          // ignore quota errors
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -159,7 +217,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialSwr]);
 
   const watchingIdsKey = useMemo(
     () =>

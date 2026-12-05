@@ -1,4 +1,4 @@
-import React, {startTransition, useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {App as CapApp} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
@@ -151,9 +151,10 @@ const AppShell: React.FC = () => {
     syncPendingWidgetUpdates,
     signInPromptOpen,
     setSignInPromptOpen,
+    toastNotification,
+    dismissToast,
   } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
-  const [visualTab, setVisualTab] = useState<TabKey>('anime');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
   const [exploreAiPanel, setExploreAiPanel] = useState<'picks' | 'wallpapers' | null>(null);
 
@@ -383,10 +384,7 @@ const AppShell: React.FC = () => {
       setDetailId(null);
       setDetailInitial(null);
       setRaphaelOpen(false);
-      setVisualTab('anime');
-      startTransition(() => {
-        setActiveTab('anime');
-      });
+      setActiveTab('anime');
     }
   }, [authReady, user?.uid]);
 
@@ -599,10 +597,7 @@ const AppShell: React.FC = () => {
         return;
       }
       if (activeTab !== 'explore') {
-        setVisualTab('explore');
-        startTransition(() => {
-          setActiveTab('explore');
-        });
+        setActiveTab('explore');
         return;
       }
       const now = Date.now();
@@ -691,21 +686,22 @@ const AppShell: React.FC = () => {
       if (typeof window !== 'undefined') {
         scrollTopByTabRef.current[activeTab] = window.scrollY;
       }
-      setVisualTab(tab);
-      startTransition(() => {
-        extra?.();
-        setActiveTab(tab);
-        if (typeof window !== 'undefined') {
-          requestAnimationFrame(() => {
-            window.scrollTo({
-              top: scrollTopByTabRef.current[tab] ?? 0,
-              behavior: 'auto',
-            });
+      // Close transient overlays so active tab content is never occluded
+      if (detailId !== null) setDetailId(null);
+      if (raphaelOpen) setRaphaelOpen(false);
+      if (sharedPreview) closeSharedPreview();
+      extra?.();
+      setActiveTab(tab);
+      if (typeof window !== 'undefined') {
+        requestAnimationFrame(() => {
+          window.scrollTo({
+            top: scrollTopByTabRef.current[tab] ?? 0,
+            behavior: 'auto',
           });
-        }
-      });
+        });
+      }
     },
-    [activeTab]
+    [activeTab, detailId, raphaelOpen, sharedPreview]
   );
 
   const handleOpenExploreUpcoming = () => {
@@ -1098,25 +1094,23 @@ const AppShell: React.FC = () => {
           <div className="grid grid-cols-5 items-center h-full overflow-visible">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const isActive = visualTab === item.key;
+              const isActive = activeTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onPointerDown={() => {
-                    if (visualTab !== item.key) setVisualTab(item.key);
-                  }}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleSelectTab(item.key)}
-                  className="relative h-[58px] w-full flex flex-col items-center justify-end pb-[6px] select-none touch-manipulation focus:outline-none overflow-visible"
+                  className="relative z-10 h-[58px] w-full flex flex-col items-center justify-end pb-[6px] select-none touch-manipulation focus:outline-none overflow-visible"
                 >
                   <span
-                    className={`relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center transform-gpu will-change-transform transition-transform duration-200 ease-out ${
+                    className={`pointer-events-none relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center transform-gpu will-change-transform transition-transform duration-200 ease-out ${
                       isActive ? '-translate-y-4' : 'translate-y-0'
                     }`}
                   >
                     <span
                       aria-hidden="true"
-                      className={`absolute inset-0 rounded-full transform-gpu will-change-transform transition-[transform,opacity] duration-200 ease-out border-[4px] border-[var(--bg-base)] shadow-[0_6px_20px_rgba(var(--accent-rgb),0.45)] ${
+                      className={`pointer-events-none absolute inset-0 rounded-full transform-gpu will-change-transform transition-[transform,opacity] duration-200 ease-out border-[4px] border-[var(--bg-base)] shadow-[0_6px_20px_rgba(var(--accent-rgb),0.45)] ${
                         isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
                       }`}
                       style={{
@@ -1125,13 +1119,13 @@ const AppShell: React.FC = () => {
                       }}
                     />
                     <Icon
-                      className={`relative z-10 w-[19px] h-[19px] shrink-0 transition-opacity duration-200 ease-out ${
+                      className={`pointer-events-none relative z-10 w-[19px] h-[19px] shrink-0 transition-opacity duration-200 ease-out ${
                         isActive ? 'text-white opacity-100' : 'text-[var(--rx-text-muted)] opacity-85'
                       }`}
                     />
                   </span>
                   <span
-                    className={`-mt-2.5 text-[11px] leading-none tracking-tight whitespace-nowrap transition-opacity duration-200 ease-out ${
+                    className={`pointer-events-none -mt-2.5 text-[11px] leading-none tracking-tight whitespace-nowrap transition-opacity duration-200 ease-out ${
                       isActive
                         ? 'font-bold text-[var(--rx-text)] opacity-100'
                         : 'font-medium text-[var(--rx-text-muted)] opacity-80'
@@ -1278,6 +1272,24 @@ const AppShell: React.FC = () => {
       {exitToastVisible && (
         <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-full bg-slate-900/95 border border-white/15 text-xs font-medium text-white shadow-xl pointer-events-none whitespace-nowrap">
           Press back again to exit
+        </div>
+      )}
+
+      {/* Global Action Toast (Cloud Save Errors / Notifications) */}
+      {toastNotification && (
+        <div
+          key={toastNotification.id}
+          role="status"
+          onClick={dismissToast}
+          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[130] max-w-[90vw] sm:max-w-md px-4 py-2.5 rounded-2xl border backdrop-blur-xl shadow-2xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-all ${
+            toastNotification.tone === 'error'
+              ? 'bg-rose-950/95 border-rose-400/50 text-rose-100'
+              : toastNotification.tone === 'success'
+              ? 'bg-emerald-950/95 border-emerald-400/50 text-emerald-100'
+              : 'bg-slate-900/95 border-white/20 text-white'
+          }`}
+        >
+          <span className="line-clamp-2">{toastNotification.message}</span>
         </div>
       )}
 

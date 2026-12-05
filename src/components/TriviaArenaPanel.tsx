@@ -1,15 +1,29 @@
 import React, {useEffect, useMemo, useState} from 'react';
-import {Award, CheckCircle2, Clock, Flame, Play, RotateCcw, ShieldCheck, Sparkles, Swords, Trophy, XCircle} from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Clock,
+  Flame,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Swords,
+  Trophy,
+  XCircle,
+} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {resolveSafeMemberAvatar} from '../services/appMeta';
 import {WatchlistEntry} from '../types/anime';
 
 type ArenaCategory = 'all' | 'ANIME' | 'CINEMA';
+type QuestionTier = 'Easy' | 'Medium' | 'Hard';
 
 interface TriviaQuestion {
   id: string;
-  tier: 'Easy' | 'Medium' | 'Hard' | 'Boss';
-  xpReward: number;
+  franchise: string;
+  tier: QuestionTier;
+  xpReward: 3 | 5 | 7;
   points: number;
   timedSeconds?: number;
   prompt: string;
@@ -17,95 +31,835 @@ interface TriviaQuestion {
   options: string[];
   correctIndex: number;
   explanation: string;
+  fromVault?: boolean;
 }
 
-const FALLBACK_POOL: {
-  title: string;
-  mediaType: 'ANIME' | 'CINEMA';
-  format: string;
-  genres: string[];
-  yearTag: string;
-  fact: string;
-}[] = [
+interface BankQuestionTemplate {
+  id: string;
+  franchise: string;
+  matchKeys: string[];
+  mediaCategory: 'ANIME' | 'CINEMA';
+  tier: QuestionTier;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  timedSeconds?: number;
+}
+
+const TIER_XP_MAP: Record<QuestionTier, 3 | 5 | 7> = {
+  Easy: 3,
+  Medium: 5,
+  Hard: 7,
+};
+
+const TIER_POINTS_MAP: Record<QuestionTier, number> = {
+  Easy: 100,
+  Medium: 200,
+  Hard: 350,
+};
+
+const LORE_QUESTION_BANK: BankQuestionTemplate[] = [
+  // ===================== ANIME & MANGA — EASY (3 XP) =====================
   {
-    title: 'Solo Leveling',
-    mediaType: 'ANIME',
-    format: 'TV Series',
-    genres: ['Action', 'Fantasy', 'Adventure'],
-    yearTag: 'A-1 Pictures',
-    fact: 'Sung Jinwoo rises from E-Rank hunter to Shadow Monarch.',
+    id: 'sl-e1',
+    franchise: 'Solo Leveling',
+    matchKeys: ['solo leveling', 'ore dake level up', 'na honjaman level up'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'What command does Sung Jinwoo speak to extract shadows from fallen enemies?',
+    options: ['Arise', 'Awaken', 'Dominion', 'Rebirth'],
+    correctIndex: 0,
+    explanation: 'Jinwoo activates his Shadow Extraction skill with the iconic command "Arise."',
   },
   {
-    title: 'Attack on Titan',
-    mediaType: 'ANIME',
-    format: 'TV Series',
-    genres: ['Action', 'Drama', 'Mystery'],
-    yearTag: 'WIT / MAPPA',
-    fact: 'Humanity battles Titans behind Wall Maria, Rose, and Sina.',
+    id: 'aot-e1',
+    franchise: 'Attack on Titan',
+    matchKeys: ['attack on titan', 'shingeki no kyojin'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Which three concentric walls originally shielded humanity inside Paradis?',
+    options: [
+      'Maria, Rose, and Sina',
+      'Maria, Trost, and Stohess',
+      'Shiganshina, Rose, and Liberio',
+      'Karanes, Sina, and Marley',
+    ],
+    correctIndex: 0,
+    explanation: 'Wall Maria, Wall Rose, and Wall Sina protected the territories of the Walls.',
   },
   {
-    title: 'Frieren: Beyond Journey’s End',
-    mediaType: 'ANIME',
-    format: 'TV Series',
-    genres: ['Adventure', 'Drama', 'Fantasy'],
-    yearTag: 'Madhouse',
-    fact: 'Elven mage Frieren reflects on mortality after defeating the Demon King.',
+    id: 'op-e1',
+    franchise: 'One Piece',
+    matchKeys: ['one piece'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Which Devil Fruit granted Monkey D. Luffy his rubber body?',
+    options: ['Gomu Gomu no Mi', 'Mera Mera no Mi', 'Ope Ope no Mi', 'Bara Bara no Mi'],
+    correctIndex: 0,
+    explanation: 'Shanks’s crew brought the Gomu Gomu no Mi to Foosha Village, where Luffy ate it.',
   },
   {
-    title: 'Spirited Away',
-    mediaType: 'ANIME',
-    format: 'Movie',
-    genres: ['Adventure', 'Fantasy', 'Supernatural'],
-    yearTag: 'Studio Ghibli',
-    fact: 'Chihiro works at Yubaba’s bathhouse to rescue her parents.',
+    id: 'nar-e1',
+    franchise: 'Naruto',
+    matchKeys: ['naruto', 'shippuden'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Who leads Team 7 alongside Naruto Uzumaki, Sasuke Uchiha, and Sakura Haruno?',
+    options: ['Kakashi Hatake', 'Might Guy', 'Asuma Sarutobi', 'Iruka Umino'],
+    correctIndex: 0,
+    explanation: 'Jonin Kakashi Hatake tests and mentors Team 7 with his famous bell exercise.',
   },
   {
-    title: 'Death Note',
-    mediaType: 'ANIME',
-    format: 'TV Series',
-    genres: ['Mystery', 'Psychological', 'Thriller'],
-    yearTag: 'Madhouse',
-    fact: 'Light Yagami and L wage a battle of wits over a shinigami notebook.',
+    id: 'jjk-e1',
+    franchise: 'Jujutsu Kaisen',
+    matchKeys: ['jujutsu kaisen'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Whose cursed finger does Yuji Itadori swallow during the school attack?',
+    options: ['Ryomen Sukuna', 'Suguru Geto', 'Mahito', 'Toji Fushiguro'],
+    correctIndex: 0,
+    explanation: 'Yuji swallows a special-grade finger of Ryomen Sukuna, becoming his vessel.',
   },
   {
-    title: 'Inception',
-    mediaType: 'CINEMA',
-    format: 'Movie',
-    genres: ['Sci-Fi', 'Thriller', 'Action'],
-    yearTag: 'Christopher Nolan',
-    fact: 'Dom Cobb leads a team entering layered shared dreams.',
+    id: 'ds-e1',
+    franchise: 'Demon Slayer',
+    matchKeys: ['demon slayer', 'kimetsu no yaiba'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Which item does Nezuko Kamado wear in her mouth to restrain her demonic fangs?',
+    options: ['A bamboo muzzle', 'A cursed talisman', 'A silver bell', 'A wooden seal'],
+    correctIndex: 0,
+    explanation: 'Giyu Tomioka places a bamboo gag over Nezuko’s mouth to keep her from biting.',
   },
   {
-    title: 'Interstellar',
-    mediaType: 'CINEMA',
-    format: 'Movie',
-    genres: ['Sci-Fi', 'Drama', 'Adventure'],
-    yearTag: '2014 Sci-Fi',
-    fact: 'Cooper pilots Endurance through a wormhole near Saturn.',
+    id: 'dn-e1',
+    franchise: 'Death Note',
+    matchKeys: ['death note'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Which snack is the shinigami Ryuk obsessed with eating in the human world?',
+    options: ['Apples', 'Strawberries', 'Dark chocolate', 'Sweet buns'],
+    correctIndex: 0,
+    explanation: 'Ryuk treats human apples as a delicacy and suffers withdrawal without them.',
   },
   {
-    title: 'Squid Game',
-    mediaType: 'CINEMA',
-    format: 'K-Drama Series',
-    genres: ['Thriller', 'Drama', 'Mystery'],
-    yearTag: 'South Korea',
-    fact: '456 debt-ridden players compete in deadly childhood games.',
+    id: 'frieren-e1',
+    franchise: 'Frieren',
+    matchKeys: ['frieren', 'sousou no frieren'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Who were Frieren’s three companions in the Hero Party that defeated the Demon King?',
+    options: [
+      'Himmel, Heiter, and Eisen',
+      'Stark, Fern, and Sein',
+      'Kraft, Flamme, and Serie',
+      'Himmel, Stark, and Eisen',
+    ],
+    correctIndex: 0,
+    explanation: 'Hero Himmel, priest Heiter, warrior Eisen, and mage Frieren journeyed for ten years.',
   },
   {
-    title: 'Breaking Bad',
-    mediaType: 'CINEMA',
-    format: 'TV Series',
-    genres: ['Crime', 'Drama', 'Thriller'],
-    yearTag: 'Vince Gilligan',
-    fact: 'Chemistry teacher Walter White turns to manufacturing crystal meth.',
+    id: 'csm-e1',
+    franchise: 'Chainsaw Man',
+    matchKeys: ['chainsaw man'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'What is the name of Denji’s loyal Chainsaw Devil dog companion?',
+    options: ['Pochita', 'Kon', 'Meowy', 'Beam'],
+    correctIndex: 0,
+    explanation: 'Pochita merges with Denji’s heart to keep him alive and fulfill his dreams.',
   },
   {
-    title: 'Parasite',
-    mediaType: 'CINEMA',
-    format: 'Movie',
-    genres: ['Thriller', 'Drama', 'Comedy'],
-    yearTag: 'Bong Joon-ho',
-    fact: 'The Kim family infiltrates the wealthy Park household.',
+    id: 'bleach-e1',
+    franchise: 'Bleach',
+    matchKeys: ['bleach'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Which Soul Reaper transfers her powers to Ichigo Kurosaki in Karakura Town?',
+    options: ['Rukia Kuchiki', 'Yoruichi Shihouin', 'Rangiku Matsumoto', 'Soifon'],
+    correctIndex: 0,
+    explanation: 'Rukia pierces Ichigo with her Zanpakuto while protecting his family from a Hollow.',
+  },
+  {
+    id: 'fma-e1',
+    franchise: 'Fullmetal Alchemist',
+    matchKeys: ['fullmetal alchemist', 'hagane no renkinjutsushi'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'What physical limbs did Edward Elric lose during human transmutation and retrieving Alphonse’s soul?',
+    options: [
+      'His left leg and right arm',
+      'Both arms',
+      'His right leg and left eye',
+      'His left arm and right leg',
+    ],
+    correctIndex: 0,
+    explanation: 'Edward lost his left leg in the Gate and sacrificed his right arm to bind Al’s soul.',
+  },
+  {
+    id: 'db-e1',
+    franchise: 'Dragon Ball',
+    matchKeys: ['dragon ball'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'Who gifted young Goku the Flying Nimbus cloud after he rescued a lost sea turtle?',
+    options: ['Master Roshi', 'Grandpa Gohan', 'Korin', 'Kami'],
+    correctIndex: 0,
+    explanation: 'Master Roshi gifted Nimbus to Goku for rescuing his turtle; only the pure of heart can ride it.',
+  },
+  {
+    id: 'sxf-e1',
+    franchise: 'Spy x Family',
+    matchKeys: ['spy x family', 'spy family'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'What secret supernatural ability does Anya Forger possess?',
+    options: ['Telepathy (reading minds)', 'Future sight', 'Shadow manipulation', 'Super strength'],
+    correctIndex: 0,
+    explanation: 'Experiment "Subject 007" Anya can read the thoughts of people and animals nearby.',
+  },
+  {
+    id: 'orv-e1',
+    franchise: 'Omniscient Reader',
+    matchKeys: ['omniscient reader', '전지적 독자 시점'],
+    mediaCategory: 'ANIME',
+    tier: 'Easy',
+    prompt: 'What is the title of the obscure web novel Kim Dokja spent a decade reading until its apocalypse came true?',
+    options: [
+      'Three Ways to Survive in a Ruined World',
+      'Chronicles of the Star Stream',
+      'Return of the Scenario King',
+      'Solo Regression of the Sword',
+    ],
+    correctIndex: 0,
+    explanation: 'Dokja was the sole reader of "Three Ways to Survive in a Ruined World" through its finale.',
+  },
+
+  // ===================== ANIME & MANGA — MEDIUM (5 XP) =====================
+  {
+    id: 'sl-m1',
+    franchise: 'Solo Leveling',
+    matchKeys: ['solo leveling', 'ore dake level up', 'na honjaman level up'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Which fallen Blood-Red Commander becomes one of Sung Jinwoo’s earliest knight shadow soldiers?',
+    options: ['Igris', 'Beru', 'Tank', 'Iron'],
+    correctIndex: 0,
+    explanation: 'Jinwoo defeats Blood-Red Commander Igris in the Job Change Quest and extracts his shadow.',
+  },
+  {
+    id: 'aot-m1',
+    franchise: 'Attack on Titan',
+    matchKeys: ['attack on titan', 'shingeki no kyojin'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Which officer created Levi Ackerman’s signature reverse-grip blade style while raising him in the Underground?',
+    options: ['Kenny Ackerman', 'Erwin Smith', 'Keith Shadis', 'Miche Zacharius'],
+    correctIndex: 0,
+    explanation: 'Kenny "the Ripper" Ackerman taught young Levi survival and his trademark knife grip.',
+  },
+  {
+    id: 'op-m1',
+    franchise: 'One Piece',
+    matchKeys: ['one piece'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Which carpenter built both the Oro Jackson for Gol D. Roger and the Sea Train Puffing Tom?',
+    options: ['Tom', 'Iceburg', 'Cutty Flam', 'Kaku'],
+    correctIndex: 0,
+    explanation: 'Legendary shipwright Tom built Roger’s ship and mentored Iceburg and Franky.',
+  },
+  {
+    id: 'nar-m1',
+    franchise: 'Naruto',
+    matchKeys: ['naruto', 'shippuden'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What is the true identity of the Akatsuki founder Nagato’s Six Paths of Pain focal body (Deva Path)?',
+    options: ['Yahiko', 'Jiraiya', 'Dan Kato', 'Obito Uchiha'],
+    correctIndex: 0,
+    explanation: 'Nagato honored his late friend Yahiko by making his corpse the Deva Path centerpiece.',
+  },
+  {
+    id: 'jjk-m1',
+    franchise: 'Jujutsu Kaisen',
+    matchKeys: ['jujutsu kaisen'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What cursed technique allows Megumi Fushiguro to summon ten shikigami using hand puppets?',
+    options: [
+      'Ten Shadows Technique',
+      'Limitless Cursed Spirit',
+      'Projection Sorcery',
+      'Idle Transfiguration',
+    ],
+    correctIndex: 0,
+    explanation: 'Inherited within the Zenin Clan, the Ten Shadows Technique uses shadows as a medium.',
+  },
+  {
+    id: 'ds-m1',
+    franchise: 'Demon Slayer',
+    matchKeys: ['demon slayer', 'kimetsu no yaiba'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Which flower does Nezuko’s blood-related immunity and Urokodaki’s Final Selection mountain ward rely on?',
+    options: ['Wisteria', 'Blue Spider Lily', 'Crimson Camellia', 'Higanbana'],
+    correctIndex: 0,
+    explanation: 'Demons are repelled and poisoned by Wisteria blossoms; the Blue Spider Lily is Muzan’s obsession.',
+  },
+  {
+    id: 'dn-m1',
+    franchise: 'Death Note',
+    matchKeys: ['death note'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What rule inside the Death Note ensures a Shinigami must die if they deliberately extend a human’s life out of affection?',
+    options: [
+      'Gelus’s sacrifice rule (saving a destined victim kills the Shinigami)',
+      'The 23-day rule',
+      'The Eye Deal half-lifespan clause',
+      'The 13-day fake rule',
+    ],
+    correctIndex: 0,
+    explanation: 'Shinigami Gelus turned to sand saving Misa Amane, leaving behind his notebook for Rem.',
+  },
+  {
+    id: 'hxh-m1',
+    franchise: 'Hunter x Hunter',
+    matchKeys: ['hunter x hunter', 'hunter hunter'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What Nen category does Kurapika temporarily access whenever his eyes turn scarlet?',
+    options: ['Specialization', 'Transmutation', 'Emission', 'Manipulation'],
+    correctIndex: 0,
+    explanation: 'Kurapika is normally a Conjurer, but becomes a Specialist during Emperor Time.',
+  },
+  {
+    id: 'frieren-m1',
+    franchise: 'Frieren',
+    matchKeys: ['frieren', 'sousou no frieren'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Why did Frieren’s master Flamme train her to suppress her mana at all times?',
+    options: [
+      'To deceive arrogant demons into underestimating her true strength',
+      'To conserve stamina across century-long winters',
+      'To hide from the Holy Church’s inquisition',
+      'To unlock hidden healing magic',
+    ],
+    correctIndex: 0,
+    explanation: 'Demons judge status strictly by visible mana, making suppressed mana a lethal trap.',
+  },
+  {
+    id: 'tog-m1',
+    franchise: 'Tower of God',
+    matchKeys: ['tower of god', 'kami no tou', 'sinui tap'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Which legendary needle weapon does Yuri Jahad lend Bam on the First Floor?',
+    options: ['Black March', 'Green April', 'Kranos', 'White Oar'],
+    correctIndex: 0,
+    explanation: 'Princess Yuri lends Bam the 13 Month Series ignition weapon Black March to pass Headon’s test.',
+  },
+  {
+    id: 'vinland-m1',
+    franchise: 'Vinland Saga',
+    matchKeys: ['vinland saga'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'Who defeats Thorfinn’s father Thors through an ambush in the Faroe Islands?',
+    options: ['Askeladd', 'Thorkell', 'Floki', 'King Sweyn'],
+    correctIndex: 0,
+    explanation: 'Askeladd’s mercenary band ambushes Thors on Floki’s contract despite losing his duel.',
+  },
+  {
+    id: 'csm-m1',
+    franchise: 'Chainsaw Man',
+    matchKeys: ['chainsaw man'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What is the name of the sniper Aki Hayakawa contracts with that only accepts part of his skin or senses?',
+    options: ['The Curse & Future Devils', 'The Fox Devil', 'The Ghost Devil', 'The Angel Devil'],
+    correctIndex: 1,
+    explanation: 'Aki repeatedly feeds pieces of his body to summon the Fox Devil until Future Devil’s pact.',
+  },
+  {
+    id: 'cg-m1',
+    franchise: 'Code Geass',
+    matchKeys: ['code geass'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What fatal flaw forces Lelouch vi Britannia to keep his Geass power carefully restricted on people?',
+    options: [
+      'He can only use his absolute obedience command once per person',
+      'It permanently blinds him for 24 hours after every cast',
+      'It only works on Britannian nobles',
+      'It backfires if spoken through a microphone',
+    ],
+    correctIndex: 0,
+    explanation: 'Lelouch’s Geass imposes an irreversible effect that cannot be re-applied to the same person.',
+  },
+  {
+    id: 'sg-m1',
+    franchise: 'Steins;Gate',
+    matchKeys: ['steins;gate', 'steins gate'],
+    mediaCategory: 'ANIME',
+    tier: 'Medium',
+    prompt: 'What mundane kitchen appliance accidentally triggers Okabe’s first D-Mail time-leap discovery?',
+    options: [
+      'A modified microwave connected to a cell phone',
+      'An industrial CRT toaster',
+      'A cryogenic mini-fridge',
+      'A broken VCR deck',
+    ],
+    correctIndex: 0,
+    explanation: 'The "PhoneWave (name subject to change)" sends text messages into the past and turns bananas into gel.',
+  },
+
+  // ===================== ANIME & MANGA — HARD (7 XP) =====================
+  {
+    id: 'sl-h1',
+    franchise: 'Solo Leveling',
+    matchKeys: ['solo leveling', 'ore dake level up', 'na honjaman level up'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'Who is the true Shadow Monarch who chose Ashborn’s successor through the System?',
+    options: [
+      'Ashborn himself, via the Architect’s System design',
+      'Antares, the Dragon Monarch',
+      'Osborne, Ruler of Light',
+      'Kandiaru acting against the Rulers',
+    ],
+    correctIndex: 0,
+    explanation: 'Ashborn struck a deal with the Architect Kandiaru to test and pass the Black Heart to Jinwoo.',
+  },
+  {
+    id: 'aot-h1',
+    franchise: 'Attack on Titan',
+    matchKeys: ['attack on titan', 'shingeki no kyojin'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'Who does Eren Kruger mention right before injecting Grisha Yeager—memories Kruger shouldn’t yet know?',
+    options: [
+      'Mikasa and Armin',
+      'Historia and Ymir',
+      'Levi and Hange',
+      'Carla and Keith',
+    ],
+    correctIndex: 0,
+    explanation: 'Through the Attack Titan’s future memory transmission, Kruger tells Grisha to save Mikasa and Armin.',
+  },
+  {
+    id: 'op-h1',
+    franchise: 'One Piece',
+    matchKeys: ['one piece'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'What is the true ancient name of the island Gol D. Roger called "Laugh Tale"?',
+    options: [
+      'Roger named it Laugh Tale himself after seeing Joy Boy’s treasure',
+      'God Valley',
+      'Elbaph Crown',
+      'Lulusia Core',
+    ],
+    correctIndex: 0,
+    explanation: 'Laugh Tale had no modern chart name until Roger laughed at Joy Boy’s tale and christened it.',
+  },
+  {
+    id: 'jjk-h1',
+    franchise: 'Jujutsu Kaisen',
+    matchKeys: ['jujutsu kaisen'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'Why was Satoru Gojo’s Domain Expansion "Unlimited Void" cut down to just 0.2 seconds in Shibuya Station?',
+    options: [
+      'To stun disaster curses without causing fatal brain damage to trapped civilians',
+      'Because Prison Realm interrupted his hand sign',
+      'To preserve cursed energy for his duel with Toji',
+      'Because Sukuna countered from inside Yuji',
+    ],
+    correctIndex: 0,
+    explanation: 'Gojo calculated that 0.2 seconds was the maximum non-fatal exposure civilians could recover from.',
+  },
+  {
+    id: 'nar-h1',
+    franchise: 'Naruto',
+    matchKeys: ['naruto', 'shippuden'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    prompt: 'Which clan’s hidden sealing scrolls inspired Tobirama Senju’s Flying Raijin, later mastered by Minato?',
+    options: [
+      'Tobirama invented Flying Raijin himself (and refined seals with Uzumaki ties)',
+      'Hyuga Main Branch',
+      'Sarutobi Fire Archives',
+      'Aburame Secret Codex',
+    ],
+    correctIndex: 0,
+    explanation: 'Second Hokage Tobirama Senju originally developed Flying Raijin, Shadow Clones, and Edo Tensei.',
+  },
+  {
+    id: 'fma-h1',
+    franchise: 'Fullmetal Alchemist',
+    matchKeys: ['fullmetal alchemist', 'hagane no renkinjutsushi'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    prompt: 'What unique alchemy system uses tectonic energy rather than the Earth’s crust to counter Father’s block?',
+    options: [
+      'Alkahestry (from Xing)',
+      'Ishvalan Flame Craft',
+      'Xerxes Circle Array',
+      'Briggs Ice Alchemy',
+    ],
+    correctIndex: 0,
+    explanation: 'May Chang’s Xingese Alkahestry draws from the "Dragon’s Pulse," bypassing Father’s Amestrian suppression.',
+  },
+  {
+    id: 'frieren-h1',
+    franchise: 'Frieren',
+    matchKeys: ['frieren', 'sousou no frieren'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    prompt: 'Why did Qual’s lethal spell "Zoltraak" lose its unstoppable status by the time Frieren fought him 80 years later?',
+    options: [
+      'Human mages reverse-engineered it into "Basic Offensive Magic" and developed defensive barriers',
+      'Qual’s staff lost its demon core seal',
+      'Serie banned piercing spells after Flamme’s death',
+      'Zoltraak only pierces iron armor, not modern mithril',
+    ],
+    correctIndex: 0,
+    explanation: 'Humanity analyzed Zoltraak after Qual’s sealing, turning his demon spell into standard magic.',
+  },
+  {
+    id: 'berserk-h1',
+    franchise: 'Berserk',
+    matchKeys: ['berserk'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    prompt: 'What crimson talisman did Griffith drop into the lake right before the Eclipse began?',
+    options: [
+      'The Crimson Behelit (Egg of the King)',
+      'The Dragonslayer Hilt',
+      'Zodd’s Broken Horn',
+      'The Brand of Sacrifice Seal',
+    ],
+    correctIndex: 0,
+    explanation: 'The Crimson Behelit returned to Griffith in his moment of total despair to summon the God Hand.',
+  },
+  {
+    id: 'bleach-h1',
+    franchise: 'Bleach',
+    matchKeys: ['bleach'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    prompt: 'What spirit within Ichigo’s inner world actually impersonated "Zangetsu" during his early Soul Reaper training?',
+    options: [
+      'His Quincy power (manifestation of young Yhwach)',
+      'White (his true Hollow Zanpakuto)',
+      'Engetsu from Isshin Shiba',
+      'Muramasa',
+    ],
+    correctIndex: 0,
+    explanation: 'Old Man Zangetsu was the manifestation of Ichigo’s Quincy heritage, while Hollow White was his true Zanpakuto.',
+  },
+  {
+    id: 'hxh-h1',
+    franchise: 'Hunter x Hunter',
+    matchKeys: ['hunter x hunter', 'hunter hunter'],
+    mediaCategory: 'ANIME',
+    tier: 'Hard',
+    prompt: 'What silent game does Chimera Ant King Meruem repeatedly play with Komugi before the palace invasion?',
+    options: ['Gungi', 'Shogi', 'Greed Chess', 'Go'],
+    correctIndex: 0,
+    explanation: 'Blind world champion Komugi defeats Meruem endlessly at the strategic board game Gungi.',
+  },
+
+  // ===================== CINEMA — EASY (3 XP) =====================
+  {
+    id: 'inc-e1',
+    franchise: 'Inception',
+    matchKeys: ['inception'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'What small personal object does Dom Cobb spin to verify whether he is still inside a dream?',
+    options: ['A metal spinning top (totem)', 'A weighted silver coin', 'A brass pocket watch', 'A loaded red die'],
+    correctIndex: 0,
+    explanation: 'Originally Mal’s totem, the pewter top keeps spinning indefinitely inside dreams.',
+  },
+  {
+    id: 'bb-e1',
+    franchise: 'Breaking Bad',
+    matchKeys: ['breaking bad'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'Which fast-food chicken chain does Gustavo Fring use as a front for his distribution empire?',
+    options: ['Los Pollos Hermanos', 'El Pollo Dorado', 'Taco Cabeza', 'Cluckin’ Southwest'],
+    correctIndex: 0,
+    explanation: 'Gus Fring runs Los Pollos Hermanos across the American Southwest as a meticulous cover.',
+  },
+  {
+    id: 'sq-e1',
+    franchise: 'Squid Game',
+    matchKeys: ['squid game'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'What player number does Seong Gi-hun wear throughout the first Squid Game tournament?',
+    options: ['456', '001', '218', '067'],
+    correctIndex: 0,
+    explanation: 'Gi-hun is recruited last and enters the deadly competition as Player 456.',
+  },
+  {
+    id: 'int-e1',
+    franchise: 'Interstellar',
+    matchKeys: ['interstellar'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'What name does Cooper’s daughter Murph give the mysterious invisible force knocking books from her shelf?',
+    options: ['Her "Ghost"', 'Gravity Watch', 'The Tesseract', 'Plan B'],
+    correctIndex: 0,
+    explanation: 'Young Murph insists a "Ghost" sends Morse-coded binary coordinates from behind her bookcase.',
+  },
+  {
+    id: 'par-e1',
+    franchise: 'Parasite',
+    matchKeys: ['parasite', 'gisaengchung'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'Which food does Mrs. Park ask housekeeper Chung-sook to prepare quickly with steak during the rainstorm?',
+    options: ['Ram-don (Jjapaguri)', 'Kimchi Jjigae', 'Bibimbap', 'Japchae'],
+    correctIndex: 0,
+    explanation: 'Mrs. Park asks for ram-don topped with expensive hanwoo sirloin cubes.',
+  },
+  {
+    id: 'dune-e1',
+    franchise: 'Dune',
+    matchKeys: ['dune'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'What precious resource found only on Arrakis enables interstellar spacing navigation?',
+    options: ['The Spice Melange', 'Water of Life', 'Solaris Ore', 'Kyber Dust'],
+    correctIndex: 0,
+    explanation: 'Melange, harvested amid giant sandworms on Arrakis, extends life and powers Guild Navigators.',
+  },
+  {
+    id: 'arc-e1',
+    franchise: 'Arcane',
+    matchKeys: ['arcane'],
+    mediaCategory: 'CINEMA',
+    tier: 'Easy',
+    prompt: 'What are the twin sister protagonists of Piltover and Zaun originally named before Powder’s transformation?',
+    options: ['Vi and Powder (Jinx)', 'Caitlyn and Jinx', 'Vi and Sevika', 'Mel and Powder'],
+    correctIndex: 0,
+    explanation: 'Sisters Violet (Vi) and Powder grow up in Zaun before tragedy transforms Powder into Jinx.',
+  },
+
+  // ===================== CINEMA — MEDIUM (5 XP) =====================
+  {
+    id: 'inc-m1',
+    franchise: 'Inception',
+    matchKeys: ['inception'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'Which Édith Piaf song signals an upcoming "kick" to wake Cobb’s team across dream layers?',
+    options: [
+      'Non, je ne regrette rien',
+      'La Vie en rose',
+      'Hymne à l’amour',
+      'Sous le ciel de Paris',
+    ],
+    correctIndex: 0,
+    explanation: 'The song’s horn blast slows down proportionally across deeper dream levels to warn the dreamers.',
+  },
+  {
+    id: 'bb-m1',
+    franchise: 'Breaking Bad',
+    matchKeys: ['breaking bad'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'Which book sitting in Walter White’s bathroom finally reveals his Heisenberg identity to Hank Schrader?',
+    options: [
+      'Leaves of Grass (inscribed by Gale Boetticher)',
+      'The Art of Synthesis',
+      'Collected Poems of Whitman (from Jesse)',
+      'Gray Matter Research Notes',
+    ],
+    correctIndex: 0,
+    explanation: 'Gale’s inscription "To my other favorite W.W." matched the lab notebook Hank remembered.',
+  },
+  {
+    id: 'int-m1',
+    franchise: 'Interstellar',
+    matchKeys: ['interstellar'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'Because of Gargantua’s gravitational time dilation, how long equals 1 hour on Miller’s ocean planet?',
+    options: ['7 Earth years', '23 Earth years', '18 Earth months', '42 Earth years'],
+    correctIndex: 0,
+    explanation: 'Every hour on Miller’s planet passes 7 years back on Earth; their delay costs Romilly 23 years.',
+  },
+  {
+    id: 'sq-m1',
+    franchise: 'Squid Game',
+    matchKeys: ['squid game'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'In the Marbles game, how does Player 001 (Oh Il-nam) give Gi-hun his final marble?',
+    options: [
+      'He pretends to lose his memory before revealing he knew Gi-hun cheated and gives his last marble freely',
+      'He trades it for Gi-hun’s jacket number',
+      'He loses a sudden-death odd/even guess legitimately',
+      'He drops it intentionally into the drainage grate',
+    ],
+    correctIndex: 0,
+    explanation: 'Il-nam calmly reveals his awareness and gifts Gi-hun his last marble as his "gganbu."',
+  },
+  {
+    id: 'par-m1',
+    franchise: 'Parasite',
+    matchKeys: ['parasite', 'gisaengchung'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'What allergy does the Kim family exploit to get the Park family’s original housekeeper fired?',
+    options: ['Peaches', 'Shellfish', 'Lilies', 'Pine nuts'],
+    correctIndex: 0,
+    explanation: 'They dust peach fuzz around the house so Moon-gwang appears to have contagious tuberculosis.',
+  },
+  {
+    id: 'tdk-m1',
+    franchise: 'The Dark Knight',
+    matchKeys: ['the dark knight', 'dark knight'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'Why did Harvey Dent spare Maroni’s driver when flipping his coin in the car?',
+    options: [
+      'His coin landed heads (clean side), though the next flip doomed Maroni himself',
+      'Gordon intercepted the vehicle first',
+      'Batman shattered the window before the flip',
+      'The driver confessed to Rachel’s kidnapping',
+    ],
+    correctIndex: 0,
+    explanation: 'Two-Face’s burned coin spares the driver on the first flip, then shoots Maroni on the second.',
+  },
+  {
+    id: 'matrix-m1',
+    franchise: 'The Matrix',
+    matchKeys: ['the matrix', 'matrix'],
+    mediaCategory: 'CINEMA',
+    tier: 'Medium',
+    prompt: 'What glitch happens twice inside the hotel staircase, warning the crew that Agents just altered the Matrix?',
+    options: [
+      'A black cat walking past the doorway twice (déjà vu)',
+      'A flickering elevator floor sign',
+      'A woman in a red dress freezing mid-step',
+      'Falling green raindrops stopping in mid-air',
+    ],
+    correctIndex: 0,
+    explanation: 'Trinity immediately realizes déjà vu signals the Machines bricked up the exits to trap them.',
+  },
+
+  // ===================== CINEMA — HARD (7 XP) =====================
+  {
+    id: 'inc-h1',
+    franchise: 'Inception',
+    matchKeys: ['inception'],
+    mediaCategory: 'CINEMA',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'According to Arthur, what specific detail makes the spinning top a flawed totem for Cobb himself?',
+    options: [
+      'It originally belonged to Mal—another person knows its exact weight and balance',
+      'It only works inside Yusuf’s sedative compounds',
+      'It stops spinning in Limbo after ten minutes',
+      'A totem is meant to be broken in reality',
+    ],
+    correctIndex: 0,
+    explanation: 'A totem must be unique and untouched by anyone else; Cobb’s actual secret totem is his wedding ring.',
+  },
+  {
+    id: 'bb-h1',
+    franchise: 'Breaking Bad',
+    matchKeys: ['breaking bad'],
+    mediaCategory: 'CINEMA',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'Inside Casa Tranquila, how is the concealed pipe bomb on Hector Salamanca’s wheelchair triggered?',
+    options: [
+      'Hector Salamanca repeatedly ringing his wheelchair bell',
+      'Walt remotely calling a burner phone',
+      'Tyrus opening Gus Fring’s briefcase',
+      'A magnetic sensor triggered at the doorway',
+    ],
+    correctIndex: 0,
+    explanation: 'Hector Salamanca stares Gus down and rings his service bell to detonate the pipe bomb.',
+  },
+  {
+    id: 'int-h1',
+    franchise: 'Interstellar',
+    matchKeys: ['interstellar'],
+    mediaCategory: 'CINEMA',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'Where does Cooper transmit the quantum data from Gargantua’s singularity inside the Tesseract?',
+    options: [
+      'Across the second hand of the wristwatch he gave Murph',
+      'Through TARS’s optical laser into Brand’s cockpit',
+      'Via Morse pulses in the bedroom dust storm',
+      'Directly into NASA’s binary mainframe',
+    ],
+    correctIndex: 0,
+    explanation: 'Cooper encodes the quantum data onto the ticking second hand of Murph’s childhood watch.',
+  },
+  {
+    id: 'par-h1',
+    franchise: 'Parasite',
+    matchKeys: ['parasite', 'gisaengchung'],
+    mediaCategory: 'CINEMA',
+    tier: 'Hard',
+    prompt: 'How did Geun-sae secretly communicate with Mr. Park from the hidden basement bunker every night?',
+    options: [
+      'Blinking the staircase sensor lights in Morse code',
+      'Leaving anonymous notes inside the wine cellar',
+      'Tapping on the kitchen water pipes',
+      'Whispering through the intercom ventilation shaft',
+    ],
+    correctIndex: 0,
+    explanation: 'Geun-sae flickered the motion-sensor staircase lights in Morse code, which the Parks thought was faulty wiring.',
+  },
+  {
+    id: 'dune-h1',
+    franchise: 'Dune',
+    matchKeys: ['dune'],
+    mediaCategory: 'CINEMA',
+    tier: 'Hard',
+    prompt: 'What creature or symbol does Paul Atreides’s chosen Fremen public name "Muad’Dib" represent?',
+    options: [
+      'The desert kangaroo mouse whose shadow moves across the second moon',
+      'The base of the pillar holding up Sietch Tabr',
+      'The crysknife carved from a sandworm tooth',
+      'The blue-within-blue eyes of the spice navigator',
+    ],
+    correctIndex: 0,
+    explanation: 'Paul chooses "Paul Muad’Dib," named after the resourceful Arrakis kangaroo mouse.',
+  },
+  {
+    id: 'arc-h1',
+    franchise: 'Arcane',
+    matchKeys: ['arcane'],
+    mediaCategory: 'CINEMA',
+    tier: 'Hard',
+    prompt: 'Which shimmer-stabilized substance did Viktor use alongside the Hexcore before it rejected organic decay?',
+    options: [
+      'His own blood infused with Singed’s Shimmer mutation',
+      'Refined Brackern crystal dust from Jayce’s hammer',
+      'Firelight sap harvested from Ekko’s tree',
+      'Powder’s unstable blue monkey crystal',
+    ],
+    correctIndex: 0,
+    explanation: 'Singed injected Viktor with refined Shimmer so his failing body could survive transmuting runes into the Hexcore.',
   },
 ];
 
@@ -137,212 +891,149 @@ function seededShuffle<T>(arr: T[], seed: number): T[] {
   return copy;
 }
 
+function normalizeTitleMatch(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchesEntryToBank(entry: WatchlistEntry, tpl: BankQuestionTemplate): boolean {
+  const haystack = normalizeTitleMatch(entry.title);
+  if (!haystack) return false;
+  return tpl.matchKeys.some((k) => haystack.includes(normalizeTitleMatch(k)));
+}
+
+function toTriviaQuestion(tpl: BankQuestionTemplate, index: number, fromVault: boolean, seed: number): TriviaQuestion {
+  const indexed = tpl.options.map((text, idx) => ({text, isCorrect: idx === tpl.correctIndex}));
+  const shuffledOpts = seededShuffle(indexed, seed + index * 37);
+  const correctIndex = shuffledOpts.findIndex((o) => o.isCorrect);
+  const xpReward = TIER_XP_MAP[tpl.tier];
+
+  return {
+    id: `${tpl.id}-${index}`,
+    franchise: tpl.franchise,
+    tier: tpl.tier,
+    xpReward,
+    points: TIER_POINTS_MAP[tpl.tier],
+    timedSeconds: tpl.timedSeconds,
+    prompt: tpl.prompt,
+    subtitle: `${fromVault ? 'From Your Vault' : 'Ryuxy Lore'} · ${tpl.franchise} · +${xpReward} XP`,
+    options: shuffledOpts.map((o) => o.text),
+    correctIndex: Math.max(0, correctIndex),
+    explanation: tpl.explanation,
+    fromVault,
+  };
+}
+
 function buildDailyQuestions(
   category: ArenaCategory,
   dateKey: string,
   myWatchlist: WatchlistEntry[]
-): {questions: TriviaQuestion[]; spoilerSafeTitleCount: number} {
+): {questions: TriviaQuestion[]; matchedVaultTitlesCount: number} {
   const baseSeed = hashSeed(`${dateKey}:${category}`);
 
-  // Spoiler-safe filter: strictly Completed titles OR titles with >= 50 episodes/chapters watched
-  const eligibleRaw = myWatchlist
-    .filter((w) => w.status === 'completed' || (w.episodesWatched ?? 0) >= 50)
-    .map((w) => ({
-      title: w.title,
-      mediaType: (w.mediaType || 'ANIME') as 'ANIME' | 'MANGA' | 'CINEMA',
-      format:
-        w.format === 'MOVIE'
-          ? 'Movie'
-          : w.countryOfOrigin === 'KR'
-          ? 'K-Drama / Manhwa'
-          : 'Series',
-      genres: w.genres ?? [],
-      rating: w.rating ?? null,
-      episodes: w.episodesWatched ?? 0,
-      completed: w.status === 'completed',
-    }));
-
-  const filteredEligible = eligibleRaw.filter((item) => {
-    if (category === 'ANIME') return item.mediaType === 'ANIME' || item.mediaType === 'MANGA';
-    if (category === 'CINEMA') return item.mediaType === 'CINEMA';
+  // Eligible user vault titles: strictly Watching + Completed
+  const vaultEntries = myWatchlist.filter(
+    (w) => w.status === 'watching' || w.status === 'completed'
+  );
+  const categoryVault = vaultEntries.filter((w) => {
+    const mt = w.mediaType || 'ANIME';
+    if (category === 'ANIME') return mt === 'ANIME' || mt === 'MANGA';
+    if (category === 'CINEMA') return mt === 'CINEMA';
     return true;
   });
 
-  // Deduplicate by title and always prioritize user's own spoiler-safe titles
-  const uniqueMap = new Map<string, (typeof filteredEligible)[number]>();
-  for (const item of filteredEligible) {
-    if (!uniqueMap.has(item.title)) {
-      uniqueMap.set(item.title, item);
+  const bankForCategory = LORE_QUESTION_BANK.filter((q) =>
+    category === 'all' ? true : q.mediaCategory === category
+  );
+
+  const matchedFranchises = new Set<string>();
+  const vaultMatchedTemplates: BankQuestionTemplate[] = [];
+  const generalTemplates: BankQuestionTemplate[] = [];
+
+  for (const tpl of bankForCategory) {
+    const hitsVault = categoryVault.some((entry) => matchesEntryToBank(entry, tpl));
+    if (hitsVault) {
+      vaultMatchedTemplates.push(tpl);
+      matchedFranchises.add(tpl.franchise);
+    } else {
+      generalTemplates.push(tpl);
     }
   }
-  const uniqueSafePool = seededShuffle(Array.from(uniqueMap.values()), baseSeed);
 
-  const fallbackFiltered = seededShuffle(
-    FALLBACK_POOL.filter((f) => (category === 'all' ? true : f.mediaType === category)),
-    baseSeed + 17
-  );
-
-  const allGenres = Array.from(
-    new Set([
-      ...uniqueSafePool.flatMap((u) => u.genres),
-      ...fallbackFiltered.flatMap((f) => f.genres),
-      'Action',
-      'Drama',
-      'Fantasy',
-      'Mystery',
-      'Sci-Fi',
-      'Thriller',
-      'Comedy',
-      'Romance',
-    ])
-  );
-
-  const pickWithGenres =
-    uniqueSafePool.find((u) => u.genres.length > 0) ?? fallbackFiltered[0];
-  const primaryGenre = pickWithGenres.genres[0] || 'Action';
-  const wrongGenres = seededShuffle(
-    allGenres.filter((g) => !pickWithGenres.genres.includes(g)),
-    baseSeed + 31
-  ).slice(0, 3);
-  const q1Opts = seededShuffle([primaryGenre, ...wrongGenres], baseSeed + 41);
-
-  // Q2: Format / Category match
-  const pick2 =
-    uniqueSafePool[1] ??
-    (uniqueSafePool[0] && uniqueSafePool[0].title !== pickWithGenres.title
-      ? uniqueSafePool[0]
-      : fallbackFiltered[1] ?? fallbackFiltered[0]);
-  const formatCandidates = ['Movie', 'TV Series', 'K-Drama Series', 'Manga / Webtoon'];
-  const trueFormat = pick2.format.includes('Movie')
-    ? 'Movie'
-    : pick2.format.includes('K-Drama')
-    ? 'K-Drama Series'
-    : pick2.mediaType === 'MANGA'
-    ? 'Manga / Webtoon'
-    : 'TV Series';
-  const q2Opts = seededShuffle(
-    [trueFormat, ...formatCandidates.filter((c) => c !== trueFormat).slice(0, 3)],
-    baseSeed + 53
-  );
-
-  // Q3: Spoiler-safe Progress Milestone (strictly capped at or below episodesWatched)
-  const q3Target =
-    uniqueSafePool.find((u) => !u.completed && u.episodes >= 5) ??
-    uniqueSafePool.find((u) => u.episodes >= 5);
-  let q3: TriviaQuestion;
-  if (q3Target && q3Target.episodes >= 5) {
-    const unit = q3Target.mediaType === 'MANGA' ? 'Ch' : 'Ep';
-    const safeCap = q3Target.episodes;
-    const distractors = seededShuffle(
-      [safeCap + 12, safeCap + 25, safeCap + 48].map((n) => `${unit} ${n}`),
-      baseSeed + 67
+  const pickTierQuestions = (
+    tier: QuestionTier,
+    targetCount: number,
+    seedOffset: number
+  ): {tpl: BankQuestionTemplate; fromVault: boolean}[] => {
+    const vaultTier = seededShuffle(
+      vaultMatchedTemplates.filter((q) => q.tier === tier),
+      baseSeed + seedOffset
     );
-    const ansLabel = `Up to ${unit} ${safeCap}`;
-    const opts = seededShuffle([ansLabel, ...distractors.slice(0, 3)], baseSeed + 71);
-    q3 = {
-      id: 'q3',
-      tier: 'Medium',
-      xpReward: 10,
-      points: 200,
-      prompt: `For "${q3Target.title}", which milestone is safely within your recorded progress?`,
-      subtitle: 'Spoiler-Safe Progress Check',
-      options: opts,
-      correctIndex: opts.indexOf(ansLabel),
-      explanation: `Questions stay strictly capped at or below your recorded progress (${unit} ${safeCap}).`,
-    };
-  } else {
-    const f = fallbackFiltered[2] ?? fallbackFiltered[0];
-    const wrongTitles = seededShuffle(
-      FALLBACK_POOL.filter((x) => x.title !== f.title).map((x) => x.title),
-      baseSeed + 73
-    ).slice(0, 3);
-    const opts = seededShuffle([f.title, ...wrongTitles], baseSeed + 79);
-    q3 = {
-      id: 'q3',
-      tier: 'Medium',
-      xpReward: 10,
-      points: 200,
-      prompt: `Which title matches this non-spoiler premise: "${f.fact}"`,
-      subtitle: 'Medium Challenge · +10 XP',
-      options: opts,
-      correctIndex: opts.indexOf(f.title),
-      explanation: `${f.title}: ${f.fact}`,
-    };
-  }
+    const generalTier = seededShuffle(
+      generalTemplates.filter((q) => q.tier === tier),
+      baseSeed + seedOffset + 101
+    );
+    // Also cross-pool from full bank if category alone lacks enough questions for a tier
+    const overflowTier = seededShuffle(
+      LORE_QUESTION_BANK.filter(
+        (q) =>
+          q.tier === tier &&
+          !vaultTier.some((v) => v.id === q.id) &&
+          !generalTier.some((g) => g.id === q.id)
+      ),
+      baseSeed + seedOffset + 211
+    );
 
-  // Q4: Hard — Progress / Genre Intersection
-  const pick4 =
-    uniqueSafePool.find((u) => u.title !== pickWithGenres.title && u.genres.length > 0) ??
-    uniqueSafePool[2] ??
-    fallbackFiltered[3] ??
-    fallbackFiltered[0];
-  const secondaryGenre = pick4.genres[1] || pick4.genres[0] || 'Drama';
-  const wrongTitles4 = seededShuffle(
-    [
-      ...uniqueSafePool.filter((u) => u.title !== pick4.title && !u.genres.includes(secondaryGenre)).map((u) => u.title),
-      ...FALLBACK_POOL.filter((f) => f.title !== pick4.title && !f.genres.includes(secondaryGenre)).map((f) => f.title),
-    ],
-    baseSeed + 89
-  ).slice(0, 3);
-  const q4Opts = seededShuffle([pick4.title, ...wrongTitles4], baseSeed + 97);
+    const chosen: {tpl: BankQuestionTemplate; fromVault: boolean}[] = [];
+    const usedIds = new Set<string>();
 
-  // Q5: Timed Boss Question (15s countdown)
-  const bossPool = fallbackFiltered[fallbackFiltered.length - 1] ?? fallbackFiltered[0];
-  const bossDistractors = seededShuffle(
-    FALLBACK_POOL.filter((f) => f.yearTag !== bossPool.yearTag).map((f) => f.yearTag),
-    baseSeed + 109
-  ).slice(0, 3);
-  const q5Opts = seededShuffle([bossPool.yearTag, ...bossDistractors], baseSeed + 113);
+    // Prefer diverse franchises first when selecting from vault matches
+    const usedFranchises = new Set<string>();
+    for (const q of vaultTier) {
+      if (chosen.length >= targetCount) break;
+      if (!usedFranchises.has(q.franchise) && !usedIds.has(q.id)) {
+        chosen.push({tpl: q, fromVault: true});
+        usedFranchises.add(q.franchise);
+        usedIds.add(q.id);
+      }
+    }
+    for (const q of vaultTier) {
+      if (chosen.length >= targetCount) break;
+      if (!usedIds.has(q.id)) {
+        chosen.push({tpl: q, fromVault: true});
+        usedIds.add(q.id);
+      }
+    }
+    for (const q of [...generalTier, ...overflowTier]) {
+      if (chosen.length >= targetCount) break;
+      if (!usedIds.has(q.id)) {
+        chosen.push({tpl: q, fromVault: false});
+        usedIds.add(q.id);
+      }
+    }
+    return chosen;
+  };
 
-  const questions: TriviaQuestion[] = [
-    {
-      id: 'q1',
-      tier: 'Easy',
-      xpReward: 5,
-      points: 100,
-      prompt: `Which genre best matches "${pickWithGenres.title}"?`,
-      subtitle: 'Warmup Round · +5 XP',
-      options: q1Opts,
-      correctIndex: q1Opts.indexOf(primaryGenre),
-      explanation: `${pickWithGenres.title} is tagged under ${pickWithGenres.genres.slice(0, 3).join(', ') || primaryGenre}.`,
-    },
-    {
-      id: 'q2',
-      tier: 'Easy',
-      xpReward: 5,
-      points: 100,
-      prompt: `What format is "${pick2.title}" listed as?`,
-      subtitle: 'Format Check · +5 XP',
-      options: q2Opts,
-      correctIndex: q2Opts.indexOf(trueFormat),
-      explanation: `${pick2.title} is tracked as ${trueFormat}.`,
-    },
-    q3,
-    {
-      id: 'q4',
-      tier: 'Hard',
-      xpReward: 15,
-      points: 300,
-      prompt: `Which of these belongs to the "${secondaryGenre}" genre?`,
-      subtitle: 'Hard Round · +15 XP',
-      options: q4Opts,
-      correctIndex: q4Opts.indexOf(pick4.title),
-      explanation: `${pick4.title} features ${secondaryGenre}.`,
-    },
-    {
-      id: 'q5',
-      tier: 'Boss',
-      xpReward: 15,
-      points: 500,
-      timedSeconds: 15,
-      prompt: `BOSS ROUND: Who produced or defines "${bossPool.title}"?`,
-      subtitle: '15s Timed Boss Question · +15 XP',
-      options: q5Opts,
-      correctIndex: q5Opts.indexOf(bossPool.yearTag),
-      explanation: `${bossPool.title} — ${bossPool.yearTag}.`,
-    },
+  // Exactly 10 questions: 3 Easy (9 XP) + 4 Medium (20 XP) + 3 Hard (21 XP) = 50 XP Max
+  const ordered = [
+    ...pickTierQuestions('Easy', 3, 11),
+    ...pickTierQuestions('Medium', 4, 29),
+    ...pickTierQuestions('Hard', 3, 53),
   ];
-  return {questions, spoilerSafeTitleCount: uniqueMap.size};
+
+  const questions = ordered.map((item, idx) =>
+    toTriviaQuestion(item.tpl, idx + 1, item.fromVault, baseSeed + idx * 19)
+  );
+
+  return {
+    questions,
+    matchedVaultTitlesCount: matchedFranchises.size,
+  };
 }
 
 export const TriviaArenaPanel: React.FC = () => {
@@ -368,10 +1059,17 @@ export const TriviaArenaPanel: React.FC = () => {
   const [xpEarned, setXpEarned] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
   const [roundStreak, setRoundStreak] = useState(0);
+  const [tierBreakdown, setTierBreakdown] = useState<
+    Record<QuestionTier, {correct: number; total: number; xp: number}>
+  >({
+    Easy: {correct: 0, total: 3, xp: 0},
+    Medium: {correct: 0, total: 4, xp: 0},
+    Hard: {correct: 0, total: 3, xp: 0},
+  });
   const [submitting, setSubmitting] = useState(false);
 
   const todayKey = useMemo(() => getTodayKey(), []);
-  const {questions, spoilerSafeTitleCount} = useMemo(
+  const {questions, matchedVaultTitlesCount} = useMemo(
     () => buildDailyQuestions(category, todayKey, watchlistArray),
     [category, todayKey, watchlistArray]
   );
@@ -381,7 +1079,6 @@ export const TriviaArenaPanel: React.FC = () => {
 
   const currentQ = questions[qIdx];
 
-  // Countdown for Timed Boss Question
   useEffect(() => {
     if (phase !== 'playing' || !currentQ?.timedSeconds || selectedOpt !== null || timedOut) {
       return;
@@ -412,6 +1109,11 @@ export const TriviaArenaPanel: React.FC = () => {
     setXpEarned(0);
     setCorrectCount(0);
     setRoundStreak(0);
+    setTierBreakdown({
+      Easy: {correct: 0, total: 3, xp: 0},
+      Medium: {correct: 0, total: 4, xp: 0},
+      Hard: {correct: 0, total: 3, xp: 0},
+    });
   };
 
   const handleChooseOption = (optIdx: number) => {
@@ -421,9 +1123,17 @@ export const TriviaArenaPanel: React.FC = () => {
     if (isCorrect) {
       const bonusSpeed = currentQ.timedSeconds && timeLeft ? timeLeft * 10 : 0;
       setScore((s) => s + currentQ.points + bonusSpeed);
-      setXpEarned((x) => x + currentQ.xpReward);
+      setXpEarned((x) => Math.min(50, x + currentQ.xpReward));
       setCorrectCount((c) => c + 1);
       setRoundStreak((st) => st + 1);
+      setTierBreakdown((prev) => ({
+        ...prev,
+        [currentQ.tier]: {
+          ...prev[currentQ.tier],
+          correct: prev[currentQ.tier].correct + 1,
+          xp: prev[currentQ.tier].xp + currentQ.xpReward,
+        },
+      }));
     } else {
       setRoundStreak(0);
     }
@@ -443,7 +1153,7 @@ export const TriviaArenaPanel: React.FC = () => {
         await submitArenaScore({
           category,
           score,
-          xpEarned,
+          xpEarned: Math.min(50, xpEarned),
           correctCount,
           totalQuestions: questions.length,
         });
@@ -477,6 +1187,12 @@ export const TriviaArenaPanel: React.FC = () => {
     activeAvatarUrl,
   ]);
 
+  const tierBadgeClass = (tier: QuestionTier) => {
+    if (tier === 'Easy') return 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300';
+    if (tier === 'Medium') return 'bg-sky-500/15 border-sky-400/35 text-sky-300';
+    return 'bg-amber-500/15 border-amber-400/40 text-amber-300';
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Main Arena Game Card */}
@@ -491,14 +1207,18 @@ export const TriviaArenaPanel: React.FC = () => {
                 Daily Trivia Arena
               </h2>
               <p className="text-xs text-[var(--rx-text-muted)] flex flex-wrap items-center gap-1.5">
-                <span>Tailored strictly to your Completed &amp; 50+ Ep/Ch progress</span>
+                <span>10 Lore &amp; Plot Questions · Tailored to Watching &amp; Completed</span>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  Spoiler-Safe ({spoilerSafeTitleCount > 0 ? `${spoilerSafeTitleCount} eligible` : 'Starter Pool'})
+                  {matchedVaultTitlesCount >= 3
+                    ? `Vault Synced (${matchedVaultTitlesCount} franchises)`
+                    : matchedVaultTitlesCount > 0
+                    ? `${matchedVaultTitlesCount} Vault + Flagship Bank`
+                    : 'Flagship Lore Bank'}
                 </span>
                 <span>·</span>
-                <span className="font-mono">{xpToday} / 50 XP today (1 run/day)</span>
+                <span className="font-mono">{xpToday} / 50 XP today</span>
               </p>
             </div>
           </div>
@@ -530,25 +1250,33 @@ export const TriviaArenaPanel: React.FC = () => {
 
         {phase === 'lobby' && (
           <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-[var(--rx-border)] p-5 space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
-                <div className="text-[10px] text-[var(--rx-text-muted)]">Q1–Q2 Easy</div>
-                <div className="font-mono text-xs font-bold text-emerald-400 mt-0.5">+5 XP ea</div>
-              </div>
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
-                <div className="text-[10px] text-[var(--rx-text-muted)]">Q3 Medium</div>
-                <div className="font-mono text-xs font-bold text-sky-400 mt-0.5">+10 XP</div>
-              </div>
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
-                <div className="text-[10px] text-[var(--rx-text-muted)]">Q4 Hard</div>
-                <div className="font-mono text-xs font-bold text-amber-400 mt-0.5">+15 XP</div>
-              </div>
-              <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5">
-                <div className="text-[10px] text-[var(--rx-text-muted)]">Q5 Boss (15s)</div>
-                <div className="font-mono text-xs font-bold text-[var(--rx-accent-bright)] mt-0.5">
-                  +15 XP
+            <div className="grid grid-cols-3 gap-2.5 text-center">
+              <div className="rounded-xl bg-[var(--rx-surface)] border border-emerald-400/25 p-3">
+                <div className="text-[10px] font-semibold text-emerald-300 uppercase tracking-wider">
+                  Q1–Q3 · Easy
                 </div>
+                <div className="font-mono text-sm font-bold text-white mt-1">3 × 3 XP</div>
+                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">9 XP total</div>
               </div>
+              <div className="rounded-xl bg-[var(--rx-surface)] border border-sky-400/25 p-3">
+                <div className="text-[10px] font-semibold text-sky-300 uppercase tracking-wider">
+                  Q4–Q7 · Medium
+                </div>
+                <div className="font-mono text-sm font-bold text-white mt-1">4 × 5 XP</div>
+                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">20 XP total</div>
+              </div>
+              <div className="rounded-xl bg-[var(--rx-surface)] border border-amber-400/30 p-3">
+                <div className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
+                  Q8–Q10 · Hard
+                </div>
+                <div className="font-mono text-sm font-bold text-white mt-1">3 × 7 XP</div>
+                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">21 XP total</div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-[var(--rx-text-muted)] px-1">
+              <span>Pure story, character &amp; lore trivia — zero metadata trivia</span>
+              <span className="font-mono font-bold text-[var(--rx-accent-text)]">50 XP Max / Day</span>
             </div>
 
             <button
@@ -561,7 +1289,7 @@ export const TriviaArenaPanel: React.FC = () => {
               <span>
                 {alreadyPlayedToday
                   ? `Daily Run Completed (${xpToday}/50 XP)`
-                  : `Start Today's Challenge (${todayKey})`}
+                  : `Start 10-Question Challenge (${todayKey})`}
               </span>
             </button>
           </div>
@@ -572,9 +1300,13 @@ export const TriviaArenaPanel: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-bold">
-                  Q{qIdx + 1} / {questions.length}
+                  Question {qIdx + 1} / {questions.length}
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-[var(--rx-surface)] border border-[var(--rx-border)] font-semibold text-[var(--rx-text)]">
+                <span
+                  className={`px-2.5 py-1 rounded-lg border font-semibold ${tierBadgeClass(
+                    currentQ.tier
+                  )}`}
+                >
                   {currentQ.tier} · +{currentQ.xpReward} XP
                 </span>
                 {roundStreak >= 2 && (
@@ -585,7 +1317,7 @@ export const TriviaArenaPanel: React.FC = () => {
                 )}
               </div>
               <span className="font-mono font-bold text-[var(--rx-text)] tabular-nums">
-                Score: {score}
+                {xpEarned}/50 XP · {score} pts
               </span>
             </div>
 
@@ -594,7 +1326,7 @@ export const TriviaArenaPanel: React.FC = () => {
                 <div className="flex items-center justify-between text-[11px] font-mono text-amber-400">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5" />
-                    Boss Countdown
+                    Timed Hard Lore Challenge
                   </span>
                   <span>{timeLeft}s</span>
                 </div>
@@ -629,12 +1361,12 @@ export const TriviaArenaPanel: React.FC = () => {
                   'bg-[var(--rx-bg)]/70 border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]';
                 if (answered) {
                   if (isCorrect) {
-                    styleClass =
-                      'bg-emerald-500/20 border-emerald-400 text-emerald-200';
+                    styleClass = 'bg-emerald-500/20 border-emerald-400 text-emerald-200';
                   } else if (isChosen) {
                     styleClass = 'bg-rose-500/20 border-rose-400 text-rose-200';
                   } else {
-                    styleClass = 'bg-[var(--rx-bg)]/40 border-[var(--rx-border)] text-[var(--rx-text-muted)] opacity-60';
+                    styleClass =
+                      'bg-[var(--rx-bg)]/40 border-[var(--rx-border)] text-[var(--rx-text-muted)] opacity-60';
                   }
                 }
                 return (
@@ -645,7 +1377,7 @@ export const TriviaArenaPanel: React.FC = () => {
                     onClick={() => handleChooseOption(i)}
                     className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 transition-colors ${styleClass}`}
                   >
-                    <span className="line-clamp-2">
+                    <span className="line-clamp-3">
                       <span className="font-mono opacity-70 mr-1.5">
                         {String.fromCharCode(65 + i)}.
                       </span>
@@ -690,7 +1422,7 @@ export const TriviaArenaPanel: React.FC = () => {
                 Arena Complete!
               </h3>
               <p className="text-xs text-[var(--rx-text-muted)] mt-1">
-                You answered {correctCount} of {questions.length} correctly
+                You answered {correctCount} of {questions.length} lore questions correctly
                 {submitting ? ' · Saving squad high score...' : ' · Saved to Squad High Scores'}
               </p>
             </div>
@@ -701,9 +1433,31 @@ export const TriviaArenaPanel: React.FC = () => {
               </div>
               <div className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-3">
                 <div className="text-[11px] text-[var(--rx-text-muted)]">XP Earned</div>
-                <div className="font-mono text-lg font-bold text-emerald-400">+{xpEarned}</div>
+                <div className="font-mono text-lg font-bold text-emerald-400">
+                  +{xpEarned} / 50
+                </div>
               </div>
             </div>
+
+            <div className="grid grid-cols-3 gap-2 max-w-md mx-auto">
+              {(['Easy', 'Medium', 'Hard'] as QuestionTier[]).map((tier) => (
+                <div
+                  key={tier}
+                  className="rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-2.5 text-center"
+                >
+                  <div className="text-[10px] font-semibold text-[var(--rx-text-muted)] uppercase">
+                    {tier}
+                  </div>
+                  <div className="font-mono text-xs font-bold text-[var(--rx-text)] mt-0.5">
+                    {tierBreakdown[tier].correct}/{tierBreakdown[tier].total}
+                  </div>
+                  <div className="font-mono text-[11px] text-emerald-400">
+                    +{tierBreakdown[tier].xp} XP
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <button
               type="button"
               onClick={() => setPhase('lobby')}

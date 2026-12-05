@@ -29,6 +29,102 @@ function enqueueJikan<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+function isGenericEpisodeTitle(title: string | null | undefined, epNum: number): boolean {
+  const clean = (title || '').trim();
+  if (!clean) return true;
+  if (/^(episode|ep\.?)\s*0*\d+$/i.test(clean)) return true;
+  return clean.toLowerCase() === `episode ${epNum}`;
+}
+
+export async function fetchKitsuEpisodeTitleMap(
+  malId?: number | null,
+  titleHint?: string
+): Promise<Map<number, string>> {
+  const result = new Map<number, string>();
+  if (!malId && !titleHint?.trim()) return result;
+
+  const cacheKey = `kitsu_eps_${malId || titleHint?.trim().toLowerCase()}`;
+  const cached = await idbCacheGet<Array<[number, string]>>('jikan', cacheKey, {
+    ttlMs: JIKAN_TTL_MS,
+    allowExpired: !navigator.onLine,
+  });
+  if (Array.isArray(cached) && cached.length > 0) {
+    return new Map(cached);
+  }
+
+  try {
+    let kitsuId = '';
+    if (malId && malId > 0) {
+      const mResp = await fetch(
+        `https://kitsu.io/api/edge/mappings?filter[externalSite]=myanimelist/anime&filter[externalId]=${malId}&include=item`,
+        {headers: {Accept: 'application/vnd.api+json'}, signal: AbortSignal.timeout(5000)}
+      );
+      if (mResp.ok) {
+        const mJson = (await mResp.json()) as {
+          included?: Array<{id?: string; type?: string}>;
+        };
+        const item = mJson.included?.find((i) => i.type === 'anime');
+        if (item?.id) kitsuId = item.id;
+      }
+    }
+    if (!kitsuId && titleHint?.trim()) {
+      const sResp = await fetch(
+        `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(titleHint.trim())}&page[limit]=1`,
+        {headers: {Accept: 'application/vnd.api+json'}, signal: AbortSignal.timeout(5000)}
+      );
+      if (sResp.ok) {
+        const sJson = (await sResp.json()) as {data?: Array<{id?: string}>};
+        if (sJson.data?.[0]?.id) kitsuId = sJson.data[0].id;
+      }
+    }
+    if (!kitsuId) return result;
+
+    let offset = 0;
+    const limit = 20;
+    for (let page = 0; page < 12; page += 1) {
+      const eResp = await fetch(
+        `https://kitsu.io/api/edge/episodes?filter[mediaId]=${encodeURIComponent(
+          kitsuId
+        )}&page[limit]=${limit}&page[offset]=${offset}&sort=number`,
+        {headers: {Accept: 'application/vnd.api+json'}, signal: AbortSignal.timeout(5000)}
+      );
+      if (!eResp.ok) break;
+      const eJson = (await eResp.json()) as {
+        data?: Array<{
+          attributes?: {
+            number?: number;
+            canonicalTitle?: string | null;
+            titles?: {en_us?: string | null; en?: string | null; en_jp?: string | null};
+          };
+        }>;
+      };
+      const rows = eJson.data ?? [];
+      for (const r of rows) {
+        const num = Number(r.attributes?.number);
+        const epTitle = (
+          r.attributes?.titles?.en_us ||
+          r.attributes?.titles?.en ||
+          r.attributes?.canonicalTitle ||
+          r.attributes?.titles?.en_jp ||
+          ''
+        ).trim();
+        if (Number.isFinite(num) && num > 0 && epTitle && !isGenericEpisodeTitle(epTitle, num)) {
+          result.set(num, epTitle);
+        }
+      }
+      if (rows.length < limit) break;
+      offset += limit;
+    }
+
+    if (result.size > 0) {
+      void idbCacheSet('jikan', cacheKey, Array.from(result.entries()), {maxBytes: 250_000});
+    }
+  } catch {
+    // ignore Kitsu fallback failure
+  }
+  return result;
+}
+
 export async function fetchAnimeEpisodes(malId: number, page = 1): Promise<JikanEpisodesResult> {
   const cacheKey = `eps_${malId}_p${page}`;
   const cached = await idbCacheGet<JikanEpisodesResult>('jikan', cacheKey, {
@@ -57,8 +153,22 @@ export async function fetchAnimeEpisodes(malId: number, page = 1): Promise<Jikan
         data?: JikanEpisode[];
         pagination?: {has_next_page?: boolean; last_visible_page?: number};
       };
+      const normalized = (json.data ?? []).map((ep) => {
+        const cleanTitle = (ep.title || '').trim();
+        const cleanRomaji = (ep.title_romanji || '').trim();
+        const resolved =
+          cleanTitle && !isGenericEpisodeTitle(cleanTitle, ep.mal_id)
+            ? cleanTitle
+            : cleanRomaji && !isGenericEpisodeTitle(cleanRomaji, ep.mal_id)
+            ? cleanRomaji
+            : cleanTitle || `Episode ${ep.mal_id}`;
+        return {
+          ...ep,
+          title: resolved,
+        };
+      });
       const result: JikanEpisodesResult = {
-        episodes: json.data ?? [],
+        episodes: normalized,
         hasNextPage: Boolean(json.pagination?.has_next_page),
         lastVisiblePage: json.pagination?.last_visible_page ?? 1,
       };
@@ -245,23 +355,27 @@ function parseJikanThemeLine(raw: string, type: 'OP' | 'ED', idx: number): Anime
     if (Number.isFinite(parsedSeq) && parsedSeq > 0) seq = parsedSeq;
     working = working.slice(seqMatch[0].length).trim();
   }
-  working = working.replace(/\s*\(ep[^)]*\)\s*$/i, '').trim();
+  working = working
+    .replace(/\s*\((?:eps?|episodes?)\s*[^)]*\)\s*$/i, '')
+    .replace(/\s*\[(?:eps?|episodes?)\s*[^\]]*\]\s*$/i, '')
+    .trim();
 
   let title = working;
   let artist = '';
-  const quotedBy = working.match(/^["“](.+?)["”]\s+by\s+(.+)$/i);
+  const quotedBy = working.match(/^["“'](.+?)["”']\s+by\s+(.+)$/i);
   if (quotedBy) {
     title = quotedBy[1].trim();
     artist = quotedBy[2].trim();
   } else {
     const plainBy = working.match(/^(.+?)\s+by\s+(.+)$/i);
     if (plainBy) {
-      title = plainBy[1].replace(/^["“]|["”]$/g, '').trim();
+      title = plainBy[1].replace(/^["“']|["”']$/g, '').trim();
       artist = plainBy[2].trim();
     } else {
-      title = working.replace(/^["“]|["”]$/g, '').trim();
+      title = working.replace(/^["“']|["”']$/g, '').trim();
     }
   }
+  artist = artist.replace(/\s*\((?:eps?|episodes?)[^)]*\)\s*$/i, '').trim();
 
   return {
     id: `jikan-${type}-${seq}-${idx}`,
@@ -286,12 +400,22 @@ function stripSplitCourSuffix(rawTitle: string): string {
 export async function fetchUnifiedAnimeThemes(
   anilistId: number,
   malId?: number | null,
-  animeTitle?: string
+  animeTitle?: string,
+  altTitles?: string[]
 ): Promise<AnimeThemesResult> {
   const safeAniListId = Math.round(anilistId || 0);
+  const candidateTitles = Array.from(
+    new Set([animeTitle, ...(altTitles ?? [])].map((t) => (t || '').trim()).filter(Boolean))
+  );
   let safeMalId = malId && Number.isFinite(malId) && malId > 0 ? Math.round(malId) : 0;
-  if (!safeMalId && animeTitle?.trim()) {
-    safeMalId = (await resolveMalIdByTitle(animeTitle)) ?? 0;
+  if (!safeMalId) {
+    for (const ct of candidateTitles.slice(0, 2)) {
+      const found = await resolveMalIdByTitle(ct);
+      if (found) {
+        safeMalId = found;
+        break;
+      }
+    }
   }
 
   const cacheKey = `animethemes_al_${safeAniListId}_mal_${safeMalId}`;
@@ -372,12 +496,24 @@ export async function fetchUnifiedAnimeThemes(
     };
   };
 
-  let result = await loadForPair(safeAniListId, safeMalId, animeTitle?.trim() || undefined);
+  let result = await loadForPair(safeAniListId, safeMalId, candidateTitles[0]);
+
+  // Try alternate romaji/english titles before stripping split-cour suffix
+  if (result.openings.length === 0 && result.endings.length === 0) {
+    for (const alt of candidateTitles.slice(1, 3)) {
+      const altMalId = safeMalId || (await resolveMalIdByTitle(alt)) || 0;
+      const altRes = await loadForPair(0, altMalId, alt);
+      if (altRes.openings.length > 0 || altRes.endings.length > 0) {
+        result = altRes;
+        break;
+      }
+    }
+  }
 
   // Split-cour / Stage / Part fallback: retry with stripped base franchise title when 0 themes matched
-  if (result.openings.length === 0 && result.endings.length === 0 && animeTitle?.trim()) {
-    const baseTitle = stripSplitCourSuffix(animeTitle);
-    if (baseTitle && baseTitle.toLowerCase() !== animeTitle.trim().toLowerCase()) {
+  if (result.openings.length === 0 && result.endings.length === 0 && candidateTitles[0]) {
+    const baseTitle = stripSplitCourSuffix(candidateTitles[0]);
+    if (baseTitle && baseTitle.toLowerCase() !== candidateTitles[0].toLowerCase()) {
       const baseMalId = (await resolveMalIdByTitle(baseTitle)) ?? 0;
       result = await loadForPair(0, baseMalId, baseTitle);
     }

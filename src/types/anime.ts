@@ -224,6 +224,12 @@ export interface AnimeMedia {
     site: string;
     thumbnail: string | null;
   } | null;
+  streamingEpisodes?: {
+    title?: string | null;
+    thumbnail?: string | null;
+    url?: string | null;
+    site?: string | null;
+  }[];
   relations?: {
     edges: AnimeRelationEdge[];
   };

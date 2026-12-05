@@ -25,6 +25,7 @@ import {
   Headphones,
   Image as ImageIcon,
   Layers,
+  ListOrdered,
   Loader2,
   MessageSquarePlus,
   Music2,
@@ -47,12 +48,15 @@ import {MangaReaderOverlay} from './MangaReaderOverlay';
 import {SubmitLinkModal} from './SubmitLinkModal';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {
+  FranchiseEntry,
+  fetchFullFranchiseTree,
   fetchMediaDetail,
   formatAniListDate,
   formatCountdown,
   getOriginLabel,
   getPreferredTitle,
   isMangaMedia,
+  resolveAniListMalId,
   resolveKnownEpisodeCount,
   stripHtml,
 } from '../services/anilist';
@@ -71,7 +75,12 @@ import {
   getReleasedSubEpisodeCount,
   inferLocalDubMetadata,
 } from '../services/dubMetadata';
-import {fetchAnimeEpisodes, fetchUnifiedAnimeThemes} from '../services/jikan';
+import {
+  fetchAnimeEpisodes,
+  fetchKitsuEpisodeTitleMap,
+  fetchUnifiedAnimeThemes,
+  resolveMalIdByTitle,
+} from '../services/jikan';
 import {
   MangaChapterSource,
   MangaFetchSourceMode,
@@ -145,6 +154,69 @@ interface SeasonPillItem {
   year: number | null;
   episodes: number | null;
   isCurrent: boolean;
+  format?: string;
+  relationType?: string;
+  prequelIds?: number[];
+  sequelIds?: number[];
+  sortDateScore?: number;
+}
+
+function isGenericEpTitle(rawTitle: string | null | undefined, epNum: number): boolean {
+  const clean = (rawTitle || '').trim();
+  if (!clean) return true;
+  if (/^(episode|ep\.?)\s*0*\d+$/i.test(clean)) return true;
+  return clean.toLowerCase() === `episode ${epNum}`;
+}
+
+function parseStreamingEpNumberAndTitle(raw: string): {num: number; title: string} | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+  const m = clean.match(/^(?:episode|ep\.?)\s*(\d+)\s*[:\-–—]?\s*(.*)$/i);
+  if (!m) return null;
+  const num = Number(m[1]);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const title = (m[2] || '').trim();
+  if (!title || isGenericEpTitle(title, num)) return null;
+  return {num, title};
+}
+
+function getCuratedChronologicalScore(titleLower: string): number | null {
+  // Curated chronological sequences for famously non-linear franchises
+  if (titleLower.includes('fate/zero')) return 10;
+  if (titleLower.includes('fate/stay night') && titleLower.includes('unlimited blade works')) return 20;
+  if (titleLower.includes('fate/stay night') && titleLower.includes("heaven's feel")) return 30;
+  if (titleLower.includes('fate/stay night')) return 15;
+  if (titleLower.includes('fate/hollow ataraxia') || titleLower.includes('lord el-melloi')) return 40;
+
+  if (titleLower.includes('kizumonogatari')) return 10;
+  if (titleLower.includes('nekomonogatari') && titleLower.includes('kuro')) return 20;
+  if (titleLower.includes('bakemonogatari')) return 30;
+  if (titleLower.includes('nisemonogatari')) return 40;
+  if (titleLower.includes('monogatari series: second season') || titleLower.includes('nekomonogatari') && titleLower.includes('shiro')) return 50;
+  if (titleLower.includes('tsukimonogatari')) return 60;
+  if (titleLower.includes('owarimonogatari')) return 70;
+  if (titleLower.includes('zoku owarimonogatari')) return 80;
+  if (titleLower.includes('hanamonogatari')) return 90;
+
+  if (titleLower === 'dragon ball' || titleLower.startsWith('dragon ball (')) return 10;
+  if (titleLower.includes('dragon ball z kai') || titleLower === 'dragon ball z') return 20;
+  if (titleLower.includes('dragon ball daima')) return 25;
+  if (titleLower.includes('dragon ball super: broly')) return 35;
+  if (titleLower.includes('dragon ball super: super hero')) return 40;
+  if (titleLower.includes('dragon ball super')) return 30;
+  if (titleLower.includes('dragon ball gt')) return 50;
+
+  if (titleLower.includes('steins;gate 0')) return 20;
+  if (titleLower === 'steins;gate') return 10;
+
+  if (titleLower.includes('evangelion: 1.')) return 200;
+  if (titleLower.includes('evangelion: 2.')) return 210;
+  if (titleLower.includes('evangelion: 3.0+1.0')) return 230;
+  if (titleLower.includes('evangelion: 3.')) return 220;
+  if (titleLower.includes('neon genesis evangelion') && !titleLower.includes('death')) return 10;
+  if (titleLower.includes('end of evangelion')) return 20;
+
+  return null;
 }
 
 const FALLBACK_BANNER = '/src/assets/images/anivault_hero_backdrop_1795958439511.jpg';
@@ -358,12 +430,22 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     rangeLabel: string;
   } | null>(null);
 
-  const frozenChainRef = useRef<SeasonPillItem[]>([]);
+  const [franchiseEntries, setFranchiseEntries] = useState<FranchiseEntry[]>([]);
+  const franchiseReqIdRef = useRef(0);
+  const [watchOrderOpen, setWatchOrderOpen] = useState(false);
+  const [watchOrderMode, setWatchOrderMode] = useState<'chronological' | 'release'>('chronological');
+  const [resolvedMalId, setResolvedMalId] = useState<number | null>(initialMedia?.idMal ?? null);
+  const [kitsuEpTitles, setKitsuEpTitles] = useState<Record<number, string>>({});
 
   useEffect(() => {
     if (!animeId) return;
     const snap = initialMedia && initialMedia.id === animeId ? initialMedia : null;
     setDetail(snap);
+    setResolvedMalId(snap?.idMal ?? null);
+    setKitsuEpTitles({});
+    setFranchiseEntries([]);
+    setWatchOrderOpen(false);
+    setWatchOrderMode('chronological');
     setAiringBellOn(isTitleAiringAlertSubscribed(animeId));
     setSharingCard(false);
     setEpisodes([]);
@@ -588,6 +670,55 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     preferences.aiBaseUrl,
   ]);
 
+  const effectiveMalId = detail?.idMal || resolvedMalId || null;
+
+  // Ensure idMal is always resolved for Anime (even when opened from cache/watchlist summary without idMal)
+  useEffect(() => {
+    if (!detail?.id || isManga || isCinema) return;
+    if (detail.idMal && detail.idMal > 0) {
+      setResolvedMalId(detail.idMal);
+      return;
+    }
+    let active = true;
+    void (async () => {
+      const fromAniList = await resolveAniListMalId(detail.id);
+      if (!active) return;
+      if (fromAniList) {
+        setResolvedMalId(fromAniList);
+        return;
+      }
+      const queryTitle = detail.title?.romaji || detail.title?.english || '';
+      if (queryTitle) {
+        const byTitle = await resolveMalIdByTitle(queryTitle);
+        if (active && byTitle) setResolvedMalId(byTitle);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [detail?.id, detail?.idMal, detail?.title?.romaji, detail?.title?.english, isManga, isCinema]);
+
+  // Multi-hop zero-flicker franchise tree loader (with AbortController & request-ID guard)
+  useEffect(() => {
+    if (!detail?.id || isManga || isCinema) {
+      setFranchiseEntries([]);
+      return;
+    }
+    const reqId = ++franchiseReqIdRef.current;
+    const controller = new AbortController();
+    void fetchFullFranchiseTree(detail, controller.signal)
+      .then((entries) => {
+        if (controller.signal.aborted || reqId !== franchiseReqIdRef.current) return;
+        if (entries.length > 0) {
+          setFranchiseEntries(entries);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      controller.abort();
+    };
+  }, [detail, isManga, isCinema]);
+
   const fallbackEpisodeTotal = useMemo(() => {
     if (resolvedTotalCount && resolvedTotalCount > 0) return resolvedTotalCount;
     if (detail?.nextAiringEpisode?.episode && detail.nextAiringEpisode.episode > 1) {
@@ -617,27 +748,66 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         setEpUsingFallback(true);
       }
 
-      if (!detail.idMal) {
+      if (!effectiveMalId) {
+        // Still try Kitsu episode titles by title if MAL ID hasn't resolved yet
+        if (title && title !== 'Untitled') {
+          void fetchKitsuEpisodeTitleMap(null, title).then((kMap) => {
+            if (!signalActive() || kMap.size === 0) return;
+            const obj: Record<number, string> = {};
+            kMap.forEach((v, k) => {
+              obj[k] = v;
+            });
+            setKitsuEpTitles(obj);
+          });
+        }
         if (signalActive()) setLoadingEps(false);
         return;
       }
 
       if (signalActive()) setLoadingEps(true);
       try {
-        const res = await fetchAnimeEpisodes(detail.idMal, epPage);
+        const res = await fetchAnimeEpisodes(effectiveMalId, epPage);
         if (!signalActive()) return;
         if (res.episodes.length > 0) {
           setEpisodes(res.episodes);
           setEpTotalPages(res.lastVisiblePage);
           setEpUsingFallback(false);
+          const hasGeneric = res.episodes.some((ep) => isGenericEpTitle(ep.title, ep.mal_id));
+          if (hasGeneric) {
+            void fetchKitsuEpisodeTitleMap(effectiveMalId, title).then((kMap) => {
+              if (!signalActive() || kMap.size === 0) return;
+              const obj: Record<number, string> = {};
+              kMap.forEach((v, k) => {
+                obj[k] = v;
+              });
+              setKitsuEpTitles(obj);
+            });
+          }
+        } else {
+          void fetchKitsuEpisodeTitleMap(effectiveMalId, title).then((kMap) => {
+            if (!signalActive() || kMap.size === 0) return;
+            const obj: Record<number, string> = {};
+            kMap.forEach((v, k) => {
+              obj[k] = v;
+            });
+            setKitsuEpTitles(obj);
+          });
         }
       } catch {
         // Keep instant numbered rows rendered if Jikan fails or times out
+        void fetchKitsuEpisodeTitleMap(effectiveMalId, title).then((kMap) => {
+          if (!signalActive() || kMap.size === 0) return;
+          const obj: Record<number, string> = {};
+          kMap.forEach((v, k) => {
+            obj[k] = v;
+          });
+          setKitsuEpTitles(obj);
+        });
       } finally {
         if (signalActive()) setLoadingEps(false);
       }
     },
-    [detail, isManga, epPage, fallbackEpisodeTotal, fillerRanges]
+    [detail, isManga, epPage, fallbackEpisodeTotal, fillerRanges, effectiveMalId, title]
   );
 
   // Dedicated OP/ED Themes Loader (keyed strictly by title identity so episode pagination never aborts it)
@@ -651,9 +821,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setLoadingThemes(true);
     const safetyTimer = setTimeout(() => {
       if (active) setLoadingThemes(false);
-    }, 6000);
+    }, 7000);
 
-    fetchUnifiedAnimeThemes(detail.id, detail.idMal, title && title !== 'Untitled' ? title : undefined)
+    const altTitles = [
+      detail.title?.romaji,
+      detail.title?.english,
+      ...(detail.synonyms ?? []),
+    ].filter((t): t is string => Boolean(t && t.trim()));
+
+    fetchUnifiedAnimeThemes(
+      detail.id,
+      effectiveMalId,
+      title && title !== 'Untitled' ? title : undefined,
+      altTitles
+    )
       .then((res) => {
         if (!active) return;
         setThemes(res);
@@ -670,7 +851,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       active = false;
       clearTimeout(safetyTimer);
     };
-  }, [detail?.id, detail?.idMal, title, isManga, isCinema]);
+  }, [detail?.id, detail?.title?.romaji, detail?.title?.english, detail?.synonyms, effectiveMalId, title, isManga, isCinema]);
 
   // Cinema Franchise Collection & Related Movies/Series Loader
   useEffect(() => {
@@ -725,7 +906,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     void loadEpisodeChecklist(() => active);
     void fetchAnimeEpisodesAndArcs({
       anilistId: detail.id,
-      malId: detail.idMal,
+      malId: effectiveMalId,
       title,
       totalEpisodes: resolvedTotalCount,
     })
@@ -742,7 +923,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [detail, isManga, isCinema, loadEpisodeChecklist, title, resolvedTotalCount]);
+  }, [detail, isManga, isCinema, loadEpisodeChecklist, effectiveMalId, title, resolvedTotalCount]);
 
   // Load offline chapters index for current manga
   useEffect(() => {
@@ -855,7 +1036,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     ].filter((t): t is string => Boolean(t && t.trim()));
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('CHAPTER_FETCH_TIMEOUT')), 12000)
+      setTimeout(() => reject(new Error('CHAPTER_FETCH_TIMEOUT')), 20000)
     );
 
     const loadTask = async () => {
@@ -1111,7 +1292,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const seasonPills = useMemo<SeasonPillItem[]>(() => {
     if (!detail || isManga || isCinema) {
-      frozenChainRef.current = [];
       return [];
     }
 
@@ -1122,16 +1302,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       detail.nextAiringEpisode.episode > 1
         ? detail.nextAiringEpisode.episode - 1
         : null);
-
-    if (frozenChainRef.current.some((p) => p.id === detail.id)) {
-      const updated = frozenChainRef.current.map((p) => ({
-        ...p,
-        episodes: p.id === detail.id ? currentKnownEps ?? p.episodes : p.episodes,
-        isCurrent: p.id === detail.id,
-      }));
-      frozenChainRef.current = updated;
-      return updated;
-    }
 
     const allowedRel = new Set([
       'PREQUEL',
@@ -1149,10 +1319,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         e.node.type === 'ANIME' &&
         (!e.node.format || allowedFmt.has(e.node.format))
     );
-    if (edges.length === 0) {
-      frozenChainRef.current = [];
-      return [];
-    }
 
     type RawPill = {
       id: number;
@@ -1165,8 +1331,34 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       day: number;
       episodes: number | null;
       isCurrent: boolean;
+      prequelIds: number[];
+      sequelIds: number[];
     };
     const map = new Map<number, RawPill>();
+
+    // Populate from deterministic multi-hop franchise tree first (cached across season clicks)
+    for (const node of franchiseEntries) {
+      const isCurrent = node.id === detail.id;
+      const y = node.seasonYear || node.startDate?.year || null;
+      const m = node.startDate?.month || 13;
+      const d = node.startDate?.day || 32;
+      map.set(node.id, {
+        id: node.id,
+        label: getPreferredTitle(node.title),
+        format: node.format || 'TV',
+        relationType: isCurrent ? 'CURRENT' : node.relationType || 'OTHER',
+        coverImage: node.coverImage?.extraLarge || node.coverImage?.large || '',
+        year: y,
+        month: m,
+        day: d,
+        episodes: isCurrent ? currentKnownEps ?? node.episodes : node.episodes,
+        isCurrent,
+        prequelIds: node.prequelIds ?? [],
+        sequelIds: node.sequelIds ?? [],
+      });
+    }
+
+    // Ensure current detail & any 1-hop edges are always present synchronously (zero wait flicker)
     map.set(detail.id, {
       id: detail.id,
       label: getPreferredTitle(detail.title),
@@ -1178,16 +1370,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       day: detail.startDate?.day || 32,
       episodes: currentKnownEps,
       isCurrent: true,
+      prequelIds: map.get(detail.id)?.prequelIds ?? [],
+      sequelIds: map.get(detail.id)?.sequelIds ?? [],
     });
+
     for (const e of edges) {
-      if (!map.has(e.node.id)) {
-        const nodeEps =
-          e.node.episodes ??
-          (e.node.status === 'RELEASING' &&
-          e.node.nextAiringEpisode?.episode &&
-          e.node.nextAiringEpisode.episode > 1
-            ? e.node.nextAiringEpisode.episode - 1
-            : null);
+      const existing = map.get(e.node.id);
+      const nodeEps =
+        e.node.episodes ??
+        (e.node.status === 'RELEASING' &&
+        e.node.nextAiringEpisode?.episode &&
+        e.node.nextAiringEpisode.episode > 1
+          ? e.node.nextAiringEpisode.episode - 1
+          : null);
+      if (!existing) {
         map.set(e.node.id, {
           id: e.node.id,
           label: getPreferredTitle(e.node.title),
@@ -1199,8 +1395,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           day: e.node.startDate?.day || 32,
           episodes: nodeEps,
           isCurrent: false,
+          prequelIds: e.relationType === 'SEQUEL' ? [detail.id] : [],
+          sequelIds: e.relationType === 'PREQUEL' ? [detail.id] : [],
         });
       }
+    }
+
+    if (map.size <= 1) {
+      return [];
     }
 
     const sorted = Array.from(map.values()).sort((a, b) => {
@@ -1213,7 +1415,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     });
 
     let tvIdx = 0;
-    const computed: SeasonPillItem[] = sorted.map((item) => {
+    return sorted.map((item) => {
       let prefix: string;
       let typeLabel: string;
       if (item.relationType === 'SPIN_OFF') {
@@ -1236,6 +1438,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         prefix = `S${tvIdx}`;
         typeLabel = `Season ${tvIdx}`;
       }
+      const sortDateScore = (item.year || 9999) * 10000 + item.month * 100 + item.day;
       return {
         id: item.id,
         prefix,
@@ -1245,11 +1448,108 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         year: item.year,
         episodes: item.episodes,
         isCurrent: item.isCurrent,
+        format: item.format,
+        relationType: item.relationType,
+        prequelIds: item.prequelIds,
+        sequelIds: item.sequelIds,
+        sortDateScore,
       };
     });
-    frozenChainRef.current = computed;
-    return computed;
-  }, [detail, isManga, isCinema]);
+  }, [detail, franchiseEntries, isManga, isCinema]);
+
+  const watchOrderList = useMemo<SeasonPillItem[]>(() => {
+    if (seasonPills.length < 2) return [];
+    if (watchOrderMode === 'release') {
+      return [...seasonPills].sort(
+        (a, b) => (a.sortDateScore ?? 99999999) - (b.sortDateScore ?? 99999999) || a.id - b.id
+      );
+    }
+
+    // Chronological Order: check curated franchise overrides first, else topological DAG + format priority
+    const curatedScores = new Map<number, number>();
+    let hasCurated = false;
+    for (const pill of seasonPills) {
+      const score = getCuratedChronologicalScore(pill.label.toLowerCase());
+      if (score !== null) {
+        curatedScores.set(pill.id, score);
+        hasCurated = true;
+      }
+    }
+
+    if (hasCurated) {
+      return [...seasonPills].sort((a, b) => {
+        const ca = curatedScores.get(a.id);
+        const cb = curatedScores.get(b.id);
+        if (ca !== undefined && cb !== undefined && ca !== cb) return ca - cb;
+        if (ca !== undefined && cb === undefined) return -1;
+        if (cb !== undefined && ca === undefined) return 1;
+        return (a.sortDateScore ?? 99999999) - (b.sortDateScore ?? 99999999) || a.id - b.id;
+      });
+    }
+
+    // Topological sort respecting PREQUEL -> SEQUEL links, keeping main TV saga cohesive before Spin-offs/Summaries
+    const byId = new Map<number, SeasonPillItem>();
+    for (const p of seasonPills) byId.set(p.id, p);
+
+    const inDeg = new Map<number, number>();
+    const outEdges = new Map<number, Set<number>>();
+    for (const p of seasonPills) {
+      inDeg.set(p.id, 0);
+      outEdges.set(p.id, new Set());
+    }
+    for (const p of seasonPills) {
+      for (const preId of p.prequelIds ?? []) {
+        if (byId.has(preId) && preId !== p.id && !outEdges.get(preId)?.has(p.id)) {
+          outEdges.get(preId)?.add(p.id);
+          inDeg.set(p.id, (inDeg.get(p.id) ?? 0) + 1);
+        }
+      }
+      for (const seqId of p.sequelIds ?? []) {
+        if (byId.has(seqId) && seqId !== p.id && !outEdges.get(p.id)?.has(seqId)) {
+          outEdges.get(p.id)?.add(seqId);
+          inDeg.set(seqId, (inDeg.get(seqId) ?? 0) + 1);
+        }
+      }
+    }
+
+    const fmtWeight = (item: SeasonPillItem) => {
+      if (item.relationType === 'SPIN_OFF' || item.relationType === 'ALTERNATIVE') return 4;
+      if (item.relationType === 'SUMMARY') return 5;
+      if (item.format === 'MOVIE' || item.format === 'OVA' || item.format === 'SPECIAL') return 2;
+      return 1;
+    };
+
+    const available = seasonPills.filter((p) => (inDeg.get(p.id) ?? 0) === 0);
+    const ordered: SeasonPillItem[] = [];
+    const visited = new Set<number>();
+
+    while (available.length > 0) {
+      available.sort((a, b) => {
+        const wa = fmtWeight(a);
+        const wb = fmtWeight(b);
+        if (wa !== wb) return wa - wb;
+        return (a.sortDateScore ?? 99999999) - (b.sortDateScore ?? 99999999) || a.id - b.id;
+      });
+      const next = available.shift()!;
+      if (visited.has(next.id)) continue;
+      visited.add(next.id);
+      ordered.push(next);
+      for (const nxtId of outEdges.get(next.id) ?? []) {
+        const deg = (inDeg.get(nxtId) ?? 1) - 1;
+        inDeg.set(nxtId, deg);
+        if (deg <= 0 && !visited.has(nxtId)) {
+          const item = byId.get(nxtId);
+          if (item) available.push(item);
+        }
+      }
+    }
+
+    // Append any remaining cycle nodes in release order
+    for (const p of seasonPills) {
+      if (!visited.has(p.id)) ordered.push(p);
+    }
+    return ordered;
+  }, [seasonPills, watchOrderMode]);
 
   const connectedRelations = useMemo(() => {
     const seasonIds = new Set(seasonPills.map((s) => s.id));
@@ -1273,14 +1573,75 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return edges.find((e) => e.relationType === 'ADAPTATION' && e.node.type === targetType) ?? null;
   }, [detail?.relations, isManga]);
 
+  const streamingTitleMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const se of detail?.streamingEpisodes ?? []) {
+      const parsed = parseStreamingEpNumberAndTitle(se.title || '');
+      if (parsed && !map.has(parsed.num)) {
+        map.set(parsed.num, parsed.title);
+      }
+    }
+    return map;
+  }, [detail?.streamingEpisodes]);
+
+  const mergedEpisodes = useMemo(() => {
+    const richMap = new Map<number, AnimeEpisodeInfo>();
+    for (const r of richEpisodes) richMap.set(r.number, r);
+    return episodes.map((ep) => {
+      const rich = richMap.get(ep.mal_id);
+      const isFiller = Boolean(rich?.kind === 'filler' || (!rich?.kind && (ep.filler || rich?.filler)));
+      const isMixed = Boolean(!isFiller && rich?.kind === 'mixed');
+      const isRecap = Boolean(!isFiller && !isMixed && (ep.recap || rich?.recap));
+      const kind: 'canon' | 'mixed' | 'filler' = isFiller
+        ? 'filler'
+        : isMixed || isRecap
+        ? 'mixed'
+        : 'canon';
+
+      const jikanTitle = (ep.title || '').trim();
+      const romajiTitle = (ep.title_romanji || '').trim();
+      const richTitle = (rich?.title || '').trim();
+      const kitsuTitle = (kitsuEpTitles[ep.mal_id] || '').trim();
+      const streamTitle = (streamingTitleMap.get(ep.mal_id) || '').trim();
+
+      const resolvedTitle = !isGenericEpTitle(jikanTitle, ep.mal_id)
+        ? jikanTitle
+        : !isGenericEpTitle(romajiTitle, ep.mal_id)
+        ? romajiTitle
+        : !isGenericEpTitle(richTitle, ep.mal_id)
+        ? richTitle
+        : !isGenericEpTitle(kitsuTitle, ep.mal_id)
+        ? kitsuTitle
+        : !isGenericEpTitle(streamTitle, ep.mal_id)
+        ? streamTitle
+        : `Episode ${ep.mal_id}`;
+
+      return {
+        ...ep,
+        title: resolvedTitle,
+        filler: isFiller,
+        recap: isRecap,
+        kind,
+        aired: ep.aired || rich?.aired || null,
+      };
+    });
+  }, [episodes, richEpisodes, kitsuEpTitles, streamingTitleMap]);
+
   const fillerEpisodeCount = useMemo(() => {
+    if (richEpisodes.length > 0) {
+      return richEpisodes.filter((r) => r.kind === 'filler' || r.filler).length;
+    }
+    if (mergedEpisodes.length > 0) {
+      const mergedFillers = mergedEpisodes.filter((ep) => ep.filler || ep.kind === 'filler').length;
+      if (mergedFillers > 0) return mergedFillers;
+    }
     if (fillerRanges.length > 0) {
       return fillerRanges
         .filter((r) => r.type === 'filler')
         .reduce((sum, r) => sum + Math.max(0, r.end - r.start + 1), 0);
     }
-    return episodes.filter((ep) => ep.filler).length;
-  }, [fillerRanges, episodes]);
+    return 0;
+  }, [richEpisodes, mergedEpisodes, fillerRanges]);
 
   if (!animeId) return null;
 
@@ -1485,10 +1846,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       (detail?.format === 'MOVIE' ? 1 : fetchedEpisodeMax > 0 ? fetchedEpisodeMax : null);
   const availableCap = detail ? computeAvailableEpisodeCap(detail, totalCount) : null;
   const currentProgress = entry?.episodesWatched ?? 0;
-  const canonRemaining =
-    totalCount !== null
-      ? Math.max(0, totalCount - currentProgress - fillerEpisodeCount)
-      : null;
+  const canonRemaining = (() => {
+    if (richEpisodes.length > 0) {
+      return richEpisodes.filter((ep) => {
+        if (ep.kind === 'filler' || ep.filler) return false;
+        const isWatched =
+          watchedSet.has(ep.number) ||
+          (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.number);
+        return !isWatched;
+      }).length;
+    }
+    if (totalCount === null) return null;
+    if (mergedEpisodes.length > 0) {
+      const fillerBeforeOrEqual = mergedEpisodes.filter(
+        (ep) => ep.filler && ep.mal_id <= currentProgress
+      ).length;
+      const fillersRemaining = Math.max(0, fillerEpisodeCount - fillerBeforeOrEqual);
+      return Math.max(0, totalCount - currentProgress - fillersRemaining);
+    }
+    return Math.max(0, totalCount - currentProgress - fillerEpisodeCount);
+  })();
   const progressPct = totalCount
     ? Math.min(100, Math.round((currentProgress / totalCount) * 100))
     : 0;
@@ -1613,28 +1990,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }
   };
 
-  const mergedEpisodes = (() => {
-    const richMap = new Map<number, AnimeEpisodeInfo>();
-    for (const r of richEpisodes) richMap.set(r.number, r);
-    return episodes.map((ep) => {
-      const rich = richMap.get(ep.mal_id);
-      const isFiller = Boolean(ep.filler || rich?.filler || rich?.kind === 'filler');
-      const isMixed = Boolean(!isFiller && (ep.recap || rich?.recap || rich?.kind === 'mixed'));
-      const kind: 'canon' | 'mixed' | 'filler' = isFiller
-        ? 'filler'
-        : isMixed
-        ? 'mixed'
-        : 'canon';
-      return {
-        ...ep,
-        title: ep.title && !ep.title.startsWith('Episode ') ? ep.title : rich?.title || ep.title,
-        filler: isFiller,
-        recap: isMixed,
-        kind,
-        aired: ep.aired || rich?.aired || null,
-      };
-    });
-  })();
   const filteredEpisodes = hideFillers
     ? mergedEpisodes.filter((ep) => !ep.filler)
     : mergedEpisodes;
@@ -1785,22 +2140,35 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         >
           {/* Poster + Title + Metadata */}
           <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start">
-            <div className="w-28 sm:w-40 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
-              {coverSrc ? (
-                <img
-                  src={coverSrc}
-                  alt={title}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  {isManga ? (
-                    <BookOpen className="w-8 h-8 text-[var(--rx-accent)]" />
-                  ) : (
-                    <Film className="w-8 h-8 text-[var(--rx-accent)]" />
-                  )}
-                </div>
+            <div className="w-full sm:w-auto flex items-end justify-between gap-4 shrink-0">
+              <div className="w-28 sm:w-40 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
+                {coverSrc ? (
+                  <img
+                    src={coverSrc}
+                    alt={title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center">
+                    {isManga ? (
+                      <BookOpen className="w-8 h-8 text-[var(--rx-accent)]" />
+                    ) : (
+                      <Film className="w-8 h-8 text-[var(--rx-accent)]" />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderOpen(true)}
+                  className="sm:hidden mb-1 min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg whitespace-nowrap"
+                >
+                  <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  <span>Watch Order · {seasonPills.length}</span>
+                </button>
               )}
             </div>
 
@@ -1812,6 +2180,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               ) : (
                 <>
+                  {!isManga && !isCinema && seasonPills.length >= 2 && (
+                    <div className="hidden sm:flex justify-end -mt-3 mb-1">
+                      <button
+                        type="button"
+                        onClick={() => setWatchOrderOpen(true)}
+                        className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg whitespace-nowrap transition-colors"
+                      >
+                        <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                        <span>Watch Order · {seasonPills.length}</span>
+                      </button>
+                    </div>
+                  )}
                   <div className="space-y-1">
                     <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
                       {title}
@@ -2896,7 +3276,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-slate-400">
                       {chapterTimedOut
-                        ? 'Source lookup timed out after 12s. Try another source above or open in WebView.'
+                        ? 'Source lookup timed out after 20s. Try another source above or open in WebView.'
                         : 'No readable English chapters matched automatically for this title. Try switching source above or browse externally.'}
                     </p>
                     {chaptersFallbackUrl && (
@@ -3473,7 +3853,91 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           ) : null}
 
-          {/* Opening & Ending Themes (Anime only, directly below Watch & Stream Launcher) */}
+          {/* Synopsis & Trailer (Spoiler-aware) */}
+          {detail && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-base font-semibold text-white">Synopsis</h2>
+                  {preferences.spoilerProtection && entry?.status !== 'completed' && (
+                    <button
+                      type="button"
+                      onClick={() => setRevealSpoiler((v) => !v)}
+                      className="inline-flex items-center gap-1 text-xs text-[var(--rx-accent-text)] hover:text-white"
+                    >
+                      {revealSpoiler ? (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Hide</span>
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Reveal</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {!isManga && detail.trailer?.site === 'youtube' && detail.trailer.id && (
+                  <button
+                    onClick={() => setShowTrailer((v) => !v)}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] border border-white/10 hover:border-[var(--rx-secondary)]/60 text-xs font-medium text-slate-200 flex items-center gap-1.5"
+                  >
+                    <Play className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                    <span>{showTrailer ? 'Hide Trailer' : 'Watch Trailer'}</span>
+                  </button>
+                )}
+              </div>
+
+              {showTrailer && detail.trailer?.id && (
+                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10">
+                  <iframe
+                    src={`https://www.youtube.com/embed/${detail.trailer.id}`}
+                    title={`${title} Trailer`}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              )}
+
+              <div className="relative">
+                <p
+                  onClick={() => {
+                    if (blurSynopsis) setRevealSpoiler(true);
+                  }}
+                  className={`text-sm text-slate-300 leading-relaxed whitespace-pre-line transition-all ${
+                    expandSynopsis ? '' : 'line-clamp-4'
+                  } ${blurSynopsis ? 'blur-sm select-none cursor-pointer' : ''}`}
+                >
+                  {stripHtml(detail.description)}
+                </p>
+                {blurSynopsis && (
+                  <button
+                    type="button"
+                    onClick={() => setRevealSpoiler(true)}
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rx-secondary-text)] hover:underline"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Spoiler protection active · Tap to reveal synopsis</span>
+                  </button>
+                )}
+              </div>
+
+              {!blurSynopsis && stripHtml(detail.description).length > 260 && (
+                <button
+                  onClick={() => setExpandSynopsis((v) => !v)}
+                  className="text-xs font-medium text-[var(--rx-accent-bright)] hover:text-[var(--rx-accent-text)]"
+                >
+                  {expandSynopsis ? 'Show less' : 'Read full synopsis'}
+                </button>
+              )}
+            </section>
+          )}
+
+          {/* Opening & Ending Themes (Anime only, directly below Synopsis) */}
           {detail &&
             !isManga &&
             !isCinema &&
@@ -3507,7 +3971,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <div className="flex items-center gap-2">
                       <Music2 className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
                       <h2 className="font-display text-base font-semibold text-white">
-                        Opening &amp; Ending Themes
+                        Opening &amp; Ending Themes (OP &amp; ED)
                       </h2>
                     </div>
 
@@ -3624,8 +4088,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                   {loadingThemes && themes.openings.length === 0 && themes.endings.length === 0 ? (
                     <div className="space-y-2">
-                      <div className="h-12 rounded-xl bg-white/5 animate-pulse" />
-                      <div className="h-12 rounded-xl bg-white/5 animate-pulse" />
+                      <div className="h-12 rounded-xl rx-skeleton" />
+                      <div className="h-12 rounded-xl rx-skeleton" />
                     </div>
                   ) : activeTracks.length === 0 ? (
                     <div className="rounded-xl bg-white/[0.03] border border-white/8 p-3 text-xs text-slate-400">
@@ -3729,90 +4193,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </section>
               );
             })()}
-
-          {/* Synopsis & Trailer (Spoiler-aware) */}
-          {detail && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display text-base font-semibold text-white">Synopsis</h2>
-                  {preferences.spoilerProtection && entry?.status !== 'completed' && (
-                    <button
-                      type="button"
-                      onClick={() => setRevealSpoiler((v) => !v)}
-                      className="inline-flex items-center gap-1 text-xs text-[var(--rx-accent-text)] hover:text-white"
-                    >
-                      {revealSpoiler ? (
-                        <>
-                          <EyeOff className="w-3.5 h-3.5" />
-                          <span>Hide</span>
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Reveal</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {!isManga && detail.trailer?.site === 'youtube' && detail.trailer.id && (
-                  <button
-                    onClick={() => setShowTrailer((v) => !v)}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] border border-white/10 hover:border-[var(--rx-secondary)]/60 text-xs font-medium text-slate-200 flex items-center gap-1.5"
-                  >
-                    <Play className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                    <span>{showTrailer ? 'Hide Trailer' : 'Watch Trailer'}</span>
-                  </button>
-                )}
-              </div>
-
-              {showTrailer && detail.trailer?.id && (
-                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10">
-                  <iframe
-                    src={`https://www.youtube.com/embed/${detail.trailer.id}`}
-                    title={`${title} Trailer`}
-                    className="w-full h-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                </div>
-              )}
-
-              <div className="relative">
-                <p
-                  onClick={() => {
-                    if (blurSynopsis) setRevealSpoiler(true);
-                  }}
-                  className={`text-sm text-slate-300 leading-relaxed whitespace-pre-line transition-all ${
-                    expandSynopsis ? '' : 'line-clamp-4'
-                  } ${blurSynopsis ? 'blur-sm select-none cursor-pointer' : ''}`}
-                >
-                  {stripHtml(detail.description)}
-                </p>
-                {blurSynopsis && (
-                  <button
-                    type="button"
-                    onClick={() => setRevealSpoiler(true)}
-                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rx-secondary-text)] hover:underline"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Spoiler protection active · Tap to reveal synopsis</span>
-                  </button>
-                )}
-              </div>
-
-              {!blurSynopsis && stripHtml(detail.description).length > 260 && (
-                <button
-                  onClick={() => setExpandSynopsis((v) => !v)}
-                  className="text-xs font-medium text-[var(--rx-accent-bright)] hover:text-[var(--rx-accent-text)]"
-                >
-                  {expandSynopsis ? 'Show less' : 'Read full synopsis'}
-                </button>
-              )}
-            </section>
-          )}
 
           {/* Related Movies & Series (Cinema) */}
           {isCinema && cinemaRelated.length > 0 && (
@@ -4178,6 +4558,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                           className={`text-[11px] font-medium shrink-0 ${
                                             ep.kind === 'filler'
                                               ? 'text-amber-400'
+                                              : ep.recap
+                                              ? 'text-sky-400'
                                               : ep.kind === 'mixed'
                                               ? 'text-sky-400'
                                               : 'text-emerald-400'
@@ -4185,6 +4567,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                         >
                                           {ep.kind === 'filler'
                                             ? 'Filler'
+                                            : ep.recap
+                                            ? 'Recap'
                                             : ep.kind === 'mixed'
                                             ? 'Mixed'
                                             : 'Canon'}
@@ -4253,6 +4637,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     className={
                                       ep.kind === 'filler'
                                         ? 'text-amber-400 font-medium'
+                                        : ep.recap
+                                        ? 'text-sky-400 font-medium'
                                         : ep.kind === 'mixed'
                                         ? 'text-sky-400 font-medium'
                                         : 'text-emerald-400 font-medium'
@@ -4260,6 +4646,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   >
                                     {ep.kind === 'filler'
                                       ? 'Filler'
+                                      : ep.recap
+                                      ? 'Recap'
                                       : ep.kind === 'mixed'
                                       ? 'Mixed'
                                       : 'Canon'}
@@ -4355,6 +4743,135 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           onClose={() => setActiveReaderIdx(null)}
           onAutoTrackChapter={(chNum) => trackMangaChapterCompletion(detail, chNum)}
         />
+      )}
+
+      {/* Watch Order Guide Modal */}
+      {detail && !isManga && !isCinema && watchOrderOpen && watchOrderList.length >= 2 && (
+        <div
+          onClick={() => setWatchOrderOpen(false)}
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${title} Watch Order`}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[85dvh] rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-white/15 flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
+                  <ListOrdered className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                    Watch Order · {watchOrderList.length} Entries
+                  </h3>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    Recommended progression for {title}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWatchOrderOpen(false)}
+                aria-label="Close watch order"
+                className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-slate-400 hover:text-white shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-3 border-b border-white/8 flex items-center gap-2 shrink-0 bg-[var(--rx-bg)]/45">
+              <button
+                type="button"
+                onClick={() => setWatchOrderMode('chronological')}
+                className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                  watchOrderMode === 'chronological'
+                    ? 'rx-pill-cta text-white'
+                    : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
+                }`}
+              >
+                Chronological Order
+              </button>
+              <button
+                type="button"
+                onClick={() => setWatchOrderMode('release')}
+                className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                  watchOrderMode === 'release'
+                    ? 'rx-pill-cta text-white'
+                    : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
+                }`}
+              >
+                Release Order
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              {watchOrderList.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setWatchOrderOpen(false);
+                    if (!item.isCurrent) onNavigateAnime(item.id);
+                  }}
+                  className={`w-full rounded-2xl p-2.5 flex items-center gap-3 text-left border transition-colors ${
+                    item.isCurrent
+                      ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)] ring-1 ring-[var(--rx-accent)]'
+                      : 'bg-[var(--rx-bg)]/70 border-white/8 hover:border-[var(--rx-accent)]/55'
+                  }`}
+                >
+                  <div
+                    className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
+                      item.isCurrent
+                        ? 'bg-[var(--rx-accent)] text-white'
+                        : 'bg-white/8 text-slate-300'
+                    }`}
+                  >
+                    {String(idx + 1).padStart(2, '0')}
+                  </div>
+                  <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                    {item.coverImage ? (
+                      <img
+                        src={item.coverImage}
+                        alt={item.label}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <Tv className="w-4 h-4 text-slate-500" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-bold text-[var(--rx-secondary)] uppercase">
+                        {item.typeLabel}
+                      </span>
+                      {item.isCurrent && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)] text-[10px] font-bold text-white uppercase">
+                          You are here
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
+                      {item.label}
+                    </div>
+                    <div className="text-[11px] text-slate-400 tabular-nums">
+                      {[item.year, item.episodes ? `${item.episodes} Eps` : null]
+                        .filter(Boolean)
+                        .join(' · ') || item.format || 'ANIME'}
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>,
     document.body

@@ -403,6 +403,75 @@ export async function generateRankShareCardBlob(params: {
   return canvasToBlob(canvas);
 }
 
+function drawTrackedText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  trackingPx: number,
+  align: 'left' | 'center' | 'right' = 'left'
+): number {
+  const chars = Array.from(text);
+  const widths = chars.map((ch) => ctx.measureText(ch).width);
+  const totalWidth =
+    widths.reduce((acc, w) => acc + w, 0) + Math.max(0, chars.length - 1) * trackingPx;
+
+  let curX = x;
+  if (align === 'center') curX = x - totalWidth / 2;
+  else if (align === 'right') curX = x - totalWidth;
+
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = 'left';
+  for (let i = 0; i < chars.length; i += 1) {
+    ctx.fillText(chars[i], curX, y);
+    curX += widths[i] + trackingPx;
+  }
+  ctx.textAlign = prevAlign;
+  return totalWidth;
+}
+
+function measureTrackedTextWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  trackingPx: number
+): number {
+  const chars = Array.from(text);
+  const baseWidth = chars.reduce((acc, ch) => acc + ctx.measureText(ch).width, 0);
+  return baseWidth + Math.max(0, chars.length - 1) * trackingPx;
+}
+
+function drawFilmGrainOverlay(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  try {
+    const tileSize = 96;
+    const grainCanvas = document.createElement('canvas');
+    grainCanvas.width = tileSize;
+    grainCanvas.height = tileSize;
+    const gCtx = grainCanvas.getContext('2d');
+    if (!gCtx) return;
+    const imgData = gCtx.createImageData(tileSize, tileSize);
+    const data = imgData.data;
+    let seed = 1337;
+    for (let i = 0; i < data.length; i += 4) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const v = (seed >>> 24) & 0xff;
+      data[i] = v;
+      data[i + 1] = v;
+      data[i + 2] = v;
+      data[i + 3] = 10; // ~3.9% opacity subtle film grain
+    }
+    gCtx.putImageData(imgData, 0, 0);
+    const pattern = ctx.createPattern(grainCanvas, 'repeat');
+    if (pattern) {
+      ctx.save();
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+  } catch {
+    // ignore grain errors
+  }
+}
+
 export async function generateWrappedShareCardBlob(params: {
   displayName: string;
   mode?: 'monthly' | 'yearly';
@@ -431,153 +500,163 @@ export async function generateWrappedShareCardBlob(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
 
-  // 1) Luxury Obsidian-to-Crimson Vignette Base
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, '#06070B');
-  bg.addColorStop(0.45, '#110B16');
-  bg.addColorStop(0.82, '#1A0812');
-  bg.addColorStop(1, '#07070B');
-  ctx.fillStyle = bg;
+  // 1) Luxury #07070A Obsidian Collector Canvas
+  ctx.fillStyle = '#07070A';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle blurred top-title cover backdrop when provided
+  // Subtle 15%-opacity blurred favorite poster backdrop fade
   const backdropImg = await loadImageSafe(params.backdropImageUrl);
   if (backdropImg) {
     try {
       ctx.save();
-      ctx.globalAlpha = 0.16;
+      ctx.globalAlpha = 0.15;
       if ('filter' in ctx) {
-        ctx.filter = 'blur(26px) saturate(1.25)';
+        ctx.filter = 'blur(32px) saturate(1.15)';
       }
-      ctx.drawImage(backdropImg, -60, -40, w + 120, h * 0.62);
+      ctx.drawImage(backdropImg, -60, -40, w + 120, h * 0.56);
       ctx.restore();
     } catch {
       // ignore
     }
-    const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.72);
-    scrim.addColorStop(0, 'rgba(6, 7, 11, 0.55)');
-    scrim.addColorStop(0.65, 'rgba(13, 9, 18, 0.88)');
-    scrim.addColorStop(1, 'rgba(10, 7, 13, 1)');
+    const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+    scrim.addColorStop(0, 'rgba(7, 7, 10, 0.35)');
+    scrim.addColorStop(0.6, 'rgba(7, 7, 10, 0.84)');
+    scrim.addColorStop(1, 'rgba(7, 7, 10, 1)');
     ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, w, h * 0.72);
+    ctx.fillRect(0, 0, w, h * 0.62);
   }
 
-  // Faint editorial micro-grid
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.024)';
-  ctx.lineWidth = 1;
-  for (let gx = 72; gx < w; gx += 72) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, h);
-    ctx.stroke();
-  }
-  for (let gy = 72; gy < h; gy += 72) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(w, gy);
-    ctx.stroke();
-  }
-
-  // Atmospheric radial glows
-  const topCrimsonGlow = ctx.createRadialGradient(w * 0.5, 290, 20, w * 0.5, 290, 620);
-  topCrimsonGlow.addColorStop(0, 'rgba(225, 29, 72, 0.30)');
-  topCrimsonGlow.addColorStop(0.55, 'rgba(245, 158, 11, 0.10)');
-  topCrimsonGlow.addColorStop(1, 'rgba(225, 29, 72, 0)');
-  ctx.fillStyle = topCrimsonGlow;
+  // Atmospheric velvet champagne-gold & crimson radial aura
+  const topAura = ctx.createRadialGradient(w * 0.5, 290, 20, w * 0.5, 290, 620);
+  topAura.addColorStop(0, 'rgba(225, 29, 72, 0.18)');
+  topAura.addColorStop(0.5, 'rgba(212, 175, 55, 0.08)');
+  topAura.addColorStop(1, 'rgba(7, 7, 10, 0)');
+  ctx.fillStyle = topAura;
   ctx.fillRect(0, 0, w, 980);
 
-  const bottomVioletGlow = ctx.createRadialGradient(w * 0.22, h * 0.85, 20, w * 0.22, h * 0.85, 520);
-  bottomVioletGlow.addColorStop(0, 'rgba(139, 92, 246, 0.20)');
-  bottomVioletGlow.addColorStop(1, 'rgba(139, 92, 246, 0)');
-  ctx.fillStyle = bottomVioletGlow;
-  ctx.fillRect(0, h * 0.5, w, h * 0.5);
+  const bottomAura = ctx.createRadialGradient(w * 0.8, h * 0.84, 15, w * 0.8, h * 0.84, 500);
+  bottomAura.addColorStop(0, 'rgba(212, 175, 55, 0.09)');
+  bottomAura.addColorStop(1, 'rgba(7, 7, 10, 0)');
+  ctx.fillStyle = bottomAura;
+  ctx.fillRect(0, h * 0.52, w, h * 0.48);
 
-  // Precision double-hairline luxury frame (Gold + Crimson)
-  const frameGrad = ctx.createLinearGradient(36, 36, w - 36, h - 36);
-  frameGrad.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
-  frameGrad.addColorStop(0.5, 'rgba(244, 63, 94, 0.40)');
-  frameGrad.addColorStop(1, 'rgba(167, 139, 250, 0.35)');
-  ctx.strokeStyle = frameGrad;
-  ctx.lineWidth = 2.5;
-  roundRectPath(ctx, 36, 36, w - 72, h - 72, 42);
-  ctx.stroke();
+  // Subtle procedural film-grain noise
+  drawFilmGrainOverlay(ctx, w, h);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  // Ultra-subtle inner museum border
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
   ctx.lineWidth = 1;
-  roundRectPath(ctx, 48, 48, w - 96, h - 96, 34);
-  ctx.stroke();
+  ctx.strokeRect(44, 44, w - 88, h - 88);
 
+  // Crisp 4-corner editorial framing brackets in Champagne Gold (#D4AF37) & Crimson (#E11D48)
+  const drawCornerBracket = (cx: number, cy: number, dx: number, dy: number, color: string) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + dy * 48);
+    ctx.lineTo(cx, cy);
+    ctx.lineTo(cx + dx * 48, cy);
+    ctx.stroke();
+  };
+  drawCornerBracket(36, 36, 1, 1, '#D4AF37');
+  drawCornerBracket(w - 36, 36, -1, 1, '#E11D48');
+  drawCornerBracket(36, h - 36, 1, -1, '#E11D48');
+  drawCornerBracket(w - 36, h - 36, -1, -1, '#D4AF37');
+
+  const drawHorizontalHairline = (y: number, inset = 84) => {
+    const lineGrad = ctx.createLinearGradient(inset, y, w - inset, y);
+    lineGrad.addColorStop(0, 'rgba(212, 175, 55, 0)');
+    lineGrad.addColorStop(0.2, 'rgba(212, 175, 55, 0.34)');
+    lineGrad.addColorStop(0.5, 'rgba(248, 250, 252, 0.22)');
+    lineGrad.addColorStop(0.8, 'rgba(225, 29, 72, 0.34)');
+    lineGrad.addColorStop(1, 'rgba(225, 29, 72, 0)');
+    ctx.strokeStyle = lineGrad;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(inset, y);
+    ctx.lineTo(w - inset, y);
+    ctx.stroke();
+  };
+
+  // 2) Editorial Masthead + Dynamic Unclipped Edition Pill
   const mode = params.mode ?? 'monthly';
   const rawPeriod = (params.periodLabel || params.monthLabel || '2026').trim().toUpperCase();
   const editionBadge =
     mode === 'yearly'
-      ? `${rawPeriod.replace(/\s*YEAR$/i, '')} · EDITION`
-      : `${rawPeriod} · EDITION`;
+      ? `${rawPeriod.replace(/\s*YEAR$/i, '')} • EDITION`
+      : `${rawPeriod} • EDITION`;
 
-  // 2) Editorial Masthead + Edition Pill
-  const markGrad = ctx.createLinearGradient(80, 78, 126, 124);
-  markGrad.addColorStop(0, '#FBBF24');
-  markGrad.addColorStop(1, '#E11D48');
-  ctx.fillStyle = markGrad;
-  roundRectPath(ctx, 80, 80, 44, 44, 13);
+  // Minimalist luxury R crest
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
+  roundRectPath(ctx, 84, 82, 46, 46, 10);
   ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 26px Montserrat, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('R', 102, 111);
-  ctx.textAlign = 'left';
-
-  ctx.fillStyle = '#F8FAFC';
-  ctx.font = '800 26px Montserrat, system-ui, sans-serif';
-  ctx.fillText('RYUXY WRAPPED', 142, 103);
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '600 15px Montserrat, system-ui, sans-serif';
-  ctx.fillText('ASTRAL CHRONICLE', 142, 124);
-
-  // Gold Edition Pill
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
-  roundRectPath(ctx, 690, 78, 310, 48, 24);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.45)';
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.fillStyle = '#FDE68A';
-  ctx.font = '800 18px Montserrat, system-ui, sans-serif';
+  ctx.fillStyle = '#F5E6C4';
+  ctx.font = '800 24px Montserrat, system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(editionBadge.slice(0, 22), 845, 109);
+  ctx.fillText('R', 107, 114);
   ctx.textAlign = 'left';
 
-  // 3) Centered Profile Showcase + Multi-Stop Ring Avatar + Monarch/Astral Ribbon
+  ctx.fillStyle = '#F8F6F0';
+  ctx.font = '700 22px Montserrat, system-ui, sans-serif';
+  drawTrackedText(ctx, 'RYUXY WRAPPED', 148, 102, 2.5, 'left');
+  ctx.fillStyle = '#A1A1AA';
+  ctx.font = '600 13px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'COLLECTOR CHRONICLE', 148, 123, 2.5, 'left');
+
+  // Dynamic width edition pill — NO .slice(0, 22) clipping!
+  ctx.font = '700 15px "JetBrains Mono", ui-monospace, monospace';
+  const badgeTracking = 1.8;
+  const badgeTextW = measureTrackedTextWidth(ctx, editionBadge, badgeTracking);
+  const pillPadX = 22;
+  const pillW = Math.min(470, Math.ceil(badgeTextW + pillPadX * 2));
+  const pillH = 42;
+  const pillX = w - 84 - pillW;
+  const pillY = 84;
+
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.09)';
+  roundRectPath(ctx, pillX, pillY, pillW, pillH, 21);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.50)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#EED492';
+  drawTrackedText(ctx, editionBadge, pillX + pillW / 2, pillY + 26, badgeTracking, 'center');
+
+  drawHorizontalHairline(156, 84);
+
+  // 3) Centered Portrait Showcase + Champagne-Gold / Crimson Halo
   const avatarImg = await loadImageSafe(params.avatarUrl);
-  const avSize = 184;
+  const avSize = 164;
   const avX = w / 2 - avSize / 2;
-  const avY = 180;
+  const avY = 204;
   const avCx = w / 2;
   const avCy = avY + avSize / 2;
 
-  // Halo aura behind avatar
-  const avAura = ctx.createRadialGradient(avCx, avCy, 70, avCx, avCy, 140);
-  avAura.addColorStop(0, 'rgba(244, 63, 94, 0.42)');
-  avAura.addColorStop(1, 'rgba(244, 63, 94, 0)');
+  const avAura = ctx.createRadialGradient(avCx, avCy, 56, avCx, avCy, 130);
+  avAura.addColorStop(0, 'rgba(212, 175, 55, 0.28)');
+  avAura.addColorStop(0.55, 'rgba(225, 29, 72, 0.16)');
+  avAura.addColorStop(1, 'rgba(7, 7, 10, 0)');
   ctx.fillStyle = avAura;
   ctx.beginPath();
-  ctx.arc(avCx, avCy, 140, 0, Math.PI * 2);
+  ctx.arc(avCx, avCy, 130, 0, Math.PI * 2);
   ctx.fill();
 
-  // Outer multi-stop gold-crimson ring
-  const ringGrad = ctx.createLinearGradient(avX - 8, avY - 8, avX + avSize + 8, avY + avSize + 8);
-  ringGrad.addColorStop(0, '#FBBF24');
-  ringGrad.addColorStop(0.5, '#F43F5E');
-  ringGrad.addColorStop(1, '#A78BFA');
+  const ringGrad = ctx.createLinearGradient(avX, avY, avX + avSize, avY + avSize);
+  ringGrad.addColorStop(0, '#D4AF37');
+  ringGrad.addColorStop(0.5, '#F5E6C4');
+  ringGrad.addColorStop(1, '#E11D48');
   ctx.fillStyle = ringGrad;
   ctx.beginPath();
-  ctx.arc(avCx, avCy, avSize / 2 + 7, 0, Math.PI * 2);
+  ctx.arc(avCx, avCy, avSize / 2 + 4, 0, Math.PI * 2);
   ctx.fill();
 
-  // Inner dark ring separator
-  ctx.fillStyle = '#09090F';
+  ctx.fillStyle = '#07070A';
   ctx.beginPath();
-  ctx.arc(avCx, avCy, avSize / 2 + 2, 0, Math.PI * 2);
+  ctx.arc(avCx, avCy, avSize / 2 + 1, 0, Math.PI * 2);
   ctx.fill();
 
   let avatarDrawn = false;
@@ -596,170 +675,152 @@ export async function generateWrappedShareCardBlob(params: {
   }
   if (!avatarDrawn) {
     const monoGrad = ctx.createLinearGradient(avX, avY, avX + avSize, avY + avSize);
-    monoGrad.addColorStop(0, '#E11D48');
-    monoGrad.addColorStop(1, '#7C3AED');
+    monoGrad.addColorStop(0, '#18181F');
+    monoGrad.addColorStop(1, '#0F0F14');
     ctx.fillStyle = monoGrad;
     ctx.beginPath();
     ctx.arc(avCx, avCy, avSize / 2 - 2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '900 76px Montserrat, system-ui, sans-serif';
+    ctx.fillStyle = '#EED492';
+    ctx.font = '800 68px Montserrat, system-ui, sans-serif';
     ctx.textAlign = 'center';
     const initial = (params.displayName || 'R').trim().slice(0, 1).toUpperCase() || 'R';
-    ctx.fillText(initial, avCx, avCy + 26);
-    ctx.textAlign = 'left';
+    ctx.fillText(initial, avCx, avCy + 24);
   }
 
-  // Crown/Star crest pill on bottom-right of avatar
-  ctx.fillStyle = '#14111B';
-  ctx.beginPath();
-  ctx.arc(avCx + 66, avCy + 66, 24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#FBBF24';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.fillStyle = '#FBBF24';
-  ctx.font = '900 22px Montserrat, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('★', avCx + 66, avCy + 74);
-
-  // Uppercase Display Name
+  // Name & Rank Typography
   const cleanName = (params.displayName || 'Ryuxy Explorer').trim().toUpperCase();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = cleanName.length > 16 ? '900 40px Montserrat, system-ui, sans-serif' : '900 48px Montserrat, system-ui, sans-serif';
-  ctx.fillText(cleanName.slice(0, 24), w / 2, 434);
-
-  // Rank & Level Ribbon
-  const rankLabel = (params.seasonalRank || 'Spark').toUpperCase();
-  const levelLabel = params.lifetimeLevel ? ` · LV.${params.lifetimeLevel}` : '';
-  const ribbonText = `★ ${rankLabel} TIER${levelLabel}`;
-  const ribbonW = Math.min(w - 180, Math.max(360, ribbonText.length * 16 + 76));
-  const ribbonX = w / 2 - ribbonW / 2;
-  ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
-  roundRectPath(ctx, ribbonX, 456, ribbonW, 46, 23);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(244, 63, 94, 0.42)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.fillStyle = '#FECDD3';
-  ctx.font = '800 19px Montserrat, system-ui, sans-serif';
-  ctx.fillText(ribbonText, w / 2, 486);
-
-  if (params.personaTitle) {
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '700 22px Montserrat, system-ui, sans-serif';
-    ctx.fillText(params.personaTitle.toUpperCase(), w / 2, 538);
-  }
-  ctx.textAlign = 'left';
-
-  // 4) Hero Centerpiece Metric Card + 3-Column Secondary Frosted Tiles
-  const heroTop = params.personaTitle ? 574 : 550;
-  const heroGlass = ctx.createLinearGradient(80, heroTop, w - 80, heroTop + 310);
-  heroGlass.addColorStop(0, 'rgba(255, 255, 255, 0.075)');
-  heroGlass.addColorStop(1, 'rgba(225, 29, 72, 0.11)');
-  ctx.fillStyle = heroGlass;
-  roundRectPath(ctx, 80, heroTop, w - 160, 300, 32);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#FDA4AF';
-  ctx.font = '800 20px Montserrat, system-ui, sans-serif';
-  ctx.fillText('EPISODES WATCHED', w / 2, heroTop + 58);
+  ctx.fillStyle = '#FAF8F5';
+  ctx.font =
+    cleanName.length > 16
+      ? '800 38px Montserrat, system-ui, sans-serif'
+      : '800 46px Montserrat, system-ui, sans-serif';
+  ctx.fillText(cleanName.slice(0, 26), w / 2, 434);
+
+  const rankLabel = (params.seasonalRank || 'Spark').toUpperCase();
+  const levelLabel = params.lifetimeLevel ? `  •  LV.${params.lifetimeLevel}` : '';
+  const rankMeta = `${rankLabel} TIER${levelLabel}${params.personaTitle ? `  •  ${params.personaTitle.toUpperCase()}` : ''}`;
+  ctx.fillStyle = '#D4AF37';
+  ctx.font = '600 17px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, rankMeta, w / 2, 474, 2.0, 'center');
+
+  // 4) Brushed Gold / Ivory Hero Stat Centerpiece (Open Editorial Composition)
+  drawHorizontalHairline(526, 84);
+
+  ctx.fillStyle = '#E11D48';
+  ctx.font = '700 17px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'EPISODES EXPERIENCED', w / 2, 586, 4.0, 'center');
 
   const epStr = params.episodesLogged.toLocaleString();
-  const numGrad = ctx.createLinearGradient(w / 2 - 220, heroTop + 70, w / 2 + 220, heroTop + 230);
-  numGrad.addColorStop(0, '#FFFFFF');
-  numGrad.addColorStop(0.5, '#FFE4E6');
-  numGrad.addColorStop(1, '#FDE68A');
-  ctx.fillStyle = numGrad;
-  ctx.font = epStr.length > 5 ? '900 112px Montserrat, system-ui, sans-serif' : '900 138px Montserrat, system-ui, sans-serif';
-  ctx.fillText(epStr, w / 2, heroTop + 210);
+  const heroNumGrad = ctx.createLinearGradient(w / 2 - 210, 610, w / 2 + 210, 770);
+  heroNumGrad.addColorStop(0, '#FAF7F0');
+  heroNumGrad.addColorStop(0.55, '#F2DC9F');
+  heroNumGrad.addColorStop(1, '#D4AF37');
+  ctx.fillStyle = heroNumGrad;
+  ctx.font =
+    epStr.length > 5
+      ? '900 132px Montserrat, system-ui, sans-serif'
+      : '900 162px Montserrat, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(epStr, w / 2, 748);
 
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '600 20px Montserrat, system-ui, sans-serif';
-  ctx.fillText(
-    mode === 'yearly' ? 'ACROSS YOUR YEARLY VAULT' : 'LOGGED THIS CYCLE ON RYUXY',
+  ctx.fillStyle = '#9CA3AF';
+  ctx.font = '500 16px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(
+    ctx,
+    mode === 'yearly' ? 'ACROSS THE ARCHIVED YEAR' : 'RECORDED THIS CYCLE',
     w / 2,
-    heroTop + 262
+    798,
+    3.0,
+    'center'
   );
-  ctx.textAlign = 'left';
 
-  // 3 Frosted Glass Metric Cells
-  const pillTop = heroTop + 324;
-  const secondaryMetrics = [
-    {label: 'COMPLETED', value: params.titlesCompleted.toLocaleString(), color: '#34D399'},
-    {label: 'CHAPTERS', value: params.chaptersLogged.toLocaleString(), color: '#A78BFA'},
-    {label: 'CINEMA', value: params.moviesLogged.toLocaleString(), color: '#22D3EE'},
+  drawHorizontalHairline(846, 84);
+
+  // 5) 3-Column Editorial Ledger separated by Vertical Hairlines
+  const ledgerY = 892;
+  const ledgerCols = [
+    {label: 'COMPLETED', value: params.titlesCompleted.toLocaleString(), color: '#F8F6F0'},
+    {label: 'CHAPTERS', value: params.chaptersLogged.toLocaleString(), color: '#EED492'},
+    {label: 'CINEMA', value: params.moviesLogged.toLocaleString(), color: '#F8F6F0'},
   ];
-  const cellW = 292;
-  const cellGap = 22;
-  secondaryMetrics.forEach((m, idx) => {
-    const cx = 80 + idx * (cellW + cellGap);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-    roundRectPath(ctx, cx, pillTop, cellW, 178, 26);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+  const colW = (w - 168) / 3;
+  ledgerCols.forEach((col, idx) => {
+    const cx = 84 + colW * idx + colW / 2;
+    ctx.fillStyle = '#A1A1AA';
+    ctx.font = '600 15px "JetBrains Mono", ui-monospace, monospace';
+    drawTrackedText(ctx, col.label, cx, ledgerY + 26, 2.5, 'center');
 
+    ctx.fillStyle = col.color;
+    ctx.font =
+      col.value.length > 4
+        ? '800 54px Montserrat, system-ui, sans-serif'
+        : '800 66px Montserrat, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '700 18px Montserrat, system-ui, sans-serif';
-    ctx.fillText(m.label, cx + cellW / 2, pillTop + 56);
+    ctx.fillText(col.value, cx, ledgerY + 108);
 
-    ctx.fillStyle = m.color;
-    ctx.font = m.value.length > 4 ? '900 50px Montserrat, system-ui, sans-serif' : '900 60px Montserrat, system-ui, sans-serif';
-    ctx.fillText(m.value, cx + cellW / 2, pillTop + 132);
-    ctx.textAlign = 'left';
+    if (idx < 2) {
+      const divX = 84 + colW * (idx + 1);
+      const vGrad = ctx.createLinearGradient(divX, ledgerY + 6, divX, ledgerY + 132);
+      vGrad.addColorStop(0, 'rgba(212, 175, 55, 0)');
+      vGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.35)');
+      vGrad.addColorStop(1, 'rgba(212, 175, 55, 0)');
+      ctx.strokeStyle = vGrad;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(divX, ledgerY + 6);
+      ctx.lineTo(divX, ledgerY + 132);
+      ctx.stroke();
+    }
   });
 
-  // 5) Signature Genre & Streak Dual Highlight Card
-  const sigTop = pillTop + 204;
-  const sigGrad = ctx.createLinearGradient(80, sigTop, w - 80, sigTop + 190);
-  sigGrad.addColorStop(0, 'rgba(225, 29, 72, 0.16)');
-  sigGrad.addColorStop(1, 'rgba(245, 158, 11, 0.11)');
-  ctx.fillStyle = sigGrad;
-  roundRectPath(ctx, 80, sigTop, w - 160, 190, 28);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(251, 191, 36, 0.28)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  drawHorizontalHairline(1078, 84);
 
-  ctx.fillStyle = '#FDA4AF';
-  ctx.font = '800 18px Montserrat, system-ui, sans-serif';
-  ctx.fillText('SIGNATURE GENRE', 118, sigTop + 56);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 42px Montserrat, system-ui, sans-serif';
-  drawWrappedText(ctx, params.topGenre || 'Action & Fantasy', 118, sigTop + 116, 560, 48, 1);
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = '600 18px Montserrat, system-ui, sans-serif';
-  ctx.fillText('Most Dominant Vault Affinity', 118, sigTop + 154);
-
-  // Vertical divider inside Signature card
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(720, sigTop + 34);
-  ctx.lineTo(720, sigTop + 156);
-  ctx.stroke();
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#FDE68A';
-  ctx.font = '800 18px Montserrat, system-ui, sans-serif';
-  ctx.fillText('🔥 STREAK', 860, sigTop + 56);
-  ctx.fillStyle = '#FBBF24';
-  ctx.font = '900 60px Montserrat, system-ui, sans-serif';
-  ctx.fillText(`${params.streak}d`, 860, sigTop + 128);
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = '600 17px Montserrat, system-ui, sans-serif';
-  ctx.fillText('Active Days', 860, sigTop + 158);
+  // 6) Signature Genre & Active Streak Editorial Split
+  const featY = 1134;
   ctx.textAlign = 'left';
+  ctx.fillStyle = '#D4AF37';
+  ctx.font = '600 15px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'SIGNATURE AFFINITY', 96, featY + 24, 2.5, 'left');
 
-  // 6) Vault Content Mix Bar
-  const mixTop = sigTop + 216;
+  ctx.fillStyle = '#FAF8F5';
+  ctx.font = '800 44px Montserrat, system-ui, sans-serif';
+  drawWrappedText(ctx, (params.topGenre || 'Action & Fantasy').toUpperCase(), 96, featY + 86, 560, 50, 1);
+
+  ctx.fillStyle = '#71717A';
+  ctx.font = '500 15px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'DOMINANT GENRE FREQUENCY', 96, featY + 126, 1.5, 'left');
+
+  // Vertical accent rule
+  const vSplitGrad = ctx.createLinearGradient(730, featY + 6, 730, featY + 144);
+  vSplitGrad.addColorStop(0, 'rgba(225, 29, 72, 0)');
+  vSplitGrad.addColorStop(0.5, 'rgba(225, 29, 72, 0.45)');
+  vSplitGrad.addColorStop(1, 'rgba(225, 29, 72, 0)');
+  ctx.strokeStyle = vSplitGrad;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(730, featY + 6);
+  ctx.lineTo(730, featY + 144);
+  ctx.stroke();
+
+  ctx.fillStyle = '#E11D48';
+  ctx.font = '600 15px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'ACTIVE STREAK', 865, featY + 24, 2.5, 'center');
+
+  ctx.fillStyle = '#F2DC9F';
+  ctx.font = '900 66px Montserrat, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${params.streak}D`, 865, featY + 102);
+
+  ctx.fillStyle = '#71717A';
+  ctx.font = '500 14px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'CONSECUTIVE DAYS', 865, featY + 134, 1.4, 'center');
+
+  drawHorizontalHairline(1328, 84);
+
+  // 7) Sleek Slim Glowing Silk-Ribbon Content Mix Bar
+  const mixY = 1396;
   const rawAnime = Math.max(0, Math.round(params.animePct ?? 60));
   const rawManga = Math.max(0, Math.round(params.mangaPct ?? 25));
   const rawCinema = Math.max(0, Math.round(params.cinemaPct ?? 15));
@@ -767,69 +828,78 @@ export async function generateWrappedShareCardBlob(params: {
   const animeShare = rawAnime / totalPct;
   const mangaShare = rawManga / totalPct;
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
-  roundRectPath(ctx, 80, mixTop, w - 160, 220, 28);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  ctx.fillStyle = '#D4AF37';
+  ctx.font = '600 15px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'VAULT CONTENT MIX', 96, mixY, 3.0, 'left');
 
-  ctx.fillStyle = '#E2E8F0';
-  ctx.font = '800 19px Montserrat, system-ui, sans-serif';
-  ctx.fillText('VAULT CONTENT MIX', 118, mixTop + 54);
+  const barX = 96;
+  const barY = mixY + 34;
+  const barW = w - 192;
+  const barH = 12;
 
-  const barX = 118;
-  const barY = mixTop + 84;
-  const barW = w - 236;
-  const barH = 30;
+  // Ambient glow behind silk ribbon
   ctx.save();
-  roundRectPath(ctx, barX, barY, barW, barH, 15);
+  ctx.shadowColor = 'rgba(225, 29, 72, 0.45)';
+  ctx.shadowBlur = 18;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  roundRectPath(ctx, barX, barY, barW, barH, 6);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  roundRectPath(ctx, barX, barY, barW, barH, 6);
   ctx.clip();
   const wAnime = barW * animeShare;
   const wManga = barW * mangaShare;
   const wCinema = Math.max(0, barW - wAnime - wManga);
-  ctx.fillStyle = '#F43F5E';
+  const gAnime = ctx.createLinearGradient(barX, barY, barX + wAnime, barY);
+  gAnime.addColorStop(0, '#E11D48');
+  gAnime.addColorStop(1, '#FB7185');
+  ctx.fillStyle = gAnime;
   ctx.fillRect(barX, barY, wAnime, barH);
-  ctx.fillStyle = '#A78BFA';
+
+  const gManga = ctx.createLinearGradient(barX + wAnime, barY, barX + wAnime + wManga, barY);
+  gManga.addColorStop(0, '#D4AF37');
+  gManga.addColorStop(1, '#F5E6C4');
+  ctx.fillStyle = gManga;
   ctx.fillRect(barX + wAnime, barY, wManga, barH);
-  ctx.fillStyle = '#22D3EE';
+
+  const gCinema = ctx.createLinearGradient(barX + wAnime + wManga, barY, barX + barW, barY);
+  gCinema.addColorStop(0, '#38BDF8');
+  gCinema.addColorStop(1, '#A5F3FC');
+  ctx.fillStyle = gCinema;
   ctx.fillRect(barX + wAnime + wManga, barY, wCinema, barH);
   ctx.restore();
 
-  const mixBadges = [
-    {label: `Anime ${rawAnime}%`, color: '#FDA4AF', dot: '#F43F5E', x: 118},
-    {label: `Manga ${rawManga}%`, color: '#DDD6FE', dot: '#A78BFA', x: 422},
-    {label: `Cinema ${rawCinema}%`, color: '#A5F3FC', dot: '#22D3EE', x: 726},
+  // Crisp monospace percentage readouts
+  const readouts = [
+    {label: `ANIME ${rawAnime}%`, dot: '#FB7185', text: '#F8FAFC', x: 96},
+    {label: `MANGA ${rawManga}%`, dot: '#D4AF37', text: '#F2DC9F', x: w / 2},
+    {label: `CINEMA ${rawCinema}%`, dot: '#38BDF8', text: '#BAE6FD', x: w - 96},
   ];
-  mixBadges.forEach((b) => {
-    ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    roundRectPath(ctx, b.x, mixTop + 136, 236, 48, 16);
-    ctx.fill();
-    ctx.fillStyle = b.dot;
+  readouts.forEach((item, idx) => {
+    ctx.font = '700 17px "JetBrains Mono", ui-monospace, monospace';
+    const textW = measureTrackedTextWidth(ctx, item.label, 1.5);
+    const startX =
+      idx === 0 ? item.x : idx === 1 ? item.x - textW / 2 - 12 : item.x - textW - 22;
+    ctx.fillStyle = item.dot;
     ctx.beginPath();
-    ctx.arc(b.x + 24, mixTop + 160, 7, 0, Math.PI * 2);
+    ctx.arc(startX + 5, barY + 50, 4.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = b.color;
-    ctx.font = '700 20px Montserrat, system-ui, sans-serif';
-    ctx.fillText(b.label, b.x + 42, mixTop + 167);
+    ctx.fillStyle = item.text;
+    drawTrackedText(ctx, item.label, startX + 18, barY + 56, 1.5, 'left');
   });
 
-  // 7) Editorial Serial Footer
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(80, h - 134);
-  ctx.lineTo(w - 80, h - 134);
-  ctx.stroke();
+  // 8) Minimalist Collector Stamp Footer
+  drawHorizontalHairline(h - 166, 84);
 
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.58)';
-  ctx.font = '700 18px Montserrat, system-ui, sans-serif';
-  ctx.fillText('RYUXY · ANIME · MANGA · CINEMA', 80, h - 86);
+  ctx.fillStyle = 'rgba(248, 246, 240, 0.55)';
+  ctx.font = '600 15px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'RYUXY ARCHIVE  •  ANIME  •  MANGA  •  CINEMA', 96, h - 104, 2.0, 'left');
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(251, 191, 36, 0.72)';
-  ctx.font = '700 18px Montserrat, system-ui, sans-serif';
-  ctx.fillText('STORY CARD · NO. 0001', w - 80, h - 86);
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
+  ctx.font = '700 15px "JetBrains Mono", ui-monospace, monospace';
+  drawTrackedText(ctx, 'NO. 0001', w - 96, h - 104, 2.2, 'right');
   ctx.textAlign = 'left';
 
   return canvasToBlob(canvas);

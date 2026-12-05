@@ -310,7 +310,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         </div>
 
         {/* Live 9:16 Story Preview */}
-        <div className="relative mx-auto w-full max-w-[300px] aspect-[9/16] rounded-3xl overflow-hidden border border-amber-300/25 bg-[#06070B] shadow-[0_24px_70px_rgba(225,29,72,0.22)] flex items-center justify-center">
+        <div className="relative mx-auto w-full max-w-[300px] aspect-[9/16] rounded-3xl overflow-hidden border border-[#D4AF37]/35 bg-[#07070A] shadow-[0_24px_70px_rgba(225,29,72,0.22)] flex items-center justify-center">
           {previewUrl ? (
             <img
               src={previewUrl}

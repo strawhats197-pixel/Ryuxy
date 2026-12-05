@@ -24,6 +24,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {formatFirestoreErrorMessage} from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {RaphaelHistoryTurn, streamRaphaelAi} from '../services/appMeta';
 import {
@@ -191,7 +192,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   musicDuration = 0,
   isMusicMuted = false,
 }) => {
-  const {watchlist, watchlistArray, preferences, upsertWatchlist} = useVault();
+  const {user, watchlist, watchlistArray, preferences, upsertWatchlist} = useVault();
   const [queryText, setQueryText] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState('');
   const [imageMime, setImageMime] = useState('image/jpeg');
@@ -316,14 +317,24 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           ? totalCount ?? 1
           : action.progress ?? (watchlist[media.id]?.episodesWatched ?? 0);
 
-      const ok = await upsertWatchlist(
-        media,
-        {
-          status: effectiveWatchStatus,
-          episodesWatched,
-        },
-        true
-      );
+      let ok = false;
+      let errReason: string | undefined;
+      try {
+        ok = await upsertWatchlist(
+          media,
+          {
+            status: effectiveWatchStatus,
+            episodesWatched,
+          },
+          true
+        );
+      } catch (err) {
+        ok = false;
+        errReason = formatFirestoreErrorMessage(
+          err,
+          'Could not save this title right now. Please try again.'
+        );
+      }
       if (ok) {
         setAddedIds((prev) => ({...prev, [media.id]: true}));
       }
@@ -340,7 +351,10 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           ? effectiveWatchStatus !== action.watchStatus
             ? 'Ongoing release placed in Watching.'
             : undefined
-          : 'Sign in required to save to cloud vault.',
+          : errReason ||
+            (!user
+              ? 'Sign in required to save to your cloud list.'
+              : 'Could not save this title right now. Please try again.'),
       });
     }
     return outcomes;
@@ -475,7 +489,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         setStatusMsg('');
       } catch (err) {
         if (!controller.signal.aborted) {
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to update watchlist.');
+          setErrorMsg(
+            formatFirestoreErrorMessage(err, 'Unable to update your list right now. Please try again.')
+          );
           setStatusMsg('');
         }
       } finally {
@@ -607,7 +623,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           }
         }
         setStreamingReply('');
-        setErrorMsg(err instanceof Error ? err.message : 'Raphael could not process that request.');
+        setErrorMsg(
+          formatFirestoreErrorMessage(err, 'Raphael could not process that request right now.')
+        );
       }
       setStatusMsg('');
     } finally {
@@ -619,9 +637,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   };
 
   const handleQuickAdd = async (media: AnimeMedia) => {
-    const ok = await upsertWatchlist(media, {status: 'watch_later'}, true);
-    if (ok) {
-      setAddedIds((prev) => ({...prev, [media.id]: true}));
+    try {
+      const ok = await upsertWatchlist(media, {status: 'watch_later'}, true);
+      if (ok) {
+        setAddedIds((prev) => ({...prev, [media.id]: true}));
+      }
+    } catch (err) {
+      setErrorMsg(
+        formatFirestoreErrorMessage(err, 'Unable to add this title right now. Please try again.')
+      );
     }
   };
 
