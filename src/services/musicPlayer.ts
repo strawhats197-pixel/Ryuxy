@@ -1,4 +1,6 @@
-import {Capacitor} from '@capacitor/core';
+import {Capacitor, CapacitorHttp} from '@capacitor/core';
+import {PreferredMusicApp} from '../types/anime';
+import {apiUrl} from './appMeta';
 import {openExternalReaderUrl} from './mangaReader';
 
 export interface ResolvedMusicTrack {
@@ -7,6 +9,8 @@ export interface ResolvedMusicTrack {
   artist: string;
   artworkUrl?: string;
   streamUrl: string;
+  videoId?: string;
+  durationSec?: number;
   spotifyUrl: string;
   spotifyQuery?: string;
   isLiveStream?: boolean;
@@ -14,6 +18,63 @@ export interface ResolvedMusicTrack {
   playMode: 'in_app' | 'spotify_handoff';
   themeLabel?: string;
   animeTitle?: string;
+  source?: 'animethemes' | 'youtube' | 'piped' | 'audius' | 'radio' | 'metadata';
+}
+
+export const PREFERRED_MUSIC_APP_STORAGE_KEY = 'ryuxy_preferred_music_app';
+
+export const MUSIC_APP_OPTIONS: {
+  id: PreferredMusicApp;
+  label: string;
+  packageName: string;
+  subtitle: string;
+}[] = [
+  {
+    id: 'spotify',
+    label: 'Spotify',
+    packageName: 'com.spotify.music',
+    subtitle: 'Open tracks & background intents in Spotify',
+  },
+  {
+    id: 'ytmusic',
+    label: 'YT Music',
+    packageName: 'com.google.android.apps.youtube.music',
+    subtitle: 'Open tracks & background intents in YouTube Music',
+  },
+  {
+    id: 'metrolist',
+    label: 'Metrolist',
+    packageName: 'com.metrolist.music',
+    subtitle: 'Open tracks & background intents in Metrolist',
+  },
+];
+
+export function normalizePreferredMusicApp(raw: unknown): PreferredMusicApp {
+  if (raw === 'ytmusic' || raw === 'metrolist' || raw === 'spotify') return raw;
+  return 'spotify';
+}
+
+export function getStoredPreferredMusicApp(): PreferredMusicApp {
+  try {
+    return normalizePreferredMusicApp(localStorage.getItem(PREFERRED_MUSIC_APP_STORAGE_KEY));
+  } catch {
+    return 'spotify';
+  }
+}
+
+export function saveStoredPreferredMusicApp(app: PreferredMusicApp): void {
+  try {
+    localStorage.setItem(PREFERRED_MUSIC_APP_STORAGE_KEY, normalizePreferredMusicApp(app));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getMusicAppLabel(app?: PreferredMusicApp | null): string {
+  const norm = normalizePreferredMusicApp(app);
+  if (norm === 'ytmusic') return 'YT Music';
+  if (norm === 'metrolist') return 'Metrolist';
+  return 'Spotify';
 }
 
 export function formatMusicDuration(seconds: number): string {
@@ -35,6 +96,14 @@ export function extractSpotifySearchQuery(queryOrUrl: string): string {
       return webMatch[1];
     }
   }
+  const ytMatch = raw.match(/music\.youtube\.com\/search\?q=([^&#]+)/i);
+  if (ytMatch?.[1]) {
+    try {
+      return decodeURIComponent(ytMatch[1]).trim() || 'chill lofi beats';
+    } catch {
+      return ytMatch[1];
+    }
+  }
   const appMatch = raw.match(/^spotify:search:(.+)$/i);
   if (appMatch?.[1]) {
     try {
@@ -46,22 +115,68 @@ export function extractSpotifySearchQuery(queryOrUrl: string): string {
   return raw;
 }
 
-export function buildSpotifyDeepLinks(queryOrUrl: string): {
+export function buildMusicAppDeepLinks(
+  queryOrUrl: string,
+  app: PreferredMusicApp = 'spotify'
+): {
   query: string;
   webUrl: string;
   appUri: string;
+  packageName: string;
   androidIntentUrl: string;
+  silentMediaIntentUrl: string;
 } {
   const query = extractSpotifySearchQuery(queryOrUrl);
   const encoded = encodeURIComponent(query);
+
+  if (app === 'ytmusic') {
+    const webUrl = `https://music.youtube.com/search?q=${encoded}`;
+    const packageName = 'com.google.android.apps.youtube.music';
+    return {
+      query,
+      webUrl,
+      appUri: webUrl,
+      packageName,
+      androidIntentUrl: `intent://music.youtube.com/search?q=${encoded}#Intent;scheme=https;package=${packageName};S.browser_fallback_url=${encodeURIComponent(webUrl)};end`,
+      silentMediaIntentUrl: `intent:#Intent;action=android.media.action.MEDIA_PLAY_FROM_SEARCH;package=${packageName};S.query=${encoded};S.android.intent.extra.focus=vnd.android.cursor.item/audio;end`,
+    };
+  }
+
+  if (app === 'metrolist') {
+    const webUrl = `https://music.youtube.com/search?q=${encoded}`;
+    const packageName = 'com.metrolist.music';
+    return {
+      query,
+      webUrl,
+      appUri: webUrl,
+      packageName,
+      androidIntentUrl: `intent://music.youtube.com/search?q=${encoded}#Intent;scheme=https;package=${packageName};S.browser_fallback_url=${encodeURIComponent(webUrl)};end`,
+      silentMediaIntentUrl: `intent:#Intent;action=android.media.action.MEDIA_PLAY_FROM_SEARCH;package=${packageName};S.query=${encoded};S.android.intent.extra.focus=vnd.android.cursor.item/audio;end`,
+    };
+  }
+
   const webUrl = `https://open.spotify.com/search/${encoded}`;
   const appUri = `spotify:search:${encoded}`;
-  const androidIntentUrl = `intent://search/${encoded}#Intent;scheme=spotify;package=com.spotify.music;S.browser_fallback_url=${webUrl};end`;
-  return {query, webUrl, appUri, androidIntentUrl};
+  const packageName = 'com.spotify.music';
+  return {
+    query,
+    webUrl,
+    appUri,
+    packageName,
+    androidIntentUrl: `intent://search/${encoded}#Intent;scheme=spotify;package=${packageName};S.browser_fallback_url=${encodeURIComponent(webUrl)};end`,
+    silentMediaIntentUrl: `intent:#Intent;action=android.media.action.MEDIA_PLAY_FROM_SEARCH;package=${packageName};S.query=${encoded};S.android.intent.extra.focus=vnd.android.cursor.item/audio;end`,
+  };
 }
 
-export async function openSpotifySearch(queryOrUrl: string): Promise<void> {
-  const {webUrl, appUri, androidIntentUrl} = buildSpotifyDeepLinks(queryOrUrl);
+export function buildSpotifyDeepLinks(queryOrUrl: string) {
+  return buildMusicAppDeepLinks(queryOrUrl, 'spotify');
+}
+
+export async function openPreferredMusicApp(
+  queryOrUrl: string,
+  app: PreferredMusicApp = getStoredPreferredMusicApp()
+): Promise<void> {
+  const {webUrl, appUri, androidIntentUrl} = buildMusicAppDeepLinks(queryOrUrl, app);
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const platform = Capacitor.getPlatform();
   const isNativeAndroid = Capacitor.isNativePlatform() && platform === 'android';
@@ -69,43 +184,79 @@ export async function openSpotifySearch(queryOrUrl: string): Promise<void> {
   const isMobileAndroidWeb = !Capacitor.isNativePlatform() && /Android/i.test(ua);
   const isMobileIosWeb = !Capacitor.isNativePlatform() && /iPhone|iPad|iPod/i.test(ua);
 
-  if (isMobileAndroidWeb) {
+  if (isMobileAndroidWeb || isNativeAndroid) {
     window.location.href = androidIntentUrl;
     return;
   }
 
-  if (isNativeAndroid || isNativeIos || isMobileIosWeb) {
-    let appOpened = false;
-    const markBackgrounded = () => {
-      if (document.visibilityState === 'hidden') {
+  if (isNativeIos || isMobileIosWeb) {
+    if (app === 'spotify') {
+      let appOpened = false;
+      const markBackgrounded = () => {
+        if (document.visibilityState === 'hidden') appOpened = true;
+      };
+      const onBlur = () => {
         appOpened = true;
+      };
+      document.addEventListener('visibilitychange', markBackgrounded);
+      window.addEventListener('blur', onBlur);
+      try {
+        window.location.href = appUri;
+      } catch {
+        // fallback below
       }
-    };
-    const onBlur = () => {
-      appOpened = true;
-    };
-
-    document.addEventListener('visibilitychange', markBackgrounded);
-    window.addEventListener('blur', onBlur);
-
-    try {
-      // Trigger spotify:search:<query> so Capacitor BridgeActivity launches ACTION_VIEW directly
-      window.location.href = appUri;
-    } catch {
-      // Fallback handled by timer below
+      window.setTimeout(() => {
+        document.removeEventListener('visibilitychange', markBackgrounded);
+        window.removeEventListener('blur', onBlur);
+        if (!appOpened && document.visibilityState === 'visible') {
+          void openExternalReaderUrl(webUrl);
+        }
+      }, 900);
+      return;
     }
-
-    window.setTimeout(() => {
-      document.removeEventListener('visibilitychange', markBackgrounded);
-      window.removeEventListener('blur', onBlur);
-      if (!appOpened && document.visibilityState === 'visible') {
-        void openExternalReaderUrl(webUrl);
-      }
-    }, 900);
+    await openExternalReaderUrl(webUrl);
     return;
   }
 
   await openExternalReaderUrl(webUrl);
+}
+
+export async function openSpotifySearch(queryOrUrl: string): Promise<void> {
+  await openPreferredMusicApp(queryOrUrl, getStoredPreferredMusicApp());
+}
+
+/**
+ * Triggers a silent Android background playback intent without navigating away from Ryuxy.
+ * Used strictly as fallback when no direct in-app audio stream can be resolved/played.
+ */
+export function triggerSilentBackgroundMusicIntent(
+  queryOrUrl: string,
+  app: PreferredMusicApp = getStoredPreferredMusicApp()
+): boolean {
+  if (typeof document === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isAndroid =
+    (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') || /Android/i.test(ua);
+  if (!isAndroid) return false;
+
+  const {silentMediaIntentUrl} = buildMusicAppDeepLinks(queryOrUrl, app);
+  try {
+    const frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.setAttribute('aria-hidden', 'true');
+    frame.src = silentMediaIntentUrl;
+    document.body.appendChild(frame);
+    window.setTimeout(() => {
+      try {
+        frame.remove();
+      } catch {
+        // ignore cleanup error
+      }
+    }, 650);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
@@ -119,6 +270,7 @@ const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
     isLiveStream: true,
     hasFullAudio: true,
     playMode: 'in_app',
+    source: 'radio',
   },
   {
     id: 'stream-nightride-chillsynth',
@@ -130,6 +282,7 @@ const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
     isLiveStream: true,
     hasFullAudio: true,
     playMode: 'in_app',
+    source: 'radio',
   },
   {
     id: 'stream-somafm-lush',
@@ -141,6 +294,7 @@ const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
     isLiveStream: true,
     hasFullAudio: true,
     playMode: 'in_app',
+    source: 'radio',
   },
 ];
 
@@ -194,7 +348,7 @@ export function isMusicPlayPrompt(rawPrompt: string): boolean {
   if (!trimmed) return false;
   if (/^play\s+/i.test(trimmed)) return true;
   if (
-    /\bplay\b.+\b(song|track|music|lofi|lo-fi|chill|spotify|beats|ost|op\s*\d*|ed\s*\d*|opening|ending|theme|soundtrack)\b/i.test(
+    /\bplay\b.+\b(song|track|music|lofi|lo-fi|chill|spotify|yt\s*music|youtube\s*music|metrolist|beats|ost|op\s*\d*|ed\s*\d*|opening|ending|theme|soundtrack)\b/i.test(
       trimmed
     )
   ) {
@@ -205,7 +359,6 @@ export function isMusicPlayPrompt(rawPrompt: string): boolean {
 
 interface ParsedMusicIntent {
   query: string;
-  preferSpotify: boolean;
   isChillPreset: boolean;
   themeKind: 'all' | 'opening' | 'ending' | null;
   themeNumber: number | null;
@@ -213,15 +366,13 @@ interface ParsedMusicIntent {
 }
 
 function cleanMusicQuery(rawPrompt: string, contextAnimeTitle?: string): ParsedMusicIntent {
-  const preferSpotify = /\bspotify\b/i.test(rawPrompt);
   let q = rawPrompt
     .trim()
     .replace(/^(please|hey raphael|raphael)\s+/i, '')
     .replace(/^play\s+(me\s+)?(some\s+|the\s+|a\s+|its\s+)?/i, '')
-    .replace(/\b(on spotify|via spotify|in spotify|using spotify)\b/gi, '')
+    .replace(/\b(on spotify|via spotify|in spotify|using spotify|on yt music|on youtube music|on metrolist)\b/gi, '')
     .trim();
 
-  // Detect explicit opening / ending / OP / ED intent
   const themeMatch = q.match(
     /\b(opening|openings|op|ending|endings|ed|ost|theme|themes|soundtrack)\s*(\d+)?\b/i
   );
@@ -243,19 +394,15 @@ function cleanMusicQuery(rawPrompt: string, contextAnimeTitle?: string): ParsedM
       if (Number.isFinite(n) && n > 0) themeNumber = n;
     }
 
-    // Strip theme words & filler words ("music", "song", "track", "from", "of") to isolate anime name
     let strippedAnime = q
       .replace(/\b(opening|openings|ending|endings|ost|theme|themes|soundtrack)\s*(\d+)?\b/gi, ' ')
-      // Only remove standalone OP/ED when not at index 0 followed by "opening"/"ending" ("OP opening" -> One Piece)
       .replace(/\b(?:from|of|for)\s+/gi, ' ')
       .replace(/\b(music|song|track|songs|tracks)\b/gi, ' ')
       .replace(/\b(its|that anime'?s|this anime'?s|the anime'?s)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    // Remove trailing op/ed token if it was used as the theme keyword (e.g. "One Piece OP" -> "One Piece")
     strippedAnime = strippedAnime.replace(/\s+(op|ed)\s*(\d+)?$/i, '').trim();
-    // Also remove leading op/ed if preceded by theme word already handled or standalone "op" when followed by nothing
     if (!strippedAnime && contextAnimeTitle?.trim()) {
       strippedAnime = contextAnimeTitle.trim();
     }
@@ -282,7 +429,6 @@ function cleanMusicQuery(rawPrompt: string, contextAnimeTitle?: string): ParsedM
 
   return {
     query: expandAnimeAbbreviations(q),
-    preferSpotify,
     isChillPreset,
     themeKind,
     themeNumber,
@@ -291,7 +437,6 @@ function cleanMusicQuery(rawPrompt: string, contextAnimeTitle?: string): ParsedM
 }
 
 function cleanJikanThemeString(raw: string): {title: string; artist: string} {
-  // Format examples: `1: "Guren no Yumiya (紅蓮の弓矢)" by Linked Horizon (eps 1-13)`
   const noPrefix = raw.replace(/^\d+\s*:\s*/, '').replace(/\s*\(eps?[^)]*\)\s*$/i, '').trim();
   const quoted = noPrefix.match(/^"([^"]+)"\s*(?:by\s+(.+))?$/i);
   if (quoted) {
@@ -318,7 +463,7 @@ interface AnimeThemesApiResponse {
     name?: string;
     images?: Array<{facet?: string; link?: string}>;
     animethemes?: Array<{
-      type?: string; // 'OP' | 'ED'
+      type?: string;
       sequence?: number | null;
       slug?: string;
       song?: {
@@ -336,14 +481,245 @@ interface AnimeThemesApiResponse {
   }>;
 }
 
-async function fetchAnimeThemesTracks(
-  animeQuery: string
-): Promise<ResolvedMusicTrack[]> {
+interface BackendResolvedMatch {
+  id: string;
+  videoId?: string;
+  title: string;
+  artist: string;
+  durationSec?: number;
+  artworkUrl?: string;
+  streamUrl: string;
+  hasFullAudio: boolean;
+  source?: 'youtube' | 'piped' | 'audius';
+}
+
+const resolvedStreamCache = new Map<string, {ts: number; streamUrl: string; durationSec?: number}>();
+const PIPED_PUBLIC_APIS = ['https://api.piped.private.coffee'];
+
+async function resolveYouTubeAudioOnDevice(
+  videoId: string
+): Promise<{streamUrl: string; durationSec?: number} | null> {
+  if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
+  const cached = resolvedStreamCache.get(videoId);
+  if (cached && Date.now() - cached.ts < 15 * 60_000) {
+    return {streamUrl: cached.streamUrl, durationSec: cached.durationSec};
+  }
+
+  // Only attempt direct Innertube/Piped device calls inside native Android/iOS runtime (no browser CORS block)
+  if (!Capacitor.isNativePlatform()) return null;
+
+  // 1) Try YouTube Innertube ANDROID_VR / IOS via native CapacitorHttp (uses phone IP directly)
+  const clients = [
+    {
+      clientName: 'ANDROID_VR',
+      clientVersion: '1.60.19',
+      ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    },
+    {
+      clientName: 'IOS',
+      clientVersion: '20.10.4',
+      ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)',
+    },
+  ];
+
+  for (const client of clients) {
+    try {
+      const resp = await CapacitorHttp.post({
+        url: 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': client.ua,
+        },
+        data: {
+          videoId,
+          context: {
+            client: {
+              clientName: client.clientName,
+              clientVersion: client.clientVersion,
+              hl: 'en',
+              gl: 'US',
+            },
+          },
+        },
+        connectTimeout: 5500,
+        readTimeout: 5500,
+      });
+      const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
+        streamingData?: {
+          adaptiveFormats?: Array<{
+            mimeType?: string;
+            bitrate?: number;
+            url?: string;
+            approxDurationMs?: string;
+          }>;
+        };
+      };
+      const audios = (json?.streamingData?.adaptiveFormats ?? [])
+        .filter((f) => Boolean(f.url) && f.mimeType?.startsWith('audio/'))
+        .sort((a, b) => {
+          const aMp4 = a.mimeType?.includes('audio/mp4') ? 1 : 0;
+          const bMp4 = b.mimeType?.includes('audio/mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+        });
+      if (audios[0]?.url) {
+        const durSec = audios[0].approxDurationMs
+          ? Math.round(Number(audios[0].approxDurationMs) / 1000)
+          : undefined;
+        resolvedStreamCache.set(videoId, {
+          ts: Date.now(),
+          streamUrl: audios[0].url,
+          durationSec: durSec,
+        });
+        return {streamUrl: audios[0].url, durationSec: durSec};
+      }
+    } catch {
+      // try next client
+    }
+  }
+
+  // 2) Try Piped instance via native CapacitorHttp
+  for (const api of PIPED_PUBLIC_APIS) {
+    try {
+      const resp = await CapacitorHttp.get({
+        url: `${api}/streams/${videoId}`,
+        connectTimeout: 4500,
+        readTimeout: 4500,
+      });
+      const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
+        duration?: number;
+        audioStreams?: Array<{url?: string; mimeType?: string; bitrate?: number}>;
+      };
+      const best = (json?.audioStreams ?? [])
+        .filter((a) => Boolean(a.url))
+        .sort((a, b) => {
+          const aMp4 = a.mimeType?.includes('mp4') ? 1 : 0;
+          const bMp4 = b.mimeType?.includes('mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+        })[0];
+      if (best?.url) {
+        resolvedStreamCache.set(videoId, {
+          ts: Date.now(),
+          streamUrl: best.url,
+          durationSec: json.duration,
+        });
+        return {streamUrl: best.url, durationSec: json.duration};
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return null;
+}
+
+async function resolveTracksViaBackend(
+  query: string,
+  videoId?: string
+): Promise<BackendResolvedMatch[]> {
+  try {
+    const params = new URLSearchParams();
+    if (query) params.set('q', query);
+    if (videoId) params.set('videoId', videoId);
+    const res = await fetch(apiUrl(`/api/music/resolve?${params.toString()}`), {
+      signal: AbortSignal.timeout(8500),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {matches?: BackendResolvedMatch[]};
+    return Array.isArray(json.matches) ? json.matches : [];
+  } catch {
+    return [];
+  }
+}
+
+function toResolvedTrackFromBackend(m: BackendResolvedMatch): ResolvedMusicTrack {
+  const trackQuery = `${m.title} ${m.artist}`.trim();
+  const streamUrl = m.streamUrl
+    ? m.streamUrl.startsWith('/api/')
+      ? apiUrl(m.streamUrl)
+      : m.streamUrl
+    : '';
+  return {
+    id: m.id || `yt-${m.videoId || Math.random().toString(36).slice(2)}`,
+    title: m.title,
+    artist: m.artist,
+    artworkUrl: m.artworkUrl,
+    streamUrl,
+    videoId: m.videoId,
+    durationSec: m.durationSec,
+    spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+    spotifyQuery: trackQuery,
+    isLiveStream: false,
+    hasFullAudio: Boolean(streamUrl),
+    playMode: 'in_app',
+    source: m.source || 'youtube',
+  };
+}
+
+export async function ensureTrackPlayableStream(
+  track: ResolvedMusicTrack
+): Promise<ResolvedMusicTrack> {
+  if (track.streamUrl) {
+    return {...track, hasFullAudio: true, playMode: 'in_app'};
+  }
+
+  if (track.videoId) {
+    const deviceRes = await resolveYouTubeAudioOnDevice(track.videoId);
+    if (deviceRes?.streamUrl) {
+      return {
+        ...track,
+        streamUrl: deviceRes.streamUrl,
+        durationSec: deviceRes.durationSec ?? track.durationSec,
+        hasFullAudio: true,
+        playMode: 'in_app',
+      };
+    }
+  }
+
+  const q = track.spotifyQuery || `${track.title} ${track.artist}`.trim();
+  const matches = await resolveTracksViaBackend(q, track.videoId);
+  const withStream = matches.find((m) => Boolean(m.streamUrl));
+  if (withStream?.streamUrl) {
+    const absStream = withStream.streamUrl.startsWith('/api/')
+      ? apiUrl(withStream.streamUrl)
+      : withStream.streamUrl;
+    return {
+      ...track,
+      streamUrl: absStream,
+      videoId: withStream.videoId ?? track.videoId,
+      durationSec: withStream.durationSec ?? track.durationSec,
+      artworkUrl: track.artworkUrl || withStream.artworkUrl,
+      hasFullAudio: true,
+      playMode: 'in_app',
+    };
+  }
+
+  // On native Android, try resolving the first backend YouTube videoId on-device
+  const ytCand = matches.find((m) => Boolean(m.videoId));
+  if (ytCand?.videoId) {
+    const deviceRes = await resolveYouTubeAudioOnDevice(ytCand.videoId);
+    if (deviceRes?.streamUrl) {
+      return {
+        ...track,
+        streamUrl: deviceRes.streamUrl,
+        videoId: ytCand.videoId,
+        durationSec: deviceRes.durationSec ?? ytCand.durationSec ?? track.durationSec,
+        artworkUrl: track.artworkUrl || ytCand.artworkUrl,
+        hasFullAudio: true,
+        playMode: 'in_app',
+      };
+    }
+  }
+
+  return track;
+}
+
+async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusicTrack[]> {
   if (!animeQuery.trim()) return [];
   const tracks: ResolvedMusicTrack[] = [];
   const seenKeys = new Set<string>();
 
-  // 1) Try AnimeThemes.moe (provides full-length direct .ogg audio streams!)
   try {
     const atUrl = `https://api.animethemes.moe/anime?q=${encodeURIComponent(
       animeQuery
@@ -385,29 +761,29 @@ async function fetchAnimeThemesTracks(
           if (seenKeys.has(dedupeKey)) continue;
           seenKeys.add(dedupeKey);
 
-          const spotifyQuery = `${songTitle} ${artists} ${animeName}`.trim();
+          const trackQuery = `${songTitle} ${artists} ${animeName}`.trim();
           tracks.push({
             id: `at-${label.toLowerCase().replace(/\s+/g, '-')}-${tracks.length}`,
             title: songTitle,
             artist: artists,
             artworkUrl,
             streamUrl: audioLink,
-            spotifyUrl: buildSpotifyDeepLinks(spotifyQuery).appUri,
-            spotifyQuery,
+            spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+            spotifyQuery: trackQuery,
             isLiveStream: false,
             hasFullAudio: Boolean(audioLink),
-            playMode: audioLink ? 'in_app' : 'spotify_handoff',
+            playMode: 'in_app',
             themeLabel: label,
             animeTitle: animeName,
+            source: audioLink ? 'animethemes' : 'metadata',
           });
         }
       }
     }
   } catch {
-    // Fall through to Jikan v4 theme lookup
+    // Fall through to Jikan
   }
 
-  // 2) Enrich or fallback using Jikan v4 anime themes endpoint
   if (tracks.length === 0) {
     try {
       const searchRes = await fetch(
@@ -426,8 +802,7 @@ async function fetchAnimeThemesTracks(
         const hit = searchJson.data?.[0];
         if (hit?.mal_id) {
           const animeName = (hit.title_english || hit.title || animeQuery).trim();
-          const artworkUrl =
-            hit.images?.jpg?.large_image_url || hit.images?.jpg?.image_url;
+          const artworkUrl = hit.images?.jpg?.large_image_url || hit.images?.jpg?.image_url;
           const themesRes = await fetch(
             `https://api.jikan.moe/v4/anime/${hit.mal_id}/themes`,
             {signal: AbortSignal.timeout(5000)}
@@ -442,40 +817,42 @@ async function fetchAnimeThemesTracks(
             ops.forEach((raw, idx) => {
               const {title, artist} = cleanJikanThemeString(raw);
               const label = `OP ${idx + 1}`;
-              const spotifyQuery = `${title} ${artist} ${animeName}`.trim();
+              const trackQuery = `${title} ${artist} ${animeName}`.trim();
               tracks.push({
                 id: `jikan-op-${hit.mal_id}-${idx + 1}`,
                 title,
                 artist,
                 artworkUrl,
                 streamUrl: '',
-                spotifyUrl: buildSpotifyDeepLinks(spotifyQuery).appUri,
-                spotifyQuery,
+                spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+                spotifyQuery: trackQuery,
                 isLiveStream: false,
                 hasFullAudio: false,
-                playMode: 'spotify_handoff',
+                playMode: 'in_app',
                 themeLabel: label,
                 animeTitle: animeName,
+                source: 'metadata',
               });
             });
 
             eds.forEach((raw, idx) => {
               const {title, artist} = cleanJikanThemeString(raw);
               const label = `ED ${idx + 1}`;
-              const spotifyQuery = `${title} ${artist} ${animeName}`.trim();
+              const trackQuery = `${title} ${artist} ${animeName}`.trim();
               tracks.push({
                 id: `jikan-ed-${hit.mal_id}-${idx + 1}`,
                 title,
                 artist,
                 artworkUrl,
                 streamUrl: '',
-                spotifyUrl: buildSpotifyDeepLinks(spotifyQuery).appUri,
-                spotifyQuery,
+                spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+                spotifyQuery: trackQuery,
                 isLiveStream: false,
                 hasFullAudio: false,
-                playMode: 'spotify_handoff',
+                playMode: 'in_app',
                 themeLabel: label,
                 animeTitle: animeName,
+                source: 'metadata',
               });
             });
           }
@@ -499,30 +876,33 @@ export async function resolveMusicFromPrompt(
   cleanQuery: string;
   isThemeQuery: boolean;
 }> {
-  const {query, preferSpotify, isChillPreset, themeKind, themeNumber, animeTitleQuery} =
-    cleanMusicQuery(rawPrompt, contextAnimeTitle);
-  const {appUri: spotifyBaseUrl} = buildSpotifyDeepLinks(query);
+  const {query, isChillPreset, themeKind, themeNumber, animeTitleQuery} = cleanMusicQuery(
+    rawPrompt,
+    contextAnimeTitle
+  );
+  const preferredApp = getStoredPreferredMusicApp();
+  const baseAppUri = buildMusicAppDeepLinks(query, preferredApp).appUri;
 
   if (isChillPreset) {
     const stream = CURATED_CHILL_STREAMS[0];
     return {
       primary: {
         ...stream,
-        spotifyUrl: spotifyBaseUrl,
+        spotifyUrl: baseAppUri,
         spotifyQuery: query,
       },
       alternates: CURATED_CHILL_STREAMS.slice(1).map((s) => ({
         ...s,
-        spotifyUrl: spotifyBaseUrl,
+        spotifyUrl: baseAppUri,
         spotifyQuery: s.spotifyQuery || query,
       })),
-      preferSpotify,
+      preferSpotify: false,
       cleanQuery: query,
       isThemeQuery: false,
     };
   }
 
-  // 1) Anime OP / ED smart resolution via AnimeThemes.moe (full .ogg streams) + Jikan
+  // 1) Anime OP / ED smart resolution via AnimeThemes.moe + Jikan + Full Stream fallback
   if (themeKind && animeTitleQuery) {
     const themeTracks = await fetchAnimeThemesTracks(animeTitleQuery);
     if (themeTracks.length > 0) {
@@ -547,90 +927,119 @@ export async function resolveMusicFromPrompt(
           if (aNum !== bNum) return aNum ? -1 : 1;
         }
 
-        // Prefer tracks that actually have full-length audio
         if (a.hasFullAudio !== b.hasFullAudio) return a.hasFullAudio ? -1 : 1;
         return 0;
       });
 
-      const primary = preferSpotify
-        ? {...sorted[0], streamUrl: '', hasFullAudio: false, playMode: 'spotify_handoff' as const}
-        : sorted[0];
-
+      const primary = await ensureTrackPlayableStream(sorted[0]);
       return {
         primary,
         alternates: sorted.slice(1, 14),
-        preferSpotify: preferSpotify || !primary.hasFullAudio,
+        preferSpotify: false,
         cleanQuery: query,
         isThemeQuery: true,
       };
     }
   }
 
-  // 2) General song metadata lookup ONLY (NEVER use 30s iTunes previewUrl for playback!)
-  try {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
-      query
-    )}&media=music&limit=5`;
-    const res = await fetch(url, {signal: AbortSignal.timeout(4500)});
-    if (res.ok) {
-      const json = (await res.json()) as {
-        results?: Array<{
-          trackId?: number;
-          trackName?: string;
-          artistName?: string;
-          artworkUrl100?: string;
-        }>;
-      };
-      const items: ResolvedMusicTrack[] = (json.results ?? [])
-        .filter((r) => Boolean(r.trackName))
-        .map((r) => {
-          const title = (r.trackName || query).trim();
-          const artist = (r.artistName || 'Spotify Track').trim();
-          const trackQuery = `${title} ${artist}`.trim();
-          return {
-            id: `spotify-meta-${r.trackId || Math.random().toString(36).slice(2)}`,
-            title,
-            artist,
-            artworkUrl: r.artworkUrl100?.replace('100x100bb', '200x200bb'),
-            streamUrl: '',
-            spotifyUrl: buildSpotifyDeepLinks(trackQuery).appUri,
-            spotifyQuery: trackQuery,
-            isLiveStream: false,
-            hasFullAudio: false,
-            playMode: 'spotify_handoff',
-          };
-        });
-
-      if (items.length > 0) {
-        return {
-          primary: items[0],
-          alternates: items.slice(1, 4),
-          preferSpotify: true,
-          cleanQuery: query,
-          isThemeQuery: Boolean(themeKind),
+  // 2) Full-length YouTube/Piped/Audius resolution + crisp metadata enrichment (NEVER 30s iTunes previews!)
+  const [backendMatches, itunesMeta] = await Promise.all([
+    resolveTracksViaBackend(query),
+    (async () => {
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=5`,
+          {signal: AbortSignal.timeout(4000)}
+        );
+        if (!res.ok) return [] as ResolvedMusicTrack[];
+        const json = (await res.json()) as {
+          results?: Array<{
+            trackId?: number;
+            trackName?: string;
+            artistName?: string;
+            artworkUrl100?: string;
+          }>;
         };
+        return (json.results ?? [])
+          .filter((r) => Boolean(r.trackName))
+          .map((r) => {
+            const title = (r.trackName || query).trim();
+            const artist = (r.artistName || 'Artist').trim();
+            const trackQuery = `${title} ${artist}`.trim();
+            return {
+              id: `meta-${r.trackId || Math.random().toString(36).slice(2)}`,
+              title,
+              artist,
+              artworkUrl: r.artworkUrl100?.replace('100x100bb', '300x300bb'),
+              streamUrl: '',
+              spotifyUrl: buildMusicAppDeepLinks(trackQuery, preferredApp).appUri,
+              spotifyQuery: trackQuery,
+              isLiveStream: false,
+              hasFullAudio: false,
+              playMode: 'in_app' as const,
+              source: 'metadata' as const,
+            };
+          });
+      } catch {
+        return [] as ResolvedMusicTrack[];
+      }
+    })(),
+  ]);
+
+  const resolvedTracks = backendMatches.map(toResolvedTrackFromBackend);
+
+  // Enrich primary track artwork from iTunes metadata if YouTube thumbnail is smaller/missing
+  if (resolvedTracks.length > 0) {
+    if (!resolvedTracks[0].artworkUrl && itunesMeta[0]?.artworkUrl) {
+      resolvedTracks[0].artworkUrl = itunesMeta[0].artworkUrl;
+    }
+    const primaryReady = await ensureTrackPlayableStream(resolvedTracks[0]);
+    const mergedAlternates = [...resolvedTracks.slice(1)];
+    for (const m of itunesMeta) {
+      if (
+        mergedAlternates.length < 6 &&
+        !mergedAlternates.some((x) => x.title.toLowerCase() === m.title.toLowerCase()) &&
+        primaryReady.title.toLowerCase() !== m.title.toLowerCase()
+      ) {
+        mergedAlternates.push(m);
       }
     }
-  } catch {
-    // Offline or timeout — proceed straight to Spotify handoff below
+    return {
+      primary: primaryReady,
+      alternates: mergedAlternates.slice(0, 6),
+      preferSpotify: false,
+      cleanQuery: query,
+      isThemeQuery: Boolean(themeKind),
+    };
   }
 
-  // 3) No full-length in-app audio exists -> hand off cleanly to Spotify (never play 30s clip or wrong radio)
+  if (itunesMeta.length > 0) {
+    const primaryReady = await ensureTrackPlayableStream(itunesMeta[0]);
+    return {
+      primary: primaryReady,
+      alternates: itunesMeta.slice(1, 5),
+      preferSpotify: false,
+      cleanQuery: query,
+      isThemeQuery: Boolean(themeKind),
+    };
+  }
+
   const displayTitle = query.replace(/\b\w/g, (c) => c.toUpperCase());
   return {
     primary: {
-      id: `spotify-handoff-${Date.now()}`,
+      id: `track-${Date.now()}`,
       title: displayTitle,
-      artist: 'Full Track on Spotify',
+      artist: 'Audio Track',
       streamUrl: '',
-      spotifyUrl: spotifyBaseUrl,
+      spotifyUrl: baseAppUri,
       spotifyQuery: query,
       isLiveStream: false,
       hasFullAudio: false,
-      playMode: 'spotify_handoff',
+      playMode: 'in_app',
+      source: 'metadata',
     },
     alternates: [],
-    preferSpotify: true,
+    preferSpotify: false,
     cleanQuery: query,
     isThemeQuery: Boolean(themeKind),
   };

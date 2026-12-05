@@ -1250,6 +1250,7 @@
         "triviaDaily": { "type": "object" },
         "monthlyActivity": { "type": "object" },
         "hiddenStreamSites": { "type": "object" },
+        "preferredMusicApp": { "type": "string", "enum": ["spotify", "ytmusic", "metrolist"] },
         "onboardingDone": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

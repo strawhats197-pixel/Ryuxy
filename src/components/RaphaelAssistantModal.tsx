@@ -30,8 +30,9 @@ import {RaphaelHistoryTurn, streamRaphaelAi} from '../services/appMeta';
 import {
   ResolvedMusicTrack,
   formatMusicDuration,
+  getMusicAppLabel,
   isMusicPlayPrompt,
-  openSpotifySearch,
+  openPreferredMusicApp,
   resolveMusicFromPrompt,
 } from '../services/musicPlayer';
 import {
@@ -46,7 +47,7 @@ import {
   resolveMediaForListAction,
 } from '../services/raphaelListParser';
 import {isCinemaMedia} from '../services/tmdb';
-import {AnimeMedia, MediaType} from '../types/anime';
+import {AnimeMedia, MediaType, PreferredMusicApp} from '../types/anime';
 
 const RAPHAEL_CHAT_STORAGE_KEY = 'ryuxy_raphael_chat_v1';
 const MAX_STORED_TURNS = 24;
@@ -56,17 +57,19 @@ interface RaphaelAssistantModalProps {
   onClose: () => void;
   onSelectAnime: (anime: AnimeMedia) => void;
   onPlayMusic?: (track: ResolvedMusicTrack, queue?: ResolvedMusicTrack[]) => void;
-  onLaunchSpotify?: (track: ResolvedMusicTrack) => void;
+  onLaunchMusicApp?: (track: ResolvedMusicTrack) => void;
   onSeekMusic?: (time: number) => void;
   onPrevTrack?: () => void;
   onNextTrack?: () => void;
   onToggleMute?: () => void;
   activeMusicTrackId?: string | null;
-  spotifyPlayingTrackId?: string | null;
+  backgroundFallbackTrackId?: string | null;
+  isResolvingMusic?: boolean;
   isMusicPlaying?: boolean;
   musicCurrentTime?: number;
   musicDuration?: number;
   isMusicMuted?: boolean;
+  preferredMusicApp?: PreferredMusicApp;
 }
 
 interface EnrichedSuggestion {
@@ -180,19 +183,23 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   onClose,
   onSelectAnime,
   onPlayMusic,
-  onLaunchSpotify,
+  onLaunchMusicApp,
   onSeekMusic,
   onPrevTrack,
   onNextTrack,
   onToggleMute,
   activeMusicTrackId,
-  spotifyPlayingTrackId,
+  backgroundFallbackTrackId,
+  isResolvingMusic = false,
   isMusicPlaying,
   musicCurrentTime = 0,
   musicDuration = 0,
   isMusicMuted = false,
+  preferredMusicApp,
 }) => {
   const {user, watchlist, watchlistArray, preferences, upsertWatchlist} = useVault();
+  const activeMusicApp = preferredMusicApp ?? preferences.preferredMusicApp ?? 'spotify';
+  const activeMusicAppLabel = getMusicAppLabel(activeMusicApp);
   const [queryText, setQueryText] = useState('');
   const [imageDataUrl, setImageDataUrl] = useState('');
   const [imageMime, setImageMime] = useState('image/jpeg');
@@ -360,14 +367,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     return outcomes;
   };
 
-  const triggerTrackOrSpotify = (track: ResolvedMusicTrack, queue: ResolvedMusicTrack[]) => {
-    if (track.hasFullAudio && track.streamUrl && track.playMode === 'in_app') {
-      onPlayMusic?.(track, queue);
-    } else if (onLaunchSpotify) {
-      onLaunchSpotify(track);
+  const triggerInAppTrack = (track: ResolvedMusicTrack, queue: ResolvedMusicTrack[]) => {
+    onPlayMusic?.(track, queue);
+  };
+
+  const handleManualLaunchApp = (track: ResolvedMusicTrack) => {
+    if (onLaunchMusicApp) {
+      onLaunchMusicApp(track);
     } else {
-      onPlayMusic?.(track, queue);
-      void openSpotifySearch(track.spotifyQuery || track.spotifyUrl);
+      void openPreferredMusicApp(track.spotifyQuery || track.spotifyUrl, activeMusicApp);
     }
   };
 
@@ -410,23 +418,20 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
     // 1) Music / Anime OP-ED playback intent
     if (!attachedImage && isMusicPlayPrompt(activePrompt)) {
-      setStatusMsg('Finding full stream or Spotify track...');
+      setStatusMsg('Finding full-length in-app audio stream...');
       try {
         const musicRes = await resolveMusicFromPrompt(activePrompt, contextAnimeTitle);
         if (controller.signal.aborted) return;
         const queue = [musicRes.primary, ...musicRes.alternates];
         const usesFullInApp =
-          musicRes.primary.hasFullAudio &&
-          Boolean(musicRes.primary.streamUrl) &&
-          musicRes.primary.playMode === 'in_app' &&
-          !musicRes.preferSpotify;
+          musicRes.primary.hasFullAudio && Boolean(musicRes.primary.streamUrl);
 
         const themePrefix = musicRes.primary.themeLabel
           ? ` (${musicRes.primary.themeLabel})`
           : '';
         const assistantText = usesFullInApp
-          ? `Now playing full-length audio: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. You can also launch Spotify or switch OP/ED tracks below.`
-          : `Opening "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist} on Spotify for full-length playback (30-second preview clips are never played in-app).`;
+          ? `Now playing full-length audio inside Ryuxy: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Control playback below, switch tracks, or tap Open in ${activeMusicAppLabel}.`
+          : `Queued "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist} in the Ryuxy player. Triggering background audio or tap Open in ${activeMusicAppLabel} anytime.`;
 
         const assistantMsg: RaphaelChatMessage = {
           id: `asst-${Date.now()}`,
@@ -657,12 +662,10 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     const queue = [card.primary, ...card.alternates];
     const displayedTrack = queue.find((t) => t.id === activeMusicTrackId) ?? card.primary;
     const isCurrentActive = activeMusicTrackId === displayedTrack.id;
+    const isCurrentResolving = isCurrentActive && Boolean(isResolvingMusic);
     const isCurrentPlaying = isCurrentActive && Boolean(isMusicPlaying);
-    const isSpotifyMode =
-      spotifyPlayingTrackId === displayedTrack.id ||
-      !displayedTrack.hasFullAudio ||
-      !displayedTrack.streamUrl ||
-      displayedTrack.playMode === 'spotify_handoff';
+    const isCurrentFallback =
+      isCurrentActive && backgroundFallbackTrackId === displayedTrack.id;
 
     const isLive =
       Boolean(displayedTrack.isLiveStream) ||
@@ -699,135 +702,107 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               )}
               <div className="text-sm font-bold text-white truncate">{displayedTrack.title}</div>
             </div>
-            <div className="text-xs text-slate-400 truncate mt-0.5">{displayedTrack.artist}</div>
+            <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate mt-0.5">
+              <span className="truncate">{displayedTrack.artist}</span>
+              {isCurrentFallback && (
+                <span className="text-[10px] font-semibold text-amber-300 shrink-0">
+                  · Background {activeMusicAppLabel} fallback active
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {isSpotifyMode ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {queue.length > 1 && (
-              <button
-                type="button"
-                onClick={() => onPrevTrack?.()}
-                aria-label="Previous track"
-                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
-              >
-                <SkipBack className="w-4 h-4" />
-              </button>
+        {/* Seekable Progress Bar + Elapsed / Total Timer */}
+        <div className="flex items-center gap-2.5">
+          <input
+            type="range"
+            min={0}
+            max={sliderMax}
+            step={0.1}
+            value={sliderVal}
+            disabled={!isCurrentActive || isLive}
+            onChange={(e) => onSeekMusic?.(Number(e.target.value))}
+            aria-label="Seek music playback position"
+            className="flex-1 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-45"
+          />
+          <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
+            {formatMusicDuration(effectiveTime)} /{' '}
+            {isLive
+              ? displayedTrack.isLiveStream
+                ? 'LIVE'
+                : '--:--'
+              : formatMusicDuration(musicDuration)}
+          </span>
+        </div>
+
+        {/* Full In-App Transport & Manual Preferred App Button */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={queue.length <= 1}
+            onClick={() => onPrevTrack?.()}
+            aria-label="Previous track"
+            className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
+          >
+            <SkipBack className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => triggerInAppTrack(displayedTrack, queue)}
+            className="flex-1 min-h-10 px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+          >
+            {isCurrentResolving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Resolving Stream...</span>
+              </>
+            ) : isCurrentPlaying ? (
+              <>
+                <Pause className="w-3.5 h-3.5" />
+                <span>Pause</span>
+              </>
+            ) : (
+              <>
+                <Play className="w-3.5 h-3.5" />
+                <span>Play</span>
+              </>
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (onLaunchSpotify) {
-                  onLaunchSpotify(displayedTrack);
-                } else {
-                  void openSpotifySearch(displayedTrack.spotifyQuery || displayedTrack.spotifyUrl);
-                }
-              }}
-              className="flex-1 min-h-10 px-3.5 rounded-xl bg-[#1DB954]/20 hover:bg-[#1DB954]/30 border border-[#1DB954]/50 text-[#1DB954] text-xs font-bold inline-flex items-center justify-center gap-2 transition"
-            >
-              <span className="h-2 w-2 rounded-full bg-[#1DB954] animate-pulse shrink-0" />
-              <span>Playing on Spotify</span>
-              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-            </button>
-            {queue.length > 1 && (
-              <button
-                type="button"
-                onClick={() => onNextTrack?.()}
-                aria-label="Next track"
-                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
-              >
-                <SkipForward className="w-4 h-4" />
-              </button>
+          </button>
+
+          <button
+            type="button"
+            disabled={queue.length <= 1}
+            onClick={() => onNextTrack?.()}
+            aria-label="Next track"
+            className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
+          >
+            <SkipForward className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onToggleMute?.()}
+            aria-label={isMusicMuted ? 'Unmute audio' : 'Mute audio'}
+            className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
+          >
+            {isMusicMuted ? (
+              <VolumeX className="w-4 h-4 text-rose-400" />
+            ) : (
+              <Volume2 className="w-4 h-4" />
             )}
-          </div>
-        ) : (
-          <>
-            {/* Seekable Progress Bar + Elapsed / Total Timer */}
-            <div className="flex items-center gap-2.5">
-              <input
-                type="range"
-                min={0}
-                max={sliderMax}
-                step={0.1}
-                value={sliderVal}
-                disabled={!isCurrentActive || isLive}
-                onChange={(e) => onSeekMusic?.(Number(e.target.value))}
-                aria-label="Seek music playback position"
-                className="flex-1 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-45"
-              />
-              <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
-                {formatMusicDuration(effectiveTime)} /{' '}
-                {isLive ? 'LIVE' : formatMusicDuration(musicDuration)}
-              </span>
-            </div>
+          </button>
 
-            {/* Full-Stream Transport & Spotify Controls */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                disabled={queue.length <= 1}
-                onClick={() => onPrevTrack?.()}
-                aria-label="Previous track"
-                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
-              >
-                <SkipBack className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => triggerTrackOrSpotify(displayedTrack, queue)}
-                className="flex-1 min-h-10 px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
-              >
-                {isCurrentPlaying ? (
-                  <>
-                    <Pause className="w-3.5 h-3.5" />
-                    <span>Pause</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="w-3.5 h-3.5" />
-                    <span>Play Full Audio</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                disabled={queue.length <= 1}
-                onClick={() => onNextTrack?.()}
-                aria-label="Next track"
-                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
-              >
-                <SkipForward className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onToggleMute?.()}
-                aria-label={isMusicMuted ? 'Unmute audio' : 'Mute audio'}
-                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
-              >
-                {isMusicMuted ? (
-                  <VolumeX className="w-4 h-4 text-rose-400" />
-                ) : (
-                  <Volume2 className="w-4 h-4" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void openSpotifySearch(displayedTrack.spotifyQuery || displayedTrack.spotifyUrl)
-                }
-                className="min-h-10 px-3 rounded-xl bg-[#1DB954]/20 hover:bg-[#1DB954]/30 border border-[#1DB954]/45 text-[#1DB954] text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
-              >
-                <span>Spotify</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </>
-        )}
+          <button
+            type="button"
+            onClick={() => handleManualLaunchApp(displayedTrack)}
+            className="min-h-10 px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+          >
+            <span>Open in {activeMusicAppLabel}</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
         {card.alternates.length > 0 && (
           <div className="space-y-1.5 pt-2 border-t border-white/10">
@@ -838,9 +813,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
             <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
               {card.alternates.map((alt) => {
-                const isAltActive =
-                  activeMusicTrackId === alt.id || spotifyPlayingTrackId === alt.id;
-                const altFull = Boolean(alt.hasFullAudio && alt.streamUrl && alt.playMode === 'in_app');
+                const isAltActive = activeMusicTrackId === alt.id;
                 return (
                   <div
                     key={alt.id}
@@ -852,7 +825,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => triggerTrackOrSpotify(alt, queue)}
+                      onClick={() => triggerInAppTrack(alt, queue)}
                       className="flex-1 min-w-0 text-left flex items-center gap-2"
                     >
                       {isAltActive && isMusicPlaying ? (
@@ -870,20 +843,10 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (onLaunchSpotify) {
-                          onLaunchSpotify(alt);
-                        } else {
-                          void openSpotifySearch(alt.spotifyQuery || alt.spotifyUrl);
-                        }
-                      }}
-                      className={`text-[10px] font-bold shrink-0 px-2 py-1 rounded-lg border ${
-                        altFull
-                          ? 'border-[#1DB954]/35 text-[#1DB954] hover:bg-[#1DB954]/15'
-                          : 'border-[#1DB954]/45 bg-[#1DB954]/15 text-[#1DB954]'
-                      }`}
+                      onClick={() => handleManualLaunchApp(alt)}
+                      className="text-[10px] font-bold shrink-0 px-2 py-1 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 text-slate-200 hover:text-white transition-colors"
                     >
-                      {altFull ? 'Spotify' : 'Play Spotify'}
+                      {activeMusicAppLabel}
                     </button>
                   </div>
                 );

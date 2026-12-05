@@ -118,6 +118,10 @@ import {
 } from '../services/appMeta';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
+import {
+  MUSIC_APP_OPTIONS,
+  normalizePreferredMusicApp,
+} from '../services/musicPlayer';
 import {requestAiringNotificationPermission} from '../services/notifications';
 import {
   generateRankShareCardBlob,
@@ -3324,6 +3328,38 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       }`}
                     >
                       {LANGUAGE_CATEGORY_LABEL[cat]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-white/8 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                <h3 className="font-display text-sm sm:text-base font-semibold text-white">
+                  Preferred Music App
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400">
+                Choose which app receives manual handoffs and background media fallback when a direct in-app stream is unavailable.
+              </p>
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                {MUSIC_APP_OPTIONS.map((opt) => {
+                  const active =
+                    normalizePreferredMusicApp(preferences.preferredMusicApp) === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updatePreferences({preferredMusicApp: opt.id})}
+                      className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'rx-pill-cta text-white'
+                          : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/25'
+                      }`}
+                    >
+                      {opt.label}
                     </button>
                   );
                 })}

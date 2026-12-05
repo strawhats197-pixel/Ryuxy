@@ -777,12 +777,15 @@ export interface LinkSubmission {
 
 export type AIProviderId = 'auto' | 'gemini' | 'openrouter' | 'custom';
 
+export type PreferredMusicApp = 'spotify' | 'ytmusic' | 'metrolist';
+
 export interface UserPreferences {
   theme: ThemeId;
   bgMode: BgMode;
   fontFamily?: FontPreset;
   customHex?: CustomThemeHex;
   defaultAudio: LanguageCategory;
+  preferredMusicApp?: PreferredMusicApp;
   spoilerProtection: boolean;
   dataSaver: boolean;
   aiApiKey: string;

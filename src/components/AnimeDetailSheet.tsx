@@ -89,7 +89,17 @@ import {
   openExternalReaderUrl,
   probeMangaSourcesAvailability,
 } from '../services/mangaReader';
-import {openSpotifySearch} from '../services/musicPlayer';
+import {
+  ensureTrackPlayableStream,
+  getMusicAppLabel,
+  openPreferredMusicApp,
+  triggerSilentBackgroundMusicIntent,
+} from '../services/musicPlayer';
+import {
+  WatchOrderEntry,
+  WatchOrderFilterMode,
+  buildWatchOrderEntries,
+} from '../services/watchOrder';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
 import {
   cancelTitleAiringNotification,
@@ -152,6 +162,8 @@ interface SeasonPillItem {
   coverImage: string;
   label: string;
   year: number | null;
+  month?: number;
+  day?: number;
   episodes: number | null;
   isCurrent: boolean;
   format?: string;
@@ -178,45 +190,6 @@ function parseStreamingEpNumberAndTitle(raw: string): {num: number; title: strin
   const title = (m[2] || '').trim();
   if (!title || isGenericEpTitle(title, num)) return null;
   return {num, title};
-}
-
-function getCuratedChronologicalScore(titleLower: string): number | null {
-  // Curated chronological sequences for famously non-linear franchises
-  if (titleLower.includes('fate/zero')) return 10;
-  if (titleLower.includes('fate/stay night') && titleLower.includes('unlimited blade works')) return 20;
-  if (titleLower.includes('fate/stay night') && titleLower.includes("heaven's feel")) return 30;
-  if (titleLower.includes('fate/stay night')) return 15;
-  if (titleLower.includes('fate/hollow ataraxia') || titleLower.includes('lord el-melloi')) return 40;
-
-  if (titleLower.includes('kizumonogatari')) return 10;
-  if (titleLower.includes('nekomonogatari') && titleLower.includes('kuro')) return 20;
-  if (titleLower.includes('bakemonogatari')) return 30;
-  if (titleLower.includes('nisemonogatari')) return 40;
-  if (titleLower.includes('monogatari series: second season') || titleLower.includes('nekomonogatari') && titleLower.includes('shiro')) return 50;
-  if (titleLower.includes('tsukimonogatari')) return 60;
-  if (titleLower.includes('owarimonogatari')) return 70;
-  if (titleLower.includes('zoku owarimonogatari')) return 80;
-  if (titleLower.includes('hanamonogatari')) return 90;
-
-  if (titleLower === 'dragon ball' || titleLower.startsWith('dragon ball (')) return 10;
-  if (titleLower.includes('dragon ball z kai') || titleLower === 'dragon ball z') return 20;
-  if (titleLower.includes('dragon ball daima')) return 25;
-  if (titleLower.includes('dragon ball super: broly')) return 35;
-  if (titleLower.includes('dragon ball super: super hero')) return 40;
-  if (titleLower.includes('dragon ball super')) return 30;
-  if (titleLower.includes('dragon ball gt')) return 50;
-
-  if (titleLower.includes('steins;gate 0')) return 20;
-  if (titleLower === 'steins;gate') return 10;
-
-  if (titleLower.includes('evangelion: 1.')) return 200;
-  if (titleLower.includes('evangelion: 2.')) return 210;
-  if (titleLower.includes('evangelion: 3.0+1.0')) return 230;
-  if (titleLower.includes('evangelion: 3.')) return 220;
-  if (titleLower.includes('neon genesis evangelion') && !titleLower.includes('death')) return 10;
-  if (titleLower.includes('end of evangelion')) return 20;
-
-  return null;
 }
 
 const FALLBACK_BANNER = '/src/assets/images/anivault_hero_backdrop_1795958439511.jpg';
@@ -372,11 +345,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [themeTab, setThemeTab] = useState<'OP' | 'ED'>('OP');
   const [showAllThemes, setShowAllThemes] = useState(false);
   const [activeThemeTrack, setActiveThemeTrack] = useState<AnimeThemeTrack | null>(null);
+  const [resolvingThemeTrackId, setResolvingThemeTrackId] = useState<string | null>(null);
   const [isThemePlaying, setIsThemePlaying] = useState(false);
   const [themeProgress, setThemeProgress] = useState(0);
   const [themeDuration, setThemeDuration] = useState(0);
   const [themeAudioError, setThemeAudioError] = useState('');
   const themeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const themePlayReqIdRef = useRef(0);
+  const preferredMusicApp = preferences.preferredMusicApp ?? 'spotify';
+  const preferredMusicAppLabel = getMusicAppLabel(preferredMusicApp);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [reportedLinks, setReportedLinks] = useState<Record<string, boolean>>({});
@@ -434,6 +411,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const franchiseReqIdRef = useRef(0);
   const [watchOrderOpen, setWatchOrderOpen] = useState(false);
   const [watchOrderMode, setWatchOrderMode] = useState<'chronological' | 'release'>('chronological');
+  const [watchOrderFilter, setWatchOrderFilter] = useState<WatchOrderFilterMode>('all');
   const [resolvedMalId, setResolvedMalId] = useState<number | null>(initialMedia?.idMal ?? null);
   const [kitsuEpTitles, setKitsuEpTitles] = useState<Record<number, string>>({});
 
@@ -446,6 +424,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setFranchiseEntries([]);
     setWatchOrderOpen(false);
     setWatchOrderMode('chronological');
+    setWatchOrderFilter('all');
     setAiringBellOn(isTitleAiringAlertSubscribed(animeId));
     setSharingCard(false);
     setEpisodes([]);
@@ -542,6 +521,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [animeId, initialMedia]);
 
   const stopThemeAudio = useCallback(() => {
+    themePlayReqIdRef.current += 1;
     const audio = themeAudioRef.current;
     if (audio) {
       audio.pause();
@@ -549,6 +529,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       audio.load();
     }
     setActiveThemeTrack(null);
+    setResolvingThemeTrackId(null);
     setIsThemePlaying(false);
     setThemeProgress(0);
     setThemeDuration(0);
@@ -564,48 +545,146 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   useEffect(() => () => stopThemeAudio(), [stopThemeAudio]);
 
   const handleTogglePlayTrack = useCallback(
-    (track: AnimeThemeTrack, spotifyQuery: string) => {
-      if (!track.audioUrl) {
-        void openSpotifySearch(spotifyQuery);
-        return;
-      }
-
+    async (track: AnimeThemeTrack, spotifyQuery: string) => {
       const audio = themeAudioRef.current;
       if (!audio) return;
 
-      if (activeThemeTrack?.id === track.id) {
+      if (activeThemeTrack?.id === track.id && activeThemeTrack.audioUrl) {
         if (isThemePlaying) {
           audio.pause();
           setIsThemePlaying(false);
         } else {
           setThemeAudioError('');
-          void audio
-            .play()
-            .then(() => setIsThemePlaying(true))
-            .catch(() => {
-              setIsThemePlaying(false);
-              setThemeAudioError('Preview audio unavailable here — use Spotify to listen.');
-            });
+          try {
+            await audio.play();
+            setIsThemePlaying(true);
+          } catch {
+            setIsThemePlaying(false);
+            triggerSilentBackgroundMusicIntent(spotifyQuery, preferredMusicApp);
+            setThemeAudioError(
+              `In-app audio unavailable — triggered ${preferredMusicAppLabel} background intent or tap ${preferredMusicAppLabel} below.`
+            );
+          }
         }
         return;
       }
 
+      const reqId = ++themePlayReqIdRef.current;
       setThemeAudioError('');
       setActiveThemeTrack(track);
       setThemeProgress(0);
       setThemeDuration(0);
-      audio.src = track.audioUrl;
+
+      let streamUrl = track.audioUrl || '';
+      if (!streamUrl) {
+        setResolvingThemeTrackId(track.id);
+        try {
+          const resolved = await ensureTrackPlayableStream({
+            id: `theme-${track.id}`,
+            title: track.title,
+            artist: track.artist,
+            streamUrl: '',
+            spotifyUrl: spotifyQuery,
+            spotifyQuery,
+            hasFullAudio: false,
+            playMode: 'in_app',
+            themeLabel: track.badge,
+            animeTitle: detail ? getPreferredTitle(detail.title) : undefined,
+            source: 'metadata',
+          });
+          if (themePlayReqIdRef.current !== reqId) return;
+          streamUrl = resolved.streamUrl || '';
+          if (streamUrl) {
+            const updatedTrack: AnimeThemeTrack = {...track, audioUrl: streamUrl};
+            setActiveThemeTrack(updatedTrack);
+            setThemes((prev) => ({
+              openings: prev.openings.map((t) => (t.id === track.id ? updatedTrack : t)),
+              endings: prev.endings.map((t) => (t.id === track.id ? updatedTrack : t)),
+            }));
+          }
+        } catch {
+          streamUrl = '';
+        } finally {
+          if (themePlayReqIdRef.current === reqId) {
+            setResolvingThemeTrackId(null);
+          }
+        }
+      }
+
+      if (themePlayReqIdRef.current !== reqId) return;
+
+      if (!streamUrl) {
+        setIsThemePlaying(false);
+        triggerSilentBackgroundMusicIntent(spotifyQuery, preferredMusicApp);
+        setThemeAudioError(
+          `Direct stream unavailable — triggered ${preferredMusicAppLabel} intent, or tap ${preferredMusicAppLabel} below.`
+        );
+        return;
+      }
+
+      audio.src = streamUrl;
       audio.load();
-      void audio
-        .play()
-        .then(() => setIsThemePlaying(true))
-        .catch(() => {
+      try {
+        await audio.play();
+        if (themePlayReqIdRef.current === reqId) {
+          setIsThemePlaying(true);
+        }
+      } catch {
+        if (themePlayReqIdRef.current === reqId) {
           setIsThemePlaying(false);
-          setThemeAudioError('Preview audio unavailable here — use Spotify to listen.');
-        });
+          triggerSilentBackgroundMusicIntent(spotifyQuery, preferredMusicApp);
+          setThemeAudioError(
+            `Playback blocked — triggered ${preferredMusicAppLabel} intent, or tap ${preferredMusicAppLabel} below.`
+          );
+        }
+      }
     },
-    [activeThemeTrack?.id, isThemePlaying]
+    [
+      activeThemeTrack,
+      detail,
+      isThemePlaying,
+      preferredMusicApp,
+      preferredMusicAppLabel,
+    ]
   );
+
+  // Sync Media Session API while an OP/ED theme is playing inside AnimeDetailSheet
+  useEffect(() => {
+    if (!activeThemeTrack || typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    const animeName = detail ? getPreferredTitle(detail.title) : 'Anime Theme';
+    const coverArt = detail?.coverImage?.extraLarge || detail?.coverImage?.large || '';
+    try {
+      ms.metadata = new MediaMetadata({
+        title: `${activeThemeTrack.badge ? `${activeThemeTrack.badge} · ` : ''}${activeThemeTrack.title}`,
+        artist: activeThemeTrack.artist || animeName,
+        album: animeName,
+        artwork: coverArt ? [{src: coverArt, sizes: '300x300', type: 'image/jpeg'}] : [],
+      });
+      ms.playbackState = isThemePlaying ? 'playing' : 'paused';
+      ms.setActionHandler('play', () => {
+        if (themeAudioRef.current && !isThemePlaying) {
+          void themeAudioRef.current.play().then(() => setIsThemePlaying(true)).catch(() => {});
+        }
+      });
+      ms.setActionHandler('pause', () => {
+        if (themeAudioRef.current && isThemePlaying) {
+          themeAudioRef.current.pause();
+          setIsThemePlaying(false);
+        }
+      });
+      ms.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number' && themeAudioRef.current) {
+          themeAudioRef.current.currentTime = details.seekTime;
+          setThemeProgress(details.seekTime);
+        }
+      });
+    } catch {
+      // ignore unsupported mediaSession fields
+    }
+  }, [activeThemeTrack, detail, isThemePlaying]);
 
   // Register reader overlay close handler for Android hardware back button
   useEffect(() => {
@@ -1446,6 +1525,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         coverImage: item.coverImage,
         label: item.label,
         year: item.year,
+        month: item.month,
+        day: item.day,
         episodes: item.episodes,
         isCurrent: item.isCurrent,
         format: item.format,
@@ -1457,99 +1538,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     });
   }, [detail, franchiseEntries, isManga, isCinema]);
 
-  const watchOrderList = useMemo<SeasonPillItem[]>(() => {
-    if (seasonPills.length < 2) return [];
-    if (watchOrderMode === 'release') {
-      return [...seasonPills].sort(
-        (a, b) => (a.sortDateScore ?? 99999999) - (b.sortDateScore ?? 99999999) || a.id - b.id
-      );
-    }
-
-    // Chronological Order: check curated franchise overrides first, else topological DAG + format priority
-    const curatedScores = new Map<number, number>();
-    let hasCurated = false;
-    for (const pill of seasonPills) {
-      const score = getCuratedChronologicalScore(pill.label.toLowerCase());
-      if (score !== null) {
-        curatedScores.set(pill.id, score);
-        hasCurated = true;
-      }
-    }
-
-    if (hasCurated) {
-      return [...seasonPills].sort((a, b) => {
-        const ca = curatedScores.get(a.id);
-        const cb = curatedScores.get(b.id);
-        if (ca !== undefined && cb !== undefined && ca !== cb) return ca - cb;
-        if (ca !== undefined && cb === undefined) return -1;
-        if (cb !== undefined && ca === undefined) return 1;
-        return (a.sortDateScore ?? 99999999) - (b.sortDateScore ?? 99999999) || a.id - b.id;
-      });
-    }
-
-    // Topological sort respecting PREQUEL -> SEQUEL links, keeping main TV saga cohesive before Spin-offs/Summaries
-    const byId = new Map<number, SeasonPillItem>();
-    for (const p of seasonPills) byId.set(p.id, p);
-
-    const inDeg = new Map<number, number>();
-    const outEdges = new Map<number, Set<number>>();
-    for (const p of seasonPills) {
-      inDeg.set(p.id, 0);
-      outEdges.set(p.id, new Set());
-    }
-    for (const p of seasonPills) {
-      for (const preId of p.prequelIds ?? []) {
-        if (byId.has(preId) && preId !== p.id && !outEdges.get(preId)?.has(p.id)) {
-          outEdges.get(preId)?.add(p.id);
-          inDeg.set(p.id, (inDeg.get(p.id) ?? 0) + 1);
-        }
-      }
-      for (const seqId of p.sequelIds ?? []) {
-        if (byId.has(seqId) && seqId !== p.id && !outEdges.get(p.id)?.has(seqId)) {
-          outEdges.get(p.id)?.add(seqId);
-          inDeg.set(seqId, (inDeg.get(seqId) ?? 0) + 1);
-        }
-      }
-    }
-
-    const fmtWeight = (item: SeasonPillItem) => {
-      if (item.relationType === 'SPIN_OFF' || item.relationType === 'ALTERNATIVE') return 4;
-      if (item.relationType === 'SUMMARY') return 5;
-      if (item.format === 'MOVIE' || item.format === 'OVA' || item.format === 'SPECIAL') return 2;
-      return 1;
-    };
-
-    const available = seasonPills.filter((p) => (inDeg.get(p.id) ?? 0) === 0);
-    const ordered: SeasonPillItem[] = [];
-    const visited = new Set<number>();
-
-    while (available.length > 0) {
-      available.sort((a, b) => {
-        const wa = fmtWeight(a);
-        const wb = fmtWeight(b);
-        if (wa !== wb) return wa - wb;
-        return (a.sortDateScore ?? 99999999) - (b.sortDateScore ?? 99999999) || a.id - b.id;
-      });
-      const next = available.shift()!;
-      if (visited.has(next.id)) continue;
-      visited.add(next.id);
-      ordered.push(next);
-      for (const nxtId of outEdges.get(next.id) ?? []) {
-        const deg = (inDeg.get(nxtId) ?? 1) - 1;
-        inDeg.set(nxtId, deg);
-        if (deg <= 0 && !visited.has(nxtId)) {
-          const item = byId.get(nxtId);
-          if (item) available.push(item);
-        }
-      }
-    }
-
-    // Append any remaining cycle nodes in release order
-    for (const p of seasonPills) {
-      if (!visited.has(p.id)) ordered.push(p);
-    }
-    return ordered;
-  }, [seasonPills, watchOrderMode]);
+  const watchOrderList = useMemo<WatchOrderEntry[]>(() => {
+    return buildWatchOrderEntries(seasonPills, watchOrderMode, watchOrderFilter);
+  }, [seasonPills, watchOrderMode, watchOrderFilter]);
 
   const connectedRelations = useMemo(() => {
     const seasonIds = new Set(seasonPills.map((s) => s.id));
@@ -3963,7 +3954,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     }}
                     onError={() => {
                       setIsThemePlaying(false);
-                      setThemeAudioError('Preview audio unavailable here — use Spotify to listen.');
+                      setResolvingThemeTrackId(null);
+                      if (activeThemeTrack) {
+                        const q = `${activeThemeTrack.title} ${activeThemeTrack.artist}`.trim();
+                        triggerSilentBackgroundMusicIntent(q, preferredMusicApp);
+                      }
+                      setThemeAudioError(
+                        `In-app audio unavailable — triggered ${preferredMusicAppLabel} intent, or tap ${preferredMusicAppLabel} below.`
+                      );
                     }}
                   />
 
@@ -4011,7 +4009,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
                   </div>
 
-                  {activeThemeTrack?.audioUrl && (
+                  {activeThemeTrack && (
                     <div className="rounded-xl bg-black/45 border border-[var(--rx-accent)]/35 p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -4019,12 +4017,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             type="button"
                             onClick={() => {
                               const q = `${activeThemeTrack.title} ${activeThemeTrack.artist}`.trim();
-                              handleTogglePlayTrack(activeThemeTrack, q);
+                              void handleTogglePlayTrack(activeThemeTrack, q);
                             }}
                             aria-label={isThemePlaying ? 'Pause theme audio' : 'Play theme audio'}
                             className="w-8 h-8 rounded-lg bg-[var(--rx-accent)] text-white flex items-center justify-center shrink-0 hover:opacity-90"
                           >
-                            {isThemePlaying ? (
+                            {resolvingThemeTrackId === activeThemeTrack.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isThemePlaying ? (
                               <Pause className="w-3.5 h-3.5" />
                             ) : (
                               <Play className="w-3.5 h-3.5 ml-0.5" />
@@ -4100,6 +4100,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       {visibleTracks.map((track) => {
                         const spotifyQuery = `${track.title} ${track.artist}`.trim();
                         const isThisActive = activeThemeTrack?.id === track.id;
+                        const isThisResolving = resolvingThemeTrackId === track.id;
                         const isThisPlaying = isThisActive && isThemePlaying;
                         return (
                           <div
@@ -4127,20 +4128,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => handleTogglePlayTrack(track, spotifyQuery)}
+                                onClick={() => void handleTogglePlayTrack(track, spotifyQuery)}
                                 title={
-                                  track.audioUrl
-                                    ? isThisPlaying
-                                      ? 'Pause preview'
-                                      : 'Play theme preview'
-                                    : 'Search & play on Spotify'
+                                  isThisPlaying
+                                    ? 'Pause in-app audio'
+                                    : 'Play full audio in Ryuxy'
                                 }
                                 aria-label={
-                                  track.audioUrl
-                                    ? isThisPlaying
-                                      ? `Pause ${track.title}`
-                                      : `Play ${track.title}`
-                                    : `Search ${track.title} on Spotify`
+                                  isThisPlaying
+                                    ? `Pause ${track.title}`
+                                    : `Play ${track.title}`
                                 }
                                 className={`min-h-[32px] min-w-[32px] px-2 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
                                   isThisActive
@@ -4148,7 +4145,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     : 'bg-white/8 hover:bg-white/15 border-white/12 text-slate-200'
                                 }`}
                               >
-                                {isThisPlaying ? (
+                                {isThisResolving ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : isThisPlaying ? (
                                   <Pause className="w-3.5 h-3.5" />
                                 ) : (
                                   <Play className="w-3.5 h-3.5" />
@@ -4157,11 +4156,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                               <button
                                 type="button"
-                                onClick={() => void openSpotifySearch(spotifyQuery)}
-                                title={`Open ${track.title} on Spotify`}
-                                className="min-h-[32px] px-2.5 rounded-lg bg-[#1DB954]/15 hover:bg-[#1DB954]/25 border border-[#1DB954]/40 text-[#1DB954] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                                onClick={() =>
+                                  void openPreferredMusicApp(spotifyQuery, preferredMusicApp)
+                                }
+                                title={`Open ${track.title} in ${preferredMusicAppLabel}`}
+                                className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                               >
-                                <span>Spotify</span>
+                                <span>{preferredMusicAppLabel}</span>
                                 <ExternalLink className="w-3 h-3" />
                               </button>
                             </div>
@@ -4746,7 +4747,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       )}
 
       {/* Watch Order Guide Modal */}
-      {detail && !isManga && !isCinema && watchOrderOpen && watchOrderList.length >= 2 && (
+      {detail && !isManga && !isCinema && watchOrderOpen && seasonPills.length >= 2 && (
         <div
           onClick={() => setWatchOrderOpen(false)}
           className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -4765,10 +4766,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
-                    Watch Order · {watchOrderList.length} Entries
+                    Watch Order · {watchOrderList.length} Steps
                   </h3>
                   <p className="text-[11px] text-slate-400 truncate">
-                    Recommended progression for {title}
+                    Episode-interleaved sequence for {title}
                   </p>
                 </div>
               </div>
@@ -4782,93 +4783,149 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </button>
             </div>
 
-            <div className="px-5 py-3 border-b border-white/8 flex items-center gap-2 shrink-0 bg-[var(--rx-bg)]/45">
-              <button
-                type="button"
-                onClick={() => setWatchOrderMode('chronological')}
-                className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
-                  watchOrderMode === 'chronological'
-                    ? 'rx-pill-cta text-white'
-                    : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
-                }`}
-              >
-                Chronological Order
-              </button>
-              <button
-                type="button"
-                onClick={() => setWatchOrderMode('release')}
-                className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
-                  watchOrderMode === 'release'
-                    ? 'rx-pill-cta text-white'
-                    : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
-                }`}
-              >
-                Release Order
-              </button>
+            <div className="px-5 py-3 border-b border-white/8 space-y-2 shrink-0 bg-[var(--rx-bg)]/45">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderMode('chronological')}
+                  className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                    watchOrderMode === 'chronological'
+                      ? 'rx-pill-cta text-white'
+                      : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
+                  }`}
+                >
+                  Chronological Order
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderMode('release')}
+                  className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                    watchOrderMode === 'release'
+                      ? 'rx-pill-cta text-white'
+                      : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
+                  }`}
+                >
+                  Release Order
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 rounded-xl bg-[var(--rx-surface)]/80 p-1 border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderFilter('all')}
+                  className={`flex-1 min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    watchOrderFilter === 'all'
+                      ? 'bg-white/15 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  All Entries
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderFilter('canon')}
+                  className={`flex-1 min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    watchOrderFilter === 'canon'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Canon &amp; Essential
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {watchOrderList.map((item, idx) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setWatchOrderOpen(false);
-                    if (!item.isCurrent) onNavigateAnime(item.id);
-                  }}
-                  className={`w-full rounded-2xl p-2.5 flex items-center gap-3 text-left border transition-colors ${
-                    item.isCurrent
-                      ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)] ring-1 ring-[var(--rx-accent)]'
-                      : 'bg-[var(--rx-bg)]/70 border-white/8 hover:border-[var(--rx-accent)]/55'
-                  }`}
-                >
-                  <div
-                    className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
-                      item.isCurrent
-                        ? 'bg-[var(--rx-accent)] text-white'
-                        : 'bg-white/8 text-slate-300'
-                    }`}
-                  >
-                    {String(idx + 1).padStart(2, '0')}
-                  </div>
-                  <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
-                    {item.coverImage ? (
-                      <img
-                        src={item.coverImage}
-                        alt={item.label}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <Tv className="w-4 h-4 text-slate-500" />
+              {watchOrderList.length === 0 ? (
+                <div className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 text-center text-xs text-slate-400">
+                  No canon entries match this filter. Switch to All Entries to view spin-offs and filler specials.
+                </div>
+              ) : (
+                watchOrderList.map((item, idx) => {
+                  const isSpecialFormat =
+                    item.format === 'MOVIE' ||
+                    item.format === 'OVA' ||
+                    item.format === 'ONA' ||
+                    item.format === 'SPECIAL';
+                  const epMeta =
+                    item.episodeRangeStart !== undefined
+                      ? `Episodes ${item.episodeRangeStart}–${item.episodeRangeEnd ?? item.episodeRangeStart}`
+                      : item.episodes
+                      ? `${item.episodes} Eps`
+                      : null;
+                  return (
+                    <button
+                      key={item.entryKey}
+                      type="button"
+                      onClick={() => {
+                        setWatchOrderOpen(false);
+                        if (!item.isCurrent) onNavigateAnime(item.id);
+                      }}
+                      className={`w-full rounded-2xl p-2.5 flex items-center gap-3 text-left border transition-colors ${
+                        item.isCurrent
+                          ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)] ring-1 ring-[var(--rx-accent)]'
+                          : 'bg-[var(--rx-bg)]/70 border-white/8 hover:border-[var(--rx-accent)]/55'
+                      }`}
+                    >
+                      <div
+                        className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
+                          item.isCurrent
+                            ? 'bg-[var(--rx-accent)] text-white'
+                            : 'bg-white/8 text-slate-300'
+                        }`}
+                      >
+                        {String(idx + 1).padStart(2, '0')}
                       </div>
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-bold text-[var(--rx-secondary)] uppercase">
-                        {item.typeLabel}
-                      </span>
-                      {item.isCurrent && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)] text-[10px] font-bold text-white uppercase">
-                          You are here
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
-                      {item.label}
-                    </div>
-                    <div className="text-[11px] text-slate-400 tabular-nums">
-                      {[item.year, item.episodes ? `${item.episodes} Eps` : null]
-                        .filter(Boolean)
-                        .join(' · ') || item.format || 'ANIME'}
-                    </div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                </button>
-              ))}
+                      <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                        {item.coverImage ? (
+                          <img
+                            src={item.coverImage}
+                            alt={item.label}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Tv className="w-4 h-4 text-slate-500" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-bold text-[var(--rx-secondary)] uppercase">
+                            {item.typeLabel}
+                          </span>
+                          {item.isCanon && isSpecialFormat && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300 uppercase">
+                              Canon
+                            </span>
+                          )}
+                          {item.isCurrent && (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)] text-[10px] font-bold text-white uppercase">
+                              You are here
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
+                          {item.label}
+                        </div>
+                        {item.watchHint && (
+                          <div className="text-[11px] font-medium text-[var(--rx-accent-bright)] truncate">
+                            {item.watchHint}
+                          </div>
+                        )}
+                        <div className="text-[11px] text-slate-400 tabular-nums">
+                          {[item.year, epMeta]
+                            .filter(Boolean)
+                            .join(' · ') || item.format || 'ANIME'}
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

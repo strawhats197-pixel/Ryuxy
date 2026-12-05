@@ -104,6 +104,11 @@ import {
   syncWatchingWidgetData,
 } from '../services/widgetSync';
 import {
+  getStoredPreferredMusicApp,
+  normalizePreferredMusicApp,
+  saveStoredPreferredMusicApp,
+} from '../services/musicPlayer';
+import {
   ActivityItem,
   ActivityReaction,
   ActivityReactionEmoji,
@@ -135,6 +140,7 @@ import {
   MediaType,
   MonthlyActivityEntry,
   PollVote,
+  PreferredMusicApp,
   ProfileReport,
   SearchSiteTemplate,
   SeasonTrophy,
@@ -527,6 +533,7 @@ interface LocalUserAppSettingsState {
   triviaDaily: TriviaDailyState;
   monthlyActivity: Record<string, MonthlyActivityEntry>;
   hiddenStreamSites: string[];
+  preferredMusicApp: PreferredMusicApp;
   onboardingDone: boolean;
 }
 
@@ -539,6 +546,7 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   triviaDaily: {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
   monthlyActivity: {},
   hiddenStreamSites: [],
+  preferredMusicApp: getStoredPreferredMusicApp(),
   onboardingDone: false,
 });
 
@@ -673,6 +681,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
     accentGlow: '#FB7185',
   },
   defaultAudio: 'sub',
+  preferredMusicApp: getStoredPreferredMusicApp(),
   spoilerProtection: false,
   dataSaver: false,
   aiApiKey: '',
@@ -980,6 +989,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               : 'slate',
           fontFamily: normalizeFontPreset(parsed.fontFamily),
           customHex: parsed.customHex || DEFAULT_PREFERENCES.customHex,
+          preferredMusicApp: normalizePreferredMusicApp(
+            parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
+          ),
           aiProvider: parsed.aiProvider || 'auto',
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
@@ -1237,6 +1249,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
     try {
       localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+      saveStoredPreferredMusicApp(normalizePreferredMusicApp(preferences.preferredMusicApp));
     } catch {
       // ignore
     }
@@ -1319,6 +1332,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             acc[s] = true;
             return acc;
           }, {}),
+          preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
           onboardingDone: Boolean(next.onboardingDone),
           updatedAt: serverTimestamp(),
         });
@@ -1350,13 +1364,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       .catch(() => undefined);
   }, []);
 
-  const updatePreferences = useCallback((patch: Partial<UserPreferences>) => {
-    setPreferences((prev) => ({
-      ...prev,
-      ...patch,
-      ...(patch.theme ? {theme: normalizeThemeId(patch.theme)} : {}),
-    }));
-  }, []);
+  const updatePreferences = useCallback(
+    (patch: Partial<UserPreferences>) => {
+      const normalizedMusicApp = patch.preferredMusicApp
+        ? normalizePreferredMusicApp(patch.preferredMusicApp)
+        : undefined;
+      setPreferences((prev) => ({
+        ...prev,
+        ...patch,
+        ...(patch.theme ? {theme: normalizeThemeId(patch.theme)} : {}),
+        ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
+      }));
+      if (normalizedMusicApp) {
+        saveStoredPreferredMusicApp(normalizedMusicApp);
+        void persistUserSettings({...userSettings, preferredMusicApp: normalizedMusicApp});
+      }
+    },
+    [userSettings, persistUserSettings]
+  );
 
   const myFriendDoc = useMemo(
     () => (user ? friendProfiles.find((f) => f.uid === user.uid) : undefined),
@@ -2417,6 +2442,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   ? parsedSettings.monthlyActivity
                   : {},
               hiddenStreamSites: toSafeArray<string>(parsedSettings.hiddenStreamSites),
+              preferredMusicApp: normalizePreferredMusicApp(
+                parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
+              ),
               onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
             });
           } else {
@@ -4063,6 +4091,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             triviaDaily?: TriviaDailyState;
             monthlyActivity?: Record<string, MonthlyActivityEntry>;
             hiddenStreamSites?: Record<string, boolean>;
+            preferredMusicApp?: PreferredMusicApp;
             onboardingDone?: boolean;
           };
           const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
@@ -4080,6 +4109,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             raw.hiddenStreamSites && typeof raw.hiddenStreamSites === 'object'
               ? Object.keys(raw.hiddenStreamSites).filter((k) => raw.hiddenStreamSites?.[k])
               : [];
+          const syncedMusicApp = raw.preferredMusicApp
+            ? normalizePreferredMusicApp(raw.preferredMusicApp)
+            : undefined;
 
           setUserSettings((prev) => ({
             ...prev,
@@ -4095,8 +4127,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ? raw.monthlyActivity
                 : prev.monthlyActivity,
             hiddenStreamSites: hiddenSites,
+            preferredMusicApp: syncedMusicApp ?? prev.preferredMusicApp,
             onboardingDone: Boolean(raw.onboardingDone || prev.onboardingDone),
           }));
+
+          if (syncedMusicApp) {
+            saveStoredPreferredMusicApp(syncedMusicApp);
+            setPreferences((prev) =>
+              prev.preferredMusicApp === syncedMusicApp
+                ? prev
+                : {...prev, preferredMusicApp: syncedMusicApp}
+            );
+          }
 
           if (syncedExtsBootUidRef.current !== activeUid && installed.length > 0) {
             syncedExtsBootUidRef.current = activeUid;
