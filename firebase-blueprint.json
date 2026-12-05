@@ -841,6 +841,9 @@
           "type": "string",
           "enum": ["hindi_dub", "eng_dub", "sub", "multi"]
         },
+        "audioTracks": {
+          "type": "array"
+        },
         "url": {
           "type": "string",
           "minLength": 5,
@@ -930,6 +933,10 @@
         "anilistId": {
           "type": "number"
         },
+        "mediaType": {
+          "type": "string",
+          "enum": ["ANIME", "MANGA", "CINEMA"]
+        },
         "animeTitle": {
           "type": "string",
           "minLength": 1,
@@ -938,6 +945,9 @@
         "coverImage": {
           "type": "string",
           "maxLength": 500
+        },
+        "audioTracks": {
+          "type": "array"
         },
         "url": {
           "type": "string",

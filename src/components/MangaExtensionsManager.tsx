@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {
+  LOCAL_DEVICE_MODE_MESSAGE,
+  hasConfiguredCloudBackend,
+  wakeServerProgressive,
+} from '../services/appMeta';
+import {
   deriveExtensionRepoName,
   fetchExtensionRepoCatalog,
   normalizeExtensionRepoUrl,
@@ -62,7 +67,9 @@ export const MangaExtensionsManager: React.FC = () => {
   const [catalog, setCatalog] = useState<SuwayomiExtension[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [serverWaking, setServerWaking] = useState(false);
+  const [wakeStatusText, setWakeStatusText] = useState('');
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
+  const wakeAbortRef = React.useRef<AbortController | null>(null);
   const [extSearch, setExtSearch] = useState('');
   const [langFilter, setLangFilter] = useState<string>('en');
   const [busyPkg, setBusyPkg] = useState<string | null>(null);
@@ -84,17 +91,28 @@ export const MangaExtensionsManager: React.FC = () => {
         if (active) setLoadingCatalog(false);
       });
 
-    setServerWaking(true);
-    pingSuwayomiServer()
-      .then((online) => {
-        if (active) setServerOnline(online);
-      })
-      .finally(() => {
-        if (active) setServerWaking(false);
-      });
+    if (!hasConfiguredCloudBackend()) {
+      setServerOnline(false);
+      setServerWaking(false);
+      setWakeStatusText(LOCAL_DEVICE_MODE_MESSAGE);
+    } else {
+      setServerWaking(true);
+      setWakeStatusText('Checking cloud reader...');
+      pingSuwayomiServer()
+        .then((online) => {
+          if (active) setServerOnline(online);
+        })
+        .finally(() => {
+          if (active) {
+            setServerWaking(false);
+            setWakeStatusText('');
+          }
+        });
+    }
 
     return () => {
       active = false;
+      wakeAbortRef.current?.abort();
     };
   }, [extensionRepos]);
 
@@ -132,18 +150,47 @@ export const MangaExtensionsManager: React.FC = () => {
   );
 
   const handleRetryWake = async () => {
+    wakeAbortRef.current?.abort();
+    const controller = new AbortController();
+    wakeAbortRef.current = controller;
+
     setServerWaking(true);
+    setExtActionMsg(null);
     try {
-      const online = await pingSuwayomiServer();
-      setServerOnline(online);
-      setExtActionMsg({
-        ok: true,
-        text: online
-          ? 'Cloud reader is online and synced.'
-          : 'Cloud reader is still sleeping — built-in sources remain active.',
+      const wakeRes = await wakeServerProgressive({
+        maxDurationMs: 45_000,
+        intervalMs: 3_000,
+        signal: controller.signal,
+        onProgress: (_, msg) => {
+          if (!controller.signal.aborted) {
+            setWakeStatusText(msg);
+          }
+        },
       });
+      if (controller.signal.aborted) return;
+
+      if (wakeRes.online) {
+        const suwayomiReady = await pingSuwayomiServer();
+        setServerOnline(suwayomiReady);
+        setExtActionMsg({
+          ok: true,
+          text: suwayomiReady
+            ? 'Cloud reader is online and synced.'
+            : 'Backend is online; built-in manga sources remain active.',
+        });
+      } else {
+        setServerOnline(false);
+        setExtActionMsg({
+          ok: true,
+          text: wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE,
+        });
+      }
     } finally {
+      if (wakeAbortRef.current === controller) {
+        wakeAbortRef.current = null;
+      }
       setServerWaking(false);
+      setWakeStatusText('');
     }
   };
 
@@ -229,7 +276,7 @@ export const MangaExtensionsManager: React.FC = () => {
             <Puzzle className="w-5 h-5 text-[var(--rx-accent-bright)]" />
             <div>
               <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                Suwayomi / Keiyoushi Extensions ({installedExtPkgs.length} installed)
+                Ryuxy Manga Extensions ({installedExtPkgs.length} installed)
               </h3>
               <p className="text-xs text-slate-400">
                 Ryuxy-compatible repos &amp; 1-tap extension installs ({catalog.length} cataloged)
@@ -241,7 +288,7 @@ export const MangaExtensionsManager: React.FC = () => {
             {serverWaking ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">
                 <Loader2 className="w-3 h-3 animate-spin" />
-                Waking Cloud Reader...
+                {wakeStatusText || 'Waking cloud server...'}
               </span>
             ) : serverOnline ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
@@ -249,8 +296,10 @@ export const MangaExtensionsManager: React.FC = () => {
               </span>
             ) : (
               <>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/35">
-                  Cloud Reader Offline · Built-in Sources Active
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 text-emerald-200 border border-emerald-400/30">
+                  {hasConfiguredCloudBackend()
+                    ? 'Cloud Reader Offline · Built-in Sources Active'
+                    : 'Local Device Mode Active · Built-in Sources Ready'}
                 </span>
                 <button
                   type="button"

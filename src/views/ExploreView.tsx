@@ -421,7 +421,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   return (
     <div className="space-y-4 pt-1 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize Popover */}
-      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-[64px] z-20 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)]/85 backdrop-blur-md rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
+      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-[64px] z-40 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)] border-b border-[var(--rx-border)]/70 shadow-sm rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
@@ -1139,12 +1139,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                       ) : null}
                       {diceResolvedRating ? (
                         <span className="text-[11px] font-semibold font-mono text-amber-300">
-                          ★ {diceResolvedRating.rating.toFixed(1)}{' '}
-                          {diceResolvedRating.source === 'tmdb'
-                            ? 'TMDB'
-                            : diceResolvedRating.source === 'mal'
-                            ? 'MAL'
-                            : 'IMDb'}
+                          ★ {diceResolvedRating.rating.toFixed(1)}
+                          {diceResolvedRating.source === 'imdb'
+                            ? ' IMDb'
+                            : diceResolvedRating.source === 'tmdb'
+                            ? ' TMDB'
+                            : ''}
                         </span>
                       ) : isMangaMedia(dicePick) && dicePick.averageScore ? (
                         <span className="text-[11px] font-semibold text-amber-300">

@@ -375,3 +375,111 @@ export async function resolveMediaForListAction(
     return null;
   }
 }
+
+export interface ConversationTurnContext {
+  role: 'user' | 'assistant';
+  text: string;
+  detectedTitle?: string;
+  suggestions?: Array<{title: string; mediaType?: MediaType}>;
+}
+
+const ORDINAL_MAP: Record<string, number> = {
+  first: 0,
+  '1st': 0,
+  one: 0,
+  second: 1,
+  '2nd': 1,
+  two: 1,
+  third: 2,
+  '3rd': 2,
+  three: 2,
+  fourth: 3,
+  '4th': 3,
+  four: 3,
+  fifth: 4,
+  '5th': 4,
+  five: 4,
+  last: -1,
+};
+
+/**
+ * Resolves follow-up list commands such as:
+ *  - "add those to my watched list"
+ *  - "mark all of them as watching"
+ *  - "add the second one to plan to watch"
+ *  - "add it to completed"
+ */
+export function resolveFollowUpListCommand(
+  prompt: string,
+  priorTurns: ConversationTurnContext[]
+): ParsedListAction[] {
+  const lower = prompt.trim().toLowerCase();
+  if (!lower) return [];
+
+  const isListFollowUpVerb = /\b(?:add|put|log|mark|move|save|track)\b/.test(lower);
+  const refersToPrior =
+    /\b(?:those|them|these|all|both|it|that|this|the\s+(?:first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s*(?:one|two|three|title|show|anime|manga)?)\b/.test(
+      lower
+    );
+
+  if (!isListFollowUpVerb || !refersToPrior) return [];
+
+  const targetStatus = detectExplicitStatusInText(lower) ?? 'watch_later';
+  const mediaHint = detectMediaHint(lower);
+
+  // Locate most recent assistant turn with suggestions or detectedTitle
+  const recentAssistant = [...priorTurns]
+    .reverse()
+    .find(
+      (t) =>
+        t.role === 'assistant' &&
+        ((t.suggestions && t.suggestions.length > 0) || Boolean(t.detectedTitle?.trim()))
+    );
+
+  if (!recentAssistant) return [];
+
+  const candidates: Array<{title: string; mediaType?: MediaType}> =
+    recentAssistant.suggestions && recentAssistant.suggestions.length > 0
+      ? recentAssistant.suggestions
+      : recentAssistant.detectedTitle
+      ? [{title: recentAssistant.detectedTitle}]
+      : [];
+
+  if (candidates.length === 0) return [];
+
+  let picked = candidates;
+
+  const firstCountMatch = lower.match(/\b(?:first|top)\s+(two|three|four|2|3|4)\b/);
+  const ordinalMatch = lower.match(
+    /\b(?:the\s+)?(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\s*(?:one|title|anime|manga|show)?\b/
+  );
+
+  if (firstCountMatch) {
+    const n =
+      firstCountMatch[1] === 'two' || firstCountMatch[1] === '2'
+        ? 2
+        : firstCountMatch[1] === 'three' || firstCountMatch[1] === '3'
+        ? 3
+        : 4;
+    picked = candidates.slice(0, n);
+  } else if (ordinalMatch && !/\b(?:all|those|them|these|both)\b/.test(lower)) {
+    const rawOrd = ordinalMatch[1];
+    const idx = ORDINAL_MAP[rawOrd];
+    if (typeof idx === 'number') {
+      const target = idx === -1 ? candidates[candidates.length - 1] : candidates[idx];
+      picked = target ? [target] : [];
+    }
+  } else if (/\b(?:it|that)\b/.test(lower) && !/\b(?:those|them|these|all)\b/.test(lower)) {
+    picked = [candidates[0]];
+  }
+
+  return picked
+    .filter((item) => Boolean(item.title?.trim()))
+    .map((item) => ({
+      title: item.title.trim(),
+      canonicalStatus: mapWatchToCanonicalStatus(targetStatus),
+      watchStatus: targetStatus,
+      mediaHint: mediaHint !== 'AUTO' ? mediaHint : item.mediaType ?? 'AUTO',
+    }));
+}
+

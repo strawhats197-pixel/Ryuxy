@@ -17,6 +17,7 @@ export type MediaFormat =
 export type MediaStatus = 'FINISHED' | 'RELEASING' | 'NOT_YET_RELEASED' | 'CANCELLED' | 'HIATUS';
 export type WatchStatus = 'watching' | 'watch_later' | 'completed' | 'dropped';
 export type LanguageCategory = 'hindi_dub' | 'eng_dub' | 'sub' | 'multi';
+export type AudioTrackOption = 'sub' | 'eng_dub' | 'hindi_dub';
 
 export type StaffRole = 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
 export type BgMode = 'slate' | 'amoled' | 'light';
@@ -589,6 +590,7 @@ export interface SearchSiteTemplate {
   urlTemplate: string;
   accentColor?: string;
   languageCategory?: LanguageCategory;
+  audioTracks?: AudioTrackOption[];
   qualityTag?: string;
 }
 
@@ -721,6 +723,7 @@ export interface DirectLink {
   platformType: 'telegram' | 'website';
   mediaType?: MediaType;
   languageCategory: LanguageCategory;
+  audioTracks?: AudioTrackOption[];
   url: string;
   qualityTag: string;
   notes: string;
@@ -740,6 +743,7 @@ export interface DirectLinkInput {
   platformType: 'telegram' | 'website';
   mediaType?: MediaType;
   languageCategory: LanguageCategory;
+  audioTracks?: AudioTrackOption[];
   url: string;
   qualityTag?: string;
   notes?: string;
@@ -754,6 +758,7 @@ export interface LinkSubmission {
   mediaType?: MediaType;
   animeTitle: string;
   coverImage?: string;
+  audioTracks?: AudioTrackOption[];
   url: string;
   status: 'pending' | 'approved' | 'rejected';
   xpAwarded: boolean;

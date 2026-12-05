@@ -91,7 +91,11 @@ import {
   CINEMA_SEARCH_TEMPLATES,
   DEFAULT_MANGA_EXTENSIONS,
   DEFAULT_SEARCH_TEMPLATES,
+  deriveLinkAudioTracks,
+  deriveTemplateAudioTracks,
   normalizeLanguageCategory,
+  sanitizeAudioTracks,
+  tracksToLegacyLanguageCategory,
 } from '../services/sheets';
 import {
   consumePendingWidgetIncrements,
@@ -106,6 +110,7 @@ import {
   AnimeMedia,
   AnimeRequest,
   ArenaHighScore,
+  AudioTrackOption,
   BrokenLinkReport,
   CommunityLinks,
   CommunityMessage,
@@ -412,6 +417,8 @@ interface VaultContextValue {
     url: string;
     anilistId?: number;
     coverImage?: string;
+    mediaType?: MediaType;
+    audioTracks?: AudioTrackOption[];
   }) => Promise<boolean>;
   approveCommunityLink: (submissionId: string, linkInput: DirectLinkInput) => Promise<void>;
   rejectCommunityLink: (submissionId: string) => Promise<void>;
@@ -1569,7 +1576,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const updateUserProfile = useCallback(
     async (patch: Partial<EditableProfileData>) => {
-      const activeAuthUid = auth.currentUser?.uid;
+      const activeAuthUser = auth.currentUser ?? user;
+      const activeAuthUid = activeAuthUser?.uid;
       if (!user || !activeAuthUid || activeAuthUid !== user.uid) {
         throw new Error('Sign in with your active account to save profile changes.');
       }
@@ -1583,10 +1591,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('Display name cannot be empty.');
       }
 
-      const nextUsername =
+      const rawHandle =
         patch.username !== undefined
           ? normalizeUsername(patch.username)
           : currentUserProfile.username;
+      const isPlaceholderHandle =
+        rawHandle === 'ryuxy_fan' && !currentUserProfile.username;
+      const nextUsername = isPlaceholderHandle ? '' : rawHandle;
 
       if (nextUsername && !/^[a-z0-9_]{3,24}$/.test(nextUsername)) {
         throw new Error('Username must be 3–24 lowercase letters, numbers, or underscores.');
@@ -1597,7 +1608,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ? sanitizeAvatarString(patch.photoURL)
           : currentUserProfile.photoURL;
       const nextMood =
-        patch.mood !== undefined ? patch.mood.trim().slice(0, 120) : currentUserProfile.mood;
+        patch.mood !== undefined ? patch.mood.trim().slice(0, 240) : currentUserProfile.mood;
       const nextFavChar =
         patch.favoriteCharacter !== undefined
           ? patch.favoriteCharacter.trim().slice(0, 80)
@@ -1606,13 +1617,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         patch.topFavorites !== undefined
           ? toSafeArray<FavoriteSlot>(patch.topFavorites)
               .slice(0, 9)
-              .map((item) => ({
+              .map((item) => {
+                const entry: FavoriteSlot = {
+                  anilistId: Number(item.anilistId),
+                  title: String(item.title).slice(0, 160),
+                };
+                if (item.coverImage) entry.coverImage = String(item.coverImage).slice(0, 500);
+                if (item.mediaType) entry.mediaType = item.mediaType;
+                return entry;
+              })
+          : toSafeArray<FavoriteSlot>(currentUserProfile.topFavorites).map((item) => {
+              const entry: FavoriteSlot = {
                 anilistId: Number(item.anilistId),
                 title: String(item.title).slice(0, 160),
-                ...(item.coverImage ? {coverImage: String(item.coverImage).slice(0, 500)} : {}),
-                ...(item.mediaType ? {mediaType: item.mediaType} : {}),
-              }))
-          : toSafeArray<FavoriteSlot>(currentUserProfile.topFavorites);
+              };
+              if (item.coverImage) entry.coverImage = String(item.coverImage).slice(0, 500);
+              if (item.mediaType) entry.mediaType = item.mediaType;
+              return entry;
+            });
 
       setLocalProfileMeta({
         displayName: nextDisplayName,
@@ -1637,30 +1659,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       }
 
-      if (nextUsername && nextUsername !== currentUserProfile.username) {
-        const check = await checkUsernameAvailable(nextUsername);
-        if (!check.available) {
-          throw new Error(check.reason || 'That username is already taken.');
-        }
-        try {
-          await setDoc(doc(db, 'usernames', nextUsername), {
-            uid: user.uid,
-            username: nextUsername,
-            updatedAt: serverTimestamp(),
-          });
-          if (currentUserProfile.username && currentUserProfile.username !== nextUsername) {
-            await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(
-              () => undefined
-            );
-          }
-        } catch {
-          // Non-fatal if usernames reservation write is rejected on an unverified provider edge case
-        }
-      } else if (!nextUsername && currentUserProfile.username) {
-        await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
-      }
-
-      const activeAuthUser = auth.currentUser ?? user;
       try {
         await updateProfile(activeAuthUser, {
           displayName: nextDisplayName,
@@ -1674,60 +1672,79 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const linkedProviders = getSanitizedLinkedProviders(activeAuthUser);
 
+      // Primary profile write: always merge cleanly into users/{uid} with zero undefined fields
       let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = userPrivateDoc;
       try {
         const userRef = doc(db, 'users', user.uid);
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          const existingUser = userSnap.data() as {
-            email?: string;
-            phoneNumber?: string;
-            role?: string;
-            isOwner?: boolean;
-          };
+        const userSnap = await getDoc(userRef).catch(() => null);
+        const existingUser = userSnap?.exists()
+          ? (userSnap.data() as {
+              email?: string;
+              phoneNumber?: string;
+              role?: string;
+              isOwner?: boolean;
+              createdAt?: unknown;
+            })
+          : null;
+        if (existingUser) {
           resolvedUserDoc = existingUser;
-          const updatePayload: Record<string, unknown> = {
-            displayName: nextDisplayName,
-            name: nextDisplayName,
-            username: nextUsername,
-            linkedProviders,
-            avatar: nextPhoto || '',
-            photoURL: nextPhoto || '',
-            mood: nextMood,
-            favoriteCharacter: nextFavChar,
-            topFavorites: nextTopFavorites,
-            isListPublic: isListPublicRef.current,
-            updatedAt: serverTimestamp(),
-          };
-          if (existingUser.email !== undefined) {
-            updatePayload.email = deleteField();
-          }
-          if (existingUser.phoneNumber !== undefined) {
-            updatePayload.phoneNumber = deleteField();
-          }
-          await updateDoc(userRef, updatePayload);
-        } else {
-          await setDoc(userRef, {
-            uid: user.uid,
-            displayName: nextDisplayName,
-            name: nextDisplayName,
-            username: nextUsername,
-            linkedProviders,
-            ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
-            ...(nextMood ? {mood: nextMood} : {}),
-            ...(nextFavChar ? {favoriteCharacter: nextFavChar} : {}),
-            ...(nextTopFavorites.length > 0 ? {topFavorites: nextTopFavorites} : {}),
-            role: isOwner ? 'owner' : 'member',
-            isOwner,
-            isListPublic: isListPublicRef.current,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
         }
+
+        const cleanRawPayload: Record<string, unknown> = {
+          uid: user.uid,
+          displayName: nextDisplayName,
+          name: nextDisplayName,
+          username: nextUsername,
+          linkedProviders,
+          avatar: nextPhoto || '',
+          photoURL: nextPhoto || '',
+          mood: nextMood || '',
+          bio: nextMood || '',
+          favoriteCharacter: nextFavChar || '',
+          topFavorites: nextTopFavorites,
+          top3x3: nextTopFavorites,
+          isListPublic: Boolean(isListPublicRef.current),
+          updatedAt: serverTimestamp(),
+        };
+        if (!existingUser || !existingUser.createdAt) {
+          cleanRawPayload.createdAt = serverTimestamp();
+        }
+        if (existingUser?.email !== undefined) {
+          cleanRawPayload.email = deleteField();
+        }
+        if (existingUser?.phoneNumber !== undefined) {
+          cleanRawPayload.phoneNumber = deleteField();
+        }
+        const cleanPayload = Object.fromEntries(
+          Object.entries(cleanRawPayload).filter(([, v]) => v !== undefined)
+        );
+        await setDoc(userRef, cleanPayload, {merge: true});
       } catch (err) {
         throw new Error(formatAuthErrorMessage(err, 'Could not save profile changes. Please try again.'));
       }
 
+      // Optional unique username reservation: separated from users/{uid} save in its own try/catch
+      if (nextUsername && nextUsername !== currentUserProfile.username && /^[a-z0-9_]{3,24}$/.test(nextUsername)) {
+        try {
+          const check = await checkUsernameAvailable(nextUsername);
+          if (check.available) {
+            await setDoc(doc(db, 'usernames', nextUsername), {
+              uid: user.uid,
+              username: nextUsername,
+              updatedAt: serverTimestamp(),
+            });
+            if (currentUserProfile.username && currentUserProfile.username !== nextUsername) {
+              await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
+            }
+          }
+        } catch {
+          // Non-fatal: users/{uid} profile save already succeeded
+        }
+      } else if (!nextUsername && currentUserProfile.username) {
+        await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
+      }
+
+      // Update live React profile state immediately
       setUserPrivateDoc((prev) => ({
         ...(prev || {}),
         displayName: nextDisplayName,
@@ -1735,10 +1752,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         username: nextUsername,
         avatar: nextPhoto || '',
         photoURL: nextPhoto || '',
-        mood: nextMood,
-        favoriteCharacter: nextFavChar,
+        mood: nextMood || '',
+        bio: nextMood || '',
+        favoriteCharacter: nextFavChar || '',
         topFavorites: nextTopFavorites,
-        isListPublic: isListPublicRef.current,
+        top3x3: nextTopFavorites,
+        isListPublic: Boolean(isListPublicRef.current),
       }));
       setFriendProfiles((prev) =>
         prev.map((fp) =>
@@ -1748,10 +1767,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 displayName: nextDisplayName,
                 username: nextUsername,
                 ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
-                mood: nextMood,
-                favoriteCharacter: nextFavChar,
+                mood: nextMood || '',
+                favoriteCharacter: nextFavChar || '',
                 topFavorites: nextTopFavorites,
-                isListPublic: isListPublicRef.current,
+                isListPublic: Boolean(isListPublicRef.current),
               }
             : fp
         )
@@ -1761,6 +1780,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       setAuthRefreshTick((t) => t + 1);
 
+      // Sync public friendProfiles mirror cleanly (non-blocking on auxiliary errors)
       try {
         const friendRef = doc(db, 'friendProfiles', user.uid);
         const friendSnap = await getDocFromServer(friendRef).catch((srvErr) => {
@@ -1776,108 +1796,45 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           isSentinelVerifiedInDb
         );
         if (friendSnap.exists()) {
-          const existingFriend = friendSnap.data() as Record<string, unknown>;
-          const baseUpdate = {
+          const baseUpdate: Record<string, unknown> = {
             displayName: nextDisplayName,
             username: nextUsername,
             avatar: nextPhoto || '',
             photoURL: nextPhoto || '',
-            mood: nextMood,
-            favoriteCharacter: nextFavChar,
+            mood: nextMood || '',
+            bio: nextMood || '',
+            favoriteCharacter: nextFavChar || '',
             topFavorites: nextTopFavorites,
-            isListPublic: isListPublicRef.current,
+            top3x3: nextTopFavorites,
+            isListPublic: Boolean(isListPublicRef.current),
             updatedAt: serverTimestamp(),
           };
           const includeRole = writableRole !== 'member' || userRole === 'member';
           try {
-            await updateDoc(friendRef, {
-              ...baseUpdate,
-              ...(includeRole ? {role: writableRole} : {}),
-            });
+            await setDoc(
+              friendRef,
+              {
+                ...baseUpdate,
+                ...(includeRole ? {role: writableRole} : {}),
+              },
+              {merge: true}
+            );
           } catch (updateErr) {
-            if (!isPermissionDeniedError(updateErr)) {
-              throw updateErr;
-            }
-            let healed = false;
-            if (includeRole) {
-              try {
-                await updateDoc(friendRef, baseUpdate);
-                healed = true;
-              } catch (retryErr) {
-                if (!isPermissionDeniedError(retryErr)) {
-                  throw retryErr;
-                }
-              }
-            }
-            if (!healed) {
-              const epCount =
-                typeof existingFriend.episodesWatched === 'number' &&
-                Number.isFinite(existingFriend.episodesWatched)
-                  ? Math.min(100000, Math.max(0, Math.round(existingFriend.episodesWatched)))
-                  : 0;
-              const chCount =
-                typeof existingFriend.chaptersRead === 'number' &&
-                Number.isFinite(existingFriend.chaptersRead)
-                  ? Math.min(200000, Math.max(0, Math.round(existingFriend.chaptersRead)))
-                  : 0;
-              const mvCount =
-                typeof existingFriend.moviesWatched === 'number' &&
-                Number.isFinite(existingFriend.moviesWatched)
-                  ? Math.min(10000, Math.max(0, Math.round(existingFriend.moviesWatched)))
-                  : 0;
-              const cmpCount =
-                typeof existingFriend.completedCount === 'number' &&
-                Number.isFinite(existingFriend.completedCount)
-                  ? Math.min(20000, Math.max(0, Math.round(existingFriend.completedCount)))
-                  : 0;
-              const recreatePayload = {
-                uid: user.uid,
-                displayName: nextDisplayName,
-                username: nextUsername,
-                ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
-                mood: nextMood,
-                favoriteCharacter: nextFavChar,
-                topFavorites: nextTopFavorites,
-                episodesWatched: epCount,
-                chaptersRead: chCount,
-                moviesWatched: mvCount,
-                completedCount: cmpCount,
-                xp: xpStats.lifetimeXP,
-                lifetimeXP: xpStats.lifetimeXP,
-                seasonalXP: xpStats.seasonalXP,
-                activeSeasonKey: xpStats.activeSeasonKey,
-                level: lvInfo.level,
-                rankTitle: rkInfo.rank,
-                streak: xpStats.dailyStreak,
-                dailyStreak: xpStats.dailyStreak,
-                ...(xpStats.lastActiveDate ? {lastActiveDate: xpStats.lastActiveDate} : {}),
-                friendCode: deriveFriendCode(user.uid),
-                pastSeasonTrophies: xpStats.pastSeasonTrophies,
-                isListPublic: isListPublicRef.current,
-                visibility: 'friends',
-                updatedAt: serverTimestamp(),
-              };
-              await deleteDoc(friendRef);
-              try {
-                await setDoc(friendRef, {...recreatePayload, role: writableRole});
-              } catch (recreateErr) {
-                if (isPermissionDeniedError(recreateErr) && writableRole !== 'member') {
-                  await setDoc(friendRef, {...recreatePayload, role: 'member'});
-                } else {
-                  throw recreateErr;
-                }
-              }
+            if (isPermissionDeniedError(updateErr) && includeRole) {
+              await setDoc(friendRef, baseUpdate, {merge: true}).catch(() => undefined);
             }
           }
         } else {
-          const baseCreate = {
+          const baseCreate: Record<string, unknown> = {
             uid: user.uid,
             displayName: nextDisplayName,
             username: nextUsername,
             ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
-            mood: nextMood,
-            favoriteCharacter: nextFavChar,
+            mood: nextMood || '',
+            bio: nextMood || '',
+            favoriteCharacter: nextFavChar || '',
             topFavorites: nextTopFavorites,
+            top3x3: nextTopFavorites,
             episodesWatched: 0,
             chaptersRead: 0,
             moviesWatched: 0,
@@ -1892,30 +1849,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             dailyStreak: xpStats.dailyStreak,
             ...(xpStats.lastActiveDate ? {lastActiveDate: xpStats.lastActiveDate} : {}),
             pastSeasonTrophies: xpStats.pastSeasonTrophies,
-            isListPublic: isListPublicRef.current,
+            isListPublic: Boolean(isListPublicRef.current),
             visibility: 'friends',
             updatedAt: serverTimestamp(),
           };
           try {
-            await setDoc(friendRef, {...baseCreate, role: writableRole});
+            await setDoc(friendRef, {...baseCreate, role: writableRole}, {merge: true});
           } catch (createErr) {
             if (isPermissionDeniedError(createErr) && writableRole !== 'member') {
-              await setDoc(friendRef, {...baseCreate, role: 'member'});
-            } else {
-              throw createErr;
+              await setDoc(friendRef, {...baseCreate, role: 'member'}, {merge: true}).catch(() => undefined);
             }
           }
         }
-      } catch (err) {
-        throw new Error(
-          formatAuthErrorMessage(err, 'Could not save your public profile right now.')
-        );
+      } catch {
+        // Non-fatal: private profile in users/{uid} already saved cleanly
       }
     },
     [
       user,
       isBanned,
-      isOwner,
       userRole,
       userPrivateDoc,
       isSentinelVerifiedInDb,
@@ -2621,22 +2573,32 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           };
           if (Array.isArray(data.searchTemplates) && data.searchTemplates.length > 0) {
             setSearchTemplates(
-              data.searchTemplates.map((t) => ({
-                ...t,
-                languageCategory: t.languageCategory
-                  ? normalizeLanguageCategory(t.languageCategory)
-                  : normalizeLanguageCategory(undefined, t.name),
-              }))
+              data.searchTemplates.map((t) => {
+                const tracks = deriveTemplateAudioTracks(t);
+                return {
+                  ...t,
+                  audioTracks: tracks,
+                  languageCategory: tracksToLegacyLanguageCategory(tracks),
+                  ...(typeof t.qualityTag === 'string' && t.qualityTag.trim()
+                    ? {qualityTag: t.qualityTag.trim().slice(0, 80)}
+                    : {}),
+                };
+              })
             );
           }
           if (Array.isArray(data.cinemaSearchTemplates) && data.cinemaSearchTemplates.length > 0) {
             setCinemaSearchTemplates(
-              data.cinemaSearchTemplates.map((t) => ({
-                ...t,
-                languageCategory: t.languageCategory
-                  ? normalizeLanguageCategory(t.languageCategory)
-                  : normalizeLanguageCategory(undefined, t.name),
-              }))
+              data.cinemaSearchTemplates.map((t) => {
+                const tracks = deriveTemplateAudioTracks(t);
+                return {
+                  ...t,
+                  audioTracks: tracks,
+                  languageCategory: tracksToLegacyLanguageCategory(tracks),
+                  ...(typeof t.qualityTag === 'string' && t.qualityTag.trim()
+                    ? {qualityTag: t.qualityTag.trim().slice(0, 80)}
+                    : {}),
+                };
+              })
             );
           }
           if (Array.isArray(data.mangaExtensions) && data.mangaExtensions.length > 0) {
@@ -3951,6 +3913,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               buttonLabel: raw.buttonLabel || 'Watch Link',
               platformType: raw.platformType === 'website' ? 'website' : 'telegram',
               languageCategory: normalizeLanguageCategory(raw.languageCategory),
+              audioTracks: deriveLinkAudioTracks(raw),
               url: raw.url || '',
               qualityTag: raw.qualityTag || '',
               notes: raw.notes || '',
@@ -6184,6 +6147,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ? 'CINEMA'
           : 'ANIME';
 
+      const cleanTracks =
+        input.audioTracks && input.audioTracks.length > 0
+          ? sanitizeAudioTracks(input.audioTracks, ['sub'])
+          : deriveLinkAudioTracks({
+              languageCategory: normalizeLanguageCategory(input.languageCategory),
+              buttonLabel: cleanLabel,
+              qualityTag: cleanQuality,
+              notes: cleanNotes,
+            });
+      const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
+
       try {
         await setDoc(doc(db, 'direct_links', id), {
           anilistId: cleanAnilistId,
@@ -6192,7 +6166,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           buttonLabel: cleanLabel,
           platformType: input.platformType === 'website' ? 'website' : 'telegram',
           mediaType: cleanMediaType,
-          languageCategory: normalizeLanguageCategory(input.languageCategory),
+          languageCategory: cleanLegacyCat,
+          audioTracks: cleanTracks,
           url: cleanUrl,
           ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
           ...(cleanNotes ? {notes: cleanNotes} : {}),
@@ -6238,6 +6213,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           : cleanAnilistId >= 100_000_000
           ? 'CINEMA'
           : 'ANIME';
+      const cleanTracks =
+        input.audioTracks && input.audioTracks.length > 0
+          ? sanitizeAudioTracks(input.audioTracks, ['sub'])
+          : deriveLinkAudioTracks({
+              languageCategory: normalizeLanguageCategory(input.languageCategory),
+              buttonLabel: cleanLabel,
+              qualityTag: cleanQuality,
+              notes: cleanNotes,
+            });
+      const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
       try {
         await updateDoc(doc(db, 'direct_links', linkId), {
           anilistId: cleanAnilistId,
@@ -6246,7 +6231,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           buttonLabel: cleanLabel,
           platformType: input.platformType === 'website' ? 'website' : 'telegram',
           mediaType: cleanMediaType,
-          languageCategory: normalizeLanguageCategory(input.languageCategory),
+          languageCategory: cleanLegacyCat,
+          audioTracks: cleanTracks,
           url: cleanUrl,
           qualityTag: cleanQuality,
           notes: cleanNotes,
@@ -6283,6 +6269,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       url: string;
       anilistId?: number;
       coverImage?: string;
+      mediaType?: MediaType;
+      audioTracks?: AudioTrackOption[];
     }): Promise<boolean> => {
       if (!user) {
         requestSignIn('Sign in to submit an anime link for staff review.');
@@ -6297,6 +6285,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ? Math.round(input.anilistId)
           : undefined;
       const cleanCover = (input.coverImage || '').trim().slice(0, 500);
+      const cleanTracks =
+        input.audioTracks && input.audioTracks.length > 0
+          ? sanitizeAudioTracks(input.audioTracks, ['sub'])
+          : undefined;
+      const cleanMediaType =
+        input.mediaType === 'CINEMA' || input.mediaType === 'MANGA' || input.mediaType === 'ANIME'
+          ? input.mediaType
+          : undefined;
 
       if (!cleanTitle) {
         throw new Error('Please enter the anime name.');
@@ -6312,8 +6308,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           uid: user.uid,
           userName: currentUserProfile.displayName.slice(0, 80),
           ...(cleanAnilistId ? {anilistId: cleanAnilistId} : {}),
+          ...(cleanMediaType ? {mediaType: cleanMediaType} : {}),
           animeTitle: cleanTitle,
           ...(cleanCover ? {coverImage: cleanCover} : {}),
+          ...(cleanTracks ? {audioTracks: cleanTracks} : {}),
           url: cleanUrl,
           status: 'pending',
           xpAwarded: false,
@@ -6379,6 +6377,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           : cleanAnilistId >= 100_000_000
           ? 'CINEMA'
           : 'ANIME';
+      const cleanTracks =
+        linkInput.audioTracks && linkInput.audioTracks.length > 0
+          ? sanitizeAudioTracks(linkInput.audioTracks, ['sub'])
+          : deriveLinkAudioTracks({
+              languageCategory: normalizeLanguageCategory(linkInput.languageCategory),
+              buttonLabel: cleanLabel,
+              qualityTag: cleanQuality,
+              notes: cleanNotes,
+            });
+      const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'direct_links', linkId), {
@@ -6388,7 +6396,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         buttonLabel: cleanLabel,
         platformType: linkInput.platformType === 'website' ? 'website' : 'telegram',
         mediaType: cleanMediaType,
-        languageCategory: normalizeLanguageCategory(linkInput.languageCategory),
+        languageCategory: cleanLegacyCat,
+        audioTracks: cleanTracks,
         url: cleanUrl,
         ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
         ...(cleanNotes ? {notes: cleanNotes} : {}),
@@ -6464,22 +6473,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         throw new Error('Only the Monarch (Owner) can modify global source templates.');
       }
       const path = 'settings/public';
-      const sanitizedTemplates = templates.slice(0, 25).map((t) => ({
-        id: t.id.slice(0, 40),
-        name: t.name.slice(0, 60),
-        urlTemplate: t.urlTemplate.slice(0, 300),
-        ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-        languageCategory: normalizeLanguageCategory(t.languageCategory),
-      }));
-      const sanitizedCinemaTemplates = (cinemaTemplates ?? cinemaSearchTemplates)
-        .slice(0, 25)
-        .map((t) => ({
+      const sanitizeTemplate = (t: SearchSiteTemplate) => {
+        const tracks = deriveTemplateAudioTracks(t);
+        const cleanQuality = typeof t.qualityTag === 'string' ? t.qualityTag.trim().slice(0, 80) : '';
+        return {
           id: t.id.slice(0, 40),
           name: t.name.slice(0, 60),
           urlTemplate: t.urlTemplate.slice(0, 300),
           ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-          languageCategory: normalizeLanguageCategory(t.languageCategory),
-        }));
+          languageCategory: tracksToLegacyLanguageCategory(tracks),
+          audioTracks: tracks,
+          ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
+        };
+      };
+      const sanitizedTemplates = templates.slice(0, 25).map(sanitizeTemplate);
+      const sanitizedCinemaTemplates = (cinemaTemplates ?? cinemaSearchTemplates)
+        .slice(0, 25)
+        .map(sanitizeTemplate);
       const sanitizedExtensions = (extensions ?? mangaExtensions).slice(0, 25).map((ext) => ({
         id: ext.id.slice(0, 40),
         name: ext.name.slice(0, 60),
@@ -6552,20 +6562,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           if (!isOwner) {
             throw new Error('Public settings document must be initialized by the Monarch first.');
           }
-          const existingTemplates = searchTemplates.slice(0, 25).map((t) => ({
-            id: t.id.slice(0, 40),
-            name: t.name.slice(0, 60),
-            urlTemplate: t.urlTemplate.slice(0, 300),
-            ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-            languageCategory: normalizeLanguageCategory(t.languageCategory),
-          }));
-          const existingCinemaTemplates = cinemaSearchTemplates.slice(0, 25).map((t) => ({
-            id: t.id.slice(0, 40),
-            name: t.name.slice(0, 60),
-            urlTemplate: t.urlTemplate.slice(0, 300),
-            ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-            languageCategory: normalizeLanguageCategory(t.languageCategory),
-          }));
+          const serializeTemplate = (t: SearchSiteTemplate) => {
+            const tracks = deriveTemplateAudioTracks(t);
+            const cleanQuality = typeof t.qualityTag === 'string' ? t.qualityTag.trim().slice(0, 80) : '';
+            return {
+              id: t.id.slice(0, 40),
+              name: t.name.slice(0, 60),
+              urlTemplate: t.urlTemplate.slice(0, 300),
+              ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
+              languageCategory: tracksToLegacyLanguageCategory(tracks),
+              audioTracks: tracks,
+              ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
+            };
+          };
+          const existingTemplates = searchTemplates.slice(0, 25).map(serializeTemplate);
+          const existingCinemaTemplates = cinemaSearchTemplates.slice(0, 25).map(serializeTemplate);
           const sanitizedExtensions = mangaExtensions.slice(0, 25).map((ext) => ({
             id: ext.id.slice(0, 40),
             name: ext.name.slice(0, 60),
@@ -6622,20 +6633,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         discord: sanitizeUrl(links.discord),
         telegram: sanitizeUrl(links.telegram),
       };
-      const existingTemplates = searchTemplates.slice(0, 25).map((t) => ({
-        id: t.id.slice(0, 40),
-        name: t.name.slice(0, 60),
-        urlTemplate: t.urlTemplate.slice(0, 300),
-        ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-        languageCategory: normalizeLanguageCategory(t.languageCategory),
-      }));
-      const existingCinemaTemplates = cinemaSearchTemplates.slice(0, 25).map((t) => ({
-        id: t.id.slice(0, 40),
-        name: t.name.slice(0, 60),
-        urlTemplate: t.urlTemplate.slice(0, 300),
-        ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
-        languageCategory: normalizeLanguageCategory(t.languageCategory),
-      }));
+      const serializeTemplate = (t: SearchSiteTemplate) => {
+        const tracks = deriveTemplateAudioTracks(t);
+        const cleanQuality = typeof t.qualityTag === 'string' ? t.qualityTag.trim().slice(0, 80) : '';
+        return {
+          id: t.id.slice(0, 40),
+          name: t.name.slice(0, 60),
+          urlTemplate: t.urlTemplate.slice(0, 300),
+          ...(t.accentColor ? {accentColor: t.accentColor.slice(0, 24)} : {}),
+          languageCategory: tracksToLegacyLanguageCategory(tracks),
+          audioTracks: tracks,
+          ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
+        };
+      };
+      const existingTemplates = searchTemplates.slice(0, 25).map(serializeTemplate);
+      const existingCinemaTemplates = cinemaSearchTemplates.slice(0, 25).map(serializeTemplate);
       const sanitizedExtensions = mangaExtensions.slice(0, 25).map((ext) => ({
         id: ext.id.slice(0, 40),
         name: ext.name.slice(0, 60),
@@ -7161,6 +7173,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       if (options.clearBio) {
         friendPatch.mood = '';
+        friendPatch.bio = '';
         friendPatch.favoriteCharacter = '';
       }
 

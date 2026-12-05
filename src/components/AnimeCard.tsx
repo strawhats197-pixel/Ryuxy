@@ -124,31 +124,38 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   const unreleased = anime.status === 'NOT_YET_RELEASED';
   const effectiveSeasons = seasonsCount ?? anime.seasonsCount ?? 0;
   const resolvedRating = useResolvedImdbRating(anime, showImdb && !isManga && !unreleased);
+  const unreleasedFallbackScore =
+    unreleased && typeof anime.averageScore === 'number' && anime.averageScore > 0
+      ? Math.round((anime.averageScore / 10) * 10) / 10
+      : null;
   const displayScoreNum = unreleased
-    ? null
+    ? unreleasedFallbackScore
     : resolvedRating?.rating ??
       (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
         ? anime.imdbRating
         : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
         ? anime.tmdbRating
         : null);
-  const displaySource =
-    resolvedRating?.source ??
-    (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
-      ? 'imdb'
-      : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
-      ? 'tmdb'
-      : null);
+  const displaySource = unreleased
+    ? unreleasedFallbackScore !== null
+      ? 'mal'
+      : null
+    : resolvedRating?.source ??
+      (typeof anime.imdbRating === 'number' && anime.imdbRating > 0 && anime.ratingSource !== 'tmdb'
+        ? 'imdb'
+        : isCinema && typeof anime.tmdbRating === 'number' && anime.tmdbRating > 0
+        ? 'tmdb'
+        : null);
   const ratingBadgeLabel =
     displayScoreNum !== null
-      ? `★ ${displayScoreNum.toFixed(1)} ${
-          displaySource === 'tmdb' ? 'TMDB' : displaySource === 'mal' ? 'MAL' : 'IMDb'
-        }`
+      ? displaySource === 'imdb'
+        ? `★ ${displayScoreNum.toFixed(1)} IMDb`
+        : displaySource === 'tmdb'
+        ? `★ ${displayScoreNum.toFixed(1)} TMDB`
+        : `★ ${displayScoreNum.toFixed(1)}`
       : null;
-  const scoreText = unreleased
-    ? null
-    : isManga
-    ? anime.averageScore
+  const scoreText = isManga
+    ? !unreleased && anime.averageScore
       ? `★ ${(anime.averageScore / 10).toFixed(1)}`
       : null
     : ratingBadgeLabel;
@@ -571,59 +578,61 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           )}
         </div>
 
-        {/* Bottom-Left Compact Grouped SVG Audio Micro-Badges */}
-        {groupedAudioPills.length > 0 && (
-          <div className="absolute bottom-2 left-2 flex flex-wrap items-center gap-1 max-w-[calc(100%-1rem)]">
-            {groupedAudioPills.map((group) => (
-              <span
-                key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] leading-none font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
-              >
-                {group.tracks.map((track) =>
-                  track === 'sub' ? (
-                    <Captions
-                      key={track}
-                      aria-label="Subbed"
-                      className="w-3 h-3 stroke-[2.25] text-emerald-400 shrink-0"
-                    />
-                  ) : track === 'eng' ? (
-                    <Mic
-                      key={track}
-                      aria-label="English Dub"
-                      className="w-3 h-3 stroke-[2.25] text-sky-400 shrink-0"
-                    />
-                  ) : (
-                    <span
-                      key={track}
-                      aria-label="Hindi Dub"
-                      className="inline-flex items-center h-3 text-[10px] font-extrabold text-amber-400 leading-none"
-                    >
-                      HI
-                    </span>
-                  )
-                )}
-                {group.count !== null && (
-                  <span className="text-white/95 font-mono tabular-nums leading-none">
-                    {group.count}
+        {/* Single Bottom Row: Flush-left tight audio cluster + bottom-right user progress */}
+        {(groupedAudioPills.length > 0 || watchedProgress > 0) && (
+          <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1 pointer-events-none">
+            {groupedAudioPills.length > 0 ? (
+              <div className="flex items-center gap-[2px] flex-nowrap min-w-0 overflow-hidden">
+                {groupedAudioPills.map((group) => (
+                  <span
+                    key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
+                    className="inline-flex items-center gap-[2px] px-1 py-[2px] rounded text-[8.5px] leading-none font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap shrink-0"
+                  >
+                    {group.tracks.map((track) =>
+                      track === 'sub' ? (
+                        <Captions
+                          key={track}
+                          aria-label="Subbed"
+                          className="w-2.5 h-2.5 stroke-[2.25] text-emerald-400 shrink-0"
+                        />
+                      ) : track === 'eng' ? (
+                        <Mic
+                          key={track}
+                          aria-label="English Dub"
+                          className="w-2.5 h-2.5 stroke-[2.25] text-sky-400 shrink-0"
+                        />
+                      ) : (
+                        <span
+                          key={track}
+                          aria-label="Hindi Dub"
+                          className="inline-flex items-center h-2.5 text-[8.5px] font-extrabold text-amber-400 leading-none"
+                        >
+                          HI
+                        </span>
+                      )
+                    )}
+                    {group.count !== null && (
+                      <span className="text-white/95 font-mono tabular-nums leading-none">
+                        {group.count}
+                      </span>
+                    )}
                   </span>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
+                ))}
+              </div>
+            ) : (
+              <span />
+            )}
 
-        {/* Bottom-Right User Progress Badge (strictly only when user watched > 0) */}
-        {watchedProgress > 0 && (
-          <div
-            className={`absolute right-2 px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-md border border-emerald-400/40 text-[10px] leading-none font-mono font-semibold tabular-nums text-emerald-300 ${
-              groupedAudioPills.length > 0 ? 'bottom-8' : 'bottom-2'
-            }`}
-          >
-            {isCinema && anime.format === 'MOVIE'
-              ? 'Watched'
-              : isManga
-              ? `Ch ${watchedProgress}`
-              : `Ep ${watchedProgress}`}
+            {/* Bottom-Right User Progress Badge (strictly only when user watched > 0) */}
+            {watchedProgress > 0 && (
+              <div className="shrink-0 px-1 py-[2px] rounded bg-black/80 backdrop-blur-md border border-emerald-400/40 text-[8.5px] leading-none font-mono font-semibold tabular-nums text-emerald-300 shadow-sm whitespace-nowrap">
+                {isCinema && anime.format === 'MOVIE'
+                  ? 'Watched'
+                  : isManga
+                  ? `Ch ${watchedProgress}`
+                  : `Ep ${watchedProgress}`}
+              </div>
+            )}
           </div>
         )}
       </div>

@@ -8,6 +8,7 @@ import {
 } from '../services/appMeta';
 import {
   generateWrappedShareCardBlob,
+  saveCardBlobToDevice,
   shareOrDownloadCardBlob,
 } from '../services/shareCard';
 
@@ -57,6 +58,9 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     let ratedSum = 0;
     let ratedCount = 0;
     const genreCounts = new Map<string, number>();
+    let bestBackdrop: string | null = null;
+    let bestScore = -1;
+
     for (const item of watchlistArray) {
       if (typeof item.rating === 'number' && item.rating > 0) {
         ratedSum += item.rating;
@@ -64,6 +68,13 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       }
       for (const g of item.genres || []) {
         genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+      }
+      if (item.coverImage) {
+        const s = (item.rating ?? 0) * 10 + (item.status === 'completed' ? 5 : 0);
+        if (s > bestScore) {
+          bestScore = s;
+          bestBackdrop = item.coverImage;
+        }
       }
     }
     const topGenres = Array.from(genreCounts.entries())
@@ -75,6 +86,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       totalTitles: watchlistArray.length,
       avgRating: ratedCount > 0 ? (ratedSum / ratedCount).toFixed(1) : '—',
       topGenres: topGenres.length > 0 ? topGenres : [activeWrapped.topGenre || 'Action'],
+      backdropImageUrl: bestBackdrop,
     };
   }, [watchlistArray, activeWrapped.topGenre]);
 
@@ -131,7 +143,9 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       mode,
       periodLabel: activeWrapped.monthLabel,
       avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
+      backdropImageUrl: overallSummary.backdropImageUrl,
       seasonalRank: seasonal.rank,
+      lifetimeLevel: level,
       titlesCompleted: activeWrapped.titlesCompleted,
       episodesLogged: activeWrapped.episodesLogged,
       chaptersLogged: activeWrapped.chaptersLogged,
@@ -169,7 +183,9 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     currentUserProfile.displayName,
     currentUserProfile.photoURL,
     activeAvatarUrl,
+    overallSummary.backdropImageUrl,
     seasonal.rank,
+    level,
     contentMix.animePct,
     contentMix.mangaPct,
     contentMix.cinemaPct,
@@ -191,7 +207,9 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       mode,
       periodLabel: activeWrapped.monthLabel,
       avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
+      backdropImageUrl: overallSummary.backdropImageUrl,
       seasonalRank: seasonal.rank,
+      lifetimeLevel: level,
       titlesCompleted: activeWrapped.titlesCompleted,
       episodesLogged: activeWrapped.episodesLogged,
       chaptersLogged: activeWrapped.chaptersLogged,
@@ -216,7 +234,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         title: `Ryuxy ${activeWrapped.monthLabel} Wrapped`,
         text: `${currentUserProfile.displayName}'s ${activeWrapped.monthLabel} Recap on Ryuxy`,
       });
-      setFeedback(res === 'shared' ? 'Story card shared!' : 'Saved 9:16 card image!');
+      setFeedback(res === 'shared' ? 'Story card ready to share!' : 'Saved 9:16 card image!');
     } catch {
       setFeedback('Could not share right now — try Save Image instead.');
     } finally {
@@ -229,15 +247,17 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     setFeedback(null);
     try {
       const blob = await ensureBlob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}.png`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
-      setFeedback('Saved 1080×1920 Story PNG!');
+      const saveRes = await saveCardBlobToDevice({
+        blob,
+        fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}.png`,
+      });
+      if (saveRes.status === 'pictures') {
+        setFeedback('Saved to Pictures/Ryuxy!');
+      } else if (saveRes.status === 'documents') {
+        setFeedback('Saved to Documents/Ryuxy!');
+      } else {
+        setFeedback('Saved 1080×1920 Story PNG!');
+      }
     } catch {
       setFeedback('Could not save PNG image.');
     } finally {
@@ -251,7 +271,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="text-sm font-bold text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            Ryuxy Wrapped · 9:16 Story
+            <span>Ryuxy Wrapped · 9:16 Story</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="grid grid-cols-2 rounded-xl bg-white/10 p-0.5 border border-white/10 text-[11px] font-bold">
@@ -290,7 +310,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         </div>
 
         {/* Live 9:16 Story Preview */}
-        <div className="relative mx-auto w-full max-w-[300px] aspect-[9/16] rounded-3xl overflow-hidden border border-white/20 bg-[#090A0F] shadow-2xl flex items-center justify-center">
+        <div className="relative mx-auto w-full max-w-[300px] aspect-[9/16] rounded-3xl overflow-hidden border border-amber-300/25 bg-[#06070B] shadow-[0_24px_70px_rgba(225,29,72,0.22)] flex items-center justify-center">
           {previewUrl ? (
             <img
               src={previewUrl}
@@ -312,7 +332,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         </div>
 
         {feedback && (
-          <div className="text-center text-xs font-medium text-emerald-300">{feedback}</div>
+          <div className="text-center text-xs font-semibold text-emerald-300">{feedback}</div>
         )}
 
         <div className="grid grid-cols-2 gap-2.5">

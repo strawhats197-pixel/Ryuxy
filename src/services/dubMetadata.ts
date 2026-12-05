@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from 'react';
 import {apiUrl} from './appMeta';
 import {getPreferredTitle, isMangaMedia} from './anilist';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {deriveLinkAudioTracks} from './sheets';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
 
@@ -516,13 +517,10 @@ export function useAnimeAudioCounts(
     let linkHindi = 0;
     for (const l of links) {
       if (l.platformType === 'website') continue;
-      if (l.languageCategory === 'sub') linkSub += 1;
-      else if (l.languageCategory === 'eng_dub') linkEng += 1;
-      else if (l.languageCategory === 'hindi_dub') linkHindi += 1;
-      else if (l.languageCategory === 'multi') {
-        linkSub += 1;
-        linkEng += 1;
-      }
+      const tracks = deriveLinkAudioTracks(l);
+      if (tracks.includes('sub')) linkSub += 1;
+      if (tracks.includes('eng_dub')) linkEng += 1;
+      if (tracks.includes('hindi_dub')) linkHindi += 1;
     }
 
     if (isCinema) {

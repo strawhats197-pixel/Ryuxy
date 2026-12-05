@@ -1,12 +1,15 @@
 import React, {useEffect, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {CheckCircle2, Link2, Send, Sparkles, X} from 'lucide-react';
+import {CheckCircle2, Headphones, Link2, Send, Sparkles, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {AUDIO_TRACK_OPTIONS, AUDIO_TRACK_ORDER} from '../services/sheets';
+import {AudioTrackOption} from '../types/anime';
 
 export interface SubmitLinkPreset {
   anilistId?: number;
   animeTitle: string;
   coverImage?: string;
+  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA';
 }
 
 interface SubmitLinkModalProps {
@@ -23,6 +26,7 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
   const {submitCommunityLink} = useVault();
   const [animeTitle, setAnimeTitle] = useState('');
   const [url, setUrl] = useState('');
+  const [audioTracks, setAudioTracks] = useState<AudioTrackOption[]>(['sub']);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -33,9 +37,19 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
     setSubmitted(false);
     setAnimeTitle(presetAnime?.animeTitle ?? '');
     setUrl('');
+    setAudioTracks(['sub']);
   }, [open, presetAnime]);
 
   if (!open) return null;
+
+  const handleToggleTrack = (track: AudioTrackOption) => {
+    setAudioTracks((prev) => {
+      if (prev.includes(track)) {
+        return prev.length > 1 ? prev.filter((t) => t !== track) : prev;
+      }
+      return AUDIO_TRACK_ORDER.filter((opt) => opt === track || prev.includes(opt));
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +58,7 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
     const cleanTitle = animeTitle.trim();
     const cleanUrl = url.trim();
     if (!cleanTitle) {
-      setError('Please enter the anime or manga name.');
+      setError('Please enter the anime or cinema title.');
       return;
     }
     if (!/^(https?:\/\/|tg:\/\/)/i.test(cleanUrl)) {
@@ -59,6 +73,8 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
         url: cleanUrl,
         anilistId: presetAnime?.anilistId,
         coverImage: presetAnime?.coverImage,
+        mediaType: presetAnime?.mediaType,
+        audioTracks: AUDIO_TRACK_ORDER.filter((t) => audioTracks.includes(t)),
       });
       setSubmitted(true);
       setTimeout(() => {
@@ -115,7 +131,7 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-semibold text-slate-200">
-                Anime Name
+                Title Name
               </label>
               <input
                 type="text"
@@ -143,6 +159,36 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
                 placeholder="https://t.me/... or https://..."
                 className="w-full min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3.5 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Headphones className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                <span>Audio Tracks (Multi-Select)</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {AUDIO_TRACK_OPTIONS.map((opt) => {
+                  const selected = audioTracks.includes(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleToggleTrack(opt.value)}
+                      className={`min-h-[40px] rounded-xl text-xs font-semibold border transition-colors ${
+                        selected
+                          ? opt.value === 'hindi_dub'
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : opt.value === 'eng_dub'
+                            ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                            : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                          : 'bg-[var(--rx-bg)] border-white/10 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {error && (

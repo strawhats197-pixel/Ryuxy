@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   Activity,
+  ArrowLeft,
   Award,
   Ban,
   Bell,
@@ -10,6 +11,9 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
   Copy,
   Crown,
   Download,
@@ -53,6 +57,7 @@ import {
   Smartphone,
   Sparkles,
   Sun,
+  Tag,
   Trash2,
   Trophy,
   Type,
@@ -102,12 +107,14 @@ import {
   fetchAdminServerHealth,
   FONT_OPTIONS,
   isNativeAndroidUpdaterAvailable,
+  LOCAL_DEVICE_MODE_MESSAGE,
   parseStructuredReleaseNotes,
   resolveAiModelName,
   resolveSafeMemberAvatar,
   testAiApiKey,
   THEME_OPTIONS,
   wakeAdminServers,
+  wakeServerProgressive,
 } from '../services/appMeta';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
@@ -117,26 +124,41 @@ import {
   shareOrDownloadCardBlob,
 } from '../services/shareCard';
 import {
+  AUDIO_TRACK_OPTIONS,
+  AUDIO_TRACK_ORDER,
   CINEMA_SEARCH_TEMPLATES,
   DEFAULT_SEARCH_TEMPLATES,
+  deriveLinkAudioTracks,
+  deriveTemplateAudioTracks,
+  formatAudioTrackShortLabel,
   LANGUAGE_CATEGORY_LABEL,
   LANGUAGE_CATEGORY_ORDER,
+  tracksToLegacyLanguageCategory,
 } from '../services/sheets';
 import {TMDB_MOVIE_OFFSET} from '../services/tmdb';
 import {
   AIProviderId,
   AnimeMedia,
+  AudioTrackOption,
   CommunityLinks,
   DirectLink,
   DirectLinkInput,
   FavoriteSlot,
-  LanguageCategory,
   MediaType,
   SearchSiteTemplate,
 } from '../types/anime';
 
 type ProfileSection = 'account' | 'appearance' | 'extensions' | 'ai' | 'updates' | 'admin';
-type StaffTab = 'links' | 'broadcast' | 'moderation';
+type ConsoleDrawer =
+  | null
+  | 'links'
+  | 'templates'
+  | 'users'
+  | 'reports'
+  | 'community'
+  | 'banner'
+  | 'spotlight';
+const TEMPLATE_QUALITY_PRESETS = ['1080p', '720p', '4K', 'HD', 'HEVC'];
 
 interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
@@ -300,6 +322,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [guideCategory, setGuideCategory] = useState<AppGuideCategoryId>('all');
   const [guideQuery, setGuideQuery] = useState('');
   const [fullGuideOpen, setFullGuideOpen] = useState(false);
+  const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
 
   const filteredGuideFeatures = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
@@ -406,6 +429,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [serverHealth, setServerHealth] = useState<AdminServerHealth | null>(null);
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [wakingServers, setWakingServers] = useState(false);
+  const [wakeStatusMsg, setWakeStatusMsg] = useState('');
   const [spotlightSearch, setSpotlightSearch] = useState('');
   const [spotlightMatches, setSpotlightMatches] = useState<AnimeMedia[]>([]);
   const [spotlightIdDraft, setSpotlightIdDraft] = useState(
@@ -450,10 +474,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [backupMsg, setBackupMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Direct links manager & System Console state
-  const [staffTab, setStaffTab] = useState<StaffTab>(() => (isOwner ? 'links' : 'moderation'));
+  const [activeConsoleDrawer, setActiveConsoleDrawer] = useState<ConsoleDrawer>(null);
   const [linkMediaTab, setLinkMediaTab] = useState<'ANIME' | 'CINEMA'>('ANIME');
   const [linkFilter, setLinkFilter] = useState('');
-  const [linkLangFilter, setLinkLangFilter] = useState<'all' | LanguageCategory>('all');
+  const [linkLangFilter, setLinkLangFilter] = useState<'all' | AudioTrackOption>('all');
+  const [expandedLinkGroups, setExpandedLinkGroups] = useState<Record<string, boolean>>({});
+  const [linksGroupBatchSize, setLinksGroupBatchSize] = useState(20);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [editingLink, setEditingLink] = useState<DirectLink | null>(null);
   const [approvingSubmission, setApprovingSubmission] =
@@ -494,7 +520,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     useState<SearchSiteTemplate[]>(cinemaSearchTemplates);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteTemplate, setNewSiteTemplate] = useState('https://example.com/search?q={query}');
-  const [newSiteLang, setNewSiteLang] = useState<LanguageCategory>('sub');
+  const [newSiteTracks, setNewSiteTracks] = useState<AudioTrackOption[]>(['sub', 'eng_dub']);
+  const [newSiteQuality, setNewSiteQuality] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState('');
   const [settingsErr, setSettingsErr] = useState('');
@@ -576,10 +603,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [section, isStaff, isOwner, fetchMonarchTelemetry]);
 
   useEffect(() => {
-    if (!isOwner && staffTab === 'links') {
-      setStaffTab('moderation');
-    }
-  }, [isOwner, staffTab]);
+    setLinksGroupBatchSize(20);
+  }, [linkFilter, linkLangFilter, linkMediaTab]);
 
   useEffect(() => {
     if (preferences.customHex) {
@@ -938,12 +963,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const handleWakeServers = async () => {
     if (!isStaff) return;
     setWakingServers(true);
+    setWakeStatusMsg('Waking cloud server... (0s)');
     try {
-      const health = await wakeAdminServers();
-      setServerHealth(health);
-      if (isOwner) {
-        const tele = await fetchMonarchTelemetry().catch(() => null);
-        if (tele) setMonarchTelemetry(tele);
+      const wakeRes = await wakeServerProgressive({
+        maxDurationMs: 45_000,
+        intervalMs: 3_000,
+        onProgress: (_, msg) => {
+          setWakeStatusMsg(msg);
+        },
+      });
+      if (wakeRes.online) {
+        const health = await wakeAdminServers().catch(() => null);
+        if (health) setServerHealth(health);
+        if (isOwner) {
+          const tele = await fetchMonarchTelemetry().catch(() => null);
+          if (tele) setMonarchTelemetry(tele);
+        }
+        setWakeStatusMsg('Cloud server is online and synced.');
+      } else {
+        setWakeStatusMsg(wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE);
       }
     } finally {
       setWakingServers(false);
@@ -1246,6 +1284,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
+  const handleToggleNewSiteTrack = (track: AudioTrackOption) => {
+    setNewSiteTracks((prev) => {
+      if (prev.includes(track)) {
+        return prev.length > 1 ? prev.filter((t) => t !== track) : prev;
+      }
+      return AUDIO_TRACK_ORDER.filter((opt) => opt === track || prev.includes(opt));
+    });
+  };
+
   const handleAddTemplate = () => {
     const name = newSiteName.trim();
     const urlTemplate = newSiteTemplate.trim();
@@ -1255,17 +1302,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .slice(0, 32) || `site-${Date.now()}`;
+    const finalTracks = AUDIO_TRACK_ORDER.filter((t) => newSiteTracks.includes(t));
+    const safeTracks: AudioTrackOption[] =
+      finalTracks.length > 0 ? finalTracks : ['sub', 'eng_dub'];
+    const cleanQuality = newSiteQuality.trim().slice(0, 80);
     setActiveTemplateList((prev) => [
       ...prev,
       {
         id: `${id}-${Date.now().toString(36)}`,
         name,
         urlTemplate,
-        languageCategory: newSiteLang,
+        languageCategory: tracksToLegacyLanguageCategory(safeTracks),
+        audioTracks: safeTracks,
+        ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
       },
     ]);
     setNewSiteName('');
     setNewSiteTemplate('https://example.com/search?q={query}');
+    setNewSiteTracks(['sub', 'eng_dub']);
+    setNewSiteQuality('');
   };
 
   const handleRemoveTemplate = (id: string) => {
@@ -1274,7 +1329,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
   const handleUpdateTemplateField = (
     id: string,
-    field: 'name' | 'urlTemplate' | 'languageCategory',
+    field: 'name' | 'urlTemplate' | 'qualityTag',
     value: string
   ) => {
     setActiveTemplateList((prev) =>
@@ -1282,14 +1337,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     );
   };
 
+  const handleToggleTemplateTrack = (id: string, track: AudioTrackOption) => {
+    setActiveTemplateList((prev) =>
+      prev.map((t) => {
+        if (t.id !== id) return t;
+        const current = deriveTemplateAudioTracks(t);
+        const next = current.includes(track)
+          ? current.length > 1
+            ? current.filter((item) => item !== track)
+            : current
+          : AUDIO_TRACK_ORDER.filter((opt) => opt === track || current.includes(opt));
+        return {
+          ...t,
+          audioTracks: next,
+          languageCategory: tracksToLegacyLanguageCategory(next),
+        };
+      })
+    );
+  };
+
+  const deduplicatedDirectLinks = useMemo(() => {
+    const seen = new Set<string>();
+    const out: DirectLink[] = [];
+    for (const link of directLinks) {
+      const key = `${link.anilistId}|${link.platformType}|${link.url.trim().toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(link);
+    }
+    return out;
+  }, [directLinks]);
+
   const filteredDirectLinks = useMemo(() => {
     const q = linkFilter.trim().toLowerCase();
-    return directLinks.filter((link) => {
+    return deduplicatedDirectLinks.filter((link) => {
       const isCinemaLink =
         link.mediaType === 'CINEMA' || link.anilistId >= TMDB_MOVIE_OFFSET;
       if (linkMediaTab === 'CINEMA' && !isCinemaLink) return false;
       if (linkMediaTab === 'ANIME' && isCinemaLink) return false;
-      if (linkLangFilter !== 'all' && link.languageCategory !== linkLangFilter) {
+      if (linkLangFilter !== 'all' && !deriveLinkAudioTracks(link).includes(linkLangFilter)) {
         return false;
       }
       if (!q) return true;
@@ -1300,7 +1386,59 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         (link.qualityTag || '').toLowerCase().includes(q)
       );
     });
-  }, [directLinks, linkFilter, linkLangFilter, linkMediaTab]);
+  }, [deduplicatedDirectLinks, linkFilter, linkLangFilter, linkMediaTab]);
+
+  const groupedDirectLinks = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        anilistId: number;
+        animeTitle: string;
+        coverImage?: string;
+        links: DirectLink[];
+        tracks: AudioTrackOption[];
+      }
+    >();
+    for (const link of filteredDirectLinks) {
+      const key =
+        link.anilistId > 0
+          ? `id:${link.anilistId}`
+          : `title:${link.animeTitle.trim().toLowerCase()}`;
+      let group = map.get(key);
+      if (!group) {
+        group = {
+          key,
+          anilistId: link.anilistId,
+          animeTitle: link.animeTitle,
+          coverImage: link.coverImage,
+          links: [],
+          tracks: [],
+        };
+        map.set(key, group);
+      }
+      if (!group.coverImage && link.coverImage) {
+        group.coverImage = link.coverImage;
+      }
+      group.links.push(link);
+    }
+    const groups = Array.from(map.values()).map((g) => {
+      const trackSet = new Set<AudioTrackOption>();
+      for (const l of g.links) {
+        for (const t of deriveLinkAudioTracks(l)) trackSet.add(t);
+      }
+      return {
+        ...g,
+        tracks: AUDIO_TRACK_ORDER.filter((opt) => trackSet.has(opt)),
+      };
+    });
+    return groups;
+  }, [filteredDirectLinks]);
+
+  const visibleGroupedDirectLinks = useMemo(
+    () => groupedDirectLinks.slice(0, linksGroupBatchSize),
+    [groupedDirectLinks, linksGroupBatchSize]
+  );
 
   const handleCopyDirectLink = async (link: DirectLink) => {
     try {
@@ -2275,51 +2413,73 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             })()}
           </section>
 
-          {/* Account Linking Card (Google + Email & Password + Mobile + PIN) */}
+          {/* Account Linking Card (Collapsed by default with compact status summary) */}
           {user && (
-            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <Link2 className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-white">
-                      Linked Sign-In Methods
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Attach Email/Password or Mobile + 6-Digit PIN to this same Ryuxy UID (phone numbers stay private)
-                    </p>
-                  </div>
+            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Link2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <h2 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+                    Linked Sign-In Methods
+                  </h2>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <span
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
-                      linkedProviderStatus.googleConnected
-                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                        : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    Google: {linkedProviderStatus.googleConnected ? 'Connected' : 'Not Linked'}
-                  </span>
-                  <span
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
-                      linkedProviderStatus.phonePinLinked
-                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                        : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    Mobile + PIN: {linkedProviderStatus.phonePinLinked ? 'Linked' : 'Not Linked'}
-                  </span>
-                  <span
-                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
-                      linkedProviderStatus.emailPasswordLinked
-                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                        : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    Email + Password: {linkedProviderStatus.emailPasswordLinked ? 'Linked' : 'Not Linked'}
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSignInMethodsExpanded((v) => !v)}
+                  className="min-h-[32px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0"
+                >
+                  <span>{signInMethodsExpanded ? 'Close' : 'Manage'}</span>
+                  {signInMethodsExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
+
+              <div className="text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>
+                  Google:{' '}
+                  <strong
+                    className={
+                      linkedProviderStatus.googleConnected ? 'text-emerald-300' : 'text-slate-400'
+                    }
+                  >
+                    {linkedProviderStatus.googleConnected ? 'Connected' : 'Not Linked'}
+                  </strong>
+                </span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span>
+                  Mobile + PIN:{' '}
+                  <strong
+                    className={
+                      linkedProviderStatus.phonePinLinked ? 'text-emerald-300' : 'text-slate-400'
+                    }
+                  >
+                    {linkedProviderStatus.phonePinLinked ? 'Linked' : 'Not Linked'}
+                  </strong>
+                </span>
+                <span aria-hidden="true" className="text-slate-600">
+                  ·
+                </span>
+                <span>
+                  Email:{' '}
+                  <strong
+                    className={
+                      linkedProviderStatus.emailPasswordLinked
+                        ? 'text-emerald-300'
+                        : 'text-slate-400'
+                    }
+                  >
+                    {linkedProviderStatus.emailPasswordLinked ? 'Linked' : 'Not Linked'}
+                  </strong>
+                </span>
+              </div>
+
+              {signInMethodsExpanded && (
+                <div className="space-y-4 pt-2 border-t border-white/8">
 
               {linkedProviderStatus.phonePinLinked && (
                 <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2478,19 +2638,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 )}
               </div>
 
-              {linkStatusMsg && (
-                <p
-                  className={`text-xs flex items-center gap-1.5 ${
-                    linkStatusMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  {linkStatusMsg.ok ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                  {linkStatusMsg && (
+                    <p
+                      className={`text-xs flex items-center gap-1.5 ${
+                        linkStatusMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {linkStatusMsg.ok ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{linkStatusMsg.text}</span>
+                    </p>
                   )}
-                  <span>{linkStatusMsg.text}</span>
-                </p>
+                </div>
               )}
             </section>
           )}
@@ -2591,102 +2753,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </section>
           )}
 
-          {/* Complete Ryuxy Feature Handbook */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <BookOpenCheck className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Complete handbook covering what every feature does, where to find it, and how to use it
-                  </p>
-                </div>
+          {/* Compact Ryuxy Feature Handbook Card */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+                <BookOpenCheck className="w-5 h-5" />
               </div>
-              <button
-                type="button"
-                onClick={() => setFullGuideOpen(true)}
-                className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
-              >
-                <BookOpenCheck className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                <span>Full Handbook</span>
-              </button>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={guideQuery}
-                  onChange={(e) => setGuideQuery(e.target.value)}
-                  placeholder="Search features (e.g., Manga, Spotify, IMDb, Trivia, Lock)..."
-                  className="w-full min-h-[38px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
+              <div className="space-y-0.5 min-w-0">
+                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                  Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
+                </h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Complete handbook covering every feature, shortcut &amp; tool in Ryuxy.
+                </p>
               </div>
             </div>
-
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              {APP_GUIDE_CATEGORIES.map((cat) => {
-                const active = guideCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setGuideCategory(cat.id)}
-                    className={`min-h-[32px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
-                      active
-                        ? 'rx-pill-cta border-transparent text-white'
-                        : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {filteredGuideFeatures.length === 0 ? (
-              <div className="rounded-xl border border-white/10 bg-[var(--rx-bg)]/60 p-6 text-center text-xs text-slate-400">
-                No handbook entries matched "{guideQuery}". Clear your search or switch categories.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[540px] overflow-y-auto pr-1">
-                {filteredGuideFeatures.map((feat) => {
-                  const FeatureIcon = feat.icon;
-                  return (
-                    <article
-                      key={feat.id}
-                      className="rounded-xl border border-white/10 bg-[var(--rx-bg)]/75 p-3.5 sm:p-4 space-y-2.5 flex flex-col"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
-                          <FeatureIcon className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-xs sm:text-sm font-semibold text-white leading-snug">
-                            {feat.title}
-                          </h3>
-                          <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
-                            {feat.location}
-                          </div>
-                        </div>
-                      </div>
-                      <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed pl-1">
-                        {feat.lines.map((line, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]/80 shrink-0 mt-1.5" />
-                            <span>{line}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={() => setFullGuideOpen(true)}
+              className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+            >
+              <BookOpenCheck className="w-4 h-4" />
+              <span>Open Full Handbook ({APP_GUIDE_FEATURES.length} Features)</span>
+            </button>
           </section>
 
           {/* Security, App Lock, Airing Alerts & Backup Card (Cleanly above Delete Account) */}
@@ -3817,10 +3906,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         </div>
       )}
 
-      {/* SECTION 6: ROLE-GATED SYSTEM CONSOLE (Monarch > Sentinel) */}
+      {/* SECTION 6: SINGLE-SCREEN SYSTEM CONSOLE COMMAND HUB + BOTTOM SHEET DRAWERS */}
       {section === 'admin' && isStaff && (
-        <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="space-y-4">
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
             {/* Compact 2-Line System Console Header */}
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
@@ -3842,12 +3931,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
               <div className="text-xs text-slate-400 font-mono tabular-nums">
                 {isOwner
-                  ? `${directLinks.length} links · ${safePendingSubmissions.length} pending`
+                  ? `${deduplicatedDirectLinks.length} links · ${safePendingSubmissions.length} pending`
                   : `${openReportsCount} link reports · ${openProfileReportsCount} profile reports`}
               </div>
             </div>
 
-            {/* Telemetry & Server Health */}
+            {/* Telemetry Card (Fixed Labels, Zero Truncation) */}
             <div
               className={`rounded-2xl bg-[var(--rx-bg)]/75 border p-3.5 space-y-3 ${
                 isOwner ? 'border-amber-400/25' : 'border-cyan-400/25'
@@ -3859,11 +3948,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     className={`w-4 h-4 shrink-0 ${isOwner ? 'text-amber-300' : 'text-cyan-300'}`}
                   />
                   <span
-                    className={`text-xs font-bold uppercase tracking-wider truncate ${
+                    className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap ${
                       isOwner ? 'text-amber-200' : 'text-cyan-200'
                     }`}
                   >
-                    Telemetry &amp; Server Health
+                    Telemetry
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -3871,7 +3960,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     type="button"
                     disabled={loadingTelemetry}
                     onClick={() => void handleRefreshTelemetry()}
-                    className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 disabled:opacity-50"
+                    className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 disabled:opacity-50 whitespace-nowrap"
                   >
                     <RefreshCw className={`w-3 h-3 ${loadingTelemetry ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
@@ -3880,38 +3969,49 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     type="button"
                     disabled={wakingServers}
                     onClick={() => void handleWakeServers()}
-                    className="rx-pill-cta min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-50"
+                    className="rx-pill-cta min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-50 whitespace-nowrap"
                   >
                     {wakingServers ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
                     ) : (
                       <Server className="w-3 h-3" />
                     )}
-                    <span>{wakingServers ? 'Waking...' : 'Wake Servers'}</span>
+                    <span>{wakingServers ? wakeStatusMsg || 'Waking...' : 'Wake Servers'}</span>
                   </button>
                 </div>
               </div>
+              {wakeStatusMsg && !wakingServers && (
+                <div className="rounded-lg bg-white/[0.04] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-300">
+                  {wakeStatusMsg}
+                </div>
+              )}
 
-              {/* 3-Column Horizontal Stat Strip */}
+              {/* 3-Column Horizontal Stat Strip (Full Visible Labels) */}
               <div className={`grid gap-2 ${isOwner ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 {isOwner && (
                   <>
-                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
-                      <div className="text-[11px] text-slate-400 truncate">Total Users</div>
+                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                      <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
+                        Total Users
+                      </div>
                       <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
                         {monarchTelemetry ? monarchTelemetry.totalUsers : '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
-                      <div className="text-[11px] text-slate-400 truncate">Active Today</div>
+                    <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                      <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
+                        Active Today
+                      </div>
                       <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
                         {monarchTelemetry ? monarchTelemetry.activeTodayCount : '—'}
                       </div>
                     </div>
                   </>
                 )}
-                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
-                  <div className="text-[11px] text-slate-400 truncate">Pending Reports</div>
+                <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                  <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
+                    Pending Reports
+                  </div>
                   <div className="font-mono text-lg font-bold text-amber-300 tabular-nums mt-0.5">
                     {isOwner && monarchTelemetry
                       ? monarchTelemetry.pendingBrokenLinks + openProfileReportsCount
@@ -3919,8 +4019,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
                 {!isOwner && (
-                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-3 py-2.5">
-                    <div className="text-[11px] text-slate-400 truncate">Link Reports</div>
+                  <div className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 px-2.5 py-2.5 min-w-0">
+                    <div className="text-[10px] sm:text-[11px] text-slate-400 leading-tight whitespace-nowrap">
+                      Link Reports
+                    </div>
                     <div className="font-mono text-lg font-bold text-white tabular-nums mt-0.5">
                       {openReportsCount}
                     </div>
@@ -3972,364 +4074,673 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {/* Equal-Width Segmented Console Sub-Tabs */}
-            <div
-              className={`grid gap-1 p-1 rounded-2xl bg-[var(--rx-bg)] border border-white/10 ${
-                isOwner ? 'grid-cols-3' : 'grid-cols-2'
-              }`}
-            >
+            {/* Live Broadcast Mini-Strip (Active Banner + Hero Spotlight) */}
+            <div className={`grid gap-2.5 ${isOwner ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <button
+                type="button"
+                onClick={() => setActiveConsoleDrawer('banner')}
+                className="rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 p-3 text-left transition-colors min-w-0 flex flex-col justify-between gap-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        announcement?.active && announcement?.message?.trim()
+                          ? 'bg-emerald-400'
+                          : 'bg-slate-500'
+                      }`}
+                    />
+                    <span className="text-[11px] font-bold text-white truncate">
+                      Active Banner
+                    </span>
+                  </div>
+                  <Pencil className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </div>
+                <p className="text-[11px] text-slate-400 truncate">
+                  {announcement?.active && announcement?.message?.trim()
+                    ? announcement.message
+                    : 'Off · Tap to broadcast'}
+                </p>
+              </button>
+
               {isOwner && (
                 <button
                   type="button"
-                  onClick={() => setStaffTab('links')}
-                  className={`min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors min-w-0 ${
-                    staffTab === 'links'
-                      ? 'rx-pill-cta text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
+                  onClick={() => setActiveConsoleDrawer('spotlight')}
+                  className="rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-amber-400/45 p-3 text-left transition-colors min-w-0 flex flex-col justify-between gap-1.5"
                 >
-                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Streaming Links</span>
-                  {safePendingSubmissions.length > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold shrink-0">
-                      {safePendingSubmissions.length}
-                    </span>
-                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="text-[11px] font-bold text-white truncate">
+                        Hero Spotlight
+                      </span>
+                    </div>
+                    <RefreshCw className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </div>
+                  <p className="text-[11px] text-amber-200/90 truncate">
+                    {spotlightOverride?.title || 'Auto Trending'}
+                  </p>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setStaffTab('broadcast')}
-                className={`min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors min-w-0 ${
-                  staffTab === 'broadcast'
-                    ? 'rx-pill-cta text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Megaphone className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Broadcast</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStaffTab('moderation')}
-                className={`min-h-[38px] px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 transition-colors min-w-0 ${
-                  staffTab === 'moderation'
-                    ? 'rx-pill-cta text-white'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Moderation</span>
-                {(openReportsCount > 0 || openProfileReportsCount > 0) && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold shrink-0">
-                    {openReportsCount + openProfileReportsCount}
-                  </span>
-                )}
-              </button>
             </div>
 
-            {/* SUB-TAB 1: STREAMING LINKS (Monarch Only) */}
-            {isOwner && staffTab === 'links' && (
-              <div className="space-y-6">
-                {/* Anime | Cinema Media Switcher */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setLinkMediaTab('ANIME')}
-                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                        linkMediaTab === 'ANIME'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Anime</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLinkMediaTab('CINEMA')}
-                      className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
-                        linkMediaTab === 'CINEMA'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <Film className="w-3.5 h-3.5" />
-                      <span>Cinema (Movies &amp; Series)</span>
-                    </button>
+            {/* 5 Single-Line Action Rows (Zero Tabs / Sub-Tabs) */}
+            <div className="space-y-2 pt-0.5">
+              {isOwner && (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setActiveConsoleDrawer('links')}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveConsoleDrawer('links');
+                    }
+                  }}
+                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                      <Link2 className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                          Streaming Links
+                        </span>
+                        {safePendingSubmissions.length > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-bold tabular-nums shrink-0">
+                            {safePendingSubmissions.length} pending
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {deduplicatedDirectLinks.length} active · Grouped by title
+                      </p>
+                    </div>
                   </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingLink(null);
+                        setApprovingSubmission(null);
+                        setLinkModalOpen(true);
+                      }}
+                      className="rx-pill-cta min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add</span>
+                    </button>
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                  </div>
+                </div>
+              )}
 
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setActiveConsoleDrawer('templates')}
+                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
+                      <Globe className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Search Templates
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {templatesDraft.length + cinemaTemplatesDraft.length} global sites (
+                        {[...templatesDraft, ...cinemaTemplatesDraft]
+                          .slice(0, 2)
+                          .map((s) => s.name)
+                          .join(', ') || 'Configure'}
+                        ...)
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActiveConsoleDrawer('users')}
+                className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Users &amp; Moderation
+                      </span>
+                      {openProfileReportsCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums shrink-0">
+                          {openProfileReportsCount}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {safeFriendProfiles.length} members · {safeBannedUids.length} banned · Account deletion
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveConsoleDrawer('reports')}
+                className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                    <Flag className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Link Reports &amp; Audit Log
+                      </span>
+                      {openReportsCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums shrink-0">
+                          {openReportsCount}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {openReportsCount + openProfileReportsCount} pending reports · Staff history
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </button>
+
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setActiveConsoleDrawer('community')}
+                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)]/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 flex items-center justify-center shrink-0">
+                      <MessageCircle className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Community &amp; Support URLs
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        Instagram · Discord · Telegram
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* SYSTEM CONSOLE SLIDE-UP / FULL-HEIGHT DRAWERS (Portal z-[95] below DirectLinkModal z-[100]) */}
+      {isStaff &&
+        activeConsoleDrawer &&
+        createPortal(
+          <div
+            onClick={() => setActiveConsoleDrawer(null)}
+            className="fixed inset-0 z-[95] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="System Console Drawer"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full h-full sm:h-auto sm:max-h-[88dvh] sm:max-w-3xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] sm:rounded-2xl sm:border sm:border-white/15 shadow-2xl flex flex-col overflow-hidden"
+            >
+              {/* Sticky Drawer Header */}
+              <div className="px-4 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] sm:pt-3.5 border-b border-white/10 bg-[var(--rx-surface)] flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      setEditingLink(null);
-                      setApprovingSubmission(null);
-                      setLinkModalOpen(true);
-                    }}
-                    className="min-h-[40px] px-4 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+                    onClick={() => setActiveConsoleDrawer(null)}
+                    aria-label="Back to System Console"
+                    className="min-h-[36px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-200 inline-flex items-center gap-1 shrink-0"
                   >
-                    <Plus className="w-4 h-4" />
-                    <span>
-                      {isAdmin
-                        ? `Add ${linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} Link`
-                        : 'Submit Link for Review'}
-                    </span>
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back</span>
                   </button>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                      {activeConsoleDrawer === 'links'
+                        ? 'Streaming Links'
+                        : activeConsoleDrawer === 'templates'
+                        ? 'Search Templates'
+                        : activeConsoleDrawer === 'users'
+                        ? 'Users & Moderation'
+                        : activeConsoleDrawer === 'reports'
+                        ? 'Link Reports & Audit Log'
+                        : activeConsoleDrawer === 'community'
+                        ? 'Community & Support URLs'
+                        : activeConsoleDrawer === 'banner'
+                        ? 'Active Banner'
+                        : 'Hero Spotlight'}
+                    </h3>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveConsoleDrawer(null)}
+                  aria-label="Close drawer"
+                  className="w-8 h-8 rounded-full bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-                {/* Pending Community Link Submissions Queue */}
-                {safePendingSubmissions.length > 0 && (
-                  <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-amber-200 uppercase tracking-wider">
-                        Pending Link Approval Queue ({safePendingSubmissions.length})
-                      </span>
-                    </div>
-                    <div className="space-y-2 max-h-64 overflow-y-auto">
-                      {safePendingSubmissions.map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="rounded-xl bg-[var(--rx-bg)]/85 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              {/* Scrollable Drawer Body */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
+                {/* DRAWER 1: STREAMING LINKS */}
+                {activeConsoleDrawer === 'links' && isOwner && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/10 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setLinkMediaTab('ANIME')}
+                          className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                            linkMediaTab === 'ANIME'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
                         >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="text-xs font-bold text-white truncate">
-                              {sub.animeTitle} · by {sub.userName}
-                            </div>
-                            <div className="text-[11px] font-mono text-slate-400 truncate">
-                              {sub.url}
-                            </div>
-                          </div>
-                          {isAdmin && (
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingLink(null);
-                                  setApprovingSubmission({
-                                    submissionId: sub.id,
-                                    animeTitle: sub.animeTitle,
-                                    url: sub.url,
-                                    anilistId: sub.anilistId,
-                                    coverImage: sub.coverImage,
-                                    mediaType: sub.mediaType,
-                                  });
-                                  setLinkModalOpen(true);
-                                }}
-                                className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
-                              >
-                                Review &amp; Approve (+150 XP)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void rejectCommunityLink(sub.id)}
-                                className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold"
-                              >
-                                Reject
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Anime</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkMediaTab('CINEMA')}
+                          className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                            linkMediaTab === 'CINEMA'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Film className="w-3.5 h-3.5" />
+                          <span>Cinema</span>
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLink(null);
+                          setApprovingSubmission(null);
+                          setLinkModalOpen(true);
+                        }}
+                        className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Add Link</span>
+                      </button>
                     </div>
+
+                    {/* Pending Submissions Queue */}
+                    {safePendingSubmissions.length > 0 && (
+                      <div className="rounded-2xl bg-amber-500/10 border border-amber-400/35 p-3.5 space-y-2.5">
+                        <div className="text-xs font-bold text-amber-200 uppercase tracking-wider">
+                          Pending Submissions ({safePendingSubmissions.length})
+                        </div>
+                        <div className="space-y-2 max-h-60 overflow-y-auto">
+                          {safePendingSubmissions.map((sub) => (
+                            <div
+                              key={sub.id}
+                              className="rounded-xl bg-[var(--rx-bg)]/90 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-xs font-bold text-white truncate">
+                                    {sub.animeTitle}
+                                  </span>
+                                  <span className="text-[11px] text-slate-400">
+                                    by {sub.userName}
+                                  </span>
+                                  {Array.isArray(sub.audioTracks) &&
+                                    sub.audioTracks.map((t) => (
+                                      <span
+                                        key={`${sub.id}-${t}`}
+                                        className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-semibold text-slate-200"
+                                      >
+                                        {formatAudioTrackShortLabel(t)}
+                                      </span>
+                                    ))}
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-400 truncate">
+                                  {sub.url}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingLink(null);
+                                    setApprovingSubmission({
+                                      submissionId: sub.id,
+                                      animeTitle: sub.animeTitle,
+                                      url: sub.url,
+                                      anilistId: sub.anilistId,
+                                      coverImage: sub.coverImage,
+                                      mediaType: sub.mediaType,
+                                      audioTracks: sub.audioTracks,
+                                    });
+                                    setLinkModalOpen(true);
+                                  }}
+                                  className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold"
+                                >
+                                  Approve (+150 XP)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void rejectCommunityLink(sub.id)}
+                                  className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-semibold"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Search Bar + Filter Pills (All / Sub / Dub / Hindi) */}
+                    <div className="space-y-2.5">
+                      <div className="relative">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={linkFilter}
+                          onChange={(e) => setLinkFilter(e.target.value)}
+                          placeholder={
+                            linkMediaTab === 'CINEMA'
+                              ? 'Search movie/series title, ID, or label...'
+                              : 'Search anime title, AniList ID, or label...'
+                          }
+                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        {(
+                          [
+                            {value: 'all', label: 'All'},
+                            {value: 'sub', label: 'Sub'},
+                            {value: 'eng_dub', label: 'Dub'},
+                            {value: 'hindi_dub', label: 'Hindi'},
+                          ] as {value: 'all' | AudioTrackOption; label: string}[]
+                        ).map((pill) => {
+                          const active = linkLangFilter === pill.value;
+                          return (
+                            <button
+                              key={pill.value}
+                              type="button"
+                              onClick={() => setLinkLangFilter(pill.value)}
+                              className={`min-h-[32px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors ${
+                                active
+                                  ? 'rx-pill-cta border-transparent text-white'
+                                  : 'bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {pill.label}
+                            </button>
+                          );
+                        })}
+                        <span className="ml-auto text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0">
+                          {filteredDirectLinks.length} links · {groupedDirectLinks.length} titles
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Grouped Collapsible Title Accordions */}
+                    {groupedDirectLinks.length === 0 ? (
+                      <div className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/70 border border-white/8 p-6 text-center text-xs text-slate-400">
+                        {linkMediaTab === 'CINEMA'
+                          ? 'No Cinema links match your filter.'
+                          : 'No Anime links match your filter.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {visibleGroupedDirectLinks.map((group) => {
+                          const isExpanded = Boolean(expandedLinkGroups[group.key]);
+                          return (
+                            <div
+                              key={group.key}
+                              className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/10 overflow-hidden"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedLinkGroups((prev) => ({
+                                    ...prev,
+                                    [group.key]: !prev[group.key],
+                                  }))
+                                }
+                                className="w-full px-3 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-white/5 transition-colors"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {group.coverImage ? (
+                                    <img
+                                      src={group.coverImage}
+                                      alt={group.animeTitle}
+                                      referrerPolicy="no-referrer"
+                                      className="w-8 h-11 rounded-lg object-cover border border-white/10 shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="w-8 h-11 rounded-lg bg-white/8 border border-white/10 flex items-center justify-center text-slate-400 shrink-0">
+                                      <Link2 className="w-3.5 h-3.5" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 space-y-1">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                                        {group.animeTitle}
+                                      </span>
+                                      <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                                        · {group.links.length}{' '}
+                                        {group.links.length === 1 ? 'link' : 'links'}
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1">
+                                      {group.tracks.map((t) => (
+                                        <span
+                                          key={`${group.key}-${t}`}
+                                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                            t === 'hindi_dub'
+                                              ? 'bg-amber-500/20 text-amber-200'
+                                              : t === 'eng_dub'
+                                              ? 'bg-sky-500/20 text-sky-200'
+                                              : 'bg-emerald-500/20 text-emerald-200'
+                                          }`}
+                                        >
+                                          {formatAudioTrackShortLabel(t)}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                                )}
+                              </button>
+
+                              {isExpanded && (
+                                <div className="border-t border-white/8 divide-y divide-white/8 bg-[var(--rx-bg)]/50">
+                                  {group.links.map((link) => {
+                                    const isTg = link.platformType === 'telegram';
+                                    const isCopied = copiedLinkId === link.id;
+                                    const confirmingDelete = confirmDeleteId === link.id;
+                                    const tracks = deriveLinkAudioTracks(link);
+                                    return (
+                                      <div key={link.id} className="px-3 py-2.5 space-y-1">
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                            <span
+                                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                                                isTg
+                                                  ? 'bg-sky-500/20 text-sky-300'
+                                                  : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
+                                              }`}
+                                            >
+                                              {isTg ? 'Telegram' : 'Website'}
+                                            </span>
+                                            <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-medium text-slate-200 shrink-0">
+                                              {tracks.map(formatAudioTrackShortLabel).join(' · ')}
+                                            </span>
+                                            {link.qualityTag && (
+                                              <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono text-[var(--rx-accent-text)] shrink-0">
+                                                {link.qualityTag}
+                                              </span>
+                                            )}
+                                            <span className="text-xs font-medium text-white truncate">
+                                              {link.buttonLabel}
+                                            </span>
+                                          </div>
+
+                                          <div className="flex items-center gap-1 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={() => void handleCopyDirectLink(link)}
+                                              aria-label={`Copy ${link.buttonLabel}`}
+                                              title="Copy URL"
+                                              className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                                            >
+                                              {isCopied ? (
+                                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                              ) : (
+                                                <Copy className="w-3.5 h-3.5" />
+                                              )}
+                                            </button>
+                                            <a
+                                              href={link.url}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              aria-label={`Open ${link.buttonLabel}`}
+                                              title="Open link"
+                                              className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                                            >
+                                              <ExternalLink className="w-3.5 h-3.5" />
+                                            </a>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setEditingLink(link);
+                                                setLinkModalOpen(true);
+                                              }}
+                                              aria-label={`Edit ${link.buttonLabel}`}
+                                              title="Edit link"
+                                              className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
+                                            >
+                                              <Pencil className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                if (confirmingDelete) {
+                                                  setConfirmDeleteId(null);
+                                                  void deleteDirectLink(link.id);
+                                                } else {
+                                                  setConfirmDeleteId(link.id);
+                                                  setTimeout(
+                                                    () =>
+                                                      setConfirmDeleteId((curr) =>
+                                                        curr === link.id ? null : curr
+                                                      ),
+                                                    3000
+                                                  );
+                                                }
+                                              }}
+                                              aria-label={`Delete ${link.buttonLabel}`}
+                                              title="Delete link"
+                                              className={`min-w-[28px] h-7 px-1.5 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                                                confirmingDelete
+                                                  ? 'bg-[var(--rx-secondary)] text-white'
+                                                  : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] border border-white/10'
+                                              }`}
+                                            >
+                                              {confirmingDelete ? (
+                                                'Delete?'
+                                              ) : (
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              )}
+                                            </button>
+                                          </div>
+                                        </div>
+                                        <div className="text-[11px] font-mono text-slate-400 truncate">
+                                          {link.url}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {groupedDirectLinks.length > linksGroupBatchSize && (
+                          <button
+                            type="button"
+                            onClick={() => setLinksGroupBatchSize((prev) => prev + 20)}
+                            className="w-full min-h-[40px] rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white"
+                          >
+                            Load More ({groupedDirectLinks.length - linksGroupBatchSize} remaining · 20 per batch)
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* Direct Streaming / Telegram Links Manager */}
-                <div className="space-y-3.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                    <Send className="w-4 h-4 text-sky-400" />
-                    <span>
-                      Direct {linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} / Telegram Links ({filteredDirectLinks.length})
-                    </span>
-                  </div>
+                {/* DRAWER 2: SEARCH TEMPLATES */}
+                {activeConsoleDrawer === 'templates' && isOwner && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/10 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setLinkMediaTab('ANIME')}
+                          className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                            linkMediaTab === 'ANIME'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Anime</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLinkMediaTab('CINEMA')}
+                          className={`min-h-[36px] px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                            linkMediaTab === 'CINEMA'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Film className="w-3.5 h-3.5" />
+                          <span>Cinema</span>
+                        </button>
+                      </div>
 
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={linkFilter}
-                        onChange={(e) => setLinkFilter(e.target.value)}
-                        placeholder={
-                          linkMediaTab === 'CINEMA'
-                            ? 'Filter by movie/series title, ID, or label...'
-                            : 'Filter by anime title, AniList ID, or label...'
-                        }
-                        className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                    </div>
-                    <select
-                      value={linkLangFilter}
-                      onChange={(e) => setLinkLangFilter(e.target.value as 'all' | LanguageCategory)}
-                      aria-label="Filter direct links by audio category"
-                      className="min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    >
-                      <option value="all">All Audio Categories</option>
-                      {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {LANGUAGE_CATEGORY_LABEL[cat]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {filteredDirectLinks.length === 0 ? (
-                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-5 text-center space-y-2">
-                      <p className="text-xs text-slate-400">
-                        {linkMediaTab === 'CINEMA'
-                          ? 'No direct Cinema or Telegram links saved yet.'
-                          : 'No direct Anime or Telegram links match your filter.'}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-0.5">
-                      {filteredDirectLinks.map((link) => {
-                        const isTg = link.platformType === 'telegram';
-                        const isCopied = copiedLinkId === link.id;
-                        const confirmingDelete = confirmDeleteId === link.id;
-                        return (
-                          <div
-                            key={link.id}
-                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="flex items-start gap-3 min-w-0">
-                              {link.coverImage ? (
-                                <img
-                                  src={link.coverImage}
-                                  alt={link.animeTitle}
-                                  referrerPolicy="no-referrer"
-                                  className="w-10 h-14 rounded-lg object-cover border border-white/10 shrink-0"
-                                />
-                              ) : (
-                                <div
-                                  className={`w-10 h-14 rounded-lg flex items-center justify-center shrink-0 ${
-                                    isTg
-                                      ? 'bg-sky-500/15 text-sky-300 border border-sky-400/30'
-                                      : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/30'
-                                  }`}
-                                >
-                                  {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
-                                </div>
-                              )}
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[220px]">
-                                    {link.animeTitle}
-                                  </span>
-                                  <span className="text-[10px] font-mono text-slate-400">
-                                    #{link.anilistId}
-                                  </span>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-md font-medium ${
-                                      isTg
-                                        ? 'bg-sky-500/20 text-sky-300'
-                                        : 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
-                                    }`}
-                                  >
-                                    {isTg ? 'Telegram' : 'Website'}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-md bg-white/8 text-slate-200 font-medium">
-                                    {LANGUAGE_CATEGORY_LABEL[link.languageCategory]}
-                                  </span>
-                                  <span className="text-slate-200 font-medium truncate">
-                                    {link.buttonLabel}
-                                  </span>
-                                  {link.qualityTag && (
-                                    <span className="text-[var(--rx-secondary-text)] font-mono">
-                                      · {link.qualityTag}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] font-mono text-slate-400 truncate max-w-md">
-                                  {link.url}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyDirectLink(link)}
-                                className="min-h-[36px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1"
-                              >
-                                {isCopied ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3.5 h-3.5" />
-                                )}
-                                <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                              </button>
-                              <a
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label={`Open ${link.buttonLabel}`}
-                                className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                              {isAdmin && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingLink(link);
-                                      setLinkModalOpen(true);
-                                    }}
-                                    aria-label={`Edit ${link.buttonLabel}`}
-                                    className="min-h-[36px] min-w-[36px] rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (confirmingDelete) {
-                                        setConfirmDeleteId(null);
-                                        void deleteDirectLink(link.id);
-                                      } else {
-                                        setConfirmDeleteId(link.id);
-                                        setTimeout(
-                                          () =>
-                                            setConfirmDeleteId((curr) =>
-                                              curr === link.id ? null : curr
-                                            ),
-                                          3000
-                                        );
-                                      }
-                                    }}
-                                    aria-label={`Delete ${link.buttonLabel}`}
-                                    className={`min-h-[36px] px-2.5 rounded-lg flex items-center justify-center text-xs font-semibold transition-colors ${
-                                      confirmingDelete
-                                        ? 'bg-[var(--rx-secondary)] text-white'
-                                        : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] border border-white/10'
-                                    }`}
-                                  >
-                                    {confirmingDelete ? 'Confirm' : <Trash2 className="w-3.5 h-3.5" />}
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Global Auto-Search Website Templates (Anime OR Cinema) */}
-                <div className="space-y-3 pt-4 border-t border-white/8">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                      <Globe className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                      <span>
-                        Global {linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} Auto-Search Templates
-                      </span>
-                    </div>
-                    {isAdmin && (
                       <button
                         type="button"
                         onClick={() =>
@@ -4337,112 +4748,199 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             ? setCinemaTemplatesDraft(CINEMA_SEARCH_TEMPLATES)
                             : setTemplatesDraft(DEFAULT_SEARCH_TEMPLATES)
                         }
-                        className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"
+                        className="min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-xs text-slate-300 hover:text-white inline-flex items-center gap-1.5"
                       >
-                        <RotateCcw className="w-3 h-3" />
+                        <RotateCcw className="w-3.5 h-3.5" />
                         <span>Reset Defaults</span>
                       </button>
-                    )}
-                  </div>
+                    </div>
 
-                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    <span className="sm:col-span-3">Site Name</span>
-                    <span className="sm:col-span-5">Search URL Template</span>
-                    <span className="sm:col-span-3">Audio Type</span>
-                    <span className="sm:col-span-1" aria-hidden="true" />
-                  </div>
+                    <div className="space-y-2.5">
+                      {activeTemplateList.map((site) => {
+                        const siteTracks = deriveTemplateAudioTracks(site);
+                        return (
+                          <div
+                            key={site.id}
+                            className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                value={site.name}
+                                onChange={(e) =>
+                                  handleUpdateTemplateField(site.id, 'name', e.target.value)
+                                }
+                                placeholder="Site Name"
+                                className="w-36 sm:w-44 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-semibold text-white"
+                              />
+                              <input
+                                type="url"
+                                value={site.urlTemplate}
+                                onChange={(e) =>
+                                  handleUpdateTemplateField(site.id, 'urlTemplate', e.target.value)
+                                }
+                                placeholder="https://site.to/search?q={query}"
+                                className="flex-1 min-w-0 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-mono text-slate-200"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveTemplate(site.id)}
+                                aria-label={`Remove ${site.name}`}
+                                className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] flex items-center justify-center shrink-0"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
 
-                  <div className="space-y-2">
-                    {activeTemplateList.map((site) => (
-                      <div
-                        key={site.id}
-                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-xl bg-[var(--rx-bg)]/70 p-2.5 border border-white/8"
-                      >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="inline-flex items-center gap-1">
+                                {AUDIO_TRACK_OPTIONS.map((opt) => {
+                                  const selected = siteTracks.includes(opt.value);
+                                  return (
+                                    <button
+                                      key={`${site.id}-${opt.value}`}
+                                      type="button"
+                                      onClick={() => handleToggleTemplateTrack(site.id, opt.value)}
+                                      className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                        selected
+                                          ? opt.value === 'hindi_dub'
+                                            ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+                                            : opt.value === 'eng_dub'
+                                            ? 'bg-sky-500/20 border-sky-400/55 text-sky-200'
+                                            : 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                                          : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-400 hover:text-white'
+                                      }`}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 flex-1 min-w-[180px]">
+                                <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                                <input
+                                  type="text"
+                                  maxLength={80}
+                                  value={site.qualityTag || ''}
+                                  onChange={(e) =>
+                                    handleUpdateTemplateField(site.id, 'qualityTag', e.target.value)
+                                  }
+                                  placeholder="Quality (optional, e.g. 1080p)"
+                                  className="flex-1 min-w-0 min-h-[30px] rounded-lg bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/10 px-2.5 text-[11px] font-mono text-white placeholder:text-slate-500"
+                                />
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1">
+                                {TEMPLATE_QUALITY_PRESETS.map((q) => (
+                                  <button
+                                    key={`${site.id}-q-${q}`}
+                                    type="button"
+                                    onClick={() => {
+                                      const curr = (site.qualityTag || '').trim();
+                                      if (curr.includes(q)) return;
+                                      handleUpdateTemplateField(
+                                        site.id,
+                                        'qualityTag',
+                                        curr ? `${curr} ${q}` : q
+                                      );
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-slate-300"
+                                  >
+                                    +{q}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* + Add New Template Card */}
+                    <div className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/80 border border-dashed border-white/20 p-3.5 space-y-2.5">
+                      <div className="text-xs font-semibold text-white">
+                        + Add {linkMediaTab === 'CINEMA' ? 'Cinema' : 'Anime'} Template
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                         <input
                           type="text"
-                          disabled={!isAdmin}
-                          value={site.name}
-                          onChange={(e) => handleUpdateTemplateField(site.id, 'name', e.target.value)}
-                          className="sm:col-span-3 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-medium text-white disabled:opacity-65"
+                          value={newSiteName}
+                          onChange={(e) => setNewSiteName(e.target.value)}
+                          placeholder={linkMediaTab === 'CINEMA' ? 'Cinema Site Name' : 'Site Name'}
+                          className="sm:col-span-4 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
                         />
                         <input
                           type="url"
-                          disabled={!isAdmin}
-                          value={site.urlTemplate}
-                          onChange={(e) =>
-                            handleUpdateTemplateField(site.id, 'urlTemplate', e.target.value)
-                          }
-                          className="sm:col-span-5 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-3 text-xs font-mono text-slate-200 disabled:opacity-65"
+                          value={newSiteTemplate}
+                          onChange={(e) => setNewSiteTemplate(e.target.value)}
+                          placeholder="https://site.to/search?q={query}"
+                          className="sm:col-span-8 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-slate-200"
                         />
-                        <select
-                          disabled={!isAdmin}
-                          value={site.languageCategory || 'sub'}
-                          onChange={(e) =>
-                            handleUpdateTemplateField(site.id, 'languageCategory', e.target.value)
-                          }
-                          aria-label={`${site.name} audio category`}
-                          className="sm:col-span-3 min-h-[40px] rounded-lg bg-[var(--rx-surface)] border border-white/10 px-2.5 text-xs text-white disabled:opacity-65"
-                        >
-                          {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                            <option key={cat} value={cat}>
-                              {LANGUAGE_CATEGORY_LABEL[cat]}
-                            </option>
-                          ))}
-                        </select>
-                        {isAdmin && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveTemplate(site.id)}
-                            aria-label={`Remove ${site.name}`}
-                            className="sm:col-span-1 min-h-[40px] rounded-lg bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)] flex items-center justify-center"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
                       </div>
-                    ))}
-                  </div>
 
-                  {isAdmin && (
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={newSiteName}
-                        onChange={(e) => setNewSiteName(e.target.value)}
-                        placeholder={linkMediaTab === 'CINEMA' ? 'Cinema Site Name' : 'Site Name'}
-                        className="sm:col-span-3 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
-                      />
-                      <input
-                        type="url"
-                        value={newSiteTemplate}
-                        onChange={(e) => setNewSiteTemplate(e.target.value)}
-                        placeholder="https://site.to/search?q={query}"
-                        className="sm:col-span-5 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-slate-200"
-                      />
-                      <select
-                        value={newSiteLang}
-                        onChange={(e) => setNewSiteLang(e.target.value as LanguageCategory)}
-                        aria-label="New site audio category"
-                        className="sm:col-span-2 min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-2.5 text-xs text-white"
-                      >
-                        {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {LANGUAGE_CATEGORY_LABEL[cat]}
-                          </option>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex items-center gap-1">
+                          {AUDIO_TRACK_OPTIONS.map((opt) => {
+                            const selected = newSiteTracks.includes(opt.value);
+                            return (
+                              <button
+                                key={`new-${opt.value}`}
+                                type="button"
+                                onClick={() => handleToggleNewSiteTrack(opt.value)}
+                                className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                  selected
+                                    ? opt.value === 'hindi_dub'
+                                      ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+                                      : opt.value === 'eng_dub'
+                                      ? 'bg-sky-500/20 border-sky-400/55 text-sky-200'
+                                      : 'bg-emerald-500/20 border-emerald-400/55 text-emerald-200'
+                                    : 'bg-[var(--rx-bg)] border-white/10 text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={newSiteQuality}
+                          onChange={(e) => setNewSiteQuality(e.target.value)}
+                          placeholder="Quality (optional, e.g. 1080p)"
+                          className="flex-1 min-w-[160px] min-h-[30px] rounded-lg bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/10 px-2.5 text-[11px] font-mono text-white placeholder:text-slate-500"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={handleAddTemplate}
+                          className="min-h-[32px] px-3.5 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white inline-flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        {TEMPLATE_QUALITY_PRESETS.map((q) => (
+                          <button
+                            key={`new-q-${q}`}
+                            type="button"
+                            onClick={() =>
+                              setNewSiteQuality((prev) =>
+                                prev.includes(q) ? prev : prev.trim() ? `${prev.trim()} ${q}` : q
+                              )
+                            }
+                            className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-slate-300"
+                          >
+                            +{q}
+                          </button>
                         ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={handleAddTemplate}
-                        className="sm:col-span-2 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center justify-center gap-1"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add</span>
-                      </button>
+                      </div>
                     </div>
-                  )}
 
-                  {isAdmin && (
                     <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
                       <div>
                         {settingsMsg && (
@@ -4451,43 +4949,699 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             <span>{settingsMsg}</span>
                           </p>
                         )}
-                        {settingsErr && <p className="text-xs text-[var(--rx-secondary)]">{settingsErr}</p>}
+                        {settingsErr && (
+                          <p className="text-xs text-[var(--rx-secondary)]">{settingsErr}</p>
+                        )}
                       </div>
                       <button
                         type="button"
                         onClick={() => void handleSaveSettings()}
                         disabled={savingSettings}
-                        className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold flex items-center gap-2 transition-colors disabled:opacity-60"
+                        className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-60"
                       >
                         <Save className="w-4 h-4" />
                         <span>{savingSettings ? 'Saving...' : 'Save Templates to Cloud'}</span>
                       </button>
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
+                  </div>
+                )}
 
-            {/* SUB-TAB 2: BROADCAST (Global Announcement + Monarch Hero Spotlight + Community & Support URLs) */}
-            {staffTab === 'broadcast' && (
-              <div className="space-y-6">
-                {/* Monarch-Only Featured Hero Spotlight Override */}
-                {isOwner && (
-                  <form
-                    onSubmit={(e) => void handlePinSpotlight(e)}
-                    className="rounded-2xl bg-[var(--rx-bg)]/60 border border-amber-400/25 p-4 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                        <Crown className="w-4 h-4 text-amber-400" />
-                        <span>Featured Hero Spotlight Override (Pins Home Slide #1)</span>
+                {/* DRAWER 3: USERS & MODERATION */}
+                {activeConsoleDrawer === 'users' && (
+                  <div className="space-y-6">
+                    {isOwner && (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
+                            <Crown className="w-4 h-4 text-amber-400" />
+                            <span>
+                              Monarch Hierarchy Controls — Sentinels ({safeSentinelUids.length} / 2)
+                            </span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-3">
+                          {([0, 1] as const).map((slotIndex) => {
+                            const assignedUid = safeSentinelUids[slotIndex] || '';
+                            const assignedProfile = assignedUid
+                              ? safeFriendProfiles.find((fp) => fp.uid === assignedUid)
+                              : undefined;
+                            const slotBusy = savingSentinelSlot === slotIndex;
+                            return (
+                              <form
+                                key={`sentinel-slot-${slotIndex}`}
+                                onSubmit={(e) => void handleAssignSentinelSlot(slotIndex, e)}
+                                className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/35 text-[10px] font-bold text-cyan-200">
+                                      Slot {slotIndex + 1}
+                                    </span>
+                                    {assignedUid ? (
+                                      <span className="text-xs font-semibold text-white truncate">
+                                        {sentinelSlotLabels[slotIndex] ||
+                                          assignedProfile?.displayName ||
+                                          assignedUid}
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs text-slate-400">Empty Slot</span>
+                                    )}
+                                  </div>
+                                  {assignedUid && (
+                                    <span className="text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
+                                      Active: {assignedUid}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                  <input
+                                    type="text"
+                                    value={sentinelSlotUids[slotIndex]}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setSentinelSlotUids((prev) =>
+                                        slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
+                                      );
+                                    }}
+                                    placeholder={`Slot ${slotIndex + 1} Firebase UID`}
+                                    required
+                                    className="sm:col-span-5 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={sentinelSlotLabels[slotIndex]}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setSentinelSlotLabels((prev) =>
+                                        slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
+                                      );
+                                    }}
+                                    placeholder={`Sentinel ${slotIndex + 1} Label`}
+                                    className="sm:col-span-3 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
+                                  />
+                                  <button
+                                    type="submit"
+                                    disabled={slotBusy}
+                                    className="sm:col-span-2 min-h-[38px] px-3 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100 disabled:opacity-60"
+                                  >
+                                    {slotBusy ? 'Saving...' : 'Assign'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={slotBusy || !assignedUid}
+                                    onClick={() => void handleRevokeSentinelSlot(assignedUid, slotIndex)}
+                                    className="sm:col-span-2 min-h-[38px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200 disabled:opacity-40"
+                                  >
+                                    Revoke
+                                  </button>
+                                </div>
+                              </form>
+                            );
+                          })}
+                        </div>
+                        {staffActionMsg && (
+                          <p
+                            className={`text-xs ${
+                              staffActionMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {staffActionMsg.text}
+                          </p>
+                        )}
                       </div>
+                    )}
+
+                    {isOwner && (
+                      <div className="pt-4 border-t border-white/8 space-y-4">
+                        <div className="space-y-3">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                            <Ban className="w-4 h-4 text-rose-400" />
+                            <span>Permanent Account Bans ({safeBannedUids.length} banned)</span>
+                          </div>
+                          <form
+                            onSubmit={(e) => void handleBanUid(e)}
+                            className="flex flex-col sm:flex-row gap-2"
+                          >
+                            <input
+                              type="text"
+                              value={banUidDraft}
+                              onChange={(e) => setBanUidDraft(e.target.value)}
+                              placeholder="Firebase UID to permanently ban..."
+                              className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
+                            />
+                            <button
+                              type="submit"
+                              className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
+                            >
+                              Ban UID
+                            </button>
+                          </form>
+                          {safeBannedUids.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {safeBannedUids.map((uid) => (
+                                <span
+                                  key={uid}
+                                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
+                                >
+                                  <span>{uid}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleBanUid(uid, false)}
+                                    className="text-emerald-300 hover:underline font-sans font-semibold"
+                                  >
+                                    Unban
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="rounded-2xl bg-rose-950/20 border border-rose-500/25 p-3.5 space-y-2.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                            <Trash2 className="w-4 h-4 text-rose-400" />
+                            <span>Permanent Account Deletion (Monarch Only)</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Erases the member&apos;s profile, releases their @username handle, revokes staff access, and permanently bans their UID from writing back.
+                          </p>
+                          <form
+                            onSubmit={(e) => void handleAdminDeleteUser(e)}
+                            className="flex flex-col sm:flex-row gap-2"
+                          >
+                            <input
+                              type="text"
+                              value={deleteUserUidDraft}
+                              onChange={(e) => {
+                                setDeleteUserUidDraft(e.target.value);
+                                setConfirmDeleteUserUid(null);
+                              }}
+                              placeholder="Target Firebase UID to permanently delete..."
+                              className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-rose-400/25 px-3 text-xs font-mono text-white"
+                            />
+                            {confirmDeleteUserUid === deleteUserUidDraft.trim() &&
+                            deleteUserUidDraft.trim() ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="submit"
+                                  disabled={deletingTargetUser}
+                                  className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-60"
+                                >
+                                  {deletingTargetUser ? 'Deleting...' : 'Confirm Delete Forever'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserUid(null)}
+                                  className="min-h-[40px] px-3 rounded-xl bg-white/10 text-xs text-slate-200"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="submit"
+                                className="min-h-[40px] px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-semibold text-rose-200 shrink-0"
+                              >
+                                Delete Account
+                              </button>
+                            )}
+                          </form>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* User Profile Name & Bio Moderation (Compact Card Layout) */}
+                    <div className={`${isOwner ? 'pt-4 border-t border-white/8' : ''} space-y-2.5`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 min-w-0">
+                          <UserCircle2 className="w-4 h-4 text-cyan-300 shrink-0" />
+                          <span className="truncate">Profile Name &amp; Bio Moderation</span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-400/25 text-[10px] font-bold text-cyan-200 shrink-0 tabular-nums">
+                          {openProfileReportsCount} open
+                        </span>
+                      </div>
+
+                      {profileModMsg && (
+                        <p
+                          className={`text-[11px] font-medium ${
+                            profileModMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {profileModMsg.text}
+                        </p>
+                      )}
+
+                      {safeProfileReports.length > 0 && (
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                          {safeProfileReports.map((rep) => {
+                            const isOpen = rep.status === 'Open';
+                            const isBusy = moderatingUid === rep.targetUid;
+                            return (
+                              <div
+                                key={rep.id}
+                                className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 space-y-1.5"
+                              >
+                                <div className="flex items-center justify-between gap-2 min-w-0">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => openPublicProfile(rep.targetUid)}
+                                      className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
+                                    >
+                                      {rep.targetDisplayName}
+                                    </button>
+                                    <span className="text-[11px] text-slate-400 truncate">
+                                      · {rep.reason}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                                      isOpen
+                                        ? 'bg-amber-500/20 text-amber-300'
+                                        : 'bg-emerald-500/20 text-emerald-300'
+                                    }`}
+                                  >
+                                    {rep.status}
+                                  </span>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] text-slate-400 truncate max-w-full">
+                                    {rep.targetMood
+                                      ? `Bio: “${rep.targetMood}” · by ${rep.reporterName}`
+                                      : `Reported by ${rep.reporterName}`}
+                                  </span>
+
+                                  {isOpen && (
+                                    <div className="flex flex-wrap items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          void handleModerateProfile(rep.targetUid, {
+                                            resetName: true,
+                                            reportId: rep.id,
+                                          })
+                                        }
+                                        className="min-h-[28px] px-2 rounded-lg bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/25 text-amber-200 text-[11px] font-semibold disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        Reset Name
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() =>
+                                          void handleModerateProfile(rep.targetUid, {
+                                            clearBio: true,
+                                            reportId: rep.id,
+                                          })
+                                        }
+                                        className="min-h-[28px] px-2 rounded-lg bg-cyan-500/18 hover:bg-cyan-500/28 border border-cyan-400/25 text-cyan-200 text-[11px] font-semibold disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        Clear Bio
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isBusy}
+                                        onClick={() => void resolveProfileReport(rep.id)}
+                                        className="min-h-[28px] px-2 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-slate-300 text-[11px] font-semibold disabled:opacity-50 whitespace-nowrap"
+                                      >
+                                        Dismiss
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={profileModSearch}
+                            onChange={(e) => setProfileModSearch(e.target.value)}
+                            placeholder="Search name, @username, bio, or UID..."
+                            className="w-full min-h-[36px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/12 pl-8 pr-3 text-xs text-white placeholder:text-slate-500"
+                          />
+                        </div>
+
+                        {moderatedMembersList.length === 0 ? (
+                          <div className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/70 border border-white/8 px-3 py-2 text-xs text-slate-400">
+                            No matching member profiles found.
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                            {moderatedMembersList.map((member) => {
+                              const isBusy = moderatingUid === member.uid;
+                              const safeMemberPhoto = resolveSafeMemberAvatar(
+                                member.uid,
+                                member.avatar || member.photoURL,
+                                user?.uid,
+                                activeAvatarUrl
+                              );
+                              return (
+                                <div
+                                  key={`mod-member-${member.uid}`}
+                                  className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/8 px-2.5 py-2 flex items-center justify-between gap-2 min-w-0"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                                    {safeMemberPhoto ? (
+                                      <img
+                                        src={safeMemberPhoto}
+                                        alt={member.displayName}
+                                        referrerPolicy="no-referrer"
+                                        className="w-7 h-7 rounded-full object-cover shrink-0 border border-white/10"
+                                      />
+                                    ) : (
+                                      <div className="w-7 h-7 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-[11px] font-bold flex items-center justify-center shrink-0">
+                                        {(member.displayName || 'R').charAt(0).toUpperCase()}
+                                      </div>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 min-w-0">
+                                        <button
+                                          type="button"
+                                          onClick={() => openPublicProfile(member.uid)}
+                                          className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
+                                        >
+                                          {member.displayName}
+                                        </button>
+                                        {member.username && (
+                                          <span className="text-[10px] font-mono text-slate-400 truncate shrink-0">
+                                            @{member.username}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 truncate">
+                                        {member.mood
+                                          ? `“${member.mood}”`
+                                          : member.bio
+                                          ? `“${member.bio}”`
+                                          : member.uid}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleModerateProfile(member.uid, {resetName: true})
+                                      }
+                                      className="min-h-[28px] px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/25 text-[10px] font-semibold text-amber-200 disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      Reset Name
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() =>
+                                        void handleModerateProfile(member.uid, {clearBio: true})
+                                      }
+                                      className="min-h-[28px] px-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/25 text-[10px] font-semibold text-cyan-200 disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      Clear Bio
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* DRAWER 4: LINK REPORTS & AUDIT LOG */}
+                {activeConsoleDrawer === 'reports' && (
+                  <div className="space-y-5">
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                        <Flag className="w-4 h-4 text-amber-400" />
+                        <span>Broken Link Reports ({openReportsCount} open)</span>
+                      </div>
+
+                      {safeBrokenReports.length === 0 ? (
+                        <div className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                          No dead or broken link reports have been submitted.
+                        </div>
+                      ) : (
+                        <div className="space-y-2 max-h-72 overflow-y-auto">
+                          {safeBrokenReports.map((report) => {
+                            const isOpen = report.status === 'Open';
+                            return (
+                              <div
+                                key={report.id}
+                                className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-semibold text-white truncate">
+                                      {report.animeTitle}
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                        isOpen
+                                          ? 'bg-amber-500/20 text-amber-300'
+                                          : 'bg-emerald-500/20 text-emerald-300'
+                                      }`}
+                                    >
+                                      {report.status}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-300 truncate">
+                                    {report.buttonLabel} · reported by {report.userName}
+                                  </div>
+                                  <div className="text-[11px] font-mono text-slate-500 truncate">
+                                    {report.url}
+                                  </div>
+                                </div>
+
+                                {isStaff && isOpen && (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => void resolveBrokenLinkReport(report.id)}
+                                      className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold"
+                                    >
+                                      Mark Resolved
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => void removeBrokenLinkAndResolve(report)}
+                                      className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold"
+                                    >
+                                      Remove Link
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-4 border-t border-white/8 space-y-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                        <History className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                        <span>Immutable Staff Audit Log ({safeStaffLogs.length})</span>
+                      </div>
+                      {safeStaffLogs.length === 0 ? (
+                        <div className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
+                          No staff moderation actions logged yet.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5 max-h-72 overflow-y-auto">
+                          {safeStaffLogs.map((log) => (
+                            <div
+                              key={log.id}
+                              className="rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-semibold text-white">{log.actorName}</span>{' '}
+                                <span className="text-[10px] font-mono text-slate-400">
+                                  ({log.actorRole})
+                                </span>{' '}
+                                <span className="text-[var(--rx-accent-text)]">{log.action}</span>
+                                {log.targetLabel && (
+                                  <span className="text-slate-300"> · {log.targetLabel}</span>
+                                )}
+                                {log.details && (
+                                  <span className="text-slate-400"> — {log.details}</span>
+                                )}
+                              </div>
+                              <span className="text-[10px] text-slate-500 shrink-0">
+                                {formatShortTime(log.createdAt)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* DRAWER 5: COMMUNITY & SUPPORT URLS */}
+                {activeConsoleDrawer === 'community' && isOwner && (
+                  <form
+                    onSubmit={(e) => void handleSaveCommunityLinks(e)}
+                    className="space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-300">Instagram URL</label>
+                        <input
+                          type="url"
+                          value={communityLinksDraft.instagram}
+                          onChange={(e) =>
+                            setCommunityLinksDraft((prev) => ({
+                              ...prev,
+                              instagram: e.target.value,
+                            }))
+                          }
+                          placeholder="https://instagram.com/ryuxy.app"
+                          className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-300">
+                          Discord Invite URL
+                        </label>
+                        <input
+                          type="url"
+                          value={communityLinksDraft.discord}
+                          onChange={(e) =>
+                            setCommunityLinksDraft((prev) => ({
+                              ...prev,
+                              discord: e.target.value,
+                            }))
+                          }
+                          placeholder="https://discord.gg/..."
+                          className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-300">Telegram URL</label>
+                        <input
+                          type="url"
+                          value={communityLinksDraft.telegram}
+                          onChange={(e) =>
+                            setCommunityLinksDraft((prev) => ({
+                              ...prev,
+                              telegram: e.target.value,
+                            }))
+                          }
+                          placeholder="https://t.me/..."
+                          className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
+                        />
+                      </div>
+                    </div>
+
+                    {communityLinksMsg && (
+                      <p
+                        className={`text-xs flex items-center gap-1.5 ${
+                          communityLinksMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {communityLinksMsg.ok ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <XCircle className="w-3.5 h-3.5" />
+                        )}
+                        <span>{communityLinksMsg.text}</span>
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={savingCommunityLinks}
+                      className="rx-pill-cta w-full sm:w-auto min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    >
+                      <Save className="w-4 h-4" />
+                      <span>{savingCommunityLinks ? 'Saving...' : 'Save Community Links'}</span>
+                    </button>
+                  </form>
+                )}
+
+                {/* DRAWER 6: ACTIVE BANNER */}
+                {activeConsoleDrawer === 'banner' && (
+                  <form onSubmit={(e) => void handleSaveAnnouncement(e)} className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Global Home Announcement Banner
+                      </span>
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={announceActive}
+                          onChange={(e) => setAnnounceActive(e.target.checked)}
+                          className="rounded accent-[var(--rx-accent)]"
+                        />
+                        <span>Banner Active</span>
+                      </label>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={announceText}
+                      onChange={(e) => setAnnounceText(e.target.value)}
+                      placeholder="e.g., New Solo Leveling Hindi Dub batch added!"
+                      maxLength={200}
+                      className="w-full min-h-[44px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3.5 text-xs text-white"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5">
+                        {(['crimson', 'amber', 'violet'] as const).map((tone) => (
+                          <button
+                            key={tone}
+                            type="button"
+                            onClick={() => setAnnounceTone(tone)}
+                            className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold capitalize border ${
+                              announceTone === tone
+                                ? 'rx-pill-cta border-transparent text-white'
+                                : 'bg-[var(--rx-surface)] border-white/10 text-slate-300'
+                            }`}
+                          >
+                            {tone}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={savingAnnounce}
+                        className="rx-pill-cta min-h-[40px] px-5 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
+                      >
+                        {savingAnnounce ? 'Saving...' : 'Broadcast Banner'}
+                      </button>
+                    </div>
+
+                    {announceMsg && <p className="text-xs text-emerald-400">{announceMsg}</p>}
+                  </form>
+                )}
+
+                {/* DRAWER 7: HERO SPOTLIGHT */}
+                {activeConsoleDrawer === 'spotlight' && isOwner && (
+                  <form onSubmit={(e) => void handlePinSpotlight(e)} className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-300">
+                        Pin a featured AniList title to Home Slide #1
+                      </span>
                       {spotlightOverride && (
                         <button
                           type="button"
                           disabled={savingSpotlight}
                           onClick={() => void handleClearSpotlight()}
-                          className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200"
+                          className="min-h-[32px] px-3 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200"
                         >
                           Clear Override
                         </button>
@@ -4501,12 +5655,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         value={spotlightSearch}
                         onChange={(e) => setSpotlightSearch(e.target.value)}
                         placeholder="Search AniList title to auto-fill spotlight..."
-                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-xs text-white"
+                        className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-xs text-white"
                       />
                     </div>
 
                     {spotlightMatches.length > 0 && (
-                      <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-44 overflow-y-auto">
+                      <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-48 overflow-y-auto">
                         {spotlightMatches.map((m) => (
                           <button
                             key={`spot-${m.id}`}
@@ -4544,7 +5698,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         type="text"
                         value={spotlightIdDraft}
                         onChange={(e) => setSpotlightIdDraft(e.target.value)}
-                        placeholder="AniList / Media ID"
+                        placeholder="AniList ID"
                         className="sm:col-span-3 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
                       />
                       <input
@@ -4579,7 +5733,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <button
                         type="submit"
                         disabled={savingSpotlight}
-                        className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                        className="rx-pill-cta min-h-[40px] px-5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>{savingSpotlight ? 'Pinning...' : 'Pin Hero Spotlight'}</span>
@@ -4587,681 +5741,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   </form>
                 )}
-
-                {isAdmin ? (
-                  <form
-                    onSubmit={(e) => void handleSaveAnnouncement(e)}
-                    className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                        <Megaphone className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                        <span>Global Home Announcement Banner</span>
-                      </div>
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={announceActive}
-                          onChange={(e) => setAnnounceActive(e.target.checked)}
-                          className="rounded accent-[var(--rx-accent)]"
-                        />
-                        <span>Banner Active</span>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <input
-                        type="text"
-                        value={announceText}
-                        onChange={(e) => setAnnounceText(e.target.value)}
-                        placeholder="e.g., New Solo Leveling Hindi Dub batch added!"
-                        maxLength={200}
-                        className="sm:col-span-7 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
-                      />
-                      <select
-                        value={announceTone}
-                        onChange={(e) =>
-                          setAnnounceTone(e.target.value as 'crimson' | 'amber' | 'violet')
-                        }
-                        aria-label="Announcement tone"
-                        className="sm:col-span-2 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-2.5 text-xs text-white"
-                      >
-                        <option value="crimson">Crimson</option>
-                        <option value="amber">Amber</option>
-                        <option value="violet">Violet</option>
-                      </select>
-                      <button
-                        type="submit"
-                        disabled={savingAnnounce}
-                        className="rx-pill-cta w-full sm:w-auto sm:col-span-3 min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white disabled:opacity-60"
-                      >
-                        {savingAnnounce ? 'Saving...' : 'Broadcast Banner'}
-                      </button>
-                    </div>
-                    {announceMsg && <p className="text-xs text-emerald-400">{announceMsg}</p>}
-                  </form>
-                ) : (
-                  <p className="text-xs text-slate-400">
-                    Only Monarch or Sentinel Admins can publish announcements.
-                  </p>
-                )}
-
-                {/* Community & Support URLs Editor (Monarch Only) */}
-                {isOwner && (
-                  <form
-                    onSubmit={(e) => void handleSaveCommunityLinks(e)}
-                    className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 space-y-3.5"
-                  >
-                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                      <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                      <span>Community &amp; Support URLs (Displayed in User Account Screen)</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-medium text-slate-300">Instagram URL</label>
-                        <input
-                          type="url"
-                          value={communityLinksDraft.instagram}
-                          onChange={(e) =>
-                            setCommunityLinksDraft((prev) => ({
-                              ...prev,
-                              instagram: e.target.value,
-                            }))
-                          }
-                          placeholder="https://instagram.com/ryuxy.app"
-                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-medium text-slate-300">Discord Invite URL</label>
-                        <input
-                          type="url"
-                          value={communityLinksDraft.discord}
-                          onChange={(e) =>
-                            setCommunityLinksDraft((prev) => ({
-                              ...prev,
-                              discord: e.target.value,
-                            }))
-                          }
-                          placeholder="https://discord.gg/..."
-                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[11px] font-medium text-slate-300">Telegram URL</label>
-                        <input
-                          type="url"
-                          value={communityLinksDraft.telegram}
-                          onChange={(e) =>
-                            setCommunityLinksDraft((prev) => ({
-                              ...prev,
-                              telegram: e.target.value,
-                            }))
-                          }
-                          placeholder="https://t.me/..."
-                          className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div>
-                        {communityLinksMsg && (
-                          <p
-                            className={`text-xs flex items-center gap-1.5 ${
-                              communityLinksMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {communityLinksMsg.ok ? (
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            ) : (
-                              <XCircle className="w-3.5 h-3.5" />
-                            )}
-                            <span>{communityLinksMsg.text}</span>
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={savingCommunityLinks}
-                        className="rx-pill-cta w-full sm:w-auto min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>{savingCommunityLinks ? 'Saving...' : 'Save Community Links'}</span>
-                      </button>
-                    </div>
-                  </form>
-                )}
               </div>
-            )}
-
-            {/* SUB-TAB 3: MODERATION (Roles, Bans/Deletions, Profile Name/Bio Moderation, Broken Link Reports, Audit Log) */}
-            {staffTab === 'moderation' && (
-              <div className="space-y-6">
-                {/* 2-Tier Staff Role Manager — Up to 2 Sentinels (Monarch Only) */}
-                {isOwner && (
-                  <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
-                        <Crown className="w-4 h-4 text-amber-400" />
-                        <span>
-                          Monarch Hierarchy Controls — Sentinels ({safeSentinelUids.length} / 2)
-                        </span>
-                      </div>
-                      <span className="text-[11px] font-mono text-cyan-300">
-                        Sentinels ({safeSentinelUids.length} / 2)
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3">
-                      {([0, 1] as const).map((slotIndex) => {
-                        const assignedUid = safeSentinelUids[slotIndex] || '';
-                        const assignedProfile = assignedUid
-                          ? safeFriendProfiles.find((fp) => fp.uid === assignedUid)
-                          : undefined;
-                        const slotBusy = savingSentinelSlot === slotIndex;
-                        return (
-                          <form
-                            key={`sentinel-slot-${slotIndex}`}
-                            onSubmit={(e) => void handleAssignSentinelSlot(slotIndex, e)}
-                            className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/35 text-[10px] font-bold text-cyan-200">
-                                  Slot {slotIndex + 1}
-                                </span>
-                                {assignedUid ? (
-                                  <span className="text-xs font-semibold text-white truncate">
-                                    {sentinelSlotLabels[slotIndex] ||
-                                      assignedProfile?.displayName ||
-                                      assignedUid}
-                                  </span>
-                                ) : (
-                                  <span className="text-xs text-slate-400">Empty Slot</span>
-                                )}
-                              </div>
-                              {assignedUid && (
-                                <span className="text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
-                                  Active: {assignedUid}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                              <input
-                                type="text"
-                                value={sentinelSlotUids[slotIndex]}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSentinelSlotUids((prev) =>
-                                    slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
-                                  );
-                                }}
-                                placeholder={`Slot ${slotIndex + 1} Firebase UID`}
-                                required
-                                className="sm:col-span-5 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
-                              />
-                              <input
-                                type="text"
-                                value={sentinelSlotLabels[slotIndex]}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSentinelSlotLabels((prev) =>
-                                    slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
-                                  );
-                                }}
-                                placeholder={`Sentinel ${slotIndex + 1} Label`}
-                                className="sm:col-span-3 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white"
-                              />
-                              <button
-                                type="submit"
-                                disabled={slotBusy}
-                                className="sm:col-span-2 min-h-[40px] px-3 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100 disabled:opacity-60"
-                              >
-                                {slotBusy ? 'Saving...' : 'Assign Sentinel'}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={slotBusy || !assignedUid}
-                                onClick={() => void handleRevokeSentinelSlot(assignedUid, slotIndex)}
-                                className="sm:col-span-2 min-h-[40px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-xs font-semibold text-rose-200 disabled:opacity-40"
-                              >
-                                Revoke
-                              </button>
-                            </div>
-                          </form>
-                        );
-                      })}
-                    </div>
-
-                    {staffActionMsg && (
-                      <p
-                        className={`text-xs ${
-                          staffActionMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {staffActionMsg.text}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {/* Permanent Account Bans & Account Deletions (Monarch Only) */}
-                {isOwner && (
-                  <div className="pt-4 border-t border-white/8 space-y-4">
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
-                        <Ban className="w-4 h-4 text-rose-400" />
-                        <span>Permanent Account Bans ({safeBannedUids.length} banned)</span>
-                      </div>
-                      <form
-                        onSubmit={(e) => void handleBanUid(e)}
-                        className="flex flex-col sm:flex-row gap-2"
-                      >
-                        <input
-                          type="text"
-                          value={banUidDraft}
-                          onChange={(e) => setBanUidDraft(e.target.value)}
-                          placeholder="Firebase UID to permanently ban..."
-                          className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
-                        />
-                        <button
-                          type="submit"
-                          className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
-                        >
-                          Ban UID
-                        </button>
-                      </form>
-                      {safeBannedUids.length > 0 && (
-                        <div className="flex flex-wrap gap-2">
-                          {safeBannedUids.map((uid) => (
-                            <span
-                              key={uid}
-                              className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
-                            >
-                              <span>{uid}</span>
-                              <button
-                                type="button"
-                                onClick={() => void toggleBanUid(uid, false)}
-                                className="text-emerald-300 hover:underline font-sans font-semibold"
-                              >
-                                Unban
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="rounded-2xl bg-rose-950/20 border border-rose-500/25 p-3.5 space-y-2.5">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
-                        <Trash2 className="w-4 h-4 text-rose-400" />
-                        <span>Permanent Account Deletion (Monarch Only)</span>
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        Erases the member&apos;s profile, releases their @username handle, revokes staff access, and permanently bans their UID from writing back.
-                      </p>
-                      <form
-                        onSubmit={(e) => void handleAdminDeleteUser(e)}
-                        className="flex flex-col sm:flex-row gap-2"
-                      >
-                        <input
-                          type="text"
-                          value={deleteUserUidDraft}
-                          onChange={(e) => {
-                            setDeleteUserUidDraft(e.target.value);
-                            setConfirmDeleteUserUid(null);
-                          }}
-                          placeholder="Target Firebase UID to permanently delete..."
-                          className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-rose-400/25 px-3 text-xs font-mono text-white"
-                        />
-                        {confirmDeleteUserUid === deleteUserUidDraft.trim() &&
-                        deleteUserUidDraft.trim() ? (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="submit"
-                              disabled={deletingTargetUser}
-                              className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-60"
-                            >
-                              {deletingTargetUser ? 'Deleting...' : 'Confirm Delete Forever'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteUserUid(null)}
-                              className="min-h-[40px] px-3 rounded-xl bg-white/10 text-xs text-slate-200"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="submit"
-                            className="min-h-[40px] px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-semibold text-rose-200 shrink-0"
-                          >
-                            Delete Account
-                          </button>
-                        )}
-                      </form>
-                    </div>
-                  </div>
-                )}
-
-                {/* User Profile Name / Bio Moderation (Sentinel + Monarch) */}
-                <div className={`${isOwner ? 'pt-4 border-t border-white/8' : ''} space-y-3`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                      <UserCircle2 className="w-4 h-4 text-cyan-300" />
-                      <span>
-                        User Profile Name &amp; Bio Moderation ({openProfileReportsCount} open)
-                      </span>
-                    </div>
-                  </div>
-
-                  {profileModMsg && (
-                    <p
-                      className={`text-xs ${
-                        profileModMsg.ok ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {profileModMsg.text}
-                    </p>
-                  )}
-
-                  {safeProfileReports.length > 0 && (
-                    <div className="space-y-2 max-h-60 overflow-y-auto">
-                      {safeProfileReports.map((rep) => {
-                        const isOpen = rep.status === 'Open';
-                        const isBusy = moderatingUid === rep.targetUid;
-                        return (
-                          <div
-                            key={rep.id}
-                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openPublicProfile(rep.targetUid)}
-                                  className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
-                                >
-                                  {rep.targetDisplayName}
-                                </button>
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                                    isOpen
-                                      ? 'bg-amber-500/20 text-amber-300'
-                                      : 'bg-emerald-500/20 text-emerald-300'
-                                  }`}
-                                >
-                                  {rep.status}
-                                </span>
-                              </div>
-                              {rep.targetMood && (
-                                <div className="text-[11px] text-slate-300 italic truncate">
-                                  Bio: “{rep.targetMood}”
-                                </div>
-                              )}
-                              <div className="text-[11px] text-slate-400 truncate">
-                                Reason: {rep.reason} · reported by {rep.reporterName}
-                              </div>
-                            </div>
-
-                            {isOpen && (
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    void handleModerateProfile(rep.targetUid, {
-                                      resetName: true,
-                                      reportId: rep.id,
-                                    })
-                                  }
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[11px] font-semibold disabled:opacity-50"
-                                >
-                                  Reset Name
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    void handleModerateProfile(rep.targetUid, {
-                                      clearBio: true,
-                                      reportId: rep.id,
-                                    })
-                                  }
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 text-[11px] font-semibold disabled:opacity-50"
-                                >
-                                  Clear Bio
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => void resolveProfileReport(rep.id)}
-                                  className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 text-slate-300 text-[11px] font-semibold disabled:opacity-50"
-                                >
-                                  Dismiss
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={profileModSearch}
-                        onChange={(e) => setProfileModSearch(e.target.value)}
-                        placeholder="Search member profiles by name, @username, bio, or UID to moderate..."
-                        className="w-full min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500"
-                      />
-                    </div>
-
-                    {moderatedMembersList.length === 0 ? (
-                      <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 text-xs text-slate-400">
-                        No matching member profiles found.
-                      </div>
-                    ) : (
-                      <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                        {moderatedMembersList.map((member) => {
-                          const isBusy = moderatingUid === member.uid;
-                          const safeMemberPhoto = resolveSafeMemberAvatar(
-                            member.uid,
-                            member.avatar || member.photoURL,
-                            user?.uid,
-                            activeAvatarUrl
-                          );
-                          return (
-                            <div
-                              key={`mod-member-${member.uid}`}
-                              className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                {safeMemberPhoto ? (
-                                  <img
-                                    src={safeMemberPhoto}
-                                    alt={member.displayName}
-                                    referrerPolicy="no-referrer"
-                                    className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/10"
-                                  />
-                                ) : (
-                                  <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center shrink-0">
-                                    {(member.displayName || 'R').charAt(0).toUpperCase()}
-                                  </div>
-                                )}
-                                <div className="min-w-0 space-y-0.5">
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => openPublicProfile(member.uid)}
-                                      className="text-xs font-semibold text-white hover:text-[var(--rx-accent-bright)] hover:underline truncate text-left"
-                                    >
-                                      {member.displayName}
-                                    </button>
-                                    {member.username && (
-                                      <span className="text-[11px] font-mono text-slate-400 truncate">
-                                        @{member.username}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {member.mood && (
-                                    <div className="text-[11px] text-slate-300 italic truncate">
-                                      “{member.mood}”
-                                    </div>
-                                  )}
-                                  <div className="text-[10px] font-mono text-slate-500 truncate">
-                                    {member.uid}
-                                  </div>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    void handleModerateProfile(member.uid, {resetName: true})
-                                  }
-                                  className="min-h-[30px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-[11px] font-semibold text-amber-200 disabled:opacity-50"
-                                >
-                                  Reset Name
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() =>
-                                    void handleModerateProfile(member.uid, {clearBio: true})
-                                  }
-                                  className="min-h-[30px] px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-[11px] font-semibold text-cyan-200 disabled:opacity-50"
-                                >
-                                  Clear Bio
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Broken Link Reports Moderation Queue */}
-                <div className="pt-4 border-t border-white/8 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                    <Flag className="w-4 h-4 text-amber-400" />
-                    <span>Broken Link Reports ({openReportsCount} open)</span>
-                  </div>
-
-                  {safeBrokenReports.length === 0 ? (
-                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
-                      No dead or broken link reports have been submitted.
-                    </div>
-                  ) : (
-                    <div className="space-y-2 max-h-64 overflow-y-auto">
-                      {safeBrokenReports.map((report) => {
-                        const isOpen = report.status === 'Open';
-                        return (
-                          <div
-                            key={report.id}
-                            className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-semibold text-white truncate">
-                                  {report.animeTitle}
-                                </span>
-                                <span
-                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                                    isOpen
-                                      ? 'bg-amber-500/20 text-amber-300'
-                                      : 'bg-emerald-500/20 text-emerald-300'
-                                  }`}
-                                >
-                                  {report.status}
-                                </span>
-                              </div>
-                              <div className="text-[11px] text-slate-300 truncate">
-                                {report.buttonLabel} · reported by {report.userName}
-                              </div>
-                              <div className="text-[11px] font-mono text-slate-500 truncate">
-                                {report.url}
-                              </div>
-                            </div>
-
-                            {isStaff && isOpen && (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => void resolveBrokenLinkReport(report.id)}
-                                  className="min-h-[34px] px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-semibold"
-                                >
-                                  Mark Resolved
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void removeBrokenLinkAndResolve(report)}
-                                  className="min-h-[34px] px-3 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-semibold"
-                                >
-                                  Remove Link
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Immutable Staff Audit Logs */}
-                <div className="pt-4 border-t border-white/8 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-                    <History className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                    <span>Immutable Staff Audit Log ({safeStaffLogs.length})</span>
-                  </div>
-                  {safeStaffLogs.length === 0 ? (
-                    <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-4 text-xs text-slate-400">
-                      No staff moderation actions logged yet.
-                    </div>
-                  ) : (
-                    <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                      {safeStaffLogs.map((log) => (
-                        <div
-                          key={log.id}
-                          className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-semibold text-white">{log.actorName}</span>{' '}
-                            <span className="text-[10px] font-mono text-slate-400">
-                              ({log.actorRole})
-                            </span>{' '}
-                            <span className="text-[var(--rx-accent-text)]">{log.action}</span>
-                            {log.targetLabel && (
-                              <span className="text-slate-300"> · {log.targetLabel}</span>
-                            )}
-                            {log.details && (
-                              <span className="text-slate-400"> — {log.details}</span>
-                            )}
-                          </div>
-                          <span className="text-[10px] text-slate-500 shrink-0">
-                            {formatShortTime(log.createdAt)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Creator Credit Footer */}
       <footer className="pt-4 border-t border-white/8 text-center">
@@ -5539,26 +6023,28 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {fullGuideOpen &&
         createPortal(
           <div
-            onClick={() => setFullGuideOpen(false)}
-            className="fixed inset-0 z-[105] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+            className="fixed inset-0 z-[105] bg-[var(--rx-bg)] flex flex-col overflow-hidden"
             role="dialog"
             aria-modal="true"
             aria-label="Ryuxy Complete Feature Handbook"
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl max-h-[88dvh] rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
-            >
-              <div className="p-4 sm:p-5 border-b border-white/10 flex items-center justify-between gap-3">
+            {/* Sticky Full-Screen App Guide Header */}
+            <header className="px-4 sm:px-6 py-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] border-b border-white/10 bg-[var(--rx-surface)]/95 backdrop-blur-md space-y-3 shrink-0">
+              <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <BookOpenCheck className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => setFullGuideOpen(false)}
+                    aria-label="Back to Profile"
+                    className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back</span>
+                  </button>
                   <div className="min-w-0">
-                    <h2 className="font-display text-base sm:text-lg font-bold text-white truncate">
-                      Ryuxy Complete Feature Handbook
+                    <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                      Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
                     </h2>
-                    <p className="text-xs text-slate-400 truncate">
-                      Every feature explained: what it does, where to find it, and how to use it
-                    </p>
                   </div>
                 </div>
                 <button
@@ -5571,7 +6057,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </button>
               </div>
 
-              <div className="p-4 sm:p-5 space-y-3 overflow-y-auto">
+              <div className="max-w-5xl mx-auto space-y-2.5">
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={guideQuery}
+                    onChange={(e) => setGuideQuery(e.target.value)}
+                    placeholder="Search features (e.g., Manga, Spotify, IMDb, Trivia, Lock)..."
+                    className="w-full min-h-[40px] rounded-xl bg-[var(--rx-bg)] border border-white/12 pl-9 pr-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                </div>
+
                 <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {APP_GUIDE_CATEGORIES.map((cat) => {
                     const active = guideCategory === cat.id;
@@ -5583,7 +6080,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         className={`min-h-[32px] px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
                           active
                             ? 'rx-pill-cta border-transparent text-white'
-                            : 'bg-[var(--rx-bg)]/70 border-white/10 text-slate-300 hover:border-white/25'
+                            : 'bg-[var(--rx-bg)]/80 border-white/10 text-slate-300 hover:border-white/25'
                         }`}
                       >
                         {cat.label}
@@ -5591,40 +6088,50 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     );
                   })}
                 </div>
+              </div>
+            </header>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {filteredGuideFeatures.map((feat) => {
-                    const FeatureIcon = feat.icon;
-                    return (
-                      <article
-                        key={feat.id}
-                        className="rounded-xl border border-white/10 bg-[var(--rx-bg)]/75 p-4 space-y-2.5"
-                      >
-                        <div className="flex items-start gap-2.5">
-                          <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
-                            <FeatureIcon className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h3 className="text-sm font-semibold text-white leading-snug">
-                              {feat.title}
-                            </h3>
-                            <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
-                              {feat.location}
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+              <div className="max-w-5xl mx-auto">
+                {filteredGuideFeatures.length === 0 ? (
+                  <div className="rounded-xl border border-white/10 bg-[var(--rx-surface)] p-8 text-center text-xs text-slate-400">
+                    No handbook entries matched &ldquo;{guideQuery}&rdquo;. Clear your search or switch categories.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {filteredGuideFeatures.map((feat) => {
+                      const FeatureIcon = feat.icon;
+                      return (
+                        <article
+                          key={feat.id}
+                          className="rounded-2xl border border-white/10 bg-[var(--rx-surface)]/90 p-4 space-y-2.5"
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <div className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0 mt-0.5">
+                              <FeatureIcon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <h3 className="text-sm font-semibold text-white leading-snug">
+                                {feat.title}
+                              </h3>
+                              <div className="text-[11px] font-mono text-[var(--rx-accent-text)] mt-0.5 truncate">
+                                {feat.location}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed pl-1">
-                          {feat.lines.map((line, idx) => (
-                            <li key={idx} className="flex items-start gap-2">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]/80 shrink-0 mt-1.5" />
-                              <span>{line}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </article>
-                    );
-                  })}
-                </div>
+                          <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed pl-1">
+                            {feat.lines.map((line, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--rx-accent-bright)]/80 shrink-0 mt-1.5" />
+                                <span>{line}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>,

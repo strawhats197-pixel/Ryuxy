@@ -1,6 +1,6 @@
 import {Browser} from '@capacitor/browser';
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
-import {apiUrl} from './appMeta';
+import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {getOfflineChapter, offlineRecordToMangaPages} from './offlineManga';
 import {fetchSuwayomiChapterPages} from './suwayomi';
@@ -1013,25 +1013,30 @@ export async function fetchMangaChapters(
 
   if (sourceMode === 'auto') {
     const tasks: Promise<ResolvedSourceResult | null>[] = [
-      withClientTimeout(tryClientMangaDexChapters(candidates).catch(() => emptyRes), 6500, emptyRes).then(
-        (r) => (r.chapters.length > 0 ? {source: 'mangadex', ...r} : null)
-      ),
-      withClientTimeout(tryClientComicKChapters(candidates).catch(() => emptyRes), 6500, emptyRes).then(
+      withClientTimeout(tryClientComicKChapters(candidates).catch(() => emptyRes), 7000, emptyRes).then(
         (r) => (r.chapters.length > 0 ? {source: 'comick', ...r} : null)
       ),
-      withClientTimeout(fetchBackendChapters(), 5000, null),
+      withClientTimeout(tryClientMangaDexChapters(candidates).catch(() => emptyRes), 7000, emptyRes).then(
+        (r) => (r.chapters.length > 0 ? {source: 'mangadex', ...r} : null)
+      ),
+      withClientTimeout(fetchBackendChapters(), 6000, null),
     ];
 
     if (Capacitor.isNativePlatform()) {
       tasks.push(
         withClientTimeout(
+          tryClientAsuraChapters(candidates).catch(() => emptyRes),
+          6500,
+          emptyRes
+        ).then((r) => (r.chapters.length > 0 ? {source: 'extension', ...r} : null)),
+        withClientTimeout(
           tryClientWeebCentralChapters(candidates).catch(() => emptyRes),
-          6000,
+          6500,
           emptyRes
         ).then((r) => (r.chapters.length > 0 ? {source: 'weebcentral', ...r} : null)),
         withClientTimeout(
           tryClientMangaPillChapters(candidates).catch(() => emptyRes),
-          6000,
+          6500,
           emptyRes
         ).then((r) => (r.chapters.length > 0 ? {source: 'mangapill', ...r} : null))
       );
@@ -1040,7 +1045,12 @@ export async function fetchMangaChapters(
     const settled = await Promise.all(tasks);
     const valid = settled.filter((x): x is ResolvedSourceResult => Boolean(x && x.chapters.length > 0));
     if (valid.length > 0) {
-      valid.sort((a, b) => b.chapters.length - a.chapters.length);
+      valid.sort((a, b) => {
+        const aComplete = a.chapters.length >= 10 ? 1 : 0;
+        const bComplete = b.chapters.length >= 10 ? 1 : 0;
+        if (aComplete !== bComplete) return bComplete - aComplete;
+        return b.chapters.length - a.chapters.length;
+      });
       const winner = valid[0];
       const result = {
         chapters: winner.chapters,
@@ -1359,6 +1369,66 @@ export async function fetchMangaPages(
     pages: [],
     fallbackExternalUrl: chapter.url,
   };
+}
+
+function guessImageMimeFromUrl(url: string, headerType?: string): string {
+  const cleanHeader = (headerType || '').split(';')[0].trim().toLowerCase();
+  if (cleanHeader.startsWith('image/')) return cleanHeader;
+  const lower = url.toLowerCase();
+  if (lower.includes('.webp')) return 'image/webp';
+  if (lower.includes('.png')) return 'image/png';
+  if (lower.includes('.avif')) return 'image/avif';
+  if (lower.includes('.gif')) return 'image/gif';
+  return 'image/jpeg';
+}
+
+export async function resolveMangaImageWithReferer(
+  rawUrl: string,
+  chapterUrl?: string
+): Promise<string | null> {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
+  let refererOrigin = '';
+  try {
+    refererOrigin = chapterUrl && /^https?:\/\//i.test(chapterUrl)
+      ? `${new URL(chapterUrl).origin}/`
+      : `${new URL(rawUrl).origin}/`;
+  } catch {
+    refererOrigin = '';
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const resp = await CapacitorHttp.get({
+        url: rawUrl,
+        headers: {
+          ...(refererOrigin ? {Referer: refererOrigin} : {}),
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        },
+        responseType: 'blob',
+        connectTimeout: 10000,
+        readTimeout: 10000,
+      });
+      if (resp.status >= 200 && resp.status < 300 && typeof resp.data === 'string' && resp.data.length > 0) {
+        if (resp.data.startsWith('data:')) return resp.data;
+        const headerType =
+          resp.headers?.['Content-Type'] || resp.headers?.['content-type'] || '';
+        const mime = guessImageMimeFromUrl(rawUrl, headerType);
+        return `data:${mime};base64,${resp.data}`;
+      }
+    } catch {
+      // Fall through to proxy check below if configured
+    }
+  }
+
+  if (hasConfiguredCloudBackend() && !rawUrl.includes('/api/manga/image-proxy')) {
+    return apiUrl(
+      `/api/manga/image-proxy?url=${encodeURIComponent(rawUrl)}${
+        refererOrigin ? `&referer=${encodeURIComponent(refererOrigin)}` : ''
+      }`
+    );
+  }
+
+  return null;
 }
 
 export function prefetchMangaPages(

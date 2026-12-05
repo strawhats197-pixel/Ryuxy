@@ -1,10 +1,11 @@
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowLeft,
   Camera,
   Check,
   ExternalLink,
+  Image as ImageIcon,
   Loader2,
   Mic,
   MicOff,
@@ -24,7 +25,7 @@ import {
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
-import {streamRaphaelAi} from '../services/appMeta';
+import {RaphaelHistoryTurn, streamRaphaelAi} from '../services/appMeta';
 import {
   ResolvedMusicTrack,
   formatMusicDuration,
@@ -33,27 +34,34 @@ import {
   resolveMusicFromPrompt,
 } from '../services/musicPlayer';
 import {
+  ConversationTurnContext,
   ExecutedListUpdateItem,
   ParsedListAction,
   formatListStatusLabel,
   mapCanonicalToWatchStatus,
   mapWatchToCanonicalStatus,
   parseRaphaelListCommand,
+  resolveFollowUpListCommand,
   resolveMediaForListAction,
 } from '../services/raphaelListParser';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, MediaType} from '../types/anime';
+
+const RAPHAEL_CHAT_STORAGE_KEY = 'ryuxy_raphael_chat_v1';
+const MAX_STORED_TURNS = 24;
 
 interface RaphaelAssistantModalProps {
   open: boolean;
   onClose: () => void;
   onSelectAnime: (anime: AnimeMedia) => void;
   onPlayMusic?: (track: ResolvedMusicTrack, queue?: ResolvedMusicTrack[]) => void;
+  onLaunchSpotify?: (track: ResolvedMusicTrack) => void;
   onSeekMusic?: (time: number) => void;
   onPrevTrack?: () => void;
   onNextTrack?: () => void;
   onToggleMute?: () => void;
   activeMusicTrackId?: string | null;
+  spotifyPlayingTrackId?: string | null;
   isMusicPlaying?: boolean;
   musicCurrentTime?: number;
   musicDuration?: number;
@@ -68,16 +76,116 @@ interface EnrichedSuggestion {
   media: AnimeMedia | null;
 }
 
+interface RaphaelMusicCard {
+  primary: ResolvedMusicTrack;
+  alternates: ResolvedMusicTrack[];
+}
+
+interface RaphaelChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  hasScreenshot?: boolean;
+  detectedTitle?: string;
+  results?: EnrichedSuggestion[];
+  listUpdateResults?: ExecutedListUpdateItem[];
+  musicCard?: RaphaelMusicCard;
+  createdAt: number;
+}
+
+function loadStoredChatMessages(): RaphaelChatMessage[] {
+  try {
+    const raw = localStorage.getItem(RAPHAEL_CHAT_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m): m is RaphaelChatMessage =>
+          Boolean(m) &&
+          typeof m.id === 'string' &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.text === 'string'
+      )
+      .slice(-MAX_STORED_TURNS);
+  } catch {
+    return [];
+  }
+}
+
+function persistChatMessages(messages: RaphaelChatMessage[]): void {
+  try {
+    const trimmed = messages.slice(-MAX_STORED_TURNS);
+    localStorage.setItem(RAPHAEL_CHAT_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function extractRecentAnimeContext(messages: RaphaelChatMessage[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg.role === 'assistant') {
+      if (msg.detectedTitle?.trim()) return msg.detectedTitle.trim();
+      if (msg.musicCard?.primary.animeTitle?.trim()) {
+        return msg.musicCard.primary.animeTitle.trim();
+      }
+      if (msg.results && msg.results.length > 0) {
+        const first = msg.results[0];
+        if (first.media) return getPreferredTitle(first.media.title);
+        if (first.title?.trim()) return first.title.trim();
+      }
+      if (msg.listUpdateResults && msg.listUpdateResults.length > 0) {
+        return msg.listUpdateResults[0].resolvedTitle;
+      }
+    }
+  }
+  return undefined;
+}
+
+function buildConversationTurnContexts(messages: RaphaelChatMessage[]): ConversationTurnContext[] {
+  return messages.slice(-12).map((m) => ({
+    role: m.role,
+    text: m.text,
+    detectedTitle: m.detectedTitle,
+    suggestions: m.results?.map((s) => ({
+      title: s.media ? getPreferredTitle(s.media.title) : s.title,
+      mediaType: s.mediaType,
+    })),
+  }));
+}
+
+function buildModelHistory(messages: RaphaelChatMessage[]): RaphaelHistoryTurn[] {
+  return messages
+    .filter((m) => m.text.trim().length > 0)
+    .slice(-12)
+    .map((m) => {
+      const suggestionNames =
+        m.results && m.results.length > 0
+          ? ` (Suggested titles: ${m.results
+              .map((s) => (s.media ? getPreferredTitle(s.media.title) : s.title))
+              .join(', ')})`
+          : '';
+      const detected = m.detectedTitle ? ` [Detected: ${m.detectedTitle}]` : '';
+      return {
+        role: m.role === 'user' ? 'user' : 'model',
+        text: `${m.text}${detected}${suggestionNames}`.slice(0, 1200),
+      };
+    });
+}
+
 export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   open,
   onClose,
   onSelectAnime,
   onPlayMusic,
+  onLaunchSpotify,
   onSeekMusic,
   onPrevTrack,
   onNextTrack,
   onToggleMute,
   activeMusicTrackId,
+  spotifyPlayingTrackId,
   isMusicPlaying,
   musicCurrentTime = 0,
   musicDuration = 0,
@@ -90,19 +198,28 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [replyText, setReplyText] = useState('');
-  const [detectedTitle, setDetectedTitle] = useState('');
-  const [results, setResults] = useState<EnrichedSuggestion[]>([]);
-  const [musicCard, setMusicCard] = useState<{
-    primary: ResolvedMusicTrack;
-    alternates: ResolvedMusicTrack[];
-  } | null>(null);
+  const [chatMessages, setChatMessages] = useState<RaphaelChatMessage[]>(() =>
+    loadStoredChatMessages()
+  );
+  const [streamingReply, setStreamingReply] = useState('');
   const [listeningVoice, setListeningVoice] = useState(false);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
-  const [listUpdateResults, setListUpdateResults] = useState<ExecutedListUpdateItem[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const speechRecRef = useRef<{stop: () => void} | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    persistChatMessages(chatMessages);
+  }, [chatMessages]);
+
+  useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({behavior: 'smooth', block: 'end'});
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, [open, chatMessages.length, streamingReply]);
 
   if (!open) return null;
 
@@ -122,6 +239,16 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   const handleStop = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    if (streamingReply.trim()) {
+      const partialMsg: RaphaelChatMessage = {
+        id: `asst-${Date.now()}`,
+        role: 'assistant',
+        text: streamingReply.trim(),
+        createdAt: Date.now(),
+      };
+      setChatMessages((prev) => [...prev, partialMsg]);
+    }
+    setStreamingReply('');
     setLoading(false);
     setStatusMsg('');
   };
@@ -138,11 +265,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     setImageDataUrl('');
     setStatusMsg('');
     setErrorMsg('');
-    setReplyText('');
-    setDetectedTitle('');
-    setResults([]);
-    setMusicCard(null);
-    setListUpdateResults([]);
+    setStreamingReply('');
+    setChatMessages([]);
+    try {
+      localStorage.removeItem(RAPHAEL_CHAT_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   const executeParsedListActions = async (
@@ -217,13 +346,41 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     return outcomes;
   };
 
+  const triggerTrackOrSpotify = (track: ResolvedMusicTrack, queue: ResolvedMusicTrack[]) => {
+    if (track.hasFullAudio && track.streamUrl && track.playMode === 'in_app') {
+      onPlayMusic?.(track, queue);
+    } else if (onLaunchSpotify) {
+      onLaunchSpotify(track);
+    } else {
+      onPlayMusic?.(track, queue);
+      void openSpotifySearch(track.spotifyQuery || track.spotifyUrl);
+    }
+  };
+
   const handleAsk = async (presetPrompt?: string) => {
     const activePrompt = (presetPrompt ?? queryText).trim();
     if (!activePrompt && !imageDataUrl) {
       setErrorMsg('Ask Raphael a question or upload an anime screenshot first.');
       return;
     }
-    if (presetPrompt) setQueryText(presetPrompt);
+
+    const attachedImage = imageDataUrl;
+    const attachedMime = imageMime;
+
+    // Clear composer input cleanly after submitting
+    setQueryText('');
+    setImageDataUrl('');
+
+    const priorMessagesSnapshot = [...chatMessages];
+    const userMessage: RaphaelChatMessage = {
+      id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      role: 'user',
+      text: activePrompt || 'Identify this anime screenshot.',
+      hasScreenshot: Boolean(attachedImage),
+      createdAt: Date.now(),
+    };
+
+    setChatMessages((prev) => [...prev, userMessage].slice(-MAX_STORED_TURNS));
 
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -231,24 +388,43 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
     setLoading(true);
     setErrorMsg('');
-    setReplyText('');
-    setDetectedTitle('');
-    setResults([]);
-    setMusicCard(null);
-    setListUpdateResults([]);
+    setStreamingReply('');
 
-    if (!imageDataUrl && isMusicPlayPrompt(activePrompt)) {
-      setStatusMsg('Finding music stream...');
+    const priorContexts = buildConversationTurnContexts(priorMessagesSnapshot);
+    const modelHistory = buildModelHistory(priorMessagesSnapshot);
+    const contextAnimeTitle = extractRecentAnimeContext(priorMessagesSnapshot);
+
+    // 1) Music / Anime OP-ED playback intent
+    if (!attachedImage && isMusicPlayPrompt(activePrompt)) {
+      setStatusMsg('Finding full stream or Spotify track...');
       try {
-        const musicRes = await resolveMusicFromPrompt(activePrompt);
+        const musicRes = await resolveMusicFromPrompt(activePrompt, contextAnimeTitle);
         if (controller.signal.aborted) return;
-        setMusicCard({primary: musicRes.primary, alternates: musicRes.alternates});
-        setReplyText(
-          musicRes.preferSpotify
-            ? `Found "${musicRes.primary.title}" by ${musicRes.primary.artist}. Playing preview now — tap Open in Spotify for the full track.`
-            : `Now playing "${musicRes.primary.title}" by ${musicRes.primary.artist}. You can also launch Spotify anytime below.`
-        );
-        onPlayMusic?.(musicRes.primary, [musicRes.primary, ...musicRes.alternates]);
+        const queue = [musicRes.primary, ...musicRes.alternates];
+        const usesFullInApp =
+          musicRes.primary.hasFullAudio &&
+          Boolean(musicRes.primary.streamUrl) &&
+          musicRes.primary.playMode === 'in_app' &&
+          !musicRes.preferSpotify;
+
+        const themePrefix = musicRes.primary.themeLabel
+          ? ` (${musicRes.primary.themeLabel})`
+          : '';
+        const assistantText = usesFullInApp
+          ? `Now playing full-length audio: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. You can also launch Spotify or switch OP/ED tracks below.`
+          : `Opening "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist} on Spotify for full-length playback (30-second preview clips are never played in-app).`;
+
+        const assistantMsg: RaphaelChatMessage = {
+          id: `asst-${Date.now()}`,
+          role: 'assistant',
+          text: assistantText,
+          detectedTitle: musicRes.primary.animeTitle,
+          musicCard: {primary: musicRes.primary, alternates: musicRes.alternates},
+          createdAt: Date.now(),
+        };
+
+        setChatMessages((prev) => [...prev, assistantMsg].slice(-MAX_STORED_TURNS));
+        onPlayMusic?.(musicRes.primary, queue);
         setStatusMsg('');
       } catch {
         if (!controller.signal.aborted) {
@@ -264,20 +440,38 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       return;
     }
 
-    const deterministicActions = !imageDataUrl ? parseRaphaelListCommand(activePrompt) : [];
+    // 2) Follow-up ("add those", "add the second one") & direct deterministic list actions
+    const followUpActions = !attachedImage
+      ? resolveFollowUpListCommand(activePrompt, priorContexts)
+      : [];
+    const directDeterministicActions = !attachedImage
+      ? parseRaphaelListCommand(activePrompt)
+      : [];
+    const deterministicActions =
+      followUpActions.length > 0 ? followUpActions : directDeterministicActions;
 
-    // Deterministic offline/no-API-key path when prompt is a clear list-add/status command and no user key is set
-    if (deterministicActions.length > 0 && !preferences.aiApiKey?.trim()) {
+    // Run deterministic offline/follow-up list updates directly when no API key is configured OR it's a clear follow-up reference
+    if (
+      deterministicActions.length > 0 &&
+      (followUpActions.length > 0 || !preferences.aiApiKey?.trim())
+    ) {
       try {
         const outcomes = await executeParsedListActions(deterministicActions, controller.signal);
         if (controller.signal.aborted) return;
-        setListUpdateResults(outcomes);
         const savedCount = outcomes.filter((o) => o.saved).length;
-        setReplyText(
-          savedCount > 0
-            ? `Updated your Ryuxy list with ${savedCount} ${savedCount === 1 ? 'title' : 'titles'} and synced XP.`
-            : 'Parsed your list request below — review the status details or sign in to sync.'
-        );
+        const assistantMsg: RaphaelChatMessage = {
+          id: `asst-${Date.now()}`,
+          role: 'assistant',
+          text:
+            savedCount > 0
+              ? `Updated your Ryuxy list with ${savedCount} ${
+                  savedCount === 1 ? 'title' : 'titles'
+                } and synced XP.`
+              : 'Parsed your list request below — review the status details or sign in to sync.',
+          listUpdateResults: outcomes,
+          createdAt: Date.now(),
+        };
+        setChatMessages((prev) => [...prev, assistantMsg].slice(-MAX_STORED_TURNS));
         setStatusMsg('');
       } catch (err) {
         if (!controller.signal.aborted) {
@@ -293,13 +487,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       return;
     }
 
+    // 3) Full multi-turn AI streaming response
     setStatusMsg('Streaming from Raphael...');
 
     try {
       const res = await streamRaphaelAi({
         query: activePrompt,
-        imageBase64: imageDataUrl || undefined,
-        imageMimeType: imageMime,
+        history: modelHistory,
+        imageBase64: attachedImage || undefined,
+        imageMimeType: attachedMime,
         watchlist: watchlistArray,
         apiKey: preferences.aiApiKey,
         aiProvider: preferences.aiProvider,
@@ -307,7 +503,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         aiBaseUrl: preferences.aiBaseUrl,
         onDelta: (partialReply) => {
           if (!controller.signal.aborted) {
-            setReplyText(partialReply);
+            setStreamingReply(partialReply);
           }
         },
         onStatusChange: (m) => {
@@ -318,10 +514,6 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
       if (controller.signal.aborted) return;
 
-      setReplyText(res.reply);
-      setDetectedTitle(res.detectedTitle);
-
-      // Merge AI listActions with deterministic keyword fallback so status mapping never defaults wrongly
       const aiActions: ParsedListAction[] = (res.listActions ?? [])
         .filter((a) => Boolean(a?.title?.trim()))
         .map((a) => {
@@ -340,16 +532,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         });
       const actionsToRun = aiActions.length > 0 ? aiActions : deterministicActions;
 
+      let outcomes: ExecutedListUpdateItem[] = [];
       if (actionsToRun.length > 0) {
-        const outcomes = await executeParsedListActions(actionsToRun, controller.signal);
-        if (!controller.signal.aborted) {
-          setListUpdateResults(outcomes);
-        }
+        outcomes = await executeParsedListActions(actionsToRun, controller.signal);
       }
 
+      let enriched: EnrichedSuggestion[] = [];
       if (res.suggestions.length > 0) {
         setStatusMsg('Resolving AniList cards...');
-        const enriched = await Promise.all(
+        enriched = await Promise.all(
           res.suggestions.map(async (s) => {
             try {
               const found =
@@ -365,10 +556,22 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             }
           })
         );
-        if (!controller.signal.aborted) {
-          setResults(enriched);
-        }
       }
+
+      if (controller.signal.aborted) return;
+
+      const assistantMsg: RaphaelChatMessage = {
+        id: `asst-${Date.now()}`,
+        role: 'assistant',
+        text: res.reply,
+        detectedTitle: res.detectedTitle || undefined,
+        results: enriched.length > 0 ? enriched : undefined,
+        listUpdateResults: outcomes.length > 0 ? outcomes : undefined,
+        createdAt: Date.now(),
+      };
+
+      setStreamingReply('');
+      setChatMessages((prev) => [...prev, assistantMsg].slice(-MAX_STORED_TURNS));
       setStatusMsg('');
     } catch (err) {
       const isAbort =
@@ -380,15 +583,21 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           try {
             const outcomes = await executeParsedListActions(deterministicActions, controller.signal);
             if (!controller.signal.aborted) {
-              setListUpdateResults(outcomes);
               const savedCount = outcomes.filter((o) => o.saved).length;
-              setReplyText(
-                savedCount > 0
-                  ? `Updated your Ryuxy list with ${savedCount} ${
-                      savedCount === 1 ? 'title' : 'titles'
-                    } using local command parsing.`
-                  : 'Parsed your list command below.'
-              );
+              const assistantMsg: RaphaelChatMessage = {
+                id: `asst-${Date.now()}`,
+                role: 'assistant',
+                text:
+                  savedCount > 0
+                    ? `Updated your Ryuxy list with ${savedCount} ${
+                        savedCount === 1 ? 'title' : 'titles'
+                      } using local command parsing.`
+                    : 'Parsed your list command below.',
+                listUpdateResults: outcomes,
+                createdAt: Date.now(),
+              };
+              setStreamingReply('');
+              setChatMessages((prev) => [...prev, assistantMsg].slice(-MAX_STORED_TURNS));
               setErrorMsg('');
               setStatusMsg('');
               return;
@@ -397,6 +606,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             // fall through to original error
           }
         }
+        setStreamingReply('');
         setErrorMsg(err instanceof Error ? err.message : 'Raphael could not process that request.');
       }
       setStatusMsg('');
@@ -416,15 +626,250 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   };
 
   const hasConversationContent = Boolean(
-    replyText ||
-      detectedTitle ||
-      results.length > 0 ||
-      listUpdateResults.length > 0 ||
-      musicCard ||
-      errorMsg ||
-      imageDataUrl ||
-      queryText
+    chatMessages.length > 0 || streamingReply || errorMsg || imageDataUrl || queryText
   );
+
+  const renderMusicCard = (card: RaphaelMusicCard) => {
+    const queue = [card.primary, ...card.alternates];
+    const displayedTrack = queue.find((t) => t.id === activeMusicTrackId) ?? card.primary;
+    const isCurrentActive = activeMusicTrackId === displayedTrack.id;
+    const isCurrentPlaying = isCurrentActive && Boolean(isMusicPlaying);
+    const isSpotifyMode =
+      spotifyPlayingTrackId === displayedTrack.id ||
+      !displayedTrack.hasFullAudio ||
+      !displayedTrack.streamUrl ||
+      displayedTrack.playMode === 'spotify_handoff';
+
+    const isLive =
+      Boolean(displayedTrack.isLiveStream) ||
+      !Number.isFinite(musicDuration) ||
+      musicDuration <= 0;
+    const effectiveTime = isCurrentActive ? musicCurrentTime : 0;
+    const sliderMax = !isLive && musicDuration > 0 ? musicDuration : 100;
+    const sliderVal =
+      isCurrentActive && !isLive && musicDuration > 0
+        ? Math.min(effectiveTime, musicDuration)
+        : 0;
+
+    return (
+      <div className="rx-glass-card rounded-2xl p-3.5 space-y-3 border border-[var(--rx-accent)]/35">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-xl overflow-hidden bg-[var(--rx-accent-soft)] border border-white/10 shrink-0 flex items-center justify-center">
+            {displayedTrack.artworkUrl ? (
+              <img
+                src={displayedTrack.artworkUrl}
+                alt={displayedTrack.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Music2 className="w-5 h-5 text-[var(--rx-accent-bright)]" />
+            )}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {displayedTrack.themeLabel && (
+                <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-bright)] shrink-0">
+                  {displayedTrack.themeLabel}
+                </span>
+              )}
+              <div className="text-sm font-bold text-white truncate">{displayedTrack.title}</div>
+            </div>
+            <div className="text-xs text-slate-400 truncate mt-0.5">{displayedTrack.artist}</div>
+          </div>
+        </div>
+
+        {isSpotifyMode ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {queue.length > 1 && (
+              <button
+                type="button"
+                onClick={() => onPrevTrack?.()}
+                aria-label="Previous track"
+                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (onLaunchSpotify) {
+                  onLaunchSpotify(displayedTrack);
+                } else {
+                  void openSpotifySearch(displayedTrack.spotifyQuery || displayedTrack.spotifyUrl);
+                }
+              }}
+              className="flex-1 min-h-10 px-3.5 rounded-xl bg-[#1DB954]/20 hover:bg-[#1DB954]/30 border border-[#1DB954]/50 text-[#1DB954] text-xs font-bold inline-flex items-center justify-center gap-2 transition"
+            >
+              <span className="h-2 w-2 rounded-full bg-[#1DB954] animate-pulse shrink-0" />
+              <span>Playing on Spotify</span>
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+            </button>
+            {queue.length > 1 && (
+              <button
+                type="button"
+                onClick={() => onNextTrack?.()}
+                aria-label="Next track"
+                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Seekable Progress Bar + Elapsed / Total Timer */}
+            <div className="flex items-center gap-2.5">
+              <input
+                type="range"
+                min={0}
+                max={sliderMax}
+                step={0.1}
+                value={sliderVal}
+                disabled={!isCurrentActive || isLive}
+                onChange={(e) => onSeekMusic?.(Number(e.target.value))}
+                aria-label="Seek music playback position"
+                className="flex-1 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-45"
+              />
+              <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
+                {formatMusicDuration(effectiveTime)} /{' '}
+                {isLive ? 'LIVE' : formatMusicDuration(musicDuration)}
+              </span>
+            </div>
+
+            {/* Full-Stream Transport & Spotify Controls */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={queue.length <= 1}
+                onClick={() => onPrevTrack?.()}
+                aria-label="Previous track"
+                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
+              >
+                <SkipBack className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerTrackOrSpotify(displayedTrack, queue)}
+                className="flex-1 min-h-10 px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+              >
+                {isCurrentPlaying ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Play Full Audio</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={queue.length <= 1}
+                onClick={() => onNextTrack?.()}
+                aria-label="Next track"
+                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
+              >
+                <SkipForward className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onToggleMute?.()}
+                aria-label={isMusicMuted ? 'Unmute audio' : 'Mute audio'}
+                className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
+              >
+                {isMusicMuted ? (
+                  <VolumeX className="w-4 h-4 text-rose-400" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  void openSpotifySearch(displayedTrack.spotifyQuery || displayedTrack.spotifyUrl)
+                }
+                className="min-h-10 px-3 rounded-xl bg-[#1DB954]/20 hover:bg-[#1DB954]/30 border border-[#1DB954]/45 text-[#1DB954] text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+              >
+                <span>Spotify</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </>
+        )}
+
+        {card.alternates.length > 0 && (
+          <div className="space-y-1.5 pt-2 border-t border-white/10">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              {card.alternates.some((a) => Boolean(a.themeLabel))
+                ? 'All Openings, Endings & Matches'
+                : 'More Matches'}
+            </div>
+            <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+              {card.alternates.map((alt) => {
+                const isAltActive =
+                  activeMusicTrackId === alt.id || spotifyPlayingTrackId === alt.id;
+                const altFull = Boolean(alt.hasFullAudio && alt.streamUrl && alt.playMode === 'in_app');
+                return (
+                  <div
+                    key={alt.id}
+                    className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border transition ${
+                      isAltActive
+                        ? 'bg-[var(--rx-accent-soft)]/35 border-[var(--rx-accent)]/45'
+                        : 'bg-white/[0.03] border-white/5 hover:border-white/15'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => triggerTrackOrSpotify(alt, queue)}
+                      className="flex-1 min-w-0 text-left flex items-center gap-2"
+                    >
+                      {isAltActive && isMusicPlaying ? (
+                        <Pause className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                      ) : (
+                        <Play className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                      )}
+                      {alt.themeLabel && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-bold text-slate-200 shrink-0">
+                          {alt.themeLabel}
+                        </span>
+                      )}
+                      <span className="text-xs font-medium text-white truncate">{alt.title}</span>
+                      <span className="text-[11px] text-slate-400 truncate">· {alt.artist}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onLaunchSpotify) {
+                          onLaunchSpotify(alt);
+                        } else {
+                          void openSpotifySearch(alt.spotifyQuery || alt.spotifyUrl);
+                        }
+                      }}
+                      className={`text-[10px] font-bold shrink-0 px-2 py-1 rounded-lg border ${
+                        altFull
+                          ? 'border-[#1DB954]/35 text-[#1DB954] hover:bg-[#1DB954]/15'
+                          : 'border-[#1DB954]/45 bg-[#1DB954]/15 text-[#1DB954]'
+                      }`}
+                    >
+                      {altFull ? 'Spotify' : 'Play Spotify'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return createPortal(
     <div
@@ -457,7 +902,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                     Raphael AI
                   </h2>
                   <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] whitespace-nowrap">
-                    VISION + DISCOVERY
+                    VISION + MEMORY
                   </span>
                 </div>
               </div>
@@ -469,7 +914,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             onClick={handleClearChat}
             disabled={!hasConversationContent && !loading}
             aria-label="Clear chat"
-            title="Clear chat"
+            title="Clear chat history"
             className="min-h-10 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-40 transition"
           >
             <Trash2 className="w-4 h-4" />
@@ -478,32 +923,234 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         </div>
       </header>
 
-      {/* Scrollable Middle Conversation & Media Area */}
+      {/* Scrollable Conversation Thread */}
       <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         <div className="max-w-3xl mx-auto w-full space-y-4">
-          {/* Quick prompt chips */}
-          <div className="space-y-2">
-            <p className="text-xs text-slate-400">
-              Natural language recommendations, screenshot anime identifier &amp; in-app music player
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {[
-                'Dark psychological thriller like Death Note',
-                'Hype battle shonen with god-tier animation',
-                'Best Solo Leveling-style manhwa to binge',
-                'Play chill music',
-              ].map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => void handleAsk(chip)}
-                  className="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-left transition"
-                >
-                  {chip}
-                </button>
-              ))}
+          {chatMessages.length === 0 && !streamingReply && (
+            <div className="space-y-2">
+              <p className="text-xs text-slate-400">
+                Multi-turn memory, screenshot identifier, list automation &amp; full-track anime OP/ED player
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  'Dark psychological thriller like Death Note',
+                  'Hype battle shonen with god-tier animation',
+                  'Play Attack on Titan openings and endings',
+                  'Play chill music',
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => void handleAsk(chip)}
+                    className="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-left transition"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Persistent Conversation History */}
+          {chatMessages.map((msg) =>
+            msg.role === 'user' ? (
+              <div key={msg.id} className="flex justify-end">
+                <div className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-sm text-white space-y-1">
+                  {msg.hasScreenshot && (
+                    <div className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                      <ImageIcon className="w-3 h-3" />
+                      <span>Screenshot scan</span>
+                    </div>
+                  )}
+                  <p className="whitespace-pre-line leading-relaxed">{msg.text}</p>
+                </div>
+              </div>
+            ) : (
+              <div key={msg.id} className="space-y-3">
+                {(msg.text || msg.detectedTitle) && (
+                  <div className="rx-glass-card rounded-2xl rounded-tl-sm p-3.5 sm:p-4 space-y-2 border border-white/10">
+                    {msg.detectedTitle && (
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]">
+                        <Wand2 className="w-3.5 h-3.5" />
+                        Detected: {msg.detectedTitle}
+                      </div>
+                    )}
+                    <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                      {msg.text}
+                    </p>
+                  </div>
+                )}
+
+                {msg.listUpdateResults && msg.listUpdateResults.length > 0 && (
+                  <div className="rx-glass-card rounded-2xl p-4 space-y-3 border border-emerald-400/35 bg-emerald-500/[0.06]">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>Watchlist Update Summary</span>
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {msg.listUpdateResults.filter((r) => r.saved).length}/
+                        {msg.listUpdateResults.length} saved
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {msg.listUpdateResults.map((item, idx) => {
+                        const shelfLabel = formatListStatusLabel(
+                          item.appliedWatchStatus,
+                          item.media?.type
+                        );
+                        const badgeTone =
+                          item.appliedWatchStatus === 'completed'
+                            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                            : item.appliedWatchStatus === 'watching'
+                            ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                            : item.appliedWatchStatus === 'dropped'
+                            ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                            : 'bg-amber-500/20 border-amber-400/40 text-amber-200';
+                        return (
+                          <div
+                            key={`${item.requestedTitle}-${idx}`}
+                            className="flex items-center justify-between gap-2.5 rounded-xl bg-black/35 border border-white/10 px-3 py-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              {item.media?.coverImage?.large ? (
+                                <img
+                                  src={item.media.coverImage.large}
+                                  alt={item.resolvedTitle}
+                                  className="w-8 h-11 object-cover rounded-md shrink-0"
+                                />
+                              ) : null}
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  disabled={!item.media}
+                                  onClick={() => {
+                                    if (item.media) {
+                                      onSelectAnime(item.media);
+                                      onClose();
+                                    }
+                                  }}
+                                  className="text-xs sm:text-sm font-semibold text-white hover:text-[var(--rx-accent-bright)] text-left truncate block max-w-full disabled:cursor-default disabled:hover:text-white"
+                                >
+                                  {item.resolvedTitle}
+                                </button>
+                                <div className="text-[11px] text-slate-400 truncate">
+                                  {item.saved
+                                    ? item.appliedWatchStatus === 'completed' && item.totalCount
+                                      ? `${item.episodesSet}/${item.totalCount} completed · Synced to cloud`
+                                      : 'Synced to your Ryuxy list'
+                                    : item.reason || 'Not added'}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 ${
+                                item.saved
+                                  ? badgeTone
+                                  : 'bg-white/8 border-white/15 text-slate-400'
+                              }`}
+                            >
+                              {item.saved ? shelfLabel : 'Not Found'}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {msg.musicCard && renderMusicCard(msg.musicCard)}
+
+                {msg.results && msg.results.length > 0 && (
+                  <div className="space-y-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Tailored Matches
+                    </h3>
+                    <div className="grid grid-cols-1 gap-2.5">
+                      {msg.results.map((item, idx) => {
+                        const media = item.media;
+                        const inVault = media
+                          ? Boolean(watchlist[media.id] || addedIds[media.id])
+                          : false;
+                        return (
+                          <div
+                            key={`${item.title}-${idx}`}
+                            className="rx-glass-card rounded-2xl p-3 flex items-center gap-3"
+                          >
+                            {media?.coverImage?.large ? (
+                              <img
+                                src={media.coverImage.large}
+                                alt={item.title}
+                                className="w-14 h-20 object-cover rounded-xl shrink-0"
+                              />
+                            ) : (
+                              <div className="w-14 h-20 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-xs text-slate-500">
+                                {item.mediaType}
+                              </div>
+                            )}
+
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (media) {
+                                      onSelectAnime(media);
+                                      onClose();
+                                    }
+                                  }}
+                                  className="text-sm font-bold text-white hover:text-[var(--rx-accent-bright)] text-left truncate"
+                                >
+                                  {media ? getPreferredTitle(media.title) : item.title}
+                                </button>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                                  {item.matchScore}% Match
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-400 mt-1 line-clamp-2">
+                                {item.reason}
+                              </p>
+                            </div>
+
+                            {media && (
+                              <div className="flex flex-col gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleQuickAdd(media)}
+                                  disabled={inVault}
+                                  className={`min-h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
+                                    inVault
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-white border border-[var(--rx-accent)]/30'
+                                  }`}
+                                >
+                                  {inVault ? (
+                                    <Check className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Plus className="w-3.5 h-3.5" />
+                                  )}
+                                  {inVault ? 'Saved' : 'Add'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+
+          {/* Live Streaming Draft */}
+          {streamingReply && (
+            <div className="rx-glass-card rounded-2xl rounded-tl-sm p-4 border border-[var(--rx-accent)]/30">
+              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                {streamingReply}
+              </p>
+            </div>
+          )}
 
           {statusMsg && (
             <div className="flex items-center gap-2 text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
@@ -518,345 +1165,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          {/* Reply & Detected Title */}
-          {(replyText || detectedTitle) && (
-            <div className="rx-glass-card rounded-2xl p-4 space-y-2">
-              {detectedTitle && (
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]">
-                  <Wand2 className="w-3.5 h-3.5" />
-                  Detected: {detectedTitle}
-                </div>
-              )}
-              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">{replyText}</p>
-            </div>
-          )}
-
-          {/* List Update Confirmation Card */}
-          {listUpdateResults.length > 0 && (
-            <div className="rx-glass-card rounded-2xl p-4 space-y-3 border border-emerald-400/35 bg-emerald-500/[0.06]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>Watchlist Update Summary</span>
-                </div>
-                <span className="text-[11px] font-mono text-slate-400">
-                  {listUpdateResults.filter((r) => r.saved).length}/{listUpdateResults.length} saved
-                </span>
-              </div>
-              <div className="space-y-2">
-                {listUpdateResults.map((item, idx) => {
-                  const shelfLabel = formatListStatusLabel(item.appliedWatchStatus, item.media?.type);
-                  const badgeTone =
-                    item.appliedWatchStatus === 'completed'
-                      ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
-                      : item.appliedWatchStatus === 'watching'
-                      ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
-                      : item.appliedWatchStatus === 'dropped'
-                      ? 'bg-rose-500/20 border-rose-400/40 text-rose-200'
-                      : 'bg-amber-500/20 border-amber-400/40 text-amber-200';
-                  return (
-                    <div
-                      key={`${item.requestedTitle}-${idx}`}
-                      className="flex items-center justify-between gap-2.5 rounded-xl bg-black/35 border border-white/10 px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {item.media?.coverImage?.large ? (
-                          <img
-                            src={item.media.coverImage.large}
-                            alt={item.resolvedTitle}
-                            className="w-8 h-11 object-cover rounded-md shrink-0"
-                          />
-                        ) : null}
-                        <div className="min-w-0">
-                          <button
-                            type="button"
-                            disabled={!item.media}
-                            onClick={() => {
-                              if (item.media) {
-                                onSelectAnime(item.media);
-                                onClose();
-                              }
-                            }}
-                            className="text-xs sm:text-sm font-semibold text-white hover:text-[var(--rx-accent-bright)] text-left truncate block max-w-full disabled:cursor-default disabled:hover:text-white"
-                          >
-                            {item.resolvedTitle}
-                          </button>
-                          <div className="text-[11px] text-slate-400 truncate">
-                            {item.saved
-                              ? item.appliedWatchStatus === 'completed' && item.totalCount
-                                ? `${item.episodesSet}/${item.totalCount} completed · Synced to cloud`
-                                : 'Synced to your Ryuxy list'
-                              : item.reason || 'Not added'}
-                          </div>
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 ${
-                          item.saved
-                            ? badgeTone
-                            : 'bg-white/8 border-white/15 text-slate-400'
-                        }`}
-                      >
-                        {item.saved ? shelfLabel : 'Not Found'}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Inline Music Card + Full Player Controls + Spotify Launcher */}
-          {musicCard && (() => {
-            const queue = [musicCard.primary, ...musicCard.alternates];
-            const displayedTrack =
-              queue.find((t) => t.id === activeMusicTrackId) ?? musicCard.primary;
-            const isCurrentActive = activeMusicTrackId === displayedTrack.id;
-            const isCurrentPlaying = isCurrentActive && Boolean(isMusicPlaying);
-            const isLive =
-              Boolean(displayedTrack.isLiveStream) ||
-              !Number.isFinite(musicDuration) ||
-              musicDuration <= 0;
-            const effectiveTime = isCurrentActive ? musicCurrentTime : 0;
-            const sliderMax = !isLive && musicDuration > 0 ? musicDuration : 100;
-            const sliderVal =
-              isCurrentActive && !isLive && musicDuration > 0
-                ? Math.min(effectiveTime, musicDuration)
-                : 0;
-
-            return (
-              <div className="rx-glass-card rounded-2xl p-3.5 space-y-3 border border-[var(--rx-accent)]/35">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-[var(--rx-accent-soft)] border border-white/10 shrink-0 flex items-center justify-center">
-                    {displayedTrack.artworkUrl ? (
-                      <img
-                        src={displayedTrack.artworkUrl}
-                        alt={displayedTrack.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Music2 className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-bold text-white truncate">
-                      {displayedTrack.title}
-                    </div>
-                    <div className="text-xs text-slate-400 truncate">
-                      {displayedTrack.artist}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Seekable Progress Bar + Elapsed / Total Timer */}
-                <div className="flex items-center gap-2.5">
-                  <input
-                    type="range"
-                    min={0}
-                    max={sliderMax}
-                    step={0.1}
-                    value={sliderVal}
-                    disabled={!isCurrentActive || isLive}
-                    onChange={(e) => onSeekMusic?.(Number(e.target.value))}
-                    aria-label="Seek music playback position"
-                    className="flex-1 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-45"
-                  />
-                  <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
-                    {formatMusicDuration(effectiveTime)} /{' '}
-                    {isLive ? 'LIVE' : formatMusicDuration(musicDuration)}
-                  </span>
-                </div>
-
-                {/* Transport & Spotify Controls */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={queue.length <= 1}
-                    onClick={() => onPrevTrack?.()}
-                    aria-label="Previous track"
-                    className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
-                  >
-                    <SkipBack className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onPlayMusic?.(displayedTrack, queue)}
-                    className="flex-1 min-h-10 px-3 rounded-xl bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
-                  >
-                    {isCurrentPlaying ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" />
-                        <span>Pause</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" />
-                        <span>Play</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={queue.length <= 1}
-                    onClick={() => onNextTrack?.()}
-                    aria-label="Next track"
-                    className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
-                  >
-                    <SkipForward className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onToggleMute?.()}
-                    aria-label={isMusicMuted ? 'Unmute audio' : 'Mute audio'}
-                    className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition"
-                  >
-                    {isMusicMuted ? (
-                      <VolumeX className="w-4 h-4 text-rose-400" />
-                    ) : (
-                      <Volume2 className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openSpotifySearch(
-                        displayedTrack.spotifyQuery || displayedTrack.spotifyUrl
-                      )
-                    }
-                    className="min-h-10 px-3.5 rounded-xl bg-[#1DB954]/20 hover:bg-[#1DB954]/30 border border-[#1DB954]/45 text-[#1DB954] text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
-                  >
-                    <span>Open in Spotify</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {musicCard.alternates.length > 0 && (
-                  <div className="space-y-1.5 pt-2 border-t border-white/10">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      More Matches
-                    </div>
-                    {musicCard.alternates.map((alt) => {
-                      const isAltActive = activeMusicTrackId === alt.id;
-                      return (
-                        <div
-                          key={alt.id}
-                          className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border transition ${
-                            isAltActive
-                              ? 'bg-[var(--rx-accent-soft)]/35 border-[var(--rx-accent)]/45'
-                              : 'bg-white/[0.03] border-transparent'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => onPlayMusic?.(alt, queue)}
-                            className="flex-1 min-w-0 text-left flex items-center gap-2"
-                          >
-                            {isAltActive && isMusicPlaying ? (
-                              <Pause className="w-3 h-3 text-[var(--rx-accent-bright)] shrink-0" />
-                            ) : (
-                              <Play className="w-3 h-3 text-[var(--rx-accent-bright)] shrink-0" />
-                            )}
-                            <span className="text-xs font-medium text-white truncate">
-                              {alt.title}
-                            </span>
-                            <span className="text-[11px] text-slate-400 truncate">
-                              · {alt.artist}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void openSpotifySearch(alt.spotifyQuery || alt.spotifyUrl)
-                            }
-                            className="text-[10px] font-bold text-[#1DB954] hover:underline shrink-0"
-                          >
-                            Spotify
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Suggestions with 1-tap Add */}
-          {results.length > 0 && (
-            <div className="space-y-2.5">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Tailored Matches
-              </h3>
-              <div className="grid grid-cols-1 gap-3">
-                {results.map((item, idx) => {
-                  const media = item.media;
-                  const inVault = media ? Boolean(watchlist[media.id] || addedIds[media.id]) : false;
-                  return (
-                    <div
-                      key={`${item.title}-${idx}`}
-                      className="rx-glass-card rounded-2xl p-3 flex items-center gap-3"
-                    >
-                      {media?.coverImage?.large ? (
-                        <img
-                          src={media.coverImage.large}
-                          alt={item.title}
-                          className="w-14 h-20 object-cover rounded-xl shrink-0"
-                        />
-                      ) : (
-                        <div className="w-14 h-20 rounded-xl bg-white/5 flex items-center justify-center shrink-0 text-xs text-slate-500">
-                          {item.mediaType}
-                        </div>
-                      )}
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (media) {
-                                onSelectAnime(media);
-                                onClose();
-                              }
-                            }}
-                            className="text-sm font-bold text-white hover:text-[var(--rx-accent-bright)] text-left truncate"
-                          >
-                            {media ? getPreferredTitle(media.title) : item.title}
-                          </button>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
-                            {item.matchScore}% Match
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 mt-1 line-clamp-2">{item.reason}</p>
-                      </div>
-
-                      {media && (
-                        <div className="flex flex-col gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => void handleQuickAdd(media)}
-                            disabled={inVault}
-                            className={`min-h-9 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition ${
-                              inVault
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-white border border-[var(--rx-accent)]/30'
-                            }`}
-                          >
-                            {inVault ? <Check className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                            {inVault ? 'Saved' : 'Add'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <div ref={messagesEndRef} />
         </div>
       </main>
 
@@ -895,7 +1204,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 }
               }}
               rows={2}
-              placeholder='Ask Raphael anything, say "play chill music", or drop a screenshot...'
+              placeholder='Ask follow-ups ("add those", "play its ending"), upload a screenshot, or request music...'
               className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
             />
 

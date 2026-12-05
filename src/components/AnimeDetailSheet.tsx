@@ -104,24 +104,24 @@ import {
 import {
   CINEMA_SEARCH_TEMPLATES,
   LANGUAGE_CATEGORY_LABEL,
-  LANGUAGE_CATEGORY_ORDER,
   buildSearchUrl,
+  deriveLinkAudioTracks,
+  deriveTemplateAudioTracks,
   isExtensionCompatibleWithMedia,
   matchLinksForAnime,
-  normalizeLanguageCategory,
 } from '../services/sheets';
 import {
   AnimeEpisodeInfo,
   AnimeMedia,
   AnimeThemeTrack,
   AnimeThemesResult,
+  AudioTrackOption,
   CatchMeUpResult,
   DirectLink,
   DirectLinkInput,
   FillerRange,
   ImdbRating,
   JikanEpisode,
-  LanguageCategory,
   MangaChapter,
   SearchSiteTemplate,
   StoryArc,
@@ -982,28 +982,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   );
 
   const audioAvailability = useMemo(() => {
-    const cats = new Set(telegramDirectLinks.map((l) => l.languageCategory));
-    const hasExplicitEngInMulti = telegramDirectLinks.some(
-      (l) =>
-        l.languageCategory === 'multi' &&
-        /\b(eng|english|dual)\b/i.test(`${l.buttonLabel} ${l.qualityTag || ''} ${l.notes || ''}`)
-    );
+    const directTracks = new Set(directLinks.flatMap((l) => deriveLinkAudioTracks(l)));
     return {
       hasSub: !isManga,
       hasEng:
         isCinema ||
-        cats.has('eng_dub') ||
-        hasExplicitEngInMulti ||
+        directTracks.has('eng_dub') ||
         Boolean(dubLookup?.hasEnglishDub) ||
         Boolean(localDubMeta?.hasEnglishDub),
       hasHindi:
-        isCinema ||
-        cats.has('hindi_dub') ||
+        directTracks.has('hindi_dub') ||
         Boolean(dubLookup?.hasHindiDub) ||
         Boolean(localDubMeta?.hasHindiDub),
-      hasMultiTelegram: cats.has('multi'),
     };
-  }, [isManga, isCinema, telegramDirectLinks, dubLookup, localDubMeta]);
+  }, [isManga, isCinema, directLinks, dubLookup, localDubMeta]);
 
   const candidateGlobalSites = useMemo(() => {
     if (!detail || isManga) return [] as SearchSiteTemplate[];
@@ -1065,7 +1057,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const orderedLanguageGroups = useMemo(() => {
     if (!detail || isManga) {
       return [] as {
-        category: LanguageCategory;
+        category: AudioTrackOption;
         label: string;
         isPreferred: boolean;
         direct: DirectLink[];
@@ -1073,36 +1065,35 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       }[];
     }
 
-    const activeCats = new Set<LanguageCategory>();
-    if (audioAvailability.hasSub) activeCats.add('sub');
-    if (audioAvailability.hasEng) activeCats.add('eng_dub');
-    if (audioAvailability.hasHindi) activeCats.add('hindi_dub');
-    if (audioAvailability.hasMultiTelegram) activeCats.add('multi');
-    if (activeCats.size === 0) activeCats.add('sub');
-
-    const baseDisplayOrder: LanguageCategory[] = ['sub', 'eng_dub', 'hindi_dub', 'multi'];
-    const orderedCats = [
-      ...(activeCats.has(preferences.defaultAudio) ? [preferences.defaultAudio] : []),
-      ...baseDisplayOrder.filter((c) => c !== preferences.defaultAudio && activeCats.has(c)),
+    const baseDisplayOrder: AudioTrackOption[] = ['sub', 'eng_dub', 'hindi_dub'];
+    const preferredTrack: AudioTrackOption =
+      preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
+        ? preferences.defaultAudio
+        : 'sub';
+    const orderedCats: AudioTrackOption[] = [
+      preferredTrack,
+      ...baseDisplayOrder.filter((c) => c !== preferredTrack),
     ];
 
     const grouped: {
-      category: LanguageCategory;
+      category: AudioTrackOption;
       label: string;
       isPreferred: boolean;
       direct: DirectLink[];
       sites: SearchSiteTemplate[];
     }[] = [];
 
+    const combinedDirect = [...telegramDirectLinks, ...websiteDirectLinks];
     for (const cat of orderedCats) {
-      const catTelegram = telegramDirectLinks.filter((l) => l.languageCategory === cat);
-      const catDirect = [...catTelegram, ...websiteDirectLinks];
-      const catSites = candidateGlobalSites;
+      const catDirect = combinedDirect.filter((l) => deriveLinkAudioTracks(l).includes(cat));
+      const catSites = candidateGlobalSites.filter((s) =>
+        deriveTemplateAudioTracks(s).includes(cat)
+      );
       if (catDirect.length > 0 || catSites.length > 0) {
         grouped.push({
           category: cat,
           label: LANGUAGE_CATEGORY_LABEL[cat],
-          isPreferred: cat === preferences.defaultAudio,
+          isPreferred: cat === preferredTrack,
           direct: catDirect,
           sites: catSites,
         });
@@ -1112,7 +1103,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [
     detail,
     isManga,
-    audioAvailability,
     telegramDirectLinks,
     websiteDirectLinks,
     candidateGlobalSites,
@@ -1915,14 +1905,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       </>
                     )}
                     {(() => {
-                      if (isUnreleasedMedia(detail)) return null;
                       if (isManga) {
-                        if (!detail?.averageScore) return null;
+                        if (isUnreleasedMedia(detail) || !detail?.averageScore) return null;
                         return (
                           <>
                             <span aria-hidden="true">·</span>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold">
-                              ★ {(detail.averageScore / 10).toFixed(1)} MAL
+                              ★ {(detail.averageScore / 10).toFixed(1)}
                             </span>
                           </>
                         );
@@ -1933,8 +1922,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           ? 'IMDb'
                           : resolvedRating.source === 'tmdb'
                           ? 'TMDB'
-                          : 'MAL';
-                      if (resolvedRating.source === 'imdb' || resolvedRating.imdbId || detail?.imdbId) {
+                          : '';
+                      if (resolvedRating.source === 'imdb') {
                         return (
                           <>
                             <span aria-hidden="true">·</span>
@@ -1949,7 +1938,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold hover:bg-amber-400/25"
                             >
-                              ★ {resolvedRating.rating.toFixed(1)} {sourceLabel}
+                              ★ {resolvedRating.rating.toFixed(1)} IMDb
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           </>
@@ -1959,7 +1948,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold">
-                            ★ {resolvedRating.rating.toFixed(1)} {sourceLabel}
+                            ★ {resolvedRating.rating.toFixed(1)}
+                            {sourceLabel ? ` ${sourceLabel}` : ''}
                           </span>
                         </>
                       );
@@ -4323,6 +4313,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             anilistId: detail.id,
             animeTitle: title,
             coverImage: detail.coverImage?.extraLarge || detail.coverImage?.large || undefined,
+            mediaType: detail.type,
           }}
           onClose={() => setSubmitLinkModalOpen(false)}
         />

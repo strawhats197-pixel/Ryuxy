@@ -38,7 +38,7 @@ import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
 import {db, getAppLockConfig, verifyAppLockPin} from './lib/firebase';
 import {computeSeasonalRank} from './services/appMeta';
-import {ResolvedMusicTrack} from './services/musicPlayer';
+import {ResolvedMusicTrack, openSpotifySearch} from './services/musicPlayer';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
 import {ExploreView} from './views/ExploreView';
 import {FriendsView} from './views/FriendsView';
@@ -152,8 +152,8 @@ const AppShell: React.FC = () => {
     signInPromptOpen,
     setSignInPromptOpen,
   } = useVault();
-  const [activeTab, setActiveTab] = useState<TabKey>('explore');
-  const [visualTab, setVisualTab] = useState<TabKey>('explore');
+  const [activeTab, setActiveTab] = useState<TabKey>('anime');
+  const [visualTab, setVisualTab] = useState<TabKey>('anime');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
   const [exploreAiPanel, setExploreAiPanel] = useState<'picks' | 'wallpapers' | null>(null);
 
@@ -175,12 +175,86 @@ const AppShell: React.FC = () => {
   const [activeMusicTrack, setActiveMusicTrack] = useState<ResolvedMusicTrack | null>(null);
   const [musicQueue, setMusicQueue] = useState<ResolvedMusicTrack[]>([]);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [spotifyPlayingTrackId, setSpotifyPlayingTrackId] = useState<string | null>(null);
   const [musicCurrentTime, setMusicCurrentTime] = useState(0);
   const [musicDuration, setMusicDuration] = useState(0);
   const [isMusicMuted, setIsMusicMuted] = useState(false);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioFallbackTimerRef = useRef<number | null>(null);
+  const activeTrackRef = useRef<ResolvedMusicTrack | null>(null);
+  activeTrackRef.current = activeMusicTrack;
+
+  const clearAudioFallbackTimer = useCallback(() => {
+    if (audioFallbackTimerRef.current !== null) {
+      window.clearTimeout(audioFallbackTimerRef.current);
+      audioFallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const triggerSpotifyHandoff = useCallback(
+    (track: ResolvedMusicTrack) => {
+      clearAudioFallbackTimer();
+      const audio = musicAudioRef.current;
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      }
+      setIsMusicPlaying(false);
+      setSpotifyPlayingTrackId(track.id);
+      void openSpotifySearch(track.spotifyQuery || track.spotifyUrl);
+    },
+    [clearAudioFallbackTimer]
+  );
+
+  const startInAppTrack = useCallback(
+    (track: ResolvedMusicTrack) => {
+      clearAudioFallbackTimer();
+      if (!track.streamUrl || track.playMode === 'spotify_handoff' || !track.hasFullAudio) {
+        triggerSpotifyHandoff(track);
+        return;
+      }
+      setSpotifyPlayingTrackId(null);
+      setMusicCurrentTime(0);
+      setMusicDuration(0);
+      const audio = musicAudioRef.current;
+      if (!audio) {
+        triggerSpotifyHandoff(track);
+        return;
+      }
+      audio.muted = isMusicMuted;
+      audio.src = track.streamUrl;
+      audio.load();
+
+      let confirmedPlaying = false;
+      audioFallbackTimerRef.current = window.setTimeout(() => {
+        audioFallbackTimerRef.current = null;
+        if (
+          activeTrackRef.current?.id === track.id &&
+          !confirmedPlaying &&
+          (audio.paused || audio.readyState < 2 || audio.error)
+        ) {
+          triggerSpotifyHandoff(track);
+        }
+      }, 1500);
+
+      void audio
+        .play()
+        .then(() => {
+          confirmedPlaying = true;
+          setIsMusicPlaying(true);
+        })
+        .catch(() => {
+          if (activeTrackRef.current?.id === track.id) {
+            triggerSpotifyHandoff(track);
+          }
+        });
+    },
+    [clearAudioFallbackTimer, isMusicMuted, triggerSpotifyHandoff]
+  );
 
   const handleCloseMusicPlayer = useCallback(() => {
+    clearAudioFallbackTimer();
     const audio = musicAudioRef.current;
     if (audio) {
       audio.pause();
@@ -190,9 +264,10 @@ const AppShell: React.FC = () => {
     setActiveMusicTrack(null);
     setMusicQueue([]);
     setIsMusicPlaying(false);
+    setSpotifyPlayingTrackId(null);
     setMusicCurrentTime(0);
     setMusicDuration(0);
-  }, []);
+  }, [clearAudioFallbackTimer]);
 
   const handlePlayMusicTrack = useCallback(
     (track: ResolvedMusicTrack, queue?: ResolvedMusicTrack[]) => {
@@ -206,8 +281,14 @@ const AppShell: React.FC = () => {
       const audio = musicAudioRef.current;
       const isSameTrack = activeMusicTrack?.id === track.id;
       setActiveMusicTrack(track);
-      if (!audio) return;
-      if (isSameTrack && audio.src === track.streamUrl) {
+
+      if (!track.streamUrl || track.playMode === 'spotify_handoff' || !track.hasFullAudio) {
+        triggerSpotifyHandoff(track);
+        return;
+      }
+
+      if (isSameTrack && audio && audio.src === track.streamUrl && spotifyPlayingTrackId !== track.id) {
+        clearAudioFallbackTimer();
         if (!audio.paused) {
           audio.pause();
           setIsMusicPlaying(false);
@@ -216,41 +297,42 @@ const AppShell: React.FC = () => {
           void audio
             .play()
             .then(() => setIsMusicPlaying(true))
-            .catch(() => setIsMusicPlaying(false));
+            .catch(() => triggerSpotifyHandoff(track));
         }
         return;
       }
-      setMusicCurrentTime(0);
-      setMusicDuration(0);
-      audio.muted = isMusicMuted;
-      audio.src = track.streamUrl;
-      audio.load();
-      void audio
-        .play()
-        .then(() => setIsMusicPlaying(true))
-        .catch(() => setIsMusicPlaying(false));
+
+      startInAppTrack(track);
     },
-    [activeMusicTrack?.id, isMusicMuted]
+    [
+      activeMusicTrack?.id,
+      clearAudioFallbackTimer,
+      isMusicMuted,
+      spotifyPlayingTrackId,
+      startInAppTrack,
+      triggerSpotifyHandoff,
+    ]
   );
 
   const handleToggleMiniMusicPlay = useCallback(() => {
+    if (!activeMusicTrack) return;
+    if (
+      !activeMusicTrack.streamUrl ||
+      activeMusicTrack.playMode === 'spotify_handoff' ||
+      !activeMusicTrack.hasFullAudio
+    ) {
+      triggerSpotifyHandoff(activeMusicTrack);
+      return;
+    }
     const audio = musicAudioRef.current;
-    if (!audio || !activeMusicTrack) return;
+    if (!audio) return;
     if (isMusicPlaying) {
       audio.pause();
       setIsMusicPlaying(false);
     } else {
-      if (!audio.src) {
-        audio.src = activeMusicTrack.streamUrl;
-        audio.load();
-      }
-      audio.muted = isMusicMuted;
-      void audio
-        .play()
-        .then(() => setIsMusicPlaying(true))
-        .catch(() => setIsMusicPlaying(false));
+      startInAppTrack(activeMusicTrack);
     }
-  }, [activeMusicTrack, isMusicPlaying, isMusicMuted]);
+  }, [activeMusicTrack, isMusicPlaying, startInAppTrack, triggerSpotifyHandoff]);
 
   const handleSeekMusic = useCallback((nextTime: number) => {
     const audio = musicAudioRef.current;
@@ -281,20 +363,10 @@ const AppShell: React.FC = () => {
       const nextIdx = (baseIdx + direction + musicQueue.length) % musicQueue.length;
       const nextTrack = musicQueue[nextIdx];
       if (!nextTrack) return;
-      const audio = musicAudioRef.current;
       setActiveMusicTrack(nextTrack);
-      setMusicCurrentTime(0);
-      setMusicDuration(0);
-      if (!audio) return;
-      audio.muted = isMusicMuted;
-      audio.src = nextTrack.streamUrl;
-      audio.load();
-      void audio
-        .play()
-        .then(() => setIsMusicPlaying(true))
-        .catch(() => setIsMusicPlaying(false));
+      startInAppTrack(nextTrack);
     },
-    [musicQueue, activeMusicTrack, isMusicMuted]
+    [musicQueue, activeMusicTrack, startInAppTrack]
   );
 
   useEffect(() => () => handleCloseMusicPlayer(), [handleCloseMusicPlayer]);
@@ -311,9 +383,9 @@ const AppShell: React.FC = () => {
       setDetailId(null);
       setDetailInitial(null);
       setRaphaelOpen(false);
-      setVisualTab('explore');
+      setVisualTab('anime');
       startTransition(() => {
-        setActiveTab('explore');
+        setActiveTab('anime');
       });
     }
   }, [authReady, user?.uid]);
@@ -1213,6 +1285,11 @@ const AppShell: React.FC = () => {
       <audio
         ref={musicAudioRef}
         preload="none"
+        onPlaying={() => {
+          clearAudioFallbackTimer();
+          setSpotifyPlayingTrackId(null);
+          setIsMusicPlaying(true);
+        }}
         onPlay={() => setIsMusicPlaying(true)}
         onPause={() => setIsMusicPlaying(false)}
         onLoadedMetadata={(e) => {
@@ -1234,11 +1311,17 @@ const AppShell: React.FC = () => {
             setMusicCurrentTime(0);
           }
         }}
-        onError={() => setIsMusicPlaying(false)}
+        onError={() => {
+          setIsMusicPlaying(false);
+          if (activeTrackRef.current && activeTrackRef.current.streamUrl) {
+            triggerSpotifyHandoff(activeTrackRef.current);
+          }
+        }}
       />
       <MiniMusicPlayer
         track={activeMusicTrack}
         isPlaying={isMusicPlaying}
+        isSpotifyPlaying={Boolean(activeMusicTrack && spotifyPlayingTrackId === activeMusicTrack.id)}
         currentTime={musicCurrentTime}
         duration={musicDuration}
         isMuted={isMusicMuted}
@@ -1248,6 +1331,7 @@ const AppShell: React.FC = () => {
         onPrevTrack={() => handleSkipMusic(-1)}
         onNextTrack={() => handleSkipMusic(1)}
         onToggleMute={handleToggleMusicMute}
+        onLaunchSpotify={triggerSpotifyHandoff}
         onClose={handleCloseMusicPlayer}
       />
 
@@ -1264,11 +1348,13 @@ const AppShell: React.FC = () => {
         onClose={() => setRaphaelOpen(false)}
         onSelectAnime={openMedia}
         onPlayMusic={handlePlayMusicTrack}
+        onLaunchSpotify={triggerSpotifyHandoff}
         onSeekMusic={handleSeekMusic}
         onPrevTrack={() => handleSkipMusic(-1)}
         onNextTrack={() => handleSkipMusic(1)}
         onToggleMute={handleToggleMusicMute}
         activeMusicTrackId={activeMusicTrack?.id ?? null}
+        spotifyPlayingTrackId={spotifyPlayingTrackId}
         isMusicPlaying={isMusicPlaying}
         musicCurrentTime={musicCurrentTime}
         musicDuration={musicDuration}

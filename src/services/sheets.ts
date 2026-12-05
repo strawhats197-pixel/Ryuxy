@@ -1,4 +1,5 @@
 import {
+  AudioTrackOption,
   CountryCode,
   DirectLink,
   LanguageCategory,
@@ -6,6 +7,14 @@ import {
   MediaFormat,
   SearchSiteTemplate,
 } from '../types/anime';
+
+export const AUDIO_TRACK_OPTIONS: {value: AudioTrackOption; label: string; longLabel: string}[] = [
+  {value: 'sub', label: 'Sub', longLabel: 'Sub'},
+  {value: 'eng_dub', label: 'Dub', longLabel: 'English Dub'},
+  {value: 'hindi_dub', label: 'Hindi', longLabel: 'Hindi Dub'},
+];
+
+export const AUDIO_TRACK_ORDER: AudioTrackOption[] = ['sub', 'eng_dub', 'hindi_dub'];
 
 export const LANGUAGE_CATEGORY_ORDER: LanguageCategory[] = [
   'hindi_dub',
@@ -18,7 +27,7 @@ export const LANGUAGE_CATEGORY_LABEL: Record<LanguageCategory, string> = {
   hindi_dub: 'Hindi Dub',
   eng_dub: 'English Dub',
   sub: 'Sub',
-  multi: 'Dual / Multi-Audio',
+  multi: 'Sub · Dub',
 };
 
 export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
@@ -28,6 +37,7 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://hianime.to/search?keyword={query}',
     accentColor: '#7C3AED',
     languageCategory: 'sub',
+    audioTracks: ['sub'],
   },
   {
     id: 'animepahe',
@@ -35,6 +45,7 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://animepahe.ru/anime?q={query}',
     accentColor: '#EC4899',
     languageCategory: 'sub',
+    audioTracks: ['sub'],
   },
   {
     id: 'miruro',
@@ -42,6 +53,7 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://www.miruro.tv/search?query={query}',
     accentColor: '#38BDF8',
     languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
   },
   {
     id: 'gogoanime',
@@ -49,6 +61,7 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://anitaku.pe/search.html?keyword={query}',
     accentColor: '#F59E0B',
     languageCategory: 'eng_dub',
+    audioTracks: ['eng_dub'],
   },
   {
     id: 'toonstream',
@@ -56,6 +69,7 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://toonstream.love/?s={query}',
     accentColor: '#EF4444',
     languageCategory: 'hindi_dub',
+    audioTracks: ['hindi_dub'],
   },
   {
     id: 'aniwatch',
@@ -63,6 +77,7 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://aniwatchtv.to/search?keyword={query}',
     accentColor: '#FACC15',
     languageCategory: 'eng_dub',
+    audioTracks: ['eng_dub'],
   },
 ];
 
@@ -73,6 +88,7 @@ export const CINEMA_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://www.cineby.app/search?q={query}',
     accentColor: '#3B82F6',
     languageCategory: 'eng_dub',
+    audioTracks: ['eng_dub'],
   },
   {
     id: 'vidlink',
@@ -80,6 +96,7 @@ export const CINEMA_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://vidlink.pro/?q={query}',
     accentColor: '#8B5CF6',
     languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
   },
   {
     id: 'movieweb',
@@ -87,6 +104,7 @@ export const CINEMA_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://movie-web.app/browse/{query}',
     accentColor: '#10B981',
     languageCategory: 'eng_dub',
+    audioTracks: ['eng_dub'],
   },
   {
     id: 'netmirror',
@@ -94,6 +112,7 @@ export const CINEMA_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     urlTemplate: 'https://netfree.cc/search?q={query}',
     accentColor: '#EF4444',
     languageCategory: 'hindi_dub',
+    audioTracks: ['hindi_dub', 'eng_dub'],
   },
 ];
 
@@ -173,6 +192,66 @@ export function normalizeLanguageCategory(
     return 'eng_dub';
   }
   return 'sub';
+}
+
+export function sanitizeAudioTracks(
+  tracks?: readonly string[] | null,
+  fallback: AudioTrackOption[] = ['sub', 'eng_dub']
+): AudioTrackOption[] {
+  const set = new Set<AudioTrackOption>();
+  if (Array.isArray(tracks)) {
+    for (const item of tracks) {
+      if (item === 'sub' || item === 'eng_dub' || item === 'hindi_dub') {
+        set.add(item);
+      }
+    }
+  }
+  const ordered = AUDIO_TRACK_ORDER.filter((opt) => set.has(opt));
+  return ordered.length > 0 ? ordered : [...fallback];
+}
+
+export function deriveTemplateAudioTracks(
+  template: Pick<SearchSiteTemplate, 'audioTracks' | 'languageCategory' | 'name'>
+): AudioTrackOption[] {
+  if (Array.isArray(template.audioTracks) && template.audioTracks.length > 0) {
+    return sanitizeAudioTracks(template.audioTracks, ['sub', 'eng_dub']);
+  }
+  const norm = template.languageCategory
+    ? normalizeLanguageCategory(template.languageCategory)
+    : normalizeLanguageCategory(undefined, template.name);
+  // Auto-migrate legacy Dual / Multi-Audio entries cleanly to Sub + Dub (never auto-enable Hindi)
+  if (norm === 'multi') return ['sub', 'eng_dub'];
+  if (norm === 'hindi_dub') return ['hindi_dub'];
+  if (norm === 'eng_dub') return ['eng_dub'];
+  return ['sub'];
+}
+
+export function deriveLinkAudioTracks(
+  link: Partial<Pick<DirectLink, 'audioTracks' | 'languageCategory' | 'buttonLabel' | 'qualityTag' | 'notes'>>
+): AudioTrackOption[] {
+  if (Array.isArray(link.audioTracks) && link.audioTracks.length > 0) {
+    return sanitizeAudioTracks(link.audioTracks, ['sub']);
+  }
+  const cat = normalizeLanguageCategory(link.languageCategory);
+  if (cat === 'hindi_dub') return ['hindi_dub'];
+  if (cat === 'eng_dub') return ['eng_dub'];
+  if (cat === 'multi') {
+    const text = `${link.buttonLabel || ''} ${link.qualityTag || ''} ${link.notes || ''}`.toLowerCase();
+    return text.includes('hindi') ? ['sub', 'eng_dub', 'hindi_dub'] : ['sub', 'eng_dub'];
+  }
+  return ['sub'];
+}
+
+export function tracksToLegacyLanguageCategory(tracks: readonly AudioTrackOption[]): LanguageCategory {
+  const clean = sanitizeAudioTracks(tracks, ['sub']);
+  if (clean.length === 1) return clean[0];
+  return 'multi';
+}
+
+export function formatAudioTrackShortLabel(track: AudioTrackOption): string {
+  if (track === 'eng_dub') return 'Dub';
+  if (track === 'hindi_dub') return 'Hindi';
+  return 'Sub';
 }
 
 function normalizeTitle(val: string): string {

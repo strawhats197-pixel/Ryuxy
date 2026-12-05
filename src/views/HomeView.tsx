@@ -17,6 +17,8 @@ import {
   Megaphone,
   Mic,
   Play,
+  Quote,
+  RefreshCw,
   Send,
   Sparkles,
   X,
@@ -25,6 +27,7 @@ import {AnimeCard} from '../components/AnimeCard';
 import {PopularityHeatmap} from '../components/PopularityHeatmap';
 import {useAppUpdater} from '../context/AppUpdateContext';
 import {useVault} from '../context/VaultContext';
+import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   fetchAiringToday,
@@ -39,6 +42,7 @@ import {
   isMangaMedia,
   stripHtml,
 } from '../services/anilist';
+import {deriveLinkAudioTracks} from '../services/sheets';
 import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isCinemaMedia} from '../services/tmdb';
@@ -90,6 +94,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [selectedWeekday, setSelectedWeekday] = useState<number>(() => new Date().getDay());
   const [dismissedAnnouncementMsg, setDismissedAnnouncementMsg] = useState('');
   const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
+  const [dismissedQuoteBanner, setDismissedQuoteBanner] = useState(false);
+  const [quoteOffset, setQuoteOffset] = useState(0);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
   const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [upcoming, setUpcoming] = useState<AnimeMedia[]>([]);
@@ -277,9 +283,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (!currentHero) return {sub: false, eng: false, hindi: false};
     const links = directLinks.filter((l) => l.anilistId === currentHero.id);
     return {
-      sub: links.some((l) => l.languageCategory === 'sub' || l.languageCategory === 'multi'),
-      eng: links.some((l) => l.languageCategory === 'eng_dub' || l.languageCategory === 'multi'),
-      hindi: links.some((l) => l.languageCategory === 'hindi_dub'),
+      sub: links.some((l) => deriveLinkAudioTracks(l).includes('sub')),
+      eng: links.some((l) => deriveLinkAudioTracks(l).includes('eng_dub')),
+      hindi: links.some((l) => deriveLinkAudioTracks(l).includes('hindi_dub')),
     };
   }, [currentHero, directLinks]);
 
@@ -333,6 +339,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
       announcement?.active &&
       announcement.message.trim() &&
       dismissedAnnouncementMsg !== announcement.message
+  );
+  const dailyQuote = ANIME_QUOTES[getDailyAnimeQuoteIndex(quoteOffset)];
+  const showQuoteBanner = Boolean(
+    !showUpdateBanner && !showAnnouncementBanner && !dismissedQuoteBanner && dailyQuote
   );
 
   return (
@@ -389,6 +399,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
           >
             <X className="w-3.5 h-3.5" />
           </button>
+        </div>
+      )}
+
+      {showQuoteBanner && dailyQuote && (
+        <div className="rx-glass-card rounded-xl px-3.5 py-2.5 my-1 flex items-start justify-between gap-2.5 border border-[var(--rx-accent)]/25 bg-[var(--rx-surface)]/75">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Quote className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[var(--rx-accent-bright)]" />
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                <span>Daily Anime Quote</span>
+                <span className="text-[var(--rx-text-muted)] font-medium normal-case">
+                  · {dailyQuote.character} ({dailyQuote.anime})
+                </span>
+              </div>
+              <p className="text-xs text-[var(--rx-text)] leading-snug italic line-clamp-2">
+                “{dailyQuote.quote}”
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setQuoteOffset((n) => n + 1)}
+              aria-label="Next anime quote"
+              title="Another quote"
+              className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition"
+            >
+              <RefreshCw className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissedQuoteBanner(true)}
+              aria-label="Dismiss daily quote"
+              className="h-7 w-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -519,12 +567,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
                 {heroResolvedRating ? (
                   <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 font-mono text-amber-300 text-[11px] tabular-nums font-semibold">
-                    ★ {heroResolvedRating.rating.toFixed(1)}{' '}
-                    {heroResolvedRating.source === 'tmdb'
-                      ? 'TMDB'
-                      : heroResolvedRating.source === 'mal'
-                      ? 'MAL'
-                      : 'IMDb'}
+                    ★ {heroResolvedRating.rating.toFixed(1)}
+                    {heroResolvedRating.source === 'imdb'
+                      ? ' IMDb'
+                      : heroResolvedRating.source === 'tmdb'
+                      ? ' TMDB'
+                      : ''}
                   </span>
                 ) : null}
                 {typeof currentHero.seasonsCount === 'number' && currentHero.seasonsCount >= 2 && (

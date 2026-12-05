@@ -1,5 +1,5 @@
 import {App as CapApp} from '@capacitor/app';
-import {Capacitor, PluginListenerHandle, registerPlugin} from '@capacitor/core';
+import {Capacitor, CapacitorHttp, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {fetchMalScore} from './jikan';
@@ -156,7 +156,20 @@ export function apiUrl(path: string): string {
   return cleanPath;
 }
 
+export function hasConfiguredCloudBackend(): boolean {
+  const isCapacitorNative =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor?.isNativePlatform?.()
+    );
+  if (isCapacitorNative) {
+    return Boolean((import.meta.env.VITE_API_BASE_URL || '').trim());
+  }
+  return true;
+}
+
 export async function wakeBackendServer(): Promise<boolean> {
+  if (!hasConfiguredCloudBackend()) return false;
   try {
     const res = await fetch(apiUrl('/api/health'), {
       method: 'GET',
@@ -166,6 +179,119 @@ export async function wakeBackendServer(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export interface ProgressiveWakeResult {
+  online: boolean;
+  localDeviceMode: boolean;
+  statusText: string;
+  elapsedSec: number;
+}
+
+export const LOCAL_DEVICE_MODE_MESSAGE =
+  'Local Device Mode Active — all built-in manga sources work directly on-device without a cloud server';
+
+export async function wakeServerProgressive(options?: {
+  maxDurationMs?: number;
+  intervalMs?: number;
+  onProgress?: (elapsedSec: number, statusText: string) => void;
+  signal?: AbortSignal;
+}): Promise<ProgressiveWakeResult> {
+  if (!hasConfiguredCloudBackend()) {
+    options?.onProgress?.(0, LOCAL_DEVICE_MODE_MESSAGE);
+    return {
+      online: false,
+      localDeviceMode: true,
+      statusText: LOCAL_DEVICE_MODE_MESSAGE,
+      elapsedSec: 0,
+    };
+  }
+
+  const maxDurationMs = options?.maxDurationMs ?? 45_000;
+  const intervalMs = options?.intervalMs ?? 3_000;
+  const startedAt = Date.now();
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
+
+  const reportProgress = () => {
+    const sec = Math.min(Math.round(maxDurationMs / 1000), Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    options?.onProgress?.(sec, `Waking cloud server... (${sec}s)`);
+  };
+
+  reportProgress();
+  if (typeof window !== 'undefined') {
+    tickTimer = setInterval(reportProgress, 1000);
+  }
+
+  try {
+    while (Date.now() - startedAt < maxDurationMs) {
+      if (options?.signal?.aborted) break;
+      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+
+      // Warm root / endpoint in background & probe /api/health and /health
+      void fetch(apiUrl('/'), {
+        method: 'GET',
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => undefined);
+
+      const endpoints = ['/api/health', '/health'];
+      for (const ep of endpoints) {
+        if (options?.signal?.aborted) break;
+        try {
+          const resp = await fetch(apiUrl(ep), {
+            method: 'GET',
+            signal: AbortSignal.timeout(5000),
+          });
+          if (resp.ok) {
+            const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+            if (ctype.includes('json') || ep === '/api/health') {
+              const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
+              options?.onProgress?.(sec, 'Cloud server is online and ready.');
+              return {
+                online: true,
+                localDeviceMode: false,
+                statusText: 'Cloud server is online and ready.',
+                elapsedSec: sec,
+              };
+            }
+          }
+        } catch {
+          // Keep polling until maxDurationMs
+        }
+      }
+
+      if (Date.now() - startedAt + 500 >= maxDurationMs) {
+        return {
+          online: false,
+          localDeviceMode: true,
+          statusText: LOCAL_DEVICE_MODE_MESSAGE,
+          elapsedSec,
+        };
+      }
+
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, intervalMs);
+        options?.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(t);
+            resolve();
+          },
+          {once: true}
+        );
+      });
+    }
+  } finally {
+    if (tickTimer !== null) clearInterval(tickTimer);
+  }
+
+  const finalSec = Math.round((Date.now() - startedAt) / 1000);
+  options?.onProgress?.(finalSec, LOCAL_DEVICE_MODE_MESSAGE);
+  return {
+    online: false,
+    localDeviceMode: true,
+    statusText: LOCAL_DEVICE_MODE_MESSAGE,
+    elapsedSec: finalSec,
+  };
 }
 
 async function fetchJsonWithWakeRetry<T>(
@@ -1720,21 +1846,31 @@ function resolveOpenAiEndpoint(provider: 'openrouter' | 'custom', baseUrl?: stri
   return clean.endsWith('/chat/completions') ? clean : `${clean}/chat/completions`;
 }
 
+export interface RaphaelHistoryTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
 async function callDirectGeminiJson<T>(
   apiKey: string,
   prompt: string,
   timeoutMs = 15000,
-  model = GEMINI_MODEL
+  model = GEMINI_MODEL,
+  history?: RaphaelHistoryTurn[]
 ): Promise<T> {
   const cleanModel = (model || GEMINI_MODEL).replace(/^models\//, '');
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     cleanModel
   )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const historyContents = (history ?? []).slice(-12).map((h) => ({
+    role: h.role,
+    parts: [{text: h.text.slice(0, 1200)}],
+  }));
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({
-      contents: [{parts: [{text: prompt}]}],
+      contents: [...historyContents, {role: 'user', parts: [{text: prompt}]}],
       generationConfig: {
         responseMimeType: 'application/json',
         temperature: 0.7,
@@ -1758,14 +1894,15 @@ async function callDirectAiJson<T>(
   prompt: string,
   timeoutMs = 18000,
   imageBase64?: string,
-  imageMimeType = 'image/jpeg'
+  imageMimeType = 'image/jpeg',
+  history?: RaphaelHistoryTurn[]
 ): Promise<T> {
   const apiKey = (cfg.apiKey || '').trim();
   const provider = detectAiProviderFromKey(apiKey, cfg.provider);
   const model = resolveAiModelName(cfg);
 
   if (provider === 'gemini' && !imageBase64) {
-    return callDirectGeminiJson<T>(apiKey, prompt, timeoutMs, model);
+    return callDirectGeminiJson<T>(apiKey, prompt, timeoutMs, model, history);
   }
 
   if (provider === 'gemini') {
@@ -1773,11 +1910,16 @@ async function callDirectAiJson<T>(
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       cleanModel
     )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const historyContents = (history ?? []).slice(-12).map((h) => ({
+      role: h.role,
+      parts: [{text: h.text.slice(0, 1200)}],
+    }));
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         contents: [
+          ...historyContents,
           {
             role: 'user',
             parts: [
@@ -1832,6 +1974,11 @@ async function callDirectAiJson<T>(
     headers['X-Title'] = 'Ryuxy';
   }
 
+  const historyMessages = (history ?? []).slice(-12).map((h) => ({
+    role: h.role === 'model' ? 'assistant' : 'user',
+    content: h.text.slice(0, 1200),
+  }));
+
   const res = await fetch(endpoint, {
     method: 'POST',
     headers,
@@ -1842,6 +1989,7 @@ async function callDirectAiJson<T>(
           role: 'system',
           content: 'You always respond with valid strict JSON matching the requested schema. No markdown fences.',
         },
+        ...historyMessages,
         {role: 'user', content: userContent},
       ],
       temperature: 0.65,
@@ -2055,6 +2203,7 @@ export async function askRaphaelAi(params: {
   imageBase64?: string;
   imageMimeType?: string;
   watchlist: WatchlistEntry[];
+  history?: RaphaelHistoryTurn[];
   apiKey?: string;
   aiProvider?: AIProviderId;
   aiModel?: string;
@@ -2067,6 +2216,7 @@ export async function askRaphaelAi(params: {
     model: params.aiModel,
     baseUrl: params.aiBaseUrl,
   };
+  const recentHistory = (params.history ?? []).slice(-12);
   try {
     const data = await fetchJsonWithWakeRetry<{
       ok?: boolean;
@@ -2087,6 +2237,7 @@ export async function askRaphaelAi(params: {
           query: params.query,
           imageBase64: params.imageBase64 || '',
           imageMimeType: params.imageMimeType || 'image/jpeg',
+          history: recentHistory,
           watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
             title: w.title,
             format: w.format,
@@ -2110,6 +2261,7 @@ export async function askRaphaelAi(params: {
     params.onStatusChange?.(`Using your direct ${AI_PROVIDER_CONFIGS[provider].label} key...`);
     const prompt = [
       `You are Raphael, Ryuxy's concise anime, manga & cinema assistant.`,
+      `Use prior conversation turns to resolve follow-ups like "add those", "the second one", or "it".`,
       `Request: "${
         params.query || 'Identify the anime/manga from this screenshot and suggest similar ones'
       }".`,
@@ -2121,7 +2273,8 @@ export async function askRaphaelAi(params: {
       prompt,
       20000,
       params.imageBase64,
-      params.imageMimeType || 'image/jpeg'
+      params.imageMimeType || 'image/jpeg',
+      recentHistory
     );
     return {
       reply: parsed.reply || 'Here is what I found.',
@@ -2142,6 +2295,7 @@ export async function streamRaphaelAi(params: {
   imageBase64?: string;
   imageMimeType?: string;
   watchlist: WatchlistEntry[];
+  history?: RaphaelHistoryTurn[];
   apiKey?: string;
   aiProvider?: AIProviderId;
   aiModel?: string;
@@ -2156,6 +2310,7 @@ export async function streamRaphaelAi(params: {
     model: params.aiModel,
     baseUrl: params.aiBaseUrl,
   };
+  const recentHistory = (params.history ?? []).slice(-12);
 
   try {
     const token = await getFirebaseIdToken();
@@ -2175,6 +2330,7 @@ export async function streamRaphaelAi(params: {
         query: params.query,
         imageBase64: params.imageBase64 || '',
         imageMimeType: params.imageMimeType || 'image/jpeg',
+        history: recentHistory,
         watchlistSummary: params.watchlist.slice(0, 20).map((w) => ({
           title: w.title,
           format: w.format,
@@ -2259,6 +2415,7 @@ export async function streamRaphaelAi(params: {
       imageBase64: params.imageBase64,
       imageMimeType: params.imageMimeType,
       watchlist: params.watchlist,
+      history: recentHistory,
       apiKey: params.apiKey,
       aiProvider: params.aiProvider,
       aiModel: params.aiModel,
@@ -2274,6 +2431,7 @@ export async function streamRaphaelAi(params: {
     imageBase64: params.imageBase64,
     imageMimeType: params.imageMimeType,
     watchlist: params.watchlist,
+    history: recentHistory,
     apiKey: params.apiKey,
     aiProvider: params.aiProvider,
     aiModel: params.aiModel,
@@ -2598,12 +2756,16 @@ export async function fetchImdbRating(
   title: string,
   year?: number | null,
   imdbId?: string | null,
-  mediaType: 'anime' | 'movie' | 'tv' = 'anime'
+  mediaType: 'anime' | 'movie' | 'tv' = 'anime',
+  extras?: {altTitle?: string | null; malId?: number | null; anilistId?: number | null}
 ): Promise<ImdbRating | null> {
   try {
     const qs = new URLSearchParams();
     if (title.trim()) qs.set('title', title.trim());
+    if (extras?.altTitle?.trim()) qs.set('altTitle', extras.altTitle.trim());
     if (year) qs.set('year', String(year));
+    if (extras?.malId) qs.set('malId', String(extras.malId));
+    if (extras?.anilistId) qs.set('anilistId', String(extras.anilistId));
     qs.set('mediaType', mediaType);
     if (imdbId?.trim()) qs.set('imdbId', imdbId.trim());
     const keys = getStoredCinemaKeys();
@@ -2654,9 +2816,9 @@ interface StoredRatingEntry {
   value: ResolvedMediaRating | null;
 }
 
-const RESOLVED_RATINGS_LS_KEY = 'ryuxy_imdb_cache_v3';
+const RESOLVED_RATINGS_LS_KEY = 'ryuxy_imdb_cache_v4';
 const CLIENT_RATING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const CLIENT_RATING_FALLBACK_TTL_MS = 12 * 60 * 60 * 1000;
+const CLIENT_RATING_FALLBACK_TTL_MS = 30 * 60 * 1000;
 const clientRatingMemCache = new Map<string, StoredRatingEntry>();
 const clientRatingInFlight = new Map<string, Promise<ResolvedMediaRating | null>>();
 let ratingStorageHydrated = false;
@@ -2665,6 +2827,9 @@ let ratingPersistTimer: ReturnType<typeof setTimeout> | null = null;
 const MAX_CONCURRENT_RATINGS = 4;
 let activeRatingFetches = 0;
 const ratingWaitQueue: Array<() => void> = [];
+
+let wikidataCooldownUntil = 0;
+let wikidataQueueTail: Promise<void> = Promise.resolve();
 
 export function isUnreleasedMedia(media?: AnimeMedia | null): boolean {
   if (!media) return false;
@@ -2694,6 +2859,30 @@ function stripAnimeSeasonForImdb(raw: string): string {
     .trim();
 }
 
+function buildAnimeSearchCandidates(media: AnimeMedia): {title: string; isStripped: boolean}[] {
+  const seen = new Set<string>();
+  const out: {title: string; isStripped: boolean}[] = [];
+  const push = (raw: string | null | undefined, isStripped: boolean) => {
+    const clean = (raw || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({title: clean, isStripped});
+  };
+  const en = media.title?.english;
+  const ro = media.title?.romaji;
+  const na = media.title?.native;
+  push(en, false);
+  push(ro, false);
+  if (en) push(stripAnimeSeasonForImdb(en), true);
+  if (ro) push(stripAnimeSeasonForImdb(ro), true);
+  if (en && en.includes(':')) push(en.split(':')[0], true);
+  if (ro && ro.includes(':')) push(ro.split(':')[0], true);
+  push(na, false);
+  return out;
+}
+
 function normalizeRatingTitleMatch(raw: string): string {
   return raw
     .toLowerCase()
@@ -2702,10 +2891,16 @@ function normalizeRatingTitleMatch(raw: string): string {
     .trim();
 }
 
-async function fetchCinemetaImdbRating(
+interface CinemetaMetaResult {
+  rating: number | null;
+  genres: string[];
+  year: string;
+}
+
+async function fetchCinemetaMetaDetail(
   imdbId: string,
   mediaType: 'anime' | 'movie' | 'tv'
-): Promise<number | null> {
+): Promise<CinemetaMetaResult | null> {
   const cleanId = imdbId.trim();
   if (!/^tt\d{5,12}$/i.test(cleanId)) return null;
   const kindOrder: Array<'movie' | 'series'> =
@@ -2717,13 +2912,248 @@ async function fetchCinemetaImdbRating(
         {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
       );
       if (!resp.ok) continue;
-      const json = (await resp.json()) as {meta?: {imdbRating?: string | number | null}};
-      const num = Number(json?.meta?.imdbRating);
-      if (Number.isFinite(num) && num > 0 && num <= 10) {
-        return Math.round(num * 10) / 10;
-      }
+      const json = (await resp.json()) as {
+        meta?: {imdbRating?: string | number | null; genres?: string[]; year?: string};
+      };
+      if (!json?.meta) continue;
+      const num = Number(json.meta.imdbRating);
+      return {
+        rating: Number.isFinite(num) && num > 0 && num <= 10 ? Math.round(num * 10) / 10 : null,
+        genres: Array.isArray(json.meta.genres) ? json.meta.genres : [],
+        year: String(json.meta.year || ''),
+      };
     } catch {
       // try next kind or fallback
+    }
+  }
+  return null;
+}
+
+async function fetchCinemetaImdbRating(
+  imdbId: string,
+  mediaType: 'anime' | 'movie' | 'tv'
+): Promise<number | null> {
+  const meta = await fetchCinemetaMetaDetail(imdbId, mediaType);
+  return meta?.rating ?? null;
+}
+
+function runWikidataSerialized<T>(task: () => Promise<T>): Promise<T> {
+  const run = wikidataQueueTail.then(async () => {
+    await new Promise((r) => setTimeout(r, 120));
+    return task();
+  });
+  wikidataQueueTail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+async function lookupClientImdbIdViaWikidata(
+  media: AnimeMedia,
+  candidates: {title: string; isStripped: boolean}[],
+  year: number | null,
+  mediaType: 'anime' | 'movie' | 'tv'
+): Promise<string | null> {
+  if (Date.now() < wikidataCooldownUntil) return null;
+  const isAnimeMovie = mediaType === 'anime' && media.format === 'MOVIE';
+  const queries = candidates.slice(0, 2);
+
+  for (const cand of queries) {
+    const found = await runWikidataSerialized(async (): Promise<string | null> => {
+      if (Date.now() < wikidataCooldownUntil) return null;
+      try {
+        const searchResp = await fetch(
+          `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(
+            cand.title
+          )}&language=en&format=json&origin=*&limit=6`,
+          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+        );
+        if (searchResp.status === 429) {
+          wikidataCooldownUntil = Date.now() + 30_000;
+          return null;
+        }
+        if (!searchResp.ok) return null;
+        const searchJson = (await searchResp.json()) as {
+          search?: Array<{id?: string; label?: string; description?: string}>;
+        };
+        const ids = (searchJson.search ?? [])
+          .map((item) => item.id)
+          .filter((id): id is string => Boolean(id))
+          .slice(0, 6);
+        if (ids.length === 0) return null;
+
+        const entResp = await fetch(
+          `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(
+            ids.join('|')
+          )}&props=claims|labels|descriptions&languages=en&format=json&origin=*`,
+          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+        );
+        if (entResp.status === 429) {
+          wikidataCooldownUntil = Date.now() + 30_000;
+          return null;
+        }
+        if (!entResp.ok) return null;
+        const entJson = (await entResp.json()) as {
+          entities?: Record<
+            string,
+            {
+              labels?: {en?: {value?: string}};
+              descriptions?: {en?: {value?: string}};
+              claims?: Record<
+                string,
+                Array<{mainsnak?: {datavalue?: {value?: string | {time?: string}}}}>
+              >;
+            }
+          >;
+        };
+
+        const normTargets = candidates.map((c) => normalizeRatingTitleMatch(c.title));
+        let best: {imdbId: string; score: number} | null = null;
+
+        for (const ent of Object.values(entJson.entities || {})) {
+          const p345Raw = ent.claims?.P345?.[0]?.mainsnak?.datavalue?.value;
+          const p345 = typeof p345Raw === 'string' ? p345Raw.trim() : '';
+          if (!/^tt\d{5,12}$/i.test(p345)) continue;
+
+          const p4086 = ent.claims?.P4086?.[0]?.mainsnak?.datavalue?.value;
+          const p8729 = ent.claims?.P8729?.[0]?.mainsnak?.datavalue?.value;
+          const desc = (ent.descriptions?.en?.value || '').toLowerCase();
+          const label = normalizeRatingTitleMatch(ent.labels?.en?.value || '');
+
+          let score = 0;
+          if (media.id && typeof p8729 === 'string' && p8729 === String(media.id)) score += 200;
+          if (media.idMal && typeof p4086 === 'string' && p4086 === String(media.idMal)) {
+            score += 200;
+          }
+
+          if (normTargets.includes(label)) score += 45;
+          else if (normTargets.some((t) => label.startsWith(t) || t.startsWith(label))) score += 24;
+          else if (normTargets.some((t) => label.includes(t) || t.includes(label))) score += 12;
+
+          if (mediaType === 'anime') {
+            if (desc.includes('anime')) score += 60;
+            else if (desc.includes('animated') || desc.includes('animation')) score += 35;
+            if (
+              desc.includes('video game') ||
+              desc.includes('soundtrack') ||
+              desc.includes('song') ||
+              desc.includes('live-action') ||
+              desc.includes('live action') ||
+              desc.includes('korean') ||
+              desc.includes('drama')
+            ) {
+              score -= 90;
+            }
+            if (desc.includes('manga') && !desc.includes('anime')) score -= 45;
+            if (isAnimeMovie) {
+              if (desc.includes('film') || desc.includes('movie')) score += 25;
+            } else if (desc.includes('television series') || desc.includes('tv series')) {
+              score += 25;
+            }
+          } else if (mediaType === 'movie') {
+            if (desc.includes('film') || desc.includes('movie')) score += 30;
+          } else {
+            if (desc.includes('television series') || desc.includes('tv series')) score += 30;
+          }
+
+          if (year) {
+            const p577Val = ent.claims?.P577?.[0]?.mainsnak?.datavalue?.value;
+            const timeStr =
+              typeof p577Val === 'object' && p577Val?.time ? p577Val.time : '';
+            const yrMatch = timeStr.match(/\+?(\d{4})-/);
+            const entYear = yrMatch ? Number(yrMatch[1]) : null;
+            if (entYear) {
+              const diff = Math.abs(year - entYear);
+              if (diff === 0) score += 22;
+              else if (diff === 1) score += 10;
+              else if (!cand.isStripped && diff >= 4) score -= 20;
+            }
+          }
+
+          if (!best || score > best.score) {
+            best = {imdbId: p345, score};
+          }
+        }
+
+        return best && best.score >= 45 ? best.imdbId : null;
+      } catch {
+        return null;
+      }
+    });
+    if (found) return found;
+  }
+  return null;
+}
+
+async function lookupClientImdbViaCinemetaSearch(
+  candidates: {title: string; isStripped: boolean}[],
+  year: number | null,
+  mediaType: 'anime' | 'movie' | 'tv',
+  isAnimeMovie = false
+): Promise<{imdbId: string; rating: number} | null> {
+  const kind: 'movie' | 'series' =
+    mediaType === 'movie' || isAnimeMovie ? 'movie' : 'series';
+
+  for (const cand of candidates.slice(0, 3)) {
+    try {
+      const resp = await fetch(
+        `https://v3-cinemeta.strem.io/catalog/${kind}/top/search=${encodeURIComponent(
+          cand.title
+        )}.json`,
+        {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+      );
+      if (!resp.ok) continue;
+      const json = (await resp.json()) as {
+        metas?: Array<{
+          id?: string;
+          imdb_id?: string;
+          name?: string;
+          releaseInfo?: string;
+        }>;
+      };
+      const metas = (json.metas ?? []).filter((m) =>
+        /^tt\d{5,12}$/i.test(String(m.imdb_id || m.id || '').trim())
+      );
+      if (metas.length === 0) continue;
+
+      const normTarget = normalizeRatingTitleMatch(cand.title);
+      const scored = metas
+        .map((m) => {
+          const id = String(m.imdb_id || m.id || '').trim();
+          const rowName = normalizeRatingTitleMatch(m.name || '');
+          let score = 0;
+          if (rowName === normTarget) score += 60;
+          else if (rowName.startsWith(normTarget) || normTarget.startsWith(rowName)) score += 32;
+          else if (rowName.includes(normTarget) || normTarget.includes(rowName)) score += 14;
+
+          const yrMatch = String(m.releaseInfo || '').match(/\d{4}/);
+          const mYear = yrMatch ? Number(yrMatch[0]) : null;
+          if (year && mYear) {
+            const diff = Math.abs(year - mYear);
+            if (diff === 0) score += 30;
+            else if (diff === 1) score += 15;
+            else if (cand.isStripped && mYear <= year) score += 10;
+            else if (diff >= 5) score -= 25;
+          }
+          return {id, mYear, score};
+        })
+        .filter((s) => s.score >= 30)
+        .sort((a, b) => b.score - a.score);
+
+      for (const hit of scored.slice(0, 2)) {
+        const meta = await fetchCinemetaMetaDetail(hit.id, isAnimeMovie ? 'movie' : mediaType);
+        if (!meta?.rating) continue;
+        if (mediaType === 'anime' && !year && meta.genres.length > 0) {
+          const isAnimation = meta.genres.some((g) => /animation|anime/i.test(g));
+          if (!isAnimation && scored.length > 1) {
+            continue;
+          }
+        }
+        return {imdbId: hit.id, rating: meta.rating};
+      }
+    } catch {
+      // try next candidate
     }
   }
   return null;
@@ -2735,6 +3165,8 @@ async function lookupClientImdbIdViaSuggestion(
   mediaType: 'anime' | 'movie' | 'tv',
   isAnimeMovie = false
 ): Promise<string | null> {
+  // v3.sg.media-imdb.com lacks CORS headers on Web; only call directly from native Capacitor Android
+  if (!Capacitor.isNativePlatform()) return null;
   const cleanTitle =
     mediaType === 'anime' ? stripAnimeSeasonForImdb(title) || title : title;
   const slug = cleanTitle
@@ -2745,15 +3177,17 @@ async function lookupClientImdbIdViaSuggestion(
   if (!slug) return null;
 
   try {
-    const resp = await fetch(
-      `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(slug)}.json`,
-      {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
-    );
-    if (!resp.ok) return null;
-    const json = (await resp.json()) as {
+    const resp = await CapacitorHttp.get({
+      url: `https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(slug)}.json`,
+      headers: {Accept: 'application/json'},
+      connectTimeout: 4500,
+      readTimeout: 4500,
+    });
+    if (resp.status < 200 || resp.status >= 300) return null;
+    const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
       d?: Array<{id?: string; l?: string; qid?: string; y?: number}>;
     };
-    const rows = (json.d ?? []).filter(
+    const rows = (json?.d ?? []).filter(
       (item) => typeof item.id === 'string' && /^tt\d{5,12}$/i.test(item.id)
     );
     if (rows.length === 0) return null;
@@ -2797,7 +3231,50 @@ async function lookupClientImdbIdViaSuggestion(
         best = {id: row.id!, score};
       }
     }
-    return best && best.score >= 15 ? best.id : rows[0]?.id ?? null;
+    return best && best.score >= 25 ? best.id : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchClientOmdbRating(
+  imdbId: string | null,
+  title: string,
+  year: number | null,
+  mediaType: 'anime' | 'movie' | 'tv',
+  isAnimeMovie = false
+): Promise<{rating: number; imdbId: string | null; votes?: number | null} | null> {
+  const {omdbKey} = getStoredCinemaKeys();
+  if (!omdbKey) return null;
+  try {
+    const oType = mediaType === 'movie' || isAnimeMovie ? 'movie' : 'series';
+    const url = imdbId
+      ? `https://www.omdbapi.com/?i=${encodeURIComponent(imdbId)}&apikey=${encodeURIComponent(omdbKey)}`
+      : `https://www.omdbapi.com/?t=${encodeURIComponent(title)}${
+          year ? `&y=${encodeURIComponent(year)}` : ''
+        }&type=${oType}&apikey=${encodeURIComponent(omdbKey)}`;
+    const resp = await fetch(url, {
+      headers: {Accept: 'application/json'},
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as {
+      Response?: string;
+      imdbID?: string;
+      imdbRating?: string;
+      imdbVotes?: string;
+    };
+    if (json.Response !== 'True') return null;
+    const num = Number(json.imdbRating);
+    if (!Number.isFinite(num) || num <= 0 || num > 10) return null;
+    const votesNum = Number(String(json.imdbVotes || '').replace(/,/g, ''));
+    const validId =
+      json.imdbID && /^tt\d{5,12}$/i.test(json.imdbID) ? json.imdbID : imdbId;
+    return {
+      rating: Math.round(num * 10) / 10,
+      imdbId: validId || null,
+      votes: Number.isFinite(votesNum) && votesNum > 0 ? votesNum : null,
+    };
   } catch {
     return null;
   }
@@ -2890,20 +3367,22 @@ function schedulePersistClientRatings() {
     try {
       const entries = Array.from(clientRatingMemCache.entries())
         .sort((a, b) => b[1].ts - a[1].ts)
-        .slice(0, 400);
+        .slice(0, 500);
       const out: Record<string, StoredRatingEntry> = {};
       for (const [k, v] of entries) out[k] = v;
       localStorage.setItem(RESOLVED_RATINGS_LS_KEY, JSON.stringify(out));
     } catch {
       // ignore quota errors
     }
-  }, 800);
+  }, 600);
 }
 
 function getRatingResolverMeta(media: AnimeMedia): {
   skip: boolean;
+  unreleased: boolean;
   mediaType: 'anime' | 'movie' | 'tv';
   title: string;
+  altTitle: string | null;
   year: number | null;
   cacheKey: string;
 } {
@@ -2919,13 +3398,19 @@ function getRatingResolverMeta(media: AnimeMedia): {
       ? 'movie'
       : 'tv'
     : 'anime';
-  const title = (media.title?.english || media.title?.romaji || media.title?.native || '').trim();
+  const en = (media.title?.english || '').trim();
+  const ro = (media.title?.romaji || '').trim();
+  const na = (media.title?.native || '').trim();
+  const title = (en || ro || na).trim();
+  const altTitle = ro && en && ro.toLowerCase() !== en.toLowerCase() ? ro : null;
   const year = media.seasonYear || media.startDate?.year || null;
   const cacheKey = `${mediaType}::${title.toLowerCase()}::${year || ''}`;
   return {
     skip: isManga || unreleased || !title || title === 'Untitled',
+    unreleased,
     mediaType,
     title,
+    altTitle,
     year,
     cacheKey,
   };
@@ -2936,7 +3421,21 @@ export function getCachedResolvedMediaRating(
 ): ResolvedMediaRating | null {
   if (!media) return null;
   const meta = getRatingResolverMeta(media);
-  if (meta.skip) return null;
+  if (meta.skip) {
+    if (
+      meta.unreleased &&
+      media.type !== 'MANGA' &&
+      typeof media.averageScore === 'number' &&
+      media.averageScore > 0
+    ) {
+      return {
+        rating: Math.round((media.averageScore / 10) * 10) / 10,
+        source: 'mal',
+        imdbId: media.imdbId ?? null,
+      };
+    }
+    return null;
+  }
 
   if (
     typeof media.imdbRating === 'number' &&
@@ -2974,7 +3473,21 @@ export async function fetchResolvedMediaRating(
 ): Promise<ResolvedMediaRating | null> {
   if (!media) return null;
   const meta = getRatingResolverMeta(media);
-  if (meta.skip) return null;
+  if (meta.skip) {
+    if (
+      meta.unreleased &&
+      media.type !== 'MANGA' &&
+      typeof media.averageScore === 'number' &&
+      media.averageScore > 0
+    ) {
+      return {
+        rating: Math.round((media.averageScore / 10) * 10) / 10,
+        source: 'mal',
+        imdbId: media.imdbId ?? null,
+      };
+    }
+    return null;
+  }
 
   if (
     typeof media.imdbRating === 'number' &&
@@ -3003,27 +3516,25 @@ export async function fetchResolvedMediaRating(
   if (existing) return existing;
 
   const task = runLimitedRatingTask(async (): Promise<ResolvedMediaRating | null> => {
+    const isAnimeMovie = meta.mediaType === 'anime' && media.format === 'MOVIE';
+    const candidates =
+      meta.mediaType === 'anime'
+        ? buildAnimeSearchCandidates(media)
+        : [{title: meta.title, isStripped: false}];
+
     let resolvedImdbId = media.imdbId || null;
 
-    // 1. Direct zero-key IMDb ID lookup (TMDB external_ids or IMDb Suggestion JSON) + Stremio Cinemeta
+    // 1. If Cinema has TMDB ID, pull exact imdb_id from TMDB external_ids
     if (!resolvedImdbId && meta.mediaType !== 'anime' && media.tmdbId) {
       resolvedImdbId = await lookupClientTmdbExternalImdbId(media.tmdbId, meta.mediaType);
     }
-    if (!resolvedImdbId) {
-      const searchTitle =
-        media.title?.romaji && media.title?.english && meta.mediaType === 'anime'
-          ? media.title.english || media.title.romaji
-          : meta.title;
-      resolvedImdbId = await lookupClientImdbIdViaSuggestion(
-        searchTitle,
-        meta.year,
-        meta.mediaType,
-        media.format === 'MOVIE'
-      );
-    }
 
+    // 2. If imdb_id is already known, fetch official score from Cinemeta or user's OMDb key
     if (resolvedImdbId) {
-      const cinemetaScore = await fetchCinemetaImdbRating(resolvedImdbId, meta.mediaType);
+      const cinemetaScore = await fetchCinemetaImdbRating(
+        resolvedImdbId,
+        isAnimeMovie ? 'movie' : meta.mediaType
+      );
       if (typeof cinemetaScore === 'number' && cinemetaScore > 0) {
         const resolved: ResolvedMediaRating = {
           rating: cinemetaScore,
@@ -3035,14 +3546,127 @@ export async function fetchResolvedMediaRating(
         schedulePersistClientRatings();
         return resolved;
       }
+      const omdbDirect = await fetchClientOmdbRating(
+        resolvedImdbId,
+        meta.title,
+        meta.year,
+        meta.mediaType,
+        isAnimeMovie
+      );
+      if (omdbDirect) {
+        const resolved: ResolvedMediaRating = {
+          rating: omdbDirect.rating,
+          source: 'imdb',
+          imdbId: omdbDirect.imdbId || resolvedImdbId,
+          votes: omdbDirect.votes,
+          url: `https://www.imdb.com/title/${encodeURIComponent(omdbDirect.imdbId || resolvedImdbId)}/`,
+        };
+        clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+        schedulePersistClientRatings();
+        return resolved;
+      }
     }
 
-    // 2. Backend /api/ratings/imdb (checks TMDB external_ids, OMDb, Cinemeta, and IMDb JSON-LD)
+    // 3. Zero-key CORS-safe client lookup: Wikidata P345 + Cinemeta Catalog Search
+    const wikidataId = !resolvedImdbId
+      ? await lookupClientImdbIdViaWikidata(media, candidates, meta.year, meta.mediaType)
+      : null;
+    if (wikidataId) {
+      resolvedImdbId = wikidataId;
+      const cmScore = await fetchCinemetaImdbRating(
+        wikidataId,
+        isAnimeMovie ? 'movie' : meta.mediaType
+      );
+      if (typeof cmScore === 'number' && cmScore > 0) {
+        const resolved: ResolvedMediaRating = {
+          rating: cmScore,
+          source: 'imdb',
+          imdbId: wikidataId,
+          url: `https://www.imdb.com/title/${encodeURIComponent(wikidataId)}/`,
+        };
+        clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+        schedulePersistClientRatings();
+        return resolved;
+      }
+    }
+
+    const cinemetaHit = await lookupClientImdbViaCinemetaSearch(
+      candidates,
+      meta.year,
+      meta.mediaType,
+      isAnimeMovie
+    );
+    if (cinemetaHit && cinemetaHit.rating > 0) {
+      const resolved: ResolvedMediaRating = {
+        rating: cinemetaHit.rating,
+        source: 'imdb',
+        imdbId: cinemetaHit.imdbId,
+        url: `https://www.imdb.com/title/${encodeURIComponent(cinemetaHit.imdbId)}/`,
+      };
+      clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+      schedulePersistClientRatings();
+      return resolved;
+    }
+
+    // 4. Native Android IMDb Suggestion fallback + Client OMDb key fallback
+    if (!resolvedImdbId) {
+      for (const cand of candidates.slice(0, 2)) {
+        const nativeSugId = await lookupClientImdbIdViaSuggestion(
+          cand.title,
+          cand.isStripped ? null : meta.year,
+          meta.mediaType,
+          isAnimeMovie
+        );
+        if (nativeSugId) {
+          resolvedImdbId = nativeSugId;
+          const cmScore = await fetchCinemetaImdbRating(
+            nativeSugId,
+            isAnimeMovie ? 'movie' : meta.mediaType
+          );
+          if (typeof cmScore === 'number' && cmScore > 0) {
+            const resolved: ResolvedMediaRating = {
+              rating: cmScore,
+              source: 'imdb',
+              imdbId: nativeSugId,
+              url: `https://www.imdb.com/title/${encodeURIComponent(nativeSugId)}/`,
+            };
+            clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+            schedulePersistClientRatings();
+            return resolved;
+          }
+          break;
+        }
+      }
+    }
+
+    const clientOmdb = await fetchClientOmdbRating(
+      resolvedImdbId,
+      meta.title,
+      meta.year,
+      meta.mediaType,
+      isAnimeMovie
+    );
+    if (clientOmdb) {
+      const finalId = clientOmdb.imdbId || resolvedImdbId || null;
+      const resolved: ResolvedMediaRating = {
+        rating: clientOmdb.rating,
+        source: 'imdb',
+        imdbId: finalId,
+        votes: clientOmdb.votes,
+        url: finalId ? `https://www.imdb.com/title/${encodeURIComponent(finalId)}/` : null,
+      };
+      clientRatingMemCache.set(meta.cacheKey, {ts: Date.now(), value: resolved});
+      schedulePersistClientRatings();
+      return resolved;
+    }
+
+    // 5. Backend /api/ratings/imdb (checks TMDB external_ids, OMDb, Wikidata P345, Cinemeta, and IMDb JSON-LD)
     const serverRes = await fetchImdbRating(
       meta.title,
       meta.year,
       resolvedImdbId || media.imdbId,
-      meta.mediaType
+      meta.mediaType,
+      {altTitle: meta.altTitle, malId: media.idMal, anilistId: media.id}
     );
 
     if (
@@ -3063,9 +3687,9 @@ export async function fetchResolvedMediaRating(
       return resolved;
     }
 
-    // 3. Strict Fallback Rule:
-    //    - Anime: MAL score only (Jikan MAL score, or AniList scaled fallback as MAL if Jikan misses)
-    //    - Movies & Series: TMDB score only
+    // 6. Strict Fallback Rule when no IMDb score exists yet:
+    //    - Anime: plain numeric fallback from MAL / AniList (UI omits 'MAL' label)
+    //    - Movies & Series: TMDB score
     if (meta.mediaType === 'anime') {
       const malScore = media.idMal ? await fetchMalScore(media.idMal) : null;
       if (typeof malScore === 'number' && malScore > 0) {

@@ -335,6 +335,26 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   }
 }
 
+interface ServerAiHistoryTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+function sanitizeServerHistory(raw: unknown): ServerAiHistoryTurn[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(-12)
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null;
+      const obj = item as {role?: unknown; text?: unknown};
+      const text = typeof obj.text === 'string' ? obj.text.trim().slice(0, 1200) : '';
+      if (!text) return null;
+      const role = obj.role === 'model' || obj.role === 'assistant' ? 'model' : 'user';
+      return {role, text};
+    })
+    .filter((x): x is ServerAiHistoryTurn => Boolean(x));
+}
+
 async function runOpenAICompatibleChat(
   cfg: ResolvedAiConfig,
   prompt: string,
@@ -343,6 +363,7 @@ async function runOpenAICompatibleChat(
     imageBase64?: string;
     imageMimeType?: string;
     timeoutMs?: number;
+    history?: ServerAiHistoryTurn[];
   }
 ): Promise<string> {
   const base = (
@@ -375,15 +396,21 @@ async function runOpenAICompatibleChat(
       ]
     : prompt;
 
+  const historyMsgs = (options?.history ?? []).map((h) => ({
+    role: h.role === 'model' ? 'assistant' : 'user',
+    content: h.text,
+  }));
+
   const messages = options?.expectJson
     ? [
         {
           role: 'system',
           content: 'You must reply with a single valid JSON object only. Do not output markdown fences or commentary.',
         },
+        ...historyMsgs,
         {role: 'user', content: userContent},
       ]
-    : [{role: 'user', content: userContent}];
+    : [...historyMsgs, {role: 'user', content: userContent}];
 
   const body: Record<string, unknown> = {
     model: cfg.model,
@@ -443,6 +470,7 @@ async function runUnifiedAiJson<T = Record<string, unknown>>(
     imageMimeType?: string;
     jsonShapeHint?: string;
     timeoutMs?: number;
+    history?: ServerAiHistoryTurn[];
   }
 ): Promise<T> {
   if (cfg.provider === 'gemini') {
@@ -458,10 +486,14 @@ async function runUnifiedAiJson<T = Record<string, unknown>>(
         },
       });
     }
+    const historyContents = (options?.history ?? []).map((h) => ({
+      role: h.role,
+      parts: [{text: h.text}],
+    }));
     const response = await withAiTimeout(
       ai.models.generateContent({
         model: cfg.model || GEMINI_MODEL,
-        contents: [{role: 'user', parts}],
+        contents: [...historyContents, {role: 'user', parts}],
         config: {
           responseMimeType: 'application/json',
           ...(options?.geminiSchema ? {responseSchema: options.geminiSchema as never} : {}),
@@ -478,6 +510,7 @@ async function runUnifiedAiJson<T = Record<string, unknown>>(
   const text = await runOpenAICompatibleChat(cfg, augmentedPrompt, {
     expectJson: true,
     imageBase64: options?.imageBase64,
+    history: options?.history,
     imageMimeType: options?.imageMimeType,
     timeoutMs: options?.timeoutMs ?? 20000,
   });
@@ -1109,6 +1142,7 @@ async function startServer() {
     const watchlistSummary = Array.isArray(req.body?.watchlistSummary)
       ? req.body.watchlistSummary.slice(0, 25)
       : [];
+    const conversationHistory = sanitizeServerHistory(req.body?.history);
 
     if (!queryText && !imageBase64) {
       res.status(400).json({ok: false, error: 'Provide a prompt or screenshot image.'});
@@ -1129,6 +1163,7 @@ async function startServer() {
 
     const promptText = [
       'You are Raphael, the concise, razor-sharp anime, manga & cinema strategist inside Ryuxy.',
+      'Use prior conversation turns when the user refers to "those", "them", "it", "the second one", or asks a follow-up.',
       'Help the user with natural-language discovery, mood/era filtering, identifying an anime/manga/character from an uploaded frame, OR adding/updating titles in their watchlist.',
       queryText ? `User prompt: ${queryText}` : 'Identify the anime/manga or character in the uploaded image and suggest similar titles.',
       `User watchlist snapshot:\n${historyText}`,
@@ -1153,6 +1188,7 @@ async function startServer() {
       }>(cfg, promptText, {
         imageBase64: imageBase64 || undefined,
         imageMimeType,
+        history: conversationHistory,
         jsonShapeHint:
           '{"reply":"string","detectedTitle":"string","suggestions":[{"title":"string","mediaType":"ANIME","reason":"string","matchScore":92}],"listActions":[{"title":"string","status":"COMPLETED","mediaType":"ANIME"}]}',
         geminiSchema: {
@@ -1249,6 +1285,7 @@ async function startServer() {
     const watchlistSummary = Array.isArray(req.body?.watchlistSummary)
       ? req.body.watchlistSummary.slice(0, 25)
       : [];
+    const conversationHistory = sanitizeServerHistory(req.body?.history);
 
     if (!queryText && !imageBase64) {
       res.status(400).json({ok: false, error: 'Provide a prompt or screenshot image.'});
@@ -1270,6 +1307,7 @@ async function startServer() {
     const MARKER = '---SUGGESTIONS_JSON---';
     const streamPrompt = [
       'You are Raphael, the concise, razor-sharp anime, manga & cinema strategist inside Ryuxy.',
+      'Use prior conversation turns whenever the user asks a follow-up (e.g. "add those", "the second one", "why did you pick that?").',
       queryText
         ? `User prompt: ${queryText}`
         : 'Identify the anime/manga/film or character in the uploaded image and suggest similar titles.',
@@ -1339,10 +1377,14 @@ async function startServer() {
             },
           });
         }
+        const geminiContents = [
+          ...conversationHistory.map((h) => ({role: h.role, parts: [{text: h.text}]})),
+          {role: 'user' as const, parts},
+        ];
         const streamResp = await withAiTimeout(
           ai.models.generateContentStream({
             model: cfg.model || GEMINI_MODEL,
-            contents: [{role: 'user', parts}],
+            contents: geminiContents,
           }),
           20000
         );
@@ -1378,12 +1420,19 @@ async function startServer() {
               },
             ]
           : streamPrompt;
+        const openAiMessages = [
+          ...conversationHistory.map((h) => ({
+            role: h.role === 'model' ? 'assistant' : 'user',
+            content: h.text,
+          })),
+          {role: 'user', content: userContent},
+        ];
         const upstream = await fetch(endpoint, {
           method: 'POST',
           headers,
           body: JSON.stringify({
             model: cfg.model,
-            messages: [{role: 'user', content: userContent}],
+            messages: openAiMessages,
             temperature: 0.5,
             stream: true,
           }),
@@ -3179,9 +3228,9 @@ async function startServer() {
   }
 
   const IMDB_RATING_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-  const IMDB_RATING_MISS_TTL_MS = 6 * 60 * 60 * 1000;
+  const IMDB_RATING_MISS_TTL_MS = 10 * 60 * 1000;
   const IMDB_RATING_CACHE_DIR = path.resolve(__dirname, '.cache');
-  const IMDB_RATING_CACHE_FILE = path.resolve(IMDB_RATING_CACHE_DIR, 'imdb-ratings-cache.json');
+  const IMDB_RATING_CACHE_FILE = path.resolve(IMDB_RATING_CACHE_DIR, 'imdb-ratings-cache-v2.json');
   const ratingsMemoryCache = new Map<string, CachedImdbRatingEntry>();
   const ratingsInFlight = new Map<string, Promise<CachedImdbRatingEntry>>();
   let ratingsCachePersistTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3305,28 +3354,153 @@ async function startServer() {
     return best ? {candidate: best.candidate, kind: best.kind} : null;
   }
 
+  async function lookupWikidataImdbIdServer(params: {
+    queries: string[];
+    year: string;
+    mediaType: 'anime' | 'movie' | 'tv';
+    malId?: string;
+    anilistId?: string;
+  }): Promise<string | null> {
+    const {queries, year, mediaType, malId, anilistId} = params;
+    const normTargets = queries.map(normalizeRatingTitle).filter(Boolean);
+    const yrNum = year ? Number(year) : 0;
+
+    for (const q of queries.slice(0, 2)) {
+      try {
+        const searchResp = await fetch(
+          `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(
+            q
+          )}&language=en&format=json&limit=6`,
+          {
+            headers: {Accept: 'application/json', 'User-Agent': 'RyuxyServer/1.0'},
+            signal: AbortSignal.timeout(4500),
+          }
+        );
+        if (!searchResp.ok) continue;
+        const searchJson = (await searchResp.json()) as {search?: Array<{id?: string}>};
+        const ids = (searchJson.search ?? [])
+          .map((x) => x.id)
+          .filter((id): id is string => Boolean(id))
+          .slice(0, 6);
+        if (ids.length === 0) continue;
+
+        const entResp = await fetch(
+          `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(
+            ids.join('|')
+          )}&props=claims|labels|descriptions&languages=en&format=json`,
+          {
+            headers: {Accept: 'application/json', 'User-Agent': 'RyuxyServer/1.0'},
+            signal: AbortSignal.timeout(4500),
+          }
+        );
+        if (!entResp.ok) continue;
+        const entJson = (await entResp.json()) as {
+          entities?: Record<
+            string,
+            {
+              labels?: {en?: {value?: string}};
+              descriptions?: {en?: {value?: string}};
+              claims?: Record<
+                string,
+                Array<{mainsnak?: {datavalue?: {value?: string | {time?: string}}}}>
+              >;
+            }
+          >;
+        };
+
+        let best: {imdbId: string; score: number} | null = null;
+        for (const ent of Object.values(entJson.entities || {})) {
+          const p345Raw = ent.claims?.P345?.[0]?.mainsnak?.datavalue?.value;
+          const p345 = typeof p345Raw === 'string' ? p345Raw.trim() : '';
+          if (!/^tt\d{5,12}$/i.test(p345)) continue;
+
+          const p4086 = ent.claims?.P4086?.[0]?.mainsnak?.datavalue?.value;
+          const p8729 = ent.claims?.P8729?.[0]?.mainsnak?.datavalue?.value;
+          const desc = (ent.descriptions?.en?.value || '').toLowerCase();
+          const label = normalizeRatingTitle(ent.labels?.en?.value || '');
+
+          let score = 0;
+          if (anilistId && typeof p8729 === 'string' && p8729 === anilistId) score += 200;
+          if (malId && typeof p4086 === 'string' && p4086 === malId) score += 200;
+          if (normTargets.includes(label)) score += 45;
+          else if (normTargets.some((t) => label.startsWith(t) || t.startsWith(label))) score += 24;
+
+          if (mediaType === 'anime') {
+            if (desc.includes('anime')) score += 60;
+            else if (desc.includes('animated') || desc.includes('animation')) score += 35;
+            if (
+              desc.includes('video game') ||
+              desc.includes('soundtrack') ||
+              desc.includes('live-action') ||
+              desc.includes('live action') ||
+              desc.includes('korean') ||
+              desc.includes('drama')
+            ) {
+              score -= 90;
+            }
+            if (desc.includes('manga') && !desc.includes('anime')) score -= 45;
+          }
+
+          if (yrNum > 0) {
+            const p577Val = ent.claims?.P577?.[0]?.mainsnak?.datavalue?.value;
+            const timeStr =
+              typeof p577Val === 'object' && p577Val?.time ? p577Val.time : '';
+            const yrMatch = timeStr.match(/\+?(\d{4})-/);
+            const entYear = yrMatch ? Number(yrMatch[1]) : 0;
+            if (entYear > 0) {
+              const diff = Math.abs(yrNum - entYear);
+              if (diff === 0) score += 22;
+              else if (diff === 1) score += 10;
+              else if (diff >= 5) score -= 18;
+            }
+          }
+
+          if (!best || score > best.score) {
+            best = {imdbId: p345, score};
+          }
+        }
+        if (best && best.score >= 45) return best.imdbId;
+      } catch {
+        // non-fatal
+      }
+    }
+    return null;
+  }
+
   async function resolveImdbViaTmdbAndOmdb(params: {
     title: string;
+    altTitle?: string;
     year: string;
     mediaType: 'anime' | 'movie' | 'tv';
     imdbId: string;
+    malId?: string;
+    anilistId?: string;
     userTmdbKey?: string;
     userOmdbKey?: string;
   }): Promise<CachedImdbRatingEntry> {
-    const {title, year, mediaType, imdbId, userTmdbKey, userOmdbKey} = params;
+    const {title, altTitle, year, mediaType, imdbId, malId, anilistId, userTmdbKey, userOmdbKey} = params;
     const omdbKey = (userOmdbKey || process.env.OMDB_API_KEY || '').trim();
     let resolvedImdbId = imdbId;
     let tmdbVote: number | null = null;
 
-    // Step 1: Resolve TMDB match (search/tv or search/movie) -> external_ids -> imdb_id + vote_average fallback
-    if (title) {
-      const queries = [title];
-      if (mediaType === 'anime') {
-        const stripped = stripAnimeSeasonFromTitle(title);
-        if (stripped && stripped.toLowerCase() !== title.toLowerCase()) {
-          queries.push(stripped);
-        }
+    const queries: string[] = [];
+    const pushQuery = (q: string | undefined) => {
+      const clean = (q || '').trim();
+      if (!clean) return;
+      if (!queries.some((existing) => existing.toLowerCase() === clean.toLowerCase())) {
+        queries.push(clean);
       }
+    };
+    pushQuery(title);
+    pushQuery(altTitle);
+    if (mediaType === 'anime') {
+      pushQuery(stripAnimeSeasonFromTitle(title));
+      if (altTitle) pushQuery(stripAnimeSeasonFromTitle(altTitle));
+      if (title.includes(':')) pushQuery(title.split(':')[0]);
+    }
+
+    // Step 1: Resolve TMDB match (search/tv or search/movie) -> external_ids -> imdb_id + vote_average fallback
+    if (queries.length > 0) {
 
       let picked: {candidate: TmdbSearchCandidate; kind: 'movie' | 'tv'} | null = null;
       for (const q of queries) {
@@ -3499,16 +3673,69 @@ async function startServer() {
       }
     }
 
-    // Step 3: Resolve IMDb ID via Suggestion API if still missing, then try zero-key Stremio Cinemeta before IMDb HTML
-    if (!resolvedImdbId && title) {
-      try {
-        const sug = await lookupImdbSuggestion(`${title}${year ? ` ${year}` : ''}`);
-        const match = sug.find((c) => year && String(c.y || '') === year) || sug[0];
-        if (match?.id && /^tt\d{5,12}$/i.test(match.id)) {
-          resolvedImdbId = match.id;
+    // Step 3: Resolve IMDb ID via Wikidata P345, Cinemeta Catalog Search, or Suggestion API if still missing
+    if (!resolvedImdbId && queries.length > 0) {
+      resolvedImdbId =
+        (await lookupWikidataImdbIdServer({
+          queries,
+          year,
+          mediaType,
+          malId,
+          anilistId,
+        })) || '';
+    }
+
+    if (!resolvedImdbId && queries.length > 0) {
+      for (const q of queries.slice(0, 2)) {
+        try {
+          const sug = await lookupImdbSuggestion(`${q}${year && q === title ? ` ${year}` : ''}`);
+          const valid = sug.filter(
+            (c) =>
+              !c.qid ||
+              ['movie', 'tvmovie', 'tvseries', 'tvminiseries', 'tvspecial'].includes(
+                c.qid.toLowerCase()
+              )
+          );
+          const match =
+            (year ? valid.find((c) => String(c.y || '') === year) : undefined) || valid[0];
+          if (match?.id && /^tt\d{5,12}$/i.test(match.id)) {
+            resolvedImdbId = match.id;
+            break;
+          }
+        } catch {
+          // non-fatal
         }
-      } catch {
-        // non-fatal
+      }
+    }
+
+    if (!resolvedImdbId && queries.length > 0) {
+      const cmSearchKind: 'movie' | 'series' = mediaType === 'movie' ? 'movie' : 'series';
+      for (const q of queries.slice(0, 2)) {
+        try {
+          const cmSearchResp = await fetch(
+            `https://v3-cinemeta.strem.io/catalog/${cmSearchKind}/top/search=${encodeURIComponent(
+              q
+            )}.json`,
+            {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(4500)}
+          );
+          if (!cmSearchResp.ok) continue;
+          const cmSearchJson = (await cmSearchResp.json()) as {
+            metas?: Array<{id?: string; imdb_id?: string; name?: string; releaseInfo?: string}>;
+          };
+          const metas = (cmSearchJson.metas ?? []).filter((m) =>
+            /^tt\d{5,12}$/i.test(String(m.imdb_id || m.id || '').trim())
+          );
+          const yrMatch = (year
+            ? metas.find((m) => String(m.releaseInfo || '').includes(year))
+            : undefined) || metas[0];
+          const pickedId = String(yrMatch?.imdb_id || yrMatch?.id || '').trim();
+          if (/^tt\d{5,12}$/i.test(pickedId)) {
+            resolvedImdbId = pickedId;
+            break;
+          }
+        } catch {
+          // continue
+        }
       }
     }
 
@@ -3606,8 +3833,13 @@ async function startServer() {
 
   app.get('/api/ratings/imdb', async (req, res) => {
     const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 160) : '';
+    const altTitle = typeof req.query.altTitle === 'string' ? req.query.altTitle.trim().slice(0, 160) : '';
     const rawYear = typeof req.query.year === 'string' ? req.query.year.trim().slice(0, 8) : '';
     const year = /^\d{4}$/.test(rawYear) ? rawYear : '';
+    const rawMalId = typeof req.query.malId === 'string' ? req.query.malId.trim() : '';
+    const malId = /^\d{1,12}$/.test(rawMalId) ? rawMalId : '';
+    const rawAnilistId = typeof req.query.anilistId === 'string' ? req.query.anilistId.trim() : '';
+    const anilistId = /^\d{1,12}$/.test(rawAnilistId) ? rawAnilistId : '';
     const rawType = typeof req.query.mediaType === 'string' ? req.query.mediaType.trim().toLowerCase() : 'anime';
     const mediaType: 'anime' | 'movie' | 'tv' =
       rawType === 'movie' ? 'movie' : rawType === 'tv' ? 'tv' : 'anime';
@@ -3616,12 +3848,12 @@ async function startServer() {
     const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
     const userOmdbKey = (req.header('x-omdb-api-key') || '').trim();
 
-    if (!title && !imdbId) {
+    if (!title && !altTitle && !imdbId) {
       res.status(400).json({ok: false, error: 'title or valid imdbId is required.'});
       return;
     }
 
-    const cacheKey = `${mediaType}::${normalizeRatingTitle(title)}::${year}`;
+    const cacheKey = `${mediaType}::${normalizeRatingTitle(title || altTitle)}::${year}`;
     const idCacheKey = imdbId ? `id::${imdbId}` : '';
     const useCache = !userTmdbKey && !userOmdbKey;
 
@@ -3629,7 +3861,7 @@ async function startServer() {
       const now = Date.now();
       const cached =
         (idCacheKey ? ratingsMemoryCache.get(idCacheKey) : undefined) ||
-        (title ? ratingsMemoryCache.get(cacheKey) : undefined);
+        (title || altTitle ? ratingsMemoryCache.get(cacheKey) : undefined);
       if (cached) {
         const maxAge = cached.rating !== null ? IMDB_RATING_CACHE_TTL_MS : IMDB_RATING_MISS_TTL_MS;
         if (now - cached.ts < maxAge) {
@@ -3643,10 +3875,13 @@ async function startServer() {
     let pending = useCache ? ratingsInFlight.get(flightKey) : undefined;
     if (!pending) {
       pending = resolveImdbViaTmdbAndOmdb({
-        title,
+        title: title || altTitle,
+        altTitle: title && altTitle ? altTitle : undefined,
         year,
         mediaType,
         imdbId,
+        malId,
+        anilistId,
         userTmdbKey,
         userOmdbKey,
       }).finally(() => {
@@ -4468,28 +4703,28 @@ async function startServer() {
           tryComicKChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'comick', priority: 4, ...r}))
             .catch((): CascadeCandidate => ({source: 'comick', priority: 4, chapters: []})),
-          4000,
+          5500,
           {source: 'comick', priority: 4, chapters: []}
         ),
         withSourceTimeout(
           tryMangaPillChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'mangapill', priority: 2, ...r}))
             .catch((): CascadeCandidate => ({source: 'mangapill', priority: 2, chapters: []})),
-          4000,
+          5500,
           {source: 'mangapill', priority: 2, chapters: []}
         ),
         withSourceTimeout(
           tryWeebCentralChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'weebcentral', priority: 3, ...r}))
             .catch((): CascadeCandidate => ({source: 'weebcentral', priority: 3, chapters: []})),
-          4000,
+          5500,
           {source: 'weebcentral', priority: 3, chapters: []}
         ),
         withSourceTimeout(
           tryMangaDexChapters(candidateTitles)
             .then((r): CascadeCandidate => ({source: 'mangadex', priority: 4, ...r}))
             .catch((): CascadeCandidate => ({source: 'mangadex', priority: 4, chapters: []})),
-          4000,
+          5500,
           {source: 'mangadex', priority: 4, chapters: []}
         ),
       ]);

@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
+import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
@@ -96,6 +97,31 @@ function entryToMedia(entry: WatchlistEntry): AnimeMedia {
     nextAiringEpisode: null,
   };
 }
+
+const WatchlistImdbScoreBadge: React.FC<{entry: WatchlistEntry}> = ({entry}) => {
+  const isManga = isEntryManga(entry);
+  const unreleased = entry.mediaStatus === 'NOT_YET_RELEASED';
+  const media = useMemo(() => entryToMedia(entry), [entry]);
+  const resolved = useResolvedImdbRating(media, !isManga && !unreleased);
+
+  const fallbackStored =
+    typeof entry.imdbRating === 'number' && entry.imdbRating > 0 ? entry.imdbRating : null;
+  const rating = resolved?.rating ?? fallbackStored;
+  if (rating === null) return null;
+
+  const source = resolved?.source ?? (fallbackStored !== null ? 'imdb' : null);
+  const label = source === 'imdb' ? ' IMDb' : source === 'tmdb' ? ' TMDB' : '';
+
+  return (
+    <>
+      <span aria-hidden="true">·</span>
+      <span className="text-[11px] text-amber-400 font-mono whitespace-nowrap">
+        ★ {rating.toFixed(1)}
+        {label}
+      </span>
+    </>
+  );
+};
 
 function encodeSharePayload(payload: unknown): string {
   const json = JSON.stringify(payload);
@@ -170,6 +196,23 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       watchlistArray.filter((e) => e.status === 'watch_later' && isEntryManga(e)).length,
     [watchlistArray]
   );
+
+  const mediaTypeCounts = useMemo<Record<MediaFilter, number>>(() => {
+    let anime = 0;
+    let manga = 0;
+    let cinema = 0;
+    for (const item of watchlistArray) {
+      if (isEntryManga(item)) manga += 1;
+      else if (isEntryCinema(item)) cinema += 1;
+      else anime += 1;
+    }
+    return {
+      ALL: watchlistArray.length,
+      ANIME: anime,
+      MANGA: manga,
+      CINEMA: cinema,
+    };
+  }, [watchlistArray]);
 
   const scopedList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -475,40 +518,45 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Row 1: Category Filter (All | Anime | Manga | Cinema) + Tracked Count + Share */}
-      <div className="flex items-center justify-between flex-nowrap gap-1.5">
-        <div className="inline-flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shrink-0">
-          {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setMediaFilter(key)}
-              className={`min-h-[32px] px-2 sm:px-3 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
-                mediaFilter === key
-                  ? 'rx-pill-cta text-white'
-                  : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-              }`}
-            >
-              {key === 'ALL' ? 'All' : key === 'ANIME' ? 'Anime' : key === 'MANGA' ? 'Manga' : 'Cinema'}
-            </button>
-          ))}
+      {/* Row 1: Category Filter (All | Anime | Manga | Cinema) + Icon-Only Share */}
+      <div className="flex items-center justify-between flex-nowrap gap-2">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0">
+          {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => {
+            const isSelected = mediaFilter === key;
+            const label =
+              key === 'ALL' ? 'All' : key === 'ANIME' ? 'Anime' : key === 'MANGA' ? 'Manga' : 'Cinema';
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setMediaFilter(key)}
+                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  isSelected
+                    ? 'rx-pill-cta text-white'
+                    : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+                }`}
+              >
+                <span>{label}</span>
+                {isSelected && (
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 text-white tabular-nums">
+                    {mediaTypeCounts[key]}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums px-2 py-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] whitespace-nowrap">
-            {scopedList.length} tracked
-          </span>
-          <button
-            type="button"
-            onClick={handleShareCurrentShelf}
-            disabled={filtered.length === 0}
-            aria-label="Share current shelf"
-            className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[11px] sm:text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1 disabled:opacity-45 shrink-0 whitespace-nowrap"
-          >
-            <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
-            <span>Share</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleShareCurrentShelf}
+          disabled={filtered.length === 0}
+          aria-label="Share current shelf"
+          title="Share current shelf"
+          className="w-9 h-9 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] inline-flex items-center justify-center disabled:opacity-45 shrink-0"
+        >
+          <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+        </button>
       </div>
 
       {/* Compact Row 2: Single Horizontal Scrollable Shelf + Custom Lists Strip */}
@@ -935,14 +983,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                         </>
                       )}
 
-                      {typeof entry.imdbRating === 'number' && entry.imdbRating > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[11px] text-amber-400 font-mono whitespace-nowrap">
-                            IMDb {entry.imdbRating.toFixed(1)}
-                          </span>
-                        </>
-                      )}
+                      <WatchlistImdbScoreBadge entry={entry} />
 
                       {entry.mustWatch && (
                         <>

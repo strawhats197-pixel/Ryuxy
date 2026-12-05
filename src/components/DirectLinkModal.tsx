@@ -13,9 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
-import {LANGUAGE_CATEGORY_LABEL, LANGUAGE_CATEGORY_ORDER} from '../services/sheets';
+import {
+  AUDIO_TRACK_OPTIONS,
+  AUDIO_TRACK_ORDER,
+  deriveLinkAudioTracks,
+  tracksToLegacyLanguageCategory,
+} from '../services/sheets';
 import {searchCinema, TMDB_MOVIE_OFFSET, toImdbNumericId} from '../services/tmdb';
-import {AnimeMedia, DirectLink, DirectLinkInput, LanguageCategory} from '../types/anime';
+import {AnimeMedia, AudioTrackOption, DirectLink, DirectLinkInput} from '../types/anime';
 
 export interface DirectLinkPreset {
   anilistId: number;
@@ -30,6 +35,7 @@ export interface DirectLinkSubmissionPreset {
   anilistId?: number;
   coverImage?: string;
   mediaType?: 'ANIME' | 'MANGA' | 'CINEMA';
+  audioTracks?: AudioTrackOption[];
 }
 
 interface DirectLinkModalProps {
@@ -70,7 +76,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   const [coverImage, setCoverImage] = useState<string>('');
   const [buttonLabel, setButtonLabel] = useState<string>('');
   const [platformType, setPlatformType] = useState<'telegram' | 'website'>('telegram');
-  const [languageCategory, setLanguageCategory] = useState<LanguageCategory>('hindi_dub');
+  const [audioTracks, setAudioTracks] = useState<AudioTrackOption[]>(['sub']);
   const [url, setUrl] = useState<string>('');
   const [qualityTag, setQualityTag] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -97,7 +103,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setCoverImage(editingLink.coverImage || '');
       setButtonLabel(editingLink.buttonLabel);
       setPlatformType(editingLink.platformType);
-      setLanguageCategory(editingLink.languageCategory);
+      setAudioTracks(deriveLinkAudioTracks(editingLink));
       setUrl(editingLink.url);
       setQualityTag(editingLink.qualityTag || '');
       setNotes(editingLink.notes || '');
@@ -116,7 +122,13 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setCoverImage(presetSubmission.coverImage || '');
       setButtonLabel('');
       setPlatformType(detectedPlatform);
-      setLanguageCategory('sub');
+      setAudioTracks(
+        presetSubmission.audioTracks && presetSubmission.audioTracks.length > 0
+          ? AUDIO_TRACK_ORDER.filter((o) => presetSubmission.audioTracks!.includes(o))
+          : detectedPlatform === 'website'
+          ? ['sub', 'eng_dub']
+          : ['sub']
+      );
       setUrl(presetSubmission.url);
       setQualityTag('');
       setNotes('');
@@ -124,13 +136,15 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
         setSearchQuery(presetSubmission.animeTitle.trim());
       }
     } else if (presetAnime) {
-      setMediaType(presetAnime.anilistId >= TMDB_MOVIE_OFFSET ? 'CINEMA' : presetMediaType ?? 'ANIME');
+      setMediaType(
+        presetAnime.anilistId >= TMDB_MOVIE_OFFSET ? 'CINEMA' : presetMediaType ?? 'ANIME'
+      );
       setAnilistId(String(presetAnime.anilistId));
       setAnimeTitle(presetAnime.animeTitle);
       setCoverImage(presetAnime.coverImage || '');
       setButtonLabel('');
       setPlatformType('telegram');
-      setLanguageCategory('hindi_dub');
+      setAudioTracks(['sub']);
       setUrl('');
       setQualityTag('');
       setNotes('');
@@ -141,7 +155,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setCoverImage('');
       setButtonLabel('');
       setPlatformType('telegram');
-      setLanguageCategory('hindi_dub');
+      setAudioTracks(['sub']);
       setUrl('');
       setQualityTag('');
       setNotes('');
@@ -178,7 +192,9 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                   const sgJson = (await sgResp.json()) as {
                     d?: {id?: string; l?: string; qid?: string; y?: number; i?: {imageUrl?: string}}[];
                   };
-                  const hit = (sgJson.d ?? []).find((d) => d.id?.toLowerCase() === q.toLowerCase()) ?? sgJson.d?.[0];
+                  const hit =
+                    (sgJson.d ?? []).find((d) => d.id?.toLowerCase() === q.toLowerCase()) ??
+                    sgJson.d?.[0];
                   if (hit?.id && hit?.l) {
                     const isTv = hit.qid === 'tvSeries' || hit.qid === 'tvMiniSeries';
                     items = [
@@ -246,6 +262,15 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
 
   if (!open) return null;
 
+  const handleToggleAudioTrack = (track: AudioTrackOption) => {
+    setAudioTracks((prev) => {
+      if (prev.includes(track)) {
+        return prev.length > 1 ? prev.filter((t) => t !== track) : prev;
+      }
+      return AUDIO_TRACK_ORDER.filter((opt) => opt === track || prev.includes(opt));
+    });
+  };
+
   const handleSelectAnime = (media: AnimeMedia) => {
     setAnilistId(String(media.id));
     setAnimeTitle(getPreferredTitle(media.title));
@@ -293,6 +318,9 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       return;
     }
 
+    const orderedTracks = AUDIO_TRACK_ORDER.filter((t) => audioTracks.includes(t));
+    const finalTracks: AudioTrackOption[] = orderedTracks.length > 0 ? orderedTracks : ['sub'];
+
     setSaving(true);
     try {
       await onSave(
@@ -303,7 +331,8 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
           coverImage: coverImage.trim() || undefined,
           buttonLabel: cleanLabel,
           platformType,
-          languageCategory: platformType === 'website' ? 'multi' : languageCategory,
+          languageCategory: tracksToLegacyLanguageCategory(finalTracks),
+          audioTracks: finalTracks,
           url: cleanUrl,
           qualityTag: qualityTag.trim(),
           notes: notes.trim(),
@@ -343,7 +372,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
                 {presetSubmission
-                  ? 'Match AniList entry, pick platform & audio category, and award +150 XP'
+                  ? 'Match title, select platform & audio tracks, and award +150 XP'
                   : 'Syncs immediately to all friends via Firebase Firestore'}
               </p>
             </div>
@@ -369,7 +398,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                   setSearchQuery('');
                   setSearchResults([]);
                 }}
-                className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                   mediaType === 'ANIME'
                     ? 'rx-pill-cta text-white'
                     : 'text-slate-400 hover:text-white'
@@ -385,14 +414,14 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                   setSearchQuery('');
                   setSearchResults([]);
                 }}
-                className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                className={`min-h-[36px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                   mediaType === 'CINEMA'
                     ? 'rx-pill-cta text-white'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Film className="w-3.5 h-3.5" />
-                <span>Cinema (Movies &amp; Series)</span>
+                <span>Cinema</span>
               </button>
             </div>
           )}
@@ -529,7 +558,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
             />
           </div>
 
-          {/* Platform Type + Audio Category (Telegram) OR Optional Quality (Website) */}
+          {/* Platform Type + Multi-Select Audio Chips */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-200">Platform Type</label>
@@ -561,40 +590,35 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               </div>
             </div>
 
-            {platformType === 'telegram' ? (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Headphones className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                  <span>Audio Category</span>
-                </label>
-                <select
-                  value={languageCategory}
-                  onChange={(e) => setLanguageCategory(e.target.value as LanguageCategory)}
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-medium text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                >
-                  {LANGUAGE_CATEGORY_ORDER.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {LANGUAGE_CATEGORY_LABEL[cat]}
-                    </option>
-                  ))}
-                </select>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Headphones className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                <span>Audio Tracks (Multi-Select)</span>
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {AUDIO_TRACK_OPTIONS.map((opt) => {
+                  const selected = audioTracks.includes(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleToggleAudioTrack(opt.value)}
+                      className={`min-h-[42px] rounded-xl text-xs font-semibold border transition-colors flex items-center justify-center gap-1 ${
+                        selected
+                          ? opt.value === 'hindi_dub'
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                            : opt.value === 'eng_dub'
+                            ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                            : 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                          : 'bg-[var(--rx-bg)] border-white/10 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            ) : (
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                  <span>Quality (Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={qualityTag}
-                  onChange={(e) => setQualityTag(e.target.value)}
-                  placeholder="e.g., 1080p, 4K, HD"
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-              </div>
-            )}
+            </div>
           </div>
 
           {/* Button Label */}
@@ -629,53 +653,39 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
             )}
           </div>
 
-          {/* Quality (Telegram) & Notes */}
-          {platformType === 'telegram' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                  <span>Quality Tag (Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={qualityTag}
-                  onChange={(e) => setQualityTag(e.target.value)}
-                  placeholder="1080p · HEVC"
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
-                <div className="flex flex-wrap gap-1">
-                  {QUALITY_PRESETS.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() =>
-                        setQualityTag((prev) =>
-                          prev.includes(q) ? prev : prev.trim() ? `${prev.trim()} ${q}` : q
-                        )
-                      }
-                      className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-slate-300"
-                    >
-                      +{q}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-slate-200">Notes (Optional)</label>
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="MKV Dual Audio · Ep 1-24"
-                  className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                />
+          {/* Quality (Optional, Both Website & Telegram) & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                <span>Quality (Optional)</span>
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={qualityTag}
+                onChange={(e) => setQualityTag(e.target.value)}
+                placeholder="1080p · HEVC"
+                className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+              />
+              <div className="flex flex-wrap gap-1">
+                {QUALITY_PRESETS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() =>
+                      setQualityTag((prev) =>
+                        prev.includes(q) ? prev : prev.trim() ? `${prev.trim()} ${q}` : q
+                      )
+                    }
+                    className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-slate-300"
+                  >
+                    +{q}
+                  </button>
+                ))}
               </div>
             </div>
-          ) : (
+
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-200">Notes (Optional)</label>
               <input
@@ -683,11 +693,15 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                 maxLength={300}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ad-free mirror · Fast HLS server"
+                placeholder={
+                  platformType === 'website'
+                    ? 'Ad-free mirror · Fast HLS server'
+                    : 'MKV Dual Audio · Ep 1-24'
+                }
                 className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
               />
             </div>
-          )}
+          </div>
 
           {error && (
             <p className="text-xs text-[var(--rx-secondary-text)] bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/40 rounded-xl px-3 py-2">
@@ -708,7 +722,11 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               disabled={saving}
               className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 disabled:opacity-60"
             >
-              {saving ? <Sparkles className="w-4 h-4 animate-pulse" /> : <CheckCircle2 className="w-4 h-4" />}
+              {saving ? (
+                <Sparkles className="w-4 h-4 animate-pulse" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
               <span>
                 {saving
                   ? 'Saving...'
