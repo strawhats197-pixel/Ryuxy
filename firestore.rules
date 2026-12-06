@@ -702,6 +702,7 @@ service cloud.firestore {
     function isValidSystemStreamResolverConfig(data) {
       return (!('baseUrl' in data) || (data.baseUrl is string && data.baseUrl.size() >= 8 && data.baseUrl.size() <= 500 && data.baseUrl.matches('^https?://.*$')))
         && (!('streamResolverBaseUrl' in data) || (data.streamResolverBaseUrl is string && data.streamResolverBaseUrl.size() >= 8 && data.streamResolverBaseUrl.size() <= 500 && data.streamResolverBaseUrl.matches('^https?://.*$')))
+        && (!('activeProviders' in data) || ((data.activeProviders is list && data.activeProviders.size() <= 20) || (data.activeProviders is string && data.activeProviders.size() <= 500)))
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)))
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }

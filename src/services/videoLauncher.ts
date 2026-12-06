@@ -198,8 +198,8 @@ export function resolveBestEpisodeLaunchUrl(params: {
 
   const fallbackQuery = encodeURIComponent(`${title} Episode ${episodeNumber}`);
   return {
-    url: `https://hianime.to/search?keyword=${fallbackQuery}`,
-    sourceName: 'HiAnime',
+    url: `https://reanime.cz/search?keyword=${fallbackQuery}`,
+    sourceName: 'Re:Anime',
     isTelegram: false,
     isDirectStream: false,
   };

@@ -4,6 +4,14 @@ import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 
 export const DEFAULT_STREAM_RESOLVER_URL = 'https://api-consumet-org-ccd2.onrender.com';
 export const STREAM_RESOLVER_STORAGE_KEY = 'ryuxy_stream_resolver_base_url_v1';
+export const DEFAULT_STREAM_PROVIDERS = [
+  'anizone',
+  'animekai',
+  'kickassanime',
+  'allanime',
+] as const;
+export const DEFAULT_STREAM_PROVIDERS_TEXT = DEFAULT_STREAM_PROVIDERS.join(', ');
+export const STREAM_PROVIDERS_STORAGE_KEY = 'ryuxy_stream_providers_v1';
 
 const STREAM_CACHE_TTL_MS = 20 * 60 * 1000;
 const streamResolveCache = new Map<string, {ts: number; stream: ResolvedDirectVideoStream}>();
@@ -68,6 +76,48 @@ export function saveStoredStreamResolverUrl(raw?: string | null): string {
     // ignore storage quota errors
   }
   return normalized;
+}
+
+export function parseStreamProviders(raw?: string | readonly string[] | null): string[] {
+  const items = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+    ? raw.split(',')
+    : [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') continue;
+    const slug = item.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (slug.length >= 2 && slug.length <= 40 && !seen.has(slug)) {
+      seen.add(slug);
+      cleaned.push(slug);
+    }
+  }
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_STREAM_PROVIDERS];
+}
+
+export function formatStreamProvidersInput(raw?: string | readonly string[] | null): string {
+  return parseStreamProviders(raw).join(', ');
+}
+
+export function getStoredStreamProviders(): string[] {
+  try {
+    const raw = localStorage.getItem(STREAM_PROVIDERS_STORAGE_KEY);
+    return parseStreamProviders(raw);
+  } catch {
+    return [...DEFAULT_STREAM_PROVIDERS];
+  }
+}
+
+export function saveStoredStreamProviders(raw?: string | readonly string[] | null): string[] {
+  const parsed = parseStreamProviders(raw);
+  try {
+    localStorage.setItem(STREAM_PROVIDERS_STORAGE_KEY, parsed.join(','));
+  } catch {
+    // ignore storage quota errors
+  }
+  return parsed;
 }
 
 interface HttpJsonResponse {
@@ -372,125 +422,60 @@ function findMatchingEpisodeId(
   return exactMatches[0].id || null;
 }
 
-type ConsumetProvider = 'hianime' | 'animepahe' | 'animekai';
-
 const CONSUMET_TIMEOUT_MS = 25000;
-const CONSUMET_PROVIDERS: ConsumetProvider[] = ['hianime', 'animepahe', 'animekai'];
 
-function buildProviderWatchUrls(
-  baseUrl: string,
-  provider: ConsumetProvider,
-  epId: string,
-  preferDub: boolean,
-  includeMetaWatch = false
+function stripSeasonSuffix(raw: string): string {
+  return raw
+    .replace(/\s*[:\-–—]?\s*\b(?:season|part|cour)\s+\d+.*$/i, '')
+    .replace(/\s+\b\d+(?:st|nd|rd|th)\s+season.*$/i, '')
+    .replace(/\s+\bs\d+\b.*$/i, '')
+    .replace(/\s+(?:II|III|IV|V)\s*$/i, '')
+    .replace(/[:\-–—\s]+$/, '')
+    .trim();
+}
+
+function buildResolverTitleQueries(
+  title: string,
+  altTitles?: (string | null | undefined)[]
 ): string[] {
-  const encodedEp = encodeURIComponent(epId);
-  const urls: string[] = [];
-
-  if (includeMetaWatch) {
-    urls.push(
-      `${baseUrl}/meta/anilist/watch/${encodedEp}?provider=${provider}`,
-      `${baseUrl}/meta/anilist/watch?episodeId=${encodedEp}&provider=${provider}`
-    );
-    if (provider === 'hianime') {
-      const cat = preferDub ? 'dub' : 'sub';
-      urls.push(
-        `${baseUrl}/meta/anilist/watch/${encodedEp}?provider=${provider}&category=${cat}`
-      );
-    }
-  }
-
-  if (provider === 'hianime') {
-    const cat = preferDub ? 'dub' : 'sub';
-    urls.push(
-      `${baseUrl}/anime/hianime/watch/${encodedEp}?category=${cat}`,
-      `${baseUrl}/anime/hianime/watch/${encodedEp}?server=hd-1&category=${cat}`,
-      `${baseUrl}/anime/hianime/watch?episodeId=${encodedEp}&category=${cat}`,
-      `${baseUrl}/anime/hianime/watch/${encodedEp}`
-    );
-  } else if (provider === 'animepahe') {
-    urls.push(
-      `${baseUrl}/anime/animepahe/watch?episodeId=${encodedEp}`,
-      `${baseUrl}/anime/animepahe/watch/${encodedEp}`
-    );
-  } else {
-    urls.push(
-      `${baseUrl}/anime/animekai/watch/${encodedEp}`,
-      `${baseUrl}/anime/animekai/watch?episodeId=${encodedEp}`
-    );
-  }
-
-  return Array.from(new Set(urls));
-}
-
-async function resolveStepAMetaAnilist(params: {
-  baseUrl: string;
-  provider: ConsumetProvider;
-  anilistId: number;
-  episodeNumber: number;
-  preferDub: boolean;
-  onColdStart: () => void;
-}): Promise<ResolvedDirectVideoStream | null> {
-  const {baseUrl, provider, anilistId, episodeNumber, preferDub, onColdStart} = params;
-
-  const getJsonChecked = async (url: string) => {
-    try {
-      const res = await nativeOrFetchJson(url, CONSUMET_TIMEOUT_MS);
-      if (isColdStartStatus(res.status)) {
-        onColdStart();
-        return null;
-      }
-      if (res.status < 200 || res.status >= 300) return null;
-      return res.data;
-    } catch (err) {
-      if (isTransientNetworkError(err)) {
-        onColdStart();
-      }
-      return null;
+  const rawList = [title, ...(altTitles || [])]
+    .map((s) => (typeof s === 'string' ? s.trim() : ''))
+    .filter(Boolean);
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (val: string) => {
+    const cleaned = val.trim();
+    const key = cleaned.toLowerCase();
+    if (cleaned && !seen.has(key)) {
+      seen.add(key);
+      out.push(cleaned);
     }
   };
 
-  const infoUrls = preferDub
-    ? [
-        `${baseUrl}/meta/anilist/info/${anilistId}?provider=${provider}&dub=true`,
-        `${baseUrl}/meta/anilist/info/${anilistId}?provider=${provider}`,
-      ]
-    : [`${baseUrl}/meta/anilist/info/${anilistId}?provider=${provider}`];
-
-  let matchedEpId: string | null = null;
-  for (const infoUrl of infoUrls) {
-    const metaData = (await getJsonChecked(infoUrl)) as {
-      episodes?: RawConsumetEpisodeWithMeta[];
-    } | null;
-    const episodes = Array.isArray(metaData?.episodes) ? metaData.episodes : [];
-    const candidateEpId = findMatchingEpisodeId(episodes, episodeNumber, preferDub);
-    if (candidateEpId) {
-      matchedEpId = candidateEpId;
-      break;
-    }
+  if (rawList[0]) {
+    pushUnique(rawList[0]);
+    const stripped = stripSeasonSuffix(rawList[0]);
+    if (stripped) pushUnique(stripped);
   }
-
-  if (!matchedEpId) return null;
-
-  const watchUrls = buildProviderWatchUrls(baseUrl, provider, matchedEpId, preferDub, true);
-  for (const wUrl of watchUrls) {
-    const watchJson = (await getJsonChecked(wUrl)) as RawConsumetWatchResponse | null;
-    const extracted = extractBestStream(watchJson, provider);
-    if (extracted) return extracted;
+  for (const item of rawList.slice(1)) {
+    pushUnique(item);
+    const stripped = stripSeasonSuffix(item);
+    if (stripped) pushUnique(stripped);
   }
-
-  return null;
+  return out;
 }
 
-async function resolveStepBProviderSearch(params: {
+async function resolveProviderCascadeClient(params: {
   baseUrl: string;
-  provider: ConsumetProvider;
+  provider: string;
   queries: string[];
+  anilistId?: number | null;
   episodeNumber: number;
   preferDub: boolean;
   onColdStart: () => void;
 }): Promise<ResolvedDirectVideoStream | null> {
-  const {baseUrl, provider, queries, episodeNumber, preferDub, onColdStart} = params;
+  const {baseUrl, provider, queries, anilistId, episodeNumber, preferDub, onColdStart} = params;
+  const encProvider = encodeURIComponent(provider);
 
   const getJsonChecked = async (url: string) => {
     try {
@@ -509,11 +494,42 @@ async function resolveStepBProviderSearch(params: {
     }
   };
 
+  // Step A: Direct AniList Meta Lookup -> /meta/anilist/info/{anilistId}?provider={provider}
+  if (anilistId && anilistId > 0) {
+    const infoUrls = preferDub
+      ? [
+          `${baseUrl}/meta/anilist/info/${anilistId}?provider=${encProvider}&dub=true`,
+          `${baseUrl}/meta/anilist/info/${anilistId}?provider=${encProvider}`,
+        ]
+      : [`${baseUrl}/meta/anilist/info/${anilistId}?provider=${encProvider}`];
+
+    let matchedEpId: string | null = null;
+    for (const infoUrl of infoUrls) {
+      const metaData = (await getJsonChecked(infoUrl)) as {
+        episodes?: RawConsumetEpisodeWithMeta[];
+      } | null;
+      const episodes = Array.isArray(metaData?.episodes) ? metaData.episodes : [];
+      const candidateEpId = findMatchingEpisodeId(episodes, episodeNumber, preferDub);
+      if (candidateEpId) {
+        matchedEpId = candidateEpId;
+        break;
+      }
+    }
+
+    if (matchedEpId) {
+      const watchUrl = `${baseUrl}/meta/anilist/watch?episodeId=${encodeURIComponent(matchedEpId)}&provider=${encProvider}`;
+      const watchJson = (await getJsonChecked(watchUrl)) as RawConsumetWatchResponse | null;
+      const extracted = extractBestStream(watchJson, provider);
+      if (extracted) return extracted;
+    }
+  }
+
+  // Step B: Direct Provider Search Fallback -> /anime/{provider}/{cleanTitle} -> /info?id= -> /watch?episodeId=
   const candidateIds: string[] = [];
   const seenIds = new Set<string>();
 
-  for (const q of queries.slice(0, 2)) {
-    const searchUrl = `${baseUrl}/anime/${provider}/${encodeURIComponent(q)}`;
+  for (const q of queries.slice(0, 3)) {
+    const searchUrl = `${baseUrl}/anime/${encProvider}/${encodeURIComponent(q)}`;
     const searchJson = (await getJsonChecked(searchUrl)) as {
       results?: RawConsumetSearchItem[];
     } | null;
@@ -541,35 +557,19 @@ async function resolveStepBProviderSearch(params: {
     if (candidateIds.length > 0) break;
   }
 
-  for (const animeId of candidateIds.slice(0, 2)) {
-    const infoUrls =
-      provider === 'animepahe'
-        ? [
-            `${baseUrl}/anime/animepahe/info?id=${encodeURIComponent(animeId)}`,
-            `${baseUrl}/anime/animepahe/info/${encodeURIComponent(animeId)}`,
-          ]
-        : [`${baseUrl}/anime/${provider}/info?id=${encodeURIComponent(animeId)}`];
-
-    let episodes: RawConsumetEpisodeWithMeta[] = [];
-    for (const infoUrl of infoUrls) {
-      const infoJson = (await getJsonChecked(infoUrl)) as {
-        episodes?: RawConsumetEpisodeWithMeta[];
-      } | null;
-      if (Array.isArray(infoJson?.episodes) && infoJson.episodes.length > 0) {
-        episodes = infoJson.episodes;
-        break;
-      }
-    }
-
+  for (const resultId of candidateIds.slice(0, 2)) {
+    const infoUrl = `${baseUrl}/anime/${encProvider}/info?id=${encodeURIComponent(resultId)}`;
+    const infoJson = (await getJsonChecked(infoUrl)) as {
+      episodes?: RawConsumetEpisodeWithMeta[];
+    } | null;
+    const episodes = Array.isArray(infoJson?.episodes) ? infoJson.episodes : [];
     const epId = findMatchingEpisodeId(episodes, episodeNumber, preferDub);
     if (!epId) continue;
 
-    const watchUrls = buildProviderWatchUrls(baseUrl, provider, epId, preferDub, false);
-    for (const wUrl of watchUrls) {
-      const watchJson = (await getJsonChecked(wUrl)) as RawConsumetWatchResponse | null;
-      const extracted = extractBestStream(watchJson, provider);
-      if (extracted) return extracted;
-    }
+    const watchUrl = `${baseUrl}/anime/${encProvider}/watch?episodeId=${encodeURIComponent(epId)}`;
+    const watchJson = (await getJsonChecked(watchUrl)) as RawConsumetWatchResponse | null;
+    const extracted = extractBestStream(watchJson, provider);
+    if (extracted) return extracted;
   }
 
   return null;
@@ -577,6 +577,7 @@ async function resolveStepBProviderSearch(params: {
 
 export async function resolveEpisodeDirectStream(params: {
   baseUrl?: string;
+  providers?: string[] | string;
   title: string;
   altTitles?: (string | null | undefined)[];
   malId?: number | null;
@@ -586,19 +587,14 @@ export async function resolveEpisodeDirectStream(params: {
   onStatus?: (message: string) => void;
 }): Promise<ResolvedDirectVideoStream> {
   const cleanBase = normalizeStreamResolverUrl(params.baseUrl ?? getStoredStreamResolverUrl());
+  const activeProviders = parseStreamProviders(params.providers ?? getStoredStreamProviders());
   const preferDub = params.audioTrack === 'eng_dub' || params.audioTrack === 'hindi_dub';
-  const queries = Array.from(
-    new Set(
-      [params.title, ...(params.altTitles || [])]
-        .map((s) => (typeof s === 'string' ? s.trim() : ''))
-        .filter(Boolean)
-    )
-  );
+  const queries = buildResolverTitleQueries(params.title, params.altTitles);
   if (queries.length === 0) {
     throw new Error('Title missing for stream resolution.');
   }
 
-  const cacheKey = `${cleanBase}__${params.anilistId || 0}__${normalizeMatchTitle(queries[0])}__ep${params.episodeNumber}__${preferDub ? 'dub' : 'sub'}`;
+  const cacheKey = `${cleanBase}__${activeProviders.join(',')}__${params.anilistId || 0}__${normalizeMatchTitle(queries[0])}__ep${params.episodeNumber}__${preferDub ? 'dub' : 'sub'}`;
   const cached = streamResolveCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < STREAM_CACHE_TTL_MS) {
     return cached.stream;
@@ -615,6 +611,7 @@ export async function resolveEpisodeDirectStream(params: {
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             baseUrl: cleanBase,
+            providers: activeProviders,
             title: params.title,
             altTitles: queries,
             malId: params.malId ?? null,
@@ -622,7 +619,7 @@ export async function resolveEpisodeDirectStream(params: {
             episodeNumber: params.episodeNumber,
             audioTrack: params.audioTrack,
           }),
-          signal: AbortSignal.timeout(60000),
+          signal: AbortSignal.timeout(65000),
         });
         const json = (await res.json()) as {
           ok?: boolean;
@@ -676,30 +673,12 @@ export async function resolveEpisodeDirectStream(params: {
       anyColdStartOrTimeout = true;
     };
 
-    // Step A (Direct AniList Meta Lookup): /meta/anilist/info/{anilistId}?provider=hianime -> animepahe -> animekai
-    if (params.anilistId && params.anilistId > 0) {
-      for (const provider of CONSUMET_PROVIDERS) {
-        const found = await resolveStepAMetaAnilist({
-          baseUrl: cleanBase,
-          provider,
-          anilistId: params.anilistId,
-          episodeNumber: params.episodeNumber,
-          preferDub,
-          onColdStart: markColdStart,
-        });
-        if (found) {
-          streamResolveCache.set(cacheKey, {ts: Date.now(), stream: found});
-          return found;
-        }
-      }
-    }
-
-    // Step B (Direct Provider Search Fallback): /anime/hianime -> animepahe -> animekai
-    for (const provider of CONSUMET_PROVIDERS) {
-      const found = await resolveStepBProviderSearch({
+    for (const provider of activeProviders) {
+      const found = await resolveProviderCascadeClient({
         baseUrl: cleanBase,
         provider,
         queries,
+        anilistId: params.anilistId,
         episodeNumber: params.episodeNumber,
         preferDub,
         onColdStart: markColdStart,
@@ -726,7 +705,8 @@ export async function resolveEpisodeDirectStream(params: {
     throw new Error('Server waking up, tap Play again');
   }
 
+  const providersSummary = activeProviders.slice(0, 4).join(' / ');
   throw new Error(
-    `No stream found on HiAnime/AnimePahe for Ep ${params.episodeNumber} — check Telegram & Web Mirrors below`
+    `No stream found on ${providersSummary} for Ep ${params.episodeNumber} — check Telegram & Web Mirrors below`
   );
 }

@@ -221,9 +221,9 @@ async function verifyNativeConsumetDubCount(
 
   const [hiSearch, metaDub] = await Promise.all([
     cleanTitle
-      ? fetchDirectJson(`${base}/anime/hianime/${encodeURIComponent(cleanTitle)}`)
+      ? fetchDirectJson(`${base}/anime/animekai/${encodeURIComponent(cleanTitle)}`)
       : Promise.resolve(null),
-    fetchDirectJson(`${base}/meta/anilist/info/${anime.id}?provider=gogoanime&dub=true`),
+    fetchDirectJson(`${base}/meta/anilist/info/${anime.id}?provider=allanime&dub=true`),
   ]);
 
   let bestDub = 0;

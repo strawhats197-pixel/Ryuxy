@@ -321,6 +321,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     updateDirectLink,
     deleteDirectLink,
     streamResolverUrl,
+    streamProviders,
   } = useVault();
 
   const [detail, setDetail] = useState<AnimeMedia | null>(initialMedia ?? null);
@@ -1964,6 +1965,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
       const stream = await resolveEpisodeDirectStream({
         baseUrl: streamResolverUrl,
+        providers: streamProviders,
         title,
         altTitles,
         malId: detail.idMal,

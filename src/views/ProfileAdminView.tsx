@@ -127,8 +127,11 @@ import {
   VIDEO_PLAYER_OPTIONS,
 } from '../services/videoLauncher';
 import {
+  DEFAULT_STREAM_PROVIDERS_TEXT,
   DEFAULT_STREAM_RESOLVER_URL,
+  formatStreamProvidersInput,
   isValidStreamResolverInput,
+  parseStreamProviders,
   testStreamResolverConnection,
 } from '../services/streamResolver';
 import {pingSuwayomiServer} from '../services/suwayomi';
@@ -324,6 +327,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     clearHeroSpotlight,
     fetchMonarchTelemetry,
     streamResolverUrl,
+    streamProviders,
     saveStreamResolverUrl,
   } = useVault();
 
@@ -448,6 +452,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [wakeStatusMsg, setWakeStatusMsg] = useState('');
   const [streamResolverDraft, setStreamResolverDraft] = useState(
     streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL
+  );
+  const [streamProvidersDraft, setStreamProvidersDraft] = useState(() =>
+    formatStreamProvidersInput(streamProviders)
   );
   const [savingStreamResolver, setSavingStreamResolver] = useState(false);
   const [testingStreamResolver, setTestingStreamResolver] = useState(false);
@@ -609,6 +616,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   useEffect(() => {
     setStreamResolverDraft(streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL);
   }, [streamResolverUrl]);
+
+  useEffect(() => {
+    setStreamProvidersDraft(formatStreamProvidersInput(streamProviders));
+  }, [streamProviders]);
 
   useEffect(() => {
     if (section !== 'admin' || !isStaff) return;
@@ -1079,16 +1090,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setSavingStreamResolver(true);
     setStreamResolverStatusMsg(null);
     try {
-      const saved = await saveStreamResolverUrl(raw);
+      const parsedProviders = parseStreamProviders(streamProvidersDraft);
+      const saved = await saveStreamResolverUrl(raw, parsedProviders);
       setStreamResolverDraft(saved);
+      setStreamProvidersDraft(parsedProviders.join(', '));
       setStreamResolverStatusMsg({
         ok: true,
-        text: `Saved Stream Resolver URL (${saved}).`,
+        text: `Saved Stream Resolver (${saved}) · Providers: ${parsedProviders.join(', ')}.`,
       });
     } catch (err) {
       setStreamResolverStatusMsg({
         ok: false,
-        text: err instanceof Error ? err.message : 'Could not save Stream Resolver URL.',
+        text: err instanceof Error ? err.message : 'Could not save Stream Resolver settings.',
       });
     } finally {
       setSavingStreamResolver(false);
@@ -4353,6 +4366,31 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <span>Save</span>
                     </button>
                   </div>
+                </div>
+                <div className="pt-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="stream-resolver-providers"
+                      className="text-[11px] font-semibold text-slate-300"
+                    >
+                      Active Stream Providers (comma-separated)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setStreamProvidersDraft(DEFAULT_STREAM_PROVIDERS_TEXT)}
+                      className="text-[10px] font-medium text-slate-400 hover:text-[var(--rx-accent-text)] transition-colors"
+                    >
+                      Reset Providers
+                    </button>
+                  </div>
+                  <input
+                    id="stream-resolver-providers"
+                    type="text"
+                    value={streamProvidersDraft}
+                    onChange={(e) => setStreamProvidersDraft(e.target.value)}
+                    placeholder={DEFAULT_STREAM_PROVIDERS_TEXT}
+                    className="w-full min-h-[36px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
                 </div>
                 {streamResolverStatusMsg && (
                   <p

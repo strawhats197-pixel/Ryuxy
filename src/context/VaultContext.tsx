@@ -87,9 +87,12 @@ import {
   uninstallSuwayomiExtension,
 } from '../services/suwayomi';
 import {
+  getStoredStreamProviders,
   getStoredStreamResolverUrl,
   isValidStreamResolverInput,
   normalizeStreamResolverUrl,
+  parseStreamProviders,
+  saveStoredStreamProviders,
   saveStoredStreamResolverUrl,
   wakeStreamResolver,
 } from '../services/streamResolver';
@@ -101,6 +104,7 @@ import {
   deriveLinkAudioTracks,
   deriveTemplateAudioTracks,
   normalizeLanguageCategory,
+  sanitizeActiveSearchTemplates,
   sanitizeAudioTracks,
   tracksToLegacyLanguageCategory,
 } from '../services/sheets';
@@ -339,6 +343,7 @@ interface VaultContextValue {
   yearlyWrappedStats: MonthlyWrappedStats;
   spotlightOverride: HeroSpotlightOverride | null;
   streamResolverUrl: string;
+  streamProviders: string[];
   onboardingDone: boolean;
   publicProfileUid: string | null;
   openPublicProfile: (uid: string) => void;
@@ -474,7 +479,7 @@ interface VaultContextValue {
     customTagline?: string;
   }) => Promise<void>;
   clearHeroSpotlight: () => Promise<void>;
-  saveStreamResolverUrl: (url: string) => Promise<string>;
+  saveStreamResolverUrl: (url: string, providers?: string | string[]) => Promise<string>;
   fetchMonarchTelemetry: () => Promise<MonarchTelemetry>;
   createCustomList: (input: {
     name: string;
@@ -1066,6 +1071,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
   const [streamResolverUrl, setStreamResolverUrl] = useState<string>(() => getStoredStreamResolverUrl());
+  const [streamProviders, setStreamProviders] = useState<string[]>(() => getStoredStreamProviders());
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>([]);
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
@@ -2689,17 +2695,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           };
           if (Array.isArray(data.searchTemplates) && data.searchTemplates.length > 0) {
             setSearchTemplates(
-              data.searchTemplates.map((t) => {
-                const tracks = deriveTemplateAudioTracks(t);
-                return {
-                  ...t,
-                  audioTracks: tracks,
-                  languageCategory: tracksToLegacyLanguageCategory(tracks),
-                  ...(typeof t.qualityTag === 'string' && t.qualityTag.trim()
-                    ? {qualityTag: t.qualityTag.trim().slice(0, 80)}
-                    : {}),
-                };
-              })
+              sanitizeActiveSearchTemplates(
+                data.searchTemplates.map((t) => {
+                  const tracks = deriveTemplateAudioTracks(t);
+                  return {
+                    ...t,
+                    audioTracks: tracks,
+                    languageCategory: tracksToLegacyLanguageCategory(tracks),
+                    ...(typeof t.qualityTag === 'string' && t.qualityTag.trim()
+                      ? {qualityTag: t.qualityTag.trim().slice(0, 80)}
+                      : {}),
+                  };
+                })
+              )
             );
           }
           if (Array.isArray(data.cinemaSearchTemplates) && data.cinemaSearchTemplates.length > 0) {
@@ -2763,7 +2771,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       doc(db, 'systemConfig', 'streamResolver'),
       (snap) => {
         if (snap.exists()) {
-          const d = snap.data() as {baseUrl?: string; streamResolverBaseUrl?: string};
+          const d = snap.data() as {
+            baseUrl?: string;
+            streamResolverBaseUrl?: string;
+            activeProviders?: string | string[];
+          };
+          if (
+            (Array.isArray(d?.activeProviders) && d.activeProviders.length > 0) ||
+            (typeof d?.activeProviders === 'string' && d.activeProviders.trim())
+          ) {
+            const parsedProviders = saveStoredStreamProviders(d.activeProviders);
+            setStreamProviders(parsedProviders);
+          } else {
+            setStreamProviders(getStoredStreamProviders());
+          }
           const rawUrl =
             typeof d?.baseUrl === 'string' && d.baseUrl.trim()
               ? d.baseUrl
@@ -2776,6 +2797,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             void wakeStreamResolver(normalized);
             return;
           }
+        } else {
+          setStreamProviders(getStoredStreamProviders());
         }
         setStreamResolverUrl(getStoredStreamResolverUrl());
       },
@@ -7591,30 +7614,40 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   }, [user, isOwner, writeStaffLog]);
 
   const saveStreamResolverUrl = useCallback(
-    async (rawUrl: string): Promise<string> => {
+    async (rawUrl: string, rawProviders?: string | string[]): Promise<string> => {
       if (!isValidStreamResolverInput(rawUrl)) {
         throw new Error('Enter a valid http:// or https:// Stream Resolver Base URL.');
       }
       const normalized = normalizeStreamResolverUrl(rawUrl);
+      const parsedProviders =
+        rawProviders !== undefined ? parseStreamProviders(rawProviders) : streamProviders;
       saveStoredStreamResolverUrl(normalized);
       setStreamResolverUrl(normalized);
+      if (rawProviders !== undefined) {
+        saveStoredStreamProviders(parsedProviders);
+        setStreamProviders(parsedProviders);
+      }
 
       if (user && isStaff && !isBanned) {
         await setDoc(
           doc(db, 'systemConfig', 'streamResolver'),
           {
             baseUrl: normalized,
+            activeProviders: parsedProviders,
             updatedBy: user.uid,
             updatedAt: serverTimestamp(),
           },
           {merge: true}
         );
-        void writeStaffLog('Updated Stream Resolver URL', normalized);
+        void writeStaffLog(
+          'Updated Stream Resolver Config',
+          `${normalized} · ${parsedProviders.join(', ')}`
+        );
       }
       void wakeStreamResolver(normalized);
       return normalized;
     },
-    [user, isStaff, isBanned, writeStaffLog]
+    [user, isStaff, isBanned, streamProviders, writeStaffLog]
   );
 
   const fetchMonarchTelemetry = useCallback(async (): Promise<MonarchTelemetry> => {
@@ -8437,6 +8470,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     yearlyWrappedStats,
     spotlightOverride,
     streamResolverUrl,
+    streamProviders,
     onboardingDone: userSettings.onboardingDone,
     publicProfileUid,
     openPublicProfile,

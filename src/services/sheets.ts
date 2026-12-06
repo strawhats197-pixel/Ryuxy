@@ -60,20 +60,20 @@ export function getWatchGroupAudioLabel(cat: LanguageCategory, isCinema: boolean
 
 export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
   {
-    id: 'hianime',
-    name: 'HiAnime',
-    urlTemplate: 'https://hianime.to/search?keyword={query}',
-    accentColor: '#7C3AED',
-    languageCategory: 'sub',
-    audioTracks: ['sub'],
+    id: 'reanime',
+    name: 'Re:Anime',
+    urlTemplate: 'https://reanime.cz/search?keyword={query}',
+    accentColor: '#EF4444',
+    languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
   },
   {
-    id: 'animepahe',
-    name: 'AnimePahe',
-    urlTemplate: 'https://animepahe.ru/anime?q={query}',
-    accentColor: '#EC4899',
-    languageCategory: 'sub',
-    audioTracks: ['sub'],
+    id: 'anikoto',
+    name: 'Anikoto (KotoPlay)',
+    urlTemplate: 'https://anikoto.cz/filter?keyword={query}',
+    accentColor: '#7C3AED',
+    languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
   },
   {
     id: 'miruro',
@@ -84,30 +84,76 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
     audioTracks: ['sub', 'eng_dub'],
   },
   {
-    id: 'gogoanime',
-    name: 'Gogoanime',
-    urlTemplate: 'https://anitaku.pe/search.html?keyword={query}',
+    id: 'gotaku',
+    name: 'Gotaku',
+    urlTemplate: 'https://gotaku.to/search.html?keyword={query}',
     accentColor: '#F59E0B',
-    languageCategory: 'eng_dub',
-    audioTracks: ['eng_dub'],
+    languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
   },
   {
-    id: 'toonstream',
-    name: 'ToonStream',
-    urlTemplate: 'https://toonstream.love/?s={query}',
-    accentColor: '#EF4444',
-    languageCategory: 'hindi_dub',
-    audioTracks: ['hindi_dub'],
+    id: 'anipm',
+    name: 'ani.pm',
+    urlTemplate: 'https://ani.pm/search?q={query}',
+    accentColor: '#EC4899',
+    languageCategory: 'sub',
+    audioTracks: ['sub'],
   },
   {
-    id: 'aniwatch',
-    name: 'AniWatch',
-    urlTemplate: 'https://aniwatchtv.to/search?keyword={query}',
-    accentColor: '#FACC15',
-    languageCategory: 'eng_dub',
-    audioTracks: ['eng_dub'],
+    id: 'anizone',
+    name: 'AniZone',
+    urlTemplate: 'https://anizone.to/anime?search={query}',
+    accentColor: '#10B981',
+    languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
+  },
+  {
+    id: 'aniwaves',
+    name: 'Aniwaves',
+    urlTemplate: 'https://aniwaves.tv/search?keyword={query}',
+    accentColor: '#8B5CF6',
+    languageCategory: 'multi',
+    audioTracks: ['sub', 'eng_dub'],
   },
 ];
+
+const DEAD_SEARCH_TEMPLATE_PATTERN =
+  /(?:hianime|animepahe|gogoanime|anitaku|aniwatch|zorox?|zoro\.to)/i;
+
+export function sanitizeActiveSearchTemplates(
+  templates: SearchSiteTemplate[]
+): SearchSiteTemplate[] {
+  const active: SearchSiteTemplate[] = [];
+  const seenIds = new Set<string>();
+  let removedLegacyDead = false;
+
+  for (const t of templates) {
+    const combined = `${t.id} ${t.name} ${t.urlTemplate}`;
+    if (DEAD_SEARCH_TEMPLATE_PATTERN.test(combined)) {
+      removedLegacyDead = true;
+      continue;
+    }
+    const idKey = t.id.trim().toLowerCase();
+    if (!idKey || seenIds.has(idKey)) continue;
+    seenIds.add(idKey);
+    active.push(t);
+  }
+
+  if (active.length === 0) {
+    return DEFAULT_SEARCH_TEMPLATES;
+  }
+
+  if (removedLegacyDead) {
+    for (const def of DEFAULT_SEARCH_TEMPLATES) {
+      if (!seenIds.has(def.id.toLowerCase())) {
+        seenIds.add(def.id.toLowerCase());
+        active.push(def);
+      }
+    }
+  }
+
+  return active;
+}
 
 export const CINEMA_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
   {
