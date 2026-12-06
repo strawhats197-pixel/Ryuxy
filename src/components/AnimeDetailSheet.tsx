@@ -2138,7 +2138,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         {/* Hero Banner (Full-bleed atmospheric backdrop with smooth bottom dark fade) */}
         <div
           className={`relative ${
-            preferences.dataSaver ? 'h-24 sm:h-32' : 'h-48 sm:h-52'
+            preferences.dataSaver ? 'h-20 sm:h-24' : 'h-32 sm:h-40'
           } w-full overflow-hidden bg-[var(--rx-surface)]`}
         >
           {(bannerSrc || coverSrc) && !preferences.dataSaver ? (
@@ -2178,13 +2178,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
         <div
           className={`px-4 sm:px-6 ${
-            preferences.dataSaver ? '-mt-10 sm:-mt-14' : '-mt-16 sm:-mt-20'
-          } relative z-10 space-y-4 sm:space-y-6`}
+            preferences.dataSaver ? '-mt-8 sm:-mt-10' : '-mt-14 sm:-mt-16'
+          } relative z-10 space-y-4 sm:space-y-5`}
         >
-          <div className="space-y-3">
-            {/* Poster + Aligned Title/Rating/Audio/Studio Column */}
-            <div className="flex flex-row gap-3.5 sm:gap-5 items-stretch">
-              <div className="w-28 sm:w-36 aspect-[2/3] self-start rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
+          <div>
+            {/* Top Row: Poster on Left + "Watch Order" Pill on Right Only */}
+            <div className="flex items-end justify-between gap-3">
+              <div className="w-28 sm:w-36 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
                 {coverSrc ? (
                   <img
                     src={coverSrc}
@@ -2203,264 +2203,254 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 )}
               </div>
 
-              <div
-                className={`flex-1 min-w-0 flex flex-col justify-end space-y-2 ${
-                  preferences.dataSaver ? 'pt-10 sm:pt-14' : 'pt-14 sm:pt-[4.5rem]'
-                }`}
-              >
-                {loadingDetail && !detail ? (
-                  <div className="space-y-2.5 animate-pulse">
-                    <div className="h-6 w-48 sm:w-64 bg-white/10 rounded-lg" />
-                    <div className="h-4 w-36 sm:w-48 bg-white/10 rounded-lg" />
-                  </div>
-                ) : (
-                  <>
-                    {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setWatchOrderOpen(true)}
-                          className="inline-flex min-h-[28px] sm:min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[11px] sm:text-xs font-semibold text-white items-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 transition-colors"
-                        >
-                          <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                          <span>Watch Order · {seasonPills.length}</span>
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="space-y-0.5">
-                      <h1 className="font-display text-xl sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance] line-clamp-2 sm:line-clamp-none">
-                        {title}
-                      </h1>
-                      {detail?.title.romaji && detail.title.romaji !== title && (
-                        <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] truncate">
-                          {detail.title.romaji}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Gold IMDb/Rating Pill + True-Data Audio Badges + Studio */}
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-                      {(() => {
-                        if (isManga) {
-                          if (isUnreleasedMedia(detail) || !detail?.averageScore) return null;
-                          return (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
-                              ★ {(detail.averageScore / 10).toFixed(1)}
-                            </span>
-                          );
-                        }
-                        if (!resolvedRating) return null;
-                        const sourceLabel =
-                          resolvedRating.source === 'imdb'
-                            ? 'IMDb'
-                            : resolvedRating.source === 'tmdb'
-                            ? 'TMDB'
-                            : '';
-                        if (resolvedRating.source === 'imdb') {
-                          return (
-                            <a
-                              href={
-                                resolvedRating.url ||
-                                (resolvedRating.imdbId || detail?.imdbId
-                                  ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
-                                  : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
-                              }
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/25 transition-colors"
-                            >
-                              ★ {resolvedRating.rating.toFixed(1)} IMDb
-                              <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
-                          );
-                        }
-                        return (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
-                            ★ {resolvedRating.rating.toFixed(1)}
-                            {sourceLabel ? ` ${sourceLabel}` : ''}
-                          </span>
-                        );
-                      })()}
-
-                      {!isManga && audioAvailability.hasSub && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
-                          <Captions className="w-3 h-3 text-emerald-400" />
-                          <span>{isCinema ? 'Sub' : 'CC Sub'}</span>
-                        </span>
-                      )}
-                      {!isManga &&
-                        (isCinema
-                          ? audioAvailability.hasEng
-                          : Boolean(dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0)) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)] tabular-nums">
-                            <Mic className="w-3 h-3 text-sky-400" />
-                            <span>{isCinema ? 'English' : dubLookup!.dubEpisodes}</span>
-                          </span>
-                        )}
-                      {!isManga &&
-                        (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub)) && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-amber-300 tabular-nums">
-                            <span className="font-mono font-extrabold text-amber-400">HI</span>
-                            {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0 ? (
-                              <span>{dubLookup.hindiEpisodes}</span>
-                            ) : isCinema ? (
-                              <span>Hindi</span>
-                            ) : null}
-                          </span>
-                        )}
-
-                      {studioOrAuthor && (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rx-accent-text)]">
-                          <span aria-hidden="true" className="text-[var(--rx-text-muted)]">·</span>
-                          <span>{studioOrAuthor}</span>
-                        </span>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
+              {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderOpen(true)}
+                  className="inline-flex min-h-[30px] sm:min-h-[32px] px-3 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[11px] sm:text-xs font-semibold text-white items-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  <span>Watch Order · {seasonPills.length}</span>
+                </button>
+              )}
             </div>
 
-            {/* Full-Width Compact Info Line & Horizontal Genre Pills Directly Below Poster Row */}
-            {detail && (
-              <div className="space-y-2 pt-0.5">
-                {(() => {
-                  const formatLabel = isManga
-                    ? getOriginLabel(detail.countryOfOrigin, detail.format)
-                    : isCinema
-                    ? detail.format === 'MOVIE'
-                      ? 'Movie'
-                      : detail.countryOfOrigin === 'KR'
-                      ? 'K-Drama'
-                      : 'TV Series'
-                    : detail.format?.replace('_', ' ') || 'TV';
+            {/* Full-Width Title & Clean Metadata Directly Below Poster Row */}
+            <div className="mt-3 space-y-2">
+              {loadingDetail && !detail ? (
+                <div className="space-y-2.5 animate-pulse">
+                  <div className="h-6 w-56 sm:w-72 bg-white/10 rounded-lg" />
+                  <div className="h-4 w-40 sm:w-52 bg-white/10 rounded-lg" />
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-0.5">
+                    <h1 className="font-display text-xl sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
+                      {title}
+                    </h1>
+                    {detail?.title.romaji && detail.title.romaji !== title && (
+                      <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] truncate">
+                        {detail.title.romaji}
+                      </p>
+                    )}
+                  </div>
 
-                  let countOrRuntime = '';
-                  if (isManga) {
-                    countOrRuntime = detail.chapters
-                      ? `${detail.chapters} Chs`
-                      : fetchedMaxChapter > 0
-                      ? `${fetchedMaxChapter}+ Chs`
-                      : detail.volumes
-                      ? `${detail.volumes} Vols`
-                      : '';
-                  } else if (detail.format === 'MOVIE') {
-                    const mins = detail.runtimeMinutes || detail.duration || 0;
-                    if (mins > 0 && detail.status !== 'NOT_YET_RELEASED') {
-                      const hrs = Math.floor(mins / 60);
-                      const rem = mins % 60;
-                      countOrRuntime = hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+                  {/* Single Inline Row: Gold IMDb/Rating Pill + Verified Audio Badges + Studio */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+                    {(() => {
+                      if (isManga) {
+                        if (isUnreleasedMedia(detail) || !detail?.averageScore) return null;
+                        return (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                            ★ {(detail.averageScore / 10).toFixed(1)}
+                          </span>
+                        );
+                      }
+                      if (!resolvedRating) return null;
+                      const sourceLabel =
+                        resolvedRating.source === 'imdb'
+                          ? 'IMDb'
+                          : resolvedRating.source === 'tmdb'
+                          ? 'TMDB'
+                          : '';
+                      if (resolvedRating.source === 'imdb') {
+                        return (
+                          <a
+                            href={
+                              resolvedRating.url ||
+                              (resolvedRating.imdbId || detail?.imdbId
+                                ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
+                                : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/25 transition-colors"
+                          >
+                            ★ {resolvedRating.rating.toFixed(1)} IMDb
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        );
+                      }
+                      return (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                          ★ {resolvedRating.rating.toFixed(1)}
+                          {sourceLabel ? ` ${sourceLabel}` : ''}
+                        </span>
+                      );
+                    })()}
+
+                    {!isManga && audioAvailability.hasSub && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
+                        <Captions className="w-3 h-3 text-emerald-400" />
+                        <span>{isCinema ? 'Sub' : 'CC Sub'}</span>
+                      </span>
+                    )}
+                    {!isManga &&
+                      (isCinema
+                        ? audioAvailability.hasEng
+                        : Boolean(dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0)) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)] tabular-nums">
+                          <Mic className="w-3 h-3 text-sky-400" />
+                          <span>{isCinema ? 'English' : dubLookup!.dubEpisodes}</span>
+                        </span>
+                      )}
+                    {!isManga &&
+                      (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub)) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-amber-300 tabular-nums">
+                          <span className="font-mono font-extrabold text-amber-400">HI</span>
+                          {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0 ? (
+                            <span>{dubLookup.hindiEpisodes}</span>
+                          ) : isCinema ? (
+                            <span>Hindi</span>
+                          ) : null}
+                        </span>
+                      )}
+
+                    {studioOrAuthor && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rx-accent-text)]">
+                        <span aria-hidden="true" className="text-[var(--rx-text-muted)]">·</span>
+                        <span>{studioOrAuthor}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {detail && (() => {
+                    const formatLabel = isManga
+                      ? getOriginLabel(detail.countryOfOrigin, detail.format)
+                      : isCinema
+                      ? detail.format === 'MOVIE'
+                        ? 'Movie'
+                        : detail.countryOfOrigin === 'KR'
+                        ? 'K-Drama'
+                        : 'TV Series'
+                      : detail.format?.replace('_', ' ') || 'TV';
+
+                    let countOrRuntime = '';
+                    if (isManga) {
+                      countOrRuntime = detail.chapters
+                        ? `${detail.chapters} Chs`
+                        : fetchedMaxChapter > 0
+                        ? `${fetchedMaxChapter}+ Chs`
+                        : detail.volumes
+                        ? `${detail.volumes} Vols`
+                        : '';
+                    } else if (detail.format === 'MOVIE') {
+                      const mins = detail.runtimeMinutes || detail.duration || 0;
+                      if (mins > 0 && detail.status !== 'NOT_YET_RELEASED') {
+                        const hrs = Math.floor(mins / 60);
+                        const rem = mins % 60;
+                        countOrRuntime = hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+                      }
+                    } else {
+                      countOrRuntime = detail.episodes
+                        ? `${detail.episodes} Eps`
+                        : totalCount && totalCount > 0
+                        ? `${totalCount}+ Eps`
+                        : detail.status === 'RELEASING'
+                        ? 'Ongoing'
+                        : '';
                     }
-                  } else {
-                    countOrRuntime = detail.episodes
-                      ? `${detail.episodes} Eps`
-                      : totalCount && totalCount > 0
-                      ? `${totalCount}+ Eps`
-                      : detail.status === 'RELEASING'
-                      ? 'Ongoing'
-                      : '';
-                  }
 
-                  const seasonsPart =
-                    detail.seasonsCount && detail.seasonsCount > 1
-                      ? `${detail.seasonsCount} Seasons`
-                      : '';
+                    const seasonsPart =
+                      detail.seasonsCount && detail.seasonsCount > 1
+                        ? `${detail.seasonsCount} Seasons`
+                        : '';
 
-                  const runtimeMins =
-                    !isManga && detail.format !== 'MOVIE'
-                      ? detail.runtimeMinutes || detail.duration || null
-                      : null;
-                  const runtimePart = runtimeMins ? `${runtimeMins}m` : '';
+                    const runtimeMins =
+                      !isManga && detail.format !== 'MOVIE'
+                        ? detail.runtimeMinutes || detail.duration || null
+                        : null;
+                    const runtimePart = runtimeMins ? `${runtimeMins}m` : '';
 
-                  const conciseStatus =
-                    detail.status === 'RELEASING'
-                      ? isManga
-                        ? 'Publishing'
-                        : 'Airing'
-                      : detail.status === 'NOT_YET_RELEASED'
-                      ? 'Upcoming'
-                      : detail.status === 'FINISHED'
-                      ? 'Finished'
-                      : detail.status === 'CANCELLED'
-                      ? 'Cancelled'
-                      : detail.status === 'HIATUS'
-                      ? 'Hiatus'
-                      : detail.status || '';
+                    const conciseStatus =
+                      detail.status === 'RELEASING'
+                        ? isManga
+                          ? 'Publishing'
+                          : 'Airing'
+                        : detail.status === 'NOT_YET_RELEASED'
+                        ? 'Upcoming'
+                        : detail.status === 'FINISHED'
+                        ? 'Finished'
+                        : detail.status === 'CANCELLED'
+                        ? 'Cancelled'
+                        : detail.status === 'HIATUS'
+                        ? 'Hiatus'
+                        : detail.status || '';
 
-                  const releaseYear = detail.startDate?.year || detail.seasonYear || null;
+                    const releaseYear = detail.startDate?.year || detail.seasonYear || null;
 
-                  const infoParts = [
-                    formatLabel,
-                    countOrRuntime,
-                    seasonsPart,
-                    runtimePart,
-                    conciseStatus,
-                    releaseYear ? String(releaseYear) : '',
-                  ].filter(Boolean);
+                    const infoParts = [
+                      formatLabel,
+                      countOrRuntime,
+                      seasonsPart,
+                      runtimePart,
+                      conciseStatus,
+                      releaseYear ? String(releaseYear) : '',
+                    ].filter(Boolean);
 
-                  if (infoParts.length === 0) return null;
-                  return (
-                    <p className="text-xs text-[var(--rx-text-muted)] font-medium tabular-nums leading-snug">
-                      {infoParts.join(' · ')}
-                    </p>
-                  );
-                })()}
+                    if (infoParts.length === 0) return null;
+                    return (
+                      <p className="text-xs text-[var(--rx-text-muted)] font-medium tabular-nums leading-snug">
+                        {infoParts.join(' · ')}
+                      </p>
+                    );
+                  })()}
 
-                {detail.genres && detail.genres.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {detail.genres.slice(0, 5).map((genre) => (
-                      <span
-                        key={genre}
-                        className="px-2.5 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-[11px] font-medium text-[var(--rx-text-muted)]"
-                      >
-                        {genre}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {/* Quick Action: Manga/Anime Chapter Bridge */}
-                {adaptationBridgeEdge && (
-                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => onNavigateAnime(adaptationBridgeEdge.node.id)}
-                      className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
-                    >
-                      <BookOpen className="w-3 h-3" />
-                      <span>
-                        {isManga ? 'Watch Anime Adaptation' : 'Continue in Manga Reader'}
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Cinema Seasons Pills (TMDB) */}
-                {detail.cinemaSeasons && detail.cinemaSeasons.length > 0 && (
-                  <div className="pt-0.5 space-y-1.5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
-                      Seasons ({detail.cinemaSeasons.length})
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {detail.cinemaSeasons.map((cs) => (
-                        <div
-                          key={cs.seasonNumber}
-                          className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--rx-border)] bg-[var(--rx-surface)] text-[var(--rx-text)]"
+                  {detail?.genres && detail.genres.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {detail.genres.slice(0, 5).map((genre) => (
+                        <span
+                          key={genre}
+                          className="px-2.5 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-[11px] font-medium text-[var(--rx-text-muted)]"
                         >
-                          S{cs.seasonNumber}: {cs.episodeCount} Eps
-                          {cs.airDate ? ` · ${cs.airDate.slice(0, 4)}` : ''}
-                        </div>
+                          {genre}
+                        </span>
                       ))}
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
 
-            {/* Row 3: Slim Countdown Bar (Airing Anime Only) */}
+                  {/* Quick Action: Manga/Anime Chapter Bridge */}
+                  {detail && adaptationBridgeEdge && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onNavigateAnime(adaptationBridgeEdge.node.id)}
+                        className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
+                      >
+                        <BookOpen className="w-3 h-3" />
+                        <span>
+                          {isManga ? 'Watch Anime Adaptation' : 'Continue in Manga Reader'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Cinema Seasons Pills (TMDB) */}
+                  {detail?.cinemaSeasons && detail.cinemaSeasons.length > 0 && (
+                    <div className="pt-0.5 space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
+                        Seasons ({detail.cinemaSeasons.length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {detail.cinemaSeasons.map((cs) => (
+                          <div
+                            key={cs.seasonNumber}
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--rx-border)] bg-[var(--rx-surface)] text-[var(--rx-text)]"
+                          >
+                            S{cs.seasonNumber}: {cs.episodeCount} Eps
+                            {cs.airDate ? ` · ${cs.airDate.slice(0, 4)}` : ''}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* Slim Airing Countdown Bar Right Above Watch Progress */}
             {detail?.nextAiringEpisode && (
-              <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--rx-surface)]/80 border border-white/10">
+              <div className="mt-2.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--rx-surface)]/80 border border-white/10">
                 <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[var(--rx-secondary)] min-w-0 truncate">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
