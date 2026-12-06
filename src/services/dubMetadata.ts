@@ -4,9 +4,10 @@ import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {getPreferredTitle, isMangaMedia} from './anilist';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {deriveLinkAudioTracks} from './sheets';
-import {getStoredStreamResolverUrl} from './streamResolver';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
+
+const DUB_METADATA_FALLBACK_URL = 'https://api-consumet-org-ccd2.onrender.com';
 
 export interface DubLookupResult {
   hasEnglishDub: boolean;
@@ -279,7 +280,6 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
 
   const promise = (async (): Promise<DubLookupResult | null> => {
     await acquireSlot();
-    const resolverUrl = getStoredStreamResolverUrl();
     try {
       if (hasConfiguredCloudBackend()) {
         const preferredTitle = getPreferredTitle(anime.title);
@@ -290,7 +290,6 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
           ...(anime.status ? {status: anime.status} : {}),
           ...(preferredTitle ? {title: preferredTitle} : {}),
           ...(anime.format ? {format: anime.format} : {}),
-          ...(resolverUrl ? {resolverUrl} : {}),
         });
         const resp = await fetch(apiUrl(`/api/anime/dub-info?${params.toString()}`), {
           signal: AbortSignal.timeout(7000),
@@ -318,8 +317,12 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
         }
       }
 
-      // Direct Consumet fallback for standalone native APK builds (or if backend proxy timed out)
-      const directDubCount = await verifyNativeConsumetDubCount(anime, airedEps, resolverUrl);
+      // Direct dub episode count fallback for standalone native APK builds (or if backend proxy timed out)
+      const directDubCount = await verifyNativeConsumetDubCount(
+        anime,
+        airedEps,
+        DUB_METADATA_FALLBACK_URL
+      );
       if (directDubCount > 0 || local.hasEnglishDub || local.hasHindiDub) {
         const directRes: DubLookupResult = {
           hasEnglishDub: directDubCount > 0 || local.hasEnglishDub,

@@ -1,13 +1,13 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Capacitor} from '@capacitor/core';
-import {App as CapApp} from '@capacitor/app';
 import {
   ArrowLeft,
   Bell,
   BellRing,
   Bookmark,
   BookOpen,
+  Captions,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -24,12 +24,12 @@ import {
   Flag,
   Flame,
   Globe,
-  Headphones,
   Image as ImageIcon,
   Layers,
   ListOrdered,
   Loader2,
   MessageSquarePlus,
+  Mic,
   Music2,
   Pause,
   Pencil,
@@ -122,20 +122,9 @@ import {
   buildSearchUrl,
   deriveLinkAudioTracks,
   deriveTemplateAudioTracks,
-  getAudioTrackOptions,
-  getWatchGroupAudioLabel,
   isExtensionCompatibleWithMedia,
   matchLinksForAnime,
 } from '../services/sheets';
-import {
-  VIDEO_PLAYER_OPTIONS,
-  getVideoPlayerLabel,
-  launchEpisodeInVideoPlayer,
-  normalizePreferredVideoPlayer,
-  resolveBestEpisodeLaunchUrl,
-  saveStoredPreferredVideoPlayer,
-} from '../services/videoLauncher';
-import {resolveEpisodeDirectStream} from '../services/streamResolver';
 import {
   AnimeEpisodeInfo,
   AnimeMedia,
@@ -149,7 +138,6 @@ import {
   ImdbRating,
   JikanEpisode,
   MangaChapter,
-  PreferredVideoPlayer,
   SearchSiteTemplate,
   StoryArc,
   WatchStatus,
@@ -303,7 +291,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     mangaExtensions,
     installedExtPkgs,
     preferences,
-    updatePreferences,
     showToast,
     hiddenStreamSites,
     toggleHiddenStreamSite,
@@ -320,8 +307,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     addDirectLink,
     updateDirectLink,
     deleteDirectLink,
-    streamResolverUrl,
-    streamProviders,
   } = useVault();
 
   const [detail, setDetail] = useState<AnimeMedia | null>(initialMedia ?? null);
@@ -336,26 +321,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [richEpisodes, setRichEpisodes] = useState<AnimeEpisodeInfo[]>([]);
   const [storyArcs, setStoryArcs] = useState<StoryArc[]>([]);
   const [epViewMode, setEpViewMode] = useState<'arcs' | 'quick'>('arcs');
-  const [epGridTapMode, setEpGridTapMode] = useState<'play' | 'track'>('play');
-  const [epAudioFilter, setEpAudioFilter] = useState<AudioTrackOption>('sub');
   const [watchMirrorTab, setWatchMirrorTab] = useState<AudioTrackOption>('sub');
-  const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
-  const [playerMenuShiftX, setPlayerMenuShiftX] = useState(0);
-  const playerMenuWrapperRef = useRef<HTMLDivElement | null>(null);
-  const [resolvingEpisodeNum, setResolvingEpisodeNum] = useState<number | null>(null);
-  const [streamResolveStatus, setStreamResolveStatus] = useState('');
-  const [pendingWatchedPrompt, setPendingWatchedPrompt] = useState<{
-    animeId: number;
-    episodeNumber: number;
-    title: string;
-  } | null>(null);
-  const pendingLaunchRef = useRef<{
-    animeId: number;
-    episodeNumber: number;
-    title: string;
-    launchedAt: number;
-  } | null>(null);
-  const leftAppAtRef = useRef<number | null>(null);
   const [expandedArcNames, setExpandedArcNames] = useState<Record<string, boolean>>({});
   const [epPage, setEpPage] = useState(1);
   const [epTotalPages, setEpTotalPages] = useState(1);
@@ -501,16 +467,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setSiteAvailability({});
     setCheckingGlobalSites(false);
     setShowHiddenSitesMenu(false);
-    setPlayerMenuOpen(false);
-    setPendingWatchedPrompt(null);
-    pendingLaunchRef.current = null;
-    leftAppAtRef.current = null;
     const initialTrack: AudioTrackOption =
       preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
         ? preferences.defaultAudio
         : 'sub';
     setWatchMirrorTab(initialTrack);
-    setEpAudioFilter('sub');
     setChapters([]);
     setChapterChunkPage(0);
     setChapterVolumeFilter('all');
@@ -1293,68 +1254,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [isManga, isCinema, directLinks, dubLookup]);
 
-  // Keep Episode Hub audio filter aligned with verified audio availability on the active title
+  // Keep Watch & Stream Launcher default audio tab aligned with user preference & verified tracks
   useEffect(() => {
     const pref = preferences.defaultAudio;
-    if (pref === 'hindi_dub' && audioAvailability.hasHindi) {
-      setEpAudioFilter('hindi_dub');
-    } else if (pref === 'eng_dub' && audioAvailability.hasEng) {
-      setEpAudioFilter('eng_dub');
+    if (pref === 'hindi_dub' && (isCinema || audioAvailability.hasHindi)) {
+      setWatchMirrorTab('hindi_dub');
+    } else if (pref === 'eng_dub' && (isCinema || audioAvailability.hasEng)) {
+      setWatchMirrorTab('eng_dub');
     } else {
-      setEpAudioFilter('sub');
+      setWatchMirrorTab('sub');
     }
-  }, [animeId, preferences.defaultAudio, audioAvailability.hasEng, audioAvailability.hasHindi]);
-
-  // Foreground-return detector for "Finished Ep X?" watched prompt
-  useEffect(() => {
-    const maybePromptOnReturn = () => {
-      const pending = pendingLaunchRef.current;
-      if (!pending) return;
-      const baseline = leftAppAtRef.current ?? pending.launchedAt;
-      if (Date.now() - baseline >= 4000) {
-        setPendingWatchedPrompt({
-          animeId: pending.animeId,
-          episodeNumber: pending.episodeNumber,
-          title: pending.title,
-        });
-        pendingLaunchRef.current = null;
-        leftAppAtRef.current = null;
-      }
-    };
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        if (pendingLaunchRef.current && !leftAppAtRef.current) {
-          leftAppAtRef.current = Date.now();
-        }
-      } else if (document.visibilityState === 'visible') {
-        maybePromptOnReturn();
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    let capHandle: {remove: () => Promise<void>} | null = null;
-    if (Capacitor.isNativePlatform()) {
-      void CapApp.addListener('appStateChange', ({isActive}) => {
-        if (!isActive) {
-          if (pendingLaunchRef.current && !leftAppAtRef.current) {
-            leftAppAtRef.current = Date.now();
-          }
-        } else {
-          maybePromptOnReturn();
-        }
-      })
-        .then((handle) => {
-          capHandle = handle;
-        })
-        .catch(() => undefined);
-    }
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      if (capHandle) void capHandle.remove();
-    };
-  }, []);
+  }, [animeId, isCinema, preferences.defaultAudio, audioAvailability.hasEng, audioAvailability.hasHindi]);
 
   const candidateGlobalSites = useMemo(() => {
     if (!detail || isManga) return [] as SearchSiteTemplate[];
@@ -1412,62 +1322,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       active = false;
     };
   }, [detail, isManga, title, candidateGlobalSites]);
-
-  const orderedLanguageGroups = useMemo(() => {
-    if (!detail || isManga) {
-      return [] as {
-        category: AudioTrackOption;
-        label: string;
-        isPreferred: boolean;
-        direct: DirectLink[];
-        sites: SearchSiteTemplate[];
-      }[];
-    }
-
-    const baseDisplayOrder: AudioTrackOption[] = ['sub', 'eng_dub', 'hindi_dub'];
-    const preferredTrack: AudioTrackOption =
-      preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
-        ? preferences.defaultAudio
-        : 'sub';
-    const orderedCats: AudioTrackOption[] = [
-      preferredTrack,
-      ...baseDisplayOrder.filter((c) => c !== preferredTrack),
-    ];
-
-    const grouped: {
-      category: AudioTrackOption;
-      label: string;
-      isPreferred: boolean;
-      direct: DirectLink[];
-      sites: SearchSiteTemplate[];
-    }[] = [];
-
-    const combinedDirect = [...telegramDirectLinks, ...websiteDirectLinks];
-    for (const cat of orderedCats) {
-      const catDirect = combinedDirect.filter((l) => deriveLinkAudioTracks(l).includes(cat));
-      const catSites = candidateGlobalSites.filter((s) =>
-        deriveTemplateAudioTracks(s).includes(cat)
-      );
-      if (catDirect.length > 0 || catSites.length > 0) {
-        grouped.push({
-          category: cat,
-          label: getWatchGroupAudioLabel(cat, isCinema),
-          isPreferred: cat === preferredTrack,
-          direct: catDirect,
-          sites: catSites,
-        });
-      }
-    }
-    return grouped;
-  }, [
-    detail,
-    isManga,
-    isCinema,
-    telegramDirectLinks,
-    websiteDirectLinks,
-    candidateGlobalSites,
-    preferences.defaultAudio,
-  ]);
 
   const seasonPills = useMemo<SeasonPillItem[]>(() => {
     if (!detail || isManga || isCinema) {
@@ -1667,6 +1521,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         )
       )
       .filter((e) => !seasonIds.has(e.node.id))
+      // Exclude unreadable Light Novels (NOVEL) so only valid Manga / One-Shot / Anime relations display
+      .filter((e) => !(e.node.type === 'MANGA' && e.node.format !== 'MANGA' && e.node.format !== 'ONE_SHOT'))
       .sort(
         (a, b) =>
           (RELATION_PRIORITY[a.relationType] ?? 99) - (RELATION_PRIORITY[b.relationType] ?? 99)
@@ -1676,7 +1532,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const adaptationBridgeEdge = useMemo(() => {
     const edges = detail?.relations?.edges ?? [];
     const targetType = isManga ? 'ANIME' : 'MANGA';
-    return edges.find((e) => e.relationType === 'ADAPTATION' && e.node.type === targetType) ?? null;
+    return (
+      edges.find(
+        (e) =>
+          e.relationType === 'ADAPTATION' &&
+          e.node.type === targetType &&
+          (isManga || e.node.format === 'MANGA' || e.node.format === 'ONE_SHOT')
+      ) ?? null
+    );
   }, [detail?.relations, isManga]);
 
   const streamingTitleMap = useMemo(() => {
@@ -1748,39 +1611,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }
     return 0;
   }, [richEpisodes, mergedEpisodes, fillerRanges]);
-
-  useEffect(() => {
-    if (!playerMenuOpen) return;
-    const updateClamp = () => {
-      const rect = playerMenuWrapperRef.current?.getBoundingClientRect();
-      if (!rect || typeof window === 'undefined') {
-        setPlayerMenuShiftX(0);
-        return;
-      }
-      const viewportW = window.innerWidth || 390;
-      const menuW = Math.min(256, Math.max(200, viewportW - 32));
-      const minLeft = 16;
-      const maxLeft = Math.max(minLeft, viewportW - 16 - menuW);
-      const clampedLeft = Math.max(minLeft, Math.min(rect.left, maxLeft));
-      setPlayerMenuShiftX(Math.round(clampedLeft - rect.left));
-    };
-    updateClamp();
-    const handleOutside = (e: PointerEvent) => {
-      if (
-        playerMenuWrapperRef.current &&
-        e.target instanceof Node &&
-        !playerMenuWrapperRef.current.contains(e.target)
-      ) {
-        setPlayerMenuOpen(false);
-      }
-    };
-    window.addEventListener('resize', updateClamp);
-    document.addEventListener('pointerdown', handleOutside);
-    return () => {
-      window.removeEventListener('resize', updateClamp);
-      document.removeEventListener('pointerdown', handleOutside);
-    };
-  }, [playerMenuOpen]);
 
   if (!animeId) return null;
 
@@ -1882,149 +1712,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       watchedEpisodeNumbers: nextNums,
       status: nextStatus,
     });
-  };
-
-  const preferredVideoPlayer = normalizePreferredVideoPlayer(preferences.preferredVideoPlayer);
-
-  const handleTogglePlayerMenu = () => {
-    setPlayerMenuOpen((prev) => {
-      const next = !prev;
-      if (next && typeof window !== 'undefined') {
-        const rect = playerMenuWrapperRef.current?.getBoundingClientRect();
-        if (rect) {
-          const viewportW = window.innerWidth || 390;
-          const menuW = Math.min(256, Math.max(200, viewportW - 32));
-          const minLeft = 16;
-          const maxLeft = Math.max(minLeft, viewportW - 16 - menuW);
-          const clampedLeft = Math.max(minLeft, Math.min(rect.left, maxLeft));
-          setPlayerMenuShiftX(Math.round(clampedLeft - rect.left));
-        } else {
-          setPlayerMenuShiftX(0);
-        }
-      }
-      return next;
-    });
-  };
-
-  const handleSelectVideoPlayer = (player: PreferredVideoPlayer) => {
-    saveStoredPreferredVideoPlayer(player);
-    updatePreferences({preferredVideoPlayer: player});
-    setPlayerMenuOpen(false);
-    showToast(`Default video player set to ${getVideoPlayerLabel(player)}`, 'success');
-  };
-
-  const handlePlayEpisodeInExternalPlayer = async (episodeNumber: number) => {
-    if (!detail) return;
-
-    if (preferredVideoPlayer === 'browser') {
-      const resolved = resolveBestEpisodeLaunchUrl({
-        title,
-        mediaType: detail.type,
-        episodeNumber,
-        audioTrack: epAudioFilter,
-        directLinks,
-        siteTemplates: candidateGlobalSites,
-        hiddenStreamSites,
-        lastUsedSiteUrl: entry?.lastUsedSiteUrl,
-        lastUsedSiteName: entry?.lastUsedSiteName,
-      });
-
-      void recordLastUsedSite(detail, resolved.sourceName, resolved.url);
-      pendingLaunchRef.current = {
-        animeId: detail.id,
-        episodeNumber,
-        title,
-        launchedAt: Date.now(),
-      };
-      leftAppAtRef.current = Date.now();
-      showToast(
-        `Opening Ep ${episodeNumber} via ${resolved.sourceName} in ${getVideoPlayerLabel(preferredVideoPlayer)}`,
-        'info'
-      );
-
-      await launchEpisodeInVideoPlayer({
-        url: resolved.url,
-        player: preferredVideoPlayer,
-        title,
-        episodeNumber,
-      });
-      return;
-    }
-
-    if (resolvingEpisodeNum !== null) return;
-    setResolvingEpisodeNum(episodeNumber);
-    setStreamResolveStatus('Resolving direct stream...');
-
-    try {
-      const altTitles = [
-        detail.title.romaji,
-        detail.title.english,
-        detail.title.native,
-        ...(detail.synonyms || []),
-      ].filter((v): v is string => Boolean(v && v.trim()));
-
-      const stream = await resolveEpisodeDirectStream({
-        baseUrl: streamResolverUrl,
-        providers: streamProviders,
-        title,
-        altTitles,
-        malId: detail.idMal,
-        anilistId: detail.id,
-        episodeNumber,
-        audioTrack: epAudioFilter,
-        onStatus: (statusMsg) => {
-          setStreamResolveStatus(statusMsg);
-        },
-      });
-
-      pendingLaunchRef.current = {
-        animeId: detail.id,
-        episodeNumber,
-        title,
-        launchedAt: Date.now(),
-      };
-      leftAppAtRef.current = Date.now();
-      void recordLastUsedSite(detail, `Consumet · ${stream.provider}`, stream.url);
-
-      await launchEpisodeInVideoPlayer({
-        url: stream.url,
-        player: preferredVideoPlayer,
-        title,
-        episodeNumber,
-        referer: stream.referer,
-        userAgent: stream.userAgent,
-      });
-
-      showToast(
-        `Launching Ep ${episodeNumber} in ${getVideoPlayerLabel(preferredVideoPlayer)}`,
-        'success'
-      );
-    } catch (err) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'Could not find a direct video stream for this episode.',
-        'error'
-      );
-    } finally {
-      setResolvingEpisodeNum(null);
-      setStreamResolveStatus('');
-    }
-  };
-
-  const handleConfirmWatchedPrompt = async () => {
-    if (!pendingWatchedPrompt || !detail || detail.id !== pendingWatchedPrompt.animeId) {
-      setPendingWatchedPrompt(null);
-      return;
-    }
-    const targetEp = pendingWatchedPrompt.episodeNumber;
-    setPendingWatchedPrompt(null);
-    if (targetEp === (entry?.episodesWatched ?? 0) + 1) {
-      await handleProgressDelta(1);
-    } else if (!watchedSet.has(targetEp)) {
-      await toggleEpisodeNumber(detail, targetEp);
-    }
-    showToast(`Marked Episode ${targetEp} watched`, 'success');
   };
 
   const handleCatchMeUp = async () => {
@@ -2374,10 +2061,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       </div>
 
       <div className="max-w-5xl mx-auto pb-24">
-        {/* Hero Banner (Compact atmospheric backdrop so Episodes sit above the fold on mobile) */}
+        {/* Hero Banner (Full-bleed atmospheric backdrop with smooth bottom dark fade) */}
         <div
           className={`relative ${
-            preferences.dataSaver ? 'h-20 sm:h-28' : 'h-32 sm:h-48'
+            preferences.dataSaver ? 'h-24 sm:h-32' : 'h-48 sm:h-52'
           } w-full overflow-hidden bg-[var(--rx-surface)]`}
         >
           {(bannerSrc || coverSrc) && !preferences.dataSaver ? (
@@ -2412,17 +2099,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               }}
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[var(--rx-bg)] via-[var(--rx-bg)]/65 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[var(--rx-bg)] via-[var(--rx-bg)]/55 to-transparent" />
         </div>
 
         <div
           className={`px-4 sm:px-6 ${
-            preferences.dataSaver ? '-mt-10 sm:-mt-16' : '-mt-14 sm:-mt-20'
+            preferences.dataSaver ? '-mt-10 sm:-mt-14' : '-mt-16 sm:-mt-20'
           } relative z-10 space-y-4 sm:space-y-6`}
         >
           {/* Poster + Title + Metadata */}
           <div className="flex flex-row gap-3.5 sm:gap-5 items-start">
-            <div className="w-24 sm:w-36 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
+            <div className="w-28 sm:w-36 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
               {coverSrc ? (
                 <img
                   src={coverSrc}
@@ -2441,7 +2128,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
             </div>
 
-            <div className="flex-1 min-w-0 space-y-2 pt-2 sm:pt-5">
+            <div
+              className={`flex-1 min-w-0 space-y-2 ${
+                preferences.dataSaver ? 'pt-11 sm:pt-16' : 'pt-[4.25rem] sm:pt-[5.25rem]'
+              }`}
+            >
               {loadingDetail && !detail ? (
                 <div className="space-y-2.5 animate-pulse">
                   <div className="h-6 w-48 sm:w-64 bg-white/10 rounded-lg" />
@@ -2449,22 +2140,23 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="space-y-0.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <h1 className="font-display text-lg sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
-                        {title}
-                      </h1>
-                      {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
-                        <button
-                          type="button"
-                          onClick={() => setWatchOrderOpen(true)}
-                          className="hidden sm:inline-flex min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-xs font-semibold text-white items-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 transition-colors"
-                        >
-                          <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                          <span>Watch Order · {seasonPills.length}</span>
-                        </button>
-                      )}
+                  {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setWatchOrderOpen(true)}
+                        className="inline-flex min-h-[28px] sm:min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[11px] sm:text-xs font-semibold text-white items-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                        <span>Watch Order · {seasonPills.length}</span>
+                      </button>
                     </div>
+                  )}
+
+                  <div className="space-y-0.5">
+                    <h1 className="font-display text-xl sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
+                      {title}
+                    </h1>
                     {detail?.title.romaji && detail.title.romaji !== title && (
                       <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] truncate">
                         {detail.title.romaji}
@@ -2472,93 +2164,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
                   </div>
 
-                  {/* Unboxed Metadata Line */}
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[var(--rx-text-muted)] tabular-nums">
-                    <span>
-                      {isManga
-                        ? getOriginLabel(detail?.countryOfOrigin, detail?.format)
-                        : isCinema
-                        ? detail?.format === 'MOVIE'
-                          ? 'Movie'
-                          : detail?.countryOfOrigin === 'KR'
-                          ? 'K-Drama'
-                          : 'TV Series'
-                        : detail?.format?.replace('_', ' ') || 'TV'}
-                    </span>
-                    {(() => {
-                      if (isManga) {
-                        const mangaLabel = detail?.chapters
-                          ? `${detail.chapters} Chapters`
-                          : fetchedMaxChapter > 0
-                          ? `${fetchedMaxChapter}+ Chapters`
-                          : detail?.volumes
-                          ? `${detail.volumes} Volumes`
-                          : detail?.status === 'NOT_YET_RELEASED'
-                          ? 'Upcoming'
-                          : 'Ongoing';
-                        return (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{mangaLabel}</span>
-                          </>
-                        );
-                      }
-                      if (detail?.format === 'MOVIE') {
-                        if (detail?.status === 'NOT_YET_RELEASED') {
-                          return (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>Upcoming</span>
-                            </>
-                          );
-                        }
-                        const mins = detail.runtimeMinutes || detail.duration || 0;
-                        if (mins > 0) {
-                          const hrs = Math.floor(mins / 60);
-                          const rem = mins % 60;
-                          const runtimeFmt = hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
-                          return (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span>{runtimeFmt}</span>
-                            </>
-                          );
-                        }
-                        return null;
-                      }
-                      const epLabel =
-                        detail?.status === 'NOT_YET_RELEASED'
-                          ? 'Upcoming'
-                          : detail?.episodes
-                          ? `${detail.episodes} Episodes`
-                          : totalCount && totalCount > 0
-                          ? `${totalCount}+ Episodes`
-                          : detail?.status === 'RELEASING'
-                          ? 'Ongoing'
-                          : 'Episodes TBA';
-                      return (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{epLabel}</span>
-                        </>
-                      );
-                    })()}
-                    {detail?.seasonsCount && detail.seasonsCount > 1 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{detail.seasonsCount} Seasons</span>
-                      </>
-                    )}
+                  {/* Row 1: Badges (Rating + True-Data Audio) & Studio */}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
                     {(() => {
                       if (isManga) {
                         if (isUnreleasedMedia(detail) || !detail?.averageScore) return null;
                         return (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold">
-                              ★ {(detail.averageScore / 10).toFixed(1)}
-                            </span>
-                          </>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                            ★ {(detail.averageScore / 10).toFixed(1)}
+                          </span>
                         );
                       }
                       if (!resolvedRating) return null;
@@ -2570,176 +2184,162 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           : '';
                       if (resolvedRating.source === 'imdb') {
                         return (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <a
-                              href={
-                                resolvedRating.url ||
-                                (resolvedRating.imdbId || detail?.imdbId
-                                  ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
-                                  : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
-                              }
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold hover:bg-amber-400/25"
-                            >
-                              ★ {resolvedRating.rating.toFixed(1)} IMDb
-                              <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
-                          </>
+                          <a
+                            href={
+                              resolvedRating.url ||
+                              (resolvedRating.imdbId || detail?.imdbId
+                                ? `https://www.imdb.com/title/${resolvedRating.imdbId || detail?.imdbId}/`
+                                : `https://www.imdb.com/find/?q=${encodeURIComponent(title)}`)
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/25 transition-colors"
+                          >
+                            ★ {resolvedRating.rating.toFixed(1)} IMDb
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
                         );
                       }
                       return (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold">
-                            ★ {resolvedRating.rating.toFixed(1)}
-                            {sourceLabel ? ` ${sourceLabel}` : ''}
-                          </span>
-                        </>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                          ★ {resolvedRating.rating.toFixed(1)}
+                          {sourceLabel ? ` ${sourceLabel}` : ''}
+                        </span>
                       );
                     })()}
+
+                    {!isManga && audioAvailability.hasSub && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
+                        <Captions className="w-3 h-3 text-emerald-400" />
+                        <span>{isCinema ? 'Sub' : 'CC Sub'}</span>
+                      </span>
+                    )}
+                    {!isManga &&
+                      (isCinema
+                        ? audioAvailability.hasEng
+                        : Boolean(dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0)) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)] tabular-nums">
+                          <Mic className="w-3 h-3 text-sky-400" />
+                          <span>{isCinema ? 'English' : dubLookup!.dubEpisodes}</span>
+                        </span>
+                      )}
+                    {!isManga &&
+                      (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub)) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-amber-300 tabular-nums">
+                          <span className="font-mono font-extrabold text-amber-400">HI</span>
+                          {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0 ? (
+                            <span>{dubLookup.hindiEpisodes}</span>
+                          ) : isCinema ? (
+                            <span>Hindi</span>
+                          ) : null}
+                        </span>
+                      )}
+
                     {studioOrAuthor && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="text-[var(--rx-accent-text)]">{studioOrAuthor}</span>
-                      </>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rx-accent-text)]">
+                        <span aria-hidden="true" className="text-[var(--rx-text-muted)]">·</span>
+                        <span>{studioOrAuthor}</span>
+                      </span>
                     )}
                   </div>
 
-                  {/* Audio Availability Badges + Compact Mobile Watch Order */}
-                  {(audioAvailability.hasSub ||
-                    audioAvailability.hasEng ||
-                    audioAvailability.hasHindi ||
-                    (detail && !isManga && !isCinema && seasonPills.length >= 2)) && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {audioAvailability.hasSub && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
-                          {isCinema ? 'Sub' : 'CC Sub'}
-                        </span>
-                      )}
-                      {audioAvailability.hasEng && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)]">
-                          {isCinema
-                            ? 'English'
-                            : dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0
-                            ? `Eng Dub · ${dubLookup.dubEpisodes} Eps`
-                            : 'Eng Dub'}
-                        </span>
-                      )}
-                      {audioAvailability.hasHindi && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-[var(--rx-secondary-text)]">
-                          {isCinema
-                            ? 'Hindi'
-                            : dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0
-                            ? `Hindi Dub · ${dubLookup.hindiEpisodes} Eps`
-                            : 'Hindi Dub'}
-                        </span>
-                      )}
-                      {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
-                        <button
-                          type="button"
-                          onClick={() => setWatchOrderOpen(true)}
-                          className="sm:hidden px-2 py-0.5 rounded-md bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[10px] font-semibold text-white inline-flex items-center gap-1 whitespace-nowrap"
-                        >
-                          <ListOrdered className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-                          <span>Watch Order · {seasonPills.length}</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
+                  {/* Row 2: Compact Info Line & Horizontal Genre Chips */}
+                  <div className="space-y-1.5">
+                    {(() => {
+                      const formatLabel = isManga
+                        ? getOriginLabel(detail?.countryOfOrigin, detail?.format)
+                        : isCinema
+                        ? detail?.format === 'MOVIE'
+                          ? 'Movie'
+                          : detail?.countryOfOrigin === 'KR'
+                          ? 'K-Drama'
+                          : 'TV Series'
+                        : detail?.format?.replace('_', ' ') || 'TV';
 
-                  {(() => {
-                    const conciseStatus =
-                      detail?.status === 'RELEASING'
-                        ? isManga
-                          ? 'Publishing'
-                          : 'Airing'
-                        : detail?.status === 'NOT_YET_RELEASED'
-                        ? 'Upcoming'
-                        : detail?.status === 'FINISHED'
-                        ? 'Finished'
-                        : detail?.status === 'CANCELLED'
-                        ? 'Cancelled'
-                        : detail?.status === 'HIATUS'
-                        ? 'Hiatus'
-                        : detail?.status || '';
-                    const releaseYear = detail?.startDate?.year || detail?.seasonYear || null;
-                    const runtimeMins =
-                      !isManga && detail?.format !== 'MOVIE'
-                        ? detail?.runtimeMinutes || detail?.duration || null
-                        : null;
-                    const summaryParts = [
-                      conciseStatus,
-                      releaseYear ? String(releaseYear) : '',
-                      runtimeMins ? `${runtimeMins}m` : '',
-                    ].filter(Boolean);
-                    if (summaryParts.length === 0) return null;
-                    return (
-                      <p className="text-xs text-[var(--rx-text-muted)] font-medium tabular-nums">
-                        {summaryParts.join(' · ')}
-                      </p>
-                    );
-                  })()}
+                      let countOrRuntime = '';
+                      if (isManga) {
+                        countOrRuntime = detail?.chapters
+                          ? `${detail.chapters} Chs`
+                          : fetchedMaxChapter > 0
+                          ? `${fetchedMaxChapter}+ Chs`
+                          : detail?.volumes
+                          ? `${detail.volumes} Vols`
+                          : '';
+                      } else if (detail?.format === 'MOVIE') {
+                        const mins = detail.runtimeMinutes || detail.duration || 0;
+                        if (mins > 0 && detail?.status !== 'NOT_YET_RELEASED') {
+                          const hrs = Math.floor(mins / 60);
+                          const rem = mins % 60;
+                          countOrRuntime = hrs > 0 ? `${hrs}h ${rem}m` : `${rem}m`;
+                        }
+                      } else {
+                        countOrRuntime = detail?.episodes
+                          ? `${detail.episodes} Eps`
+                          : totalCount && totalCount > 0
+                          ? `${totalCount}+ Eps`
+                          : detail?.status === 'RELEASING'
+                          ? 'Ongoing'
+                          : '';
+                      }
 
-                  {detail?.genres && detail.genres.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      {detail.genres.slice(0, 4).map((genre) => (
-                        <span
-                          key={genre}
-                          className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-[10px] font-medium text-[var(--rx-text-muted)]"
-                        >
-                          {genre}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                      const seasonsPart =
+                        detail?.seasonsCount && detail.seasonsCount > 1
+                          ? `${detail.seasonsCount} Seasons`
+                          : '';
 
-                  {detail?.nextAiringEpisode && (
-                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                      <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-mono tabular-nums text-[var(--rx-secondary)]">
-                        <Clock className="w-3 h-3" />
-                        <span>
-                          Ep {detail.nextAiringEpisode.episode} in{' '}
-                          {formatCountdown(detail.nextAiringEpisode.airingAt)}
-                        </span>
+                      const runtimeMins =
+                        !isManga && detail?.format !== 'MOVIE'
+                          ? detail?.runtimeMinutes || detail?.duration || null
+                          : null;
+                      const runtimePart = runtimeMins ? `${runtimeMins}m` : '';
+
+                      const conciseStatus =
+                        detail?.status === 'RELEASING'
+                          ? isManga
+                            ? 'Publishing'
+                            : 'Airing'
+                          : detail?.status === 'NOT_YET_RELEASED'
+                          ? 'Upcoming'
+                          : detail?.status === 'FINISHED'
+                          ? 'Finished'
+                          : detail?.status === 'CANCELLED'
+                          ? 'Cancelled'
+                          : detail?.status === 'HIATUS'
+                          ? 'Hiatus'
+                          : detail?.status || '';
+
+                      const releaseYear = detail?.startDate?.year || detail?.seasonYear || null;
+
+                      const infoParts = [
+                        formatLabel,
+                        countOrRuntime,
+                        seasonsPart,
+                        runtimePart,
+                        conciseStatus,
+                        releaseYear ? String(releaseYear) : '',
+                      ].filter(Boolean);
+
+                      if (infoParts.length === 0) return null;
+                      return (
+                        <p className="text-xs text-[var(--rx-text-muted)] font-medium tabular-nums leading-snug">
+                          {infoParts.join(' · ')}
+                        </p>
+                      );
+                    })()}
+
+                    {detail?.genres && detail.genres.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {detail.genres.slice(0, 4).map((genre) => (
+                          <span
+                            key={genre}
+                            className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-[10px] font-medium text-[var(--rx-text-muted)]"
+                          >
+                            {genre}
+                          </span>
+                        ))}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !airingBellOn;
-                          setAiringBellOn(next);
-                          setTitleAiringAlertSubscribed(detail.id, next);
-                          if (next && detail.nextAiringEpisode) {
-                            void requestAiringNotificationPermission().then((ok) => {
-                              if (ok && detail.nextAiringEpisode) {
-                                void scheduleSingleAiringNotification({
-                                  anilistId: detail.id,
-                                  title,
-                                  episode: detail.nextAiringEpisode.episode,
-                                  airingAtSeconds: detail.nextAiringEpisode.airingAt,
-                                });
-                              }
-                            });
-                          } else {
-                            void cancelTitleAiringNotification(detail.id);
-                          }
-                        }}
-                        className={`min-h-[26px] px-2 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 transition ${
-                          airingBellOn
-                            ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
-                            : 'bg-[var(--rx-surface)] border-white/15 text-[var(--rx-text-muted)] hover:text-white'
-                        }`}
-                      >
-                        {airingBellOn ? (
-                          <BellRing className="w-3 h-3 text-[var(--rx-accent-bright)]" />
-                        ) : (
-                          <Bell className="w-3 h-3" />
-                        )}
-                        <span>{airingBellOn ? 'Alert Active' : 'Notify Ep'}</span>
-                      </button>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {/* Quick Action: Manga/Anime Chapter Bridge */}
                   {detail && adaptationBridgeEdge && (
@@ -2759,7 +2359,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                   {/* Cinema Seasons Pills (TMDB) */}
                   {detail?.cinemaSeasons && detail.cinemaSeasons.length > 0 && (
-                    <div className="pt-2 space-y-1.5">
+                    <div className="pt-1 space-y-1.5">
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--rx-text-muted)]">
                         Seasons ({detail.cinemaSeasons.length})
                       </div>
@@ -2780,6 +2380,53 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
             </div>
           </div>
+
+          {/* Row 3: Slim Countdown Bar (Airing Anime Only) */}
+          {detail?.nextAiringEpisode && (
+            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--rx-surface)]/80 border border-white/10">
+              <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[var(--rx-secondary)] min-w-0 truncate">
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  Ep {detail.nextAiringEpisode.episode} in{' '}
+                  {formatCountdown(detail.nextAiringEpisode.airingAt)}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !airingBellOn;
+                  setAiringBellOn(next);
+                  setTitleAiringAlertSubscribed(detail.id, next);
+                  if (next && detail.nextAiringEpisode) {
+                    void requestAiringNotificationPermission().then((ok) => {
+                      if (ok && detail.nextAiringEpisode) {
+                        void scheduleSingleAiringNotification({
+                          anilistId: detail.id,
+                          title,
+                          episode: detail.nextAiringEpisode.episode,
+                          airingAtSeconds: detail.nextAiringEpisode.airingAt,
+                        });
+                      }
+                    });
+                  } else {
+                    void cancelTitleAiringNotification(detail.id);
+                  }
+                }}
+                className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition ${
+                  airingBellOn
+                    ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
+                    : 'bg-white/[0.04] border-white/15 text-[var(--rx-text-muted)] hover:text-white'
+                }`}
+              >
+                {airingBellOn ? (
+                  <BellRing className="w-3 h-3 text-[var(--rx-accent-bright)]" />
+                ) : (
+                  <Bell className="w-3 h-3" />
+                )}
+                <span>{airingBellOn ? 'Alert Active' : 'Notify Ep'}</span>
+              </button>
+            </div>
+          )}
 
           {/* Horizontal Poster Card Carousel for Cinema Franchise & Sequels */}
           {detail && isCinema && cinemaCollectionParts.length > 1 && (
@@ -3701,611 +3348,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 )}
               </div>
             </section>
-          ) : detail && !isManga && !isCinema ? (
-            <>
-              {/* TIER 3 (PRIMARY HERO): Episodes & External Player Hub */}
-              {(() => {
-                const nextEpisodeNum =
-                  detail.format === 'MOVIE'
-                    ? 1
-                    : Math.min(
-                        availableCap ?? totalCount ?? Math.max(1, currentProgress + 1),
-                        Math.max(1, currentProgress + 1)
-                      );
-                const verifiedAudioTabs = getAudioTrackOptions(false).filter((opt) => {
-                  if (opt.value === 'sub') return true;
-                  if (opt.value === 'eng_dub') return audioAvailability.hasEng;
-                  if (opt.value === 'hindi_dub') return audioAvailability.hasHindi;
-                  return false;
-                });
-                const activeAudioShort =
-                  epAudioFilter === 'hindi_dub'
-                    ? 'Hindi'
-                    : epAudioFilter === 'eng_dub'
-                    ? 'Dub'
-                    : 'Sub';
-                const nextSourcePreview = resolveBestEpisodeLaunchUrl({
-                  title,
-                  mediaType: detail.type,
-                  episodeNumber: nextEpisodeNum,
-                  audioTrack: epAudioFilter,
-                  directLinks,
-                  siteTemplates: candidateGlobalSites,
-                  hiddenStreamSites,
-                  lastUsedSiteUrl: entry?.lastUsedSiteUrl,
-                  lastUsedSiteName: entry?.lastUsedSiteName,
-                });
-
-                return (
-                  <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4 shadow-xl">
-                    {/* Header + External Player Selector */}
-                    <div className="flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <h2 className="font-display text-base font-semibold text-white">
-                          {detail.format === 'MOVIE' ? 'Watch · External Player' : 'Episodes · External Player'}
-                        </h2>
-                        {detail.format !== 'MOVIE' && canonRemaining !== null && (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300 tabular-nums">
-                            {canonRemaining} Canon Left
-                          </span>
-                        )}
-                        {detail.format !== 'MOVIE' && fillerEpisodeCount > 0 && (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 tabular-nums">
-                            {fillerEpisodeCount} Filler
-                          </span>
-                        )}
-                      </div>
-
-                      <div ref={playerMenuWrapperRef} className="relative shrink-0">
-                        <button
-                          type="button"
-                          onClick={handleTogglePlayerMenu}
-                          className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/45 hover:border-[var(--rx-accent)] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-                        >
-                          <Play className="w-3 h-3 text-[var(--rx-accent-bright)] fill-current" />
-                          <span>{getVideoPlayerLabel(preferredVideoPlayer)}</span>
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                        </button>
-                        {playerMenuOpen && (
-                          <div
-                            style={
-                              playerMenuShiftX !== 0
-                                ? {transform: `translateX(${playerMenuShiftX}px)`}
-                                : undefined
-                            }
-                            className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#0E111A] border border-white/15 p-1.5 shadow-2xl z-30 space-y-1"
-                          >
-                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                              Preferred Video Player
-                            </div>
-                            {VIDEO_PLAYER_OPTIONS.map((opt) => {
-                              const selected = preferredVideoPlayer === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => handleSelectVideoPlayer(opt.id)}
-                                  className={`w-full px-2.5 py-2 rounded-xl text-left flex items-start justify-between gap-2 transition-colors ${
-                                    selected
-                                      ? 'bg-[var(--rx-accent-soft)] text-white'
-                                      : 'hover:bg-white/8 text-slate-200'
-                                  }`}
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold">{opt.label}</div>
-                                    <div className="text-[10px] text-slate-400 leading-snug">
-                                      {opt.subtitle}
-                                    </div>
-                                  </div>
-                                  {selected && (
-                                    <Check className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0 mt-0.5" />
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Primary Launch CTA */}
-                    {detail.status !== 'NOT_YET_RELEASED' && (
-                      <div className="space-y-1.5">
-                        <button
-                          type="button"
-                          disabled={resolvingEpisodeNum !== null}
-                          onClick={() => void handlePlayEpisodeInExternalPlayer(nextEpisodeNum)}
-                          className="w-full min-h-[46px] px-4 rounded-xl rx-pill-cta text-white font-semibold text-sm flex items-center justify-between gap-3 shadow-lg hover:opacity-95 active:scale-[0.99] transition disabled:opacity-75"
-                        >
-                          <span className="inline-flex items-center gap-2.5 min-w-0">
-                            {resolvingEpisodeNum === nextEpisodeNum ? (
-                              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                            ) : (
-                              <Play className="w-4 h-4 fill-current shrink-0" />
-                            )}
-                            <span className="truncate">
-                              {resolvingEpisodeNum === nextEpisodeNum && streamResolveStatus
-                                ? streamResolveStatus
-                                : detail.format === 'MOVIE'
-                                ? `Play Movie · ${activeAudioShort}`
-                                : `Play Episode ${nextEpisodeNum} · ${activeAudioShort}`}
-                            </span>
-                          </span>
-                          <span className="text-[11px] font-mono text-white/85 truncate max-w-[44%] shrink-0">
-                            {preferredVideoPlayer === 'browser'
-                              ? `${nextSourcePreview.sourceName} · ${getVideoPlayerLabel(preferredVideoPlayer)}`
-                              : `Direct · ${getVideoPlayerLabel(preferredVideoPlayer)}`}
-                          </span>
-                        </button>
-                        {resolvingEpisodeNum !== null &&
-                          resolvingEpisodeNum !== nextEpisodeNum &&
-                          streamResolveStatus && (
-                            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-200">
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-                              <span className="truncate">
-                                Ep {resolvingEpisodeNum}: {streamResolveStatus}
-                              </span>
-                            </div>
-                          )}
-                      </div>
-                    )}
-
-                    {/* Verified Audio Filter Pills */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {verifiedAudioTabs.map((opt) => {
-                          const active = epAudioFilter === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              onClick={() => {
-                                setEpAudioFilter(opt.value);
-                                setWatchMirrorTab(opt.value);
-                              }}
-                              className={`min-h-[30px] px-3 rounded-lg text-xs font-semibold border transition ${
-                                active
-                                  ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                  : 'bg-[var(--rx-bg)]/80 border-white/10 text-slate-300 hover:border-white/25'
-                              }`}
-                            >
-                              {opt.longLabel}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {detail.format !== 'MOVIE' && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <div className="inline-flex rounded-xl bg-[var(--rx-bg)] border border-white/10 p-0.5">
-                            <button
-                              type="button"
-                              onClick={() => setEpViewMode('arcs')}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                                epViewMode === 'arcs'
-                                  ? 'bg-[var(--rx-accent)] text-white'
-                                  : 'text-slate-300 hover:text-white'
-                              }`}
-                            >
-                              List View
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEpViewMode('quick')}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                                epViewMode === 'quick'
-                                  ? 'bg-[var(--rx-accent)] text-white'
-                                  : 'text-slate-300 hover:text-white'
-                              }`}
-                            >
-                              Compact Grid
-                            </button>
-                          </div>
-
-                          {epViewMode === 'quick' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEpGridTapMode((m) => (m === 'play' ? 'track' : 'play'))
-                              }
-                              className="min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-white/12 text-[11px] font-semibold text-slate-200 hover:border-[var(--rx-accent)]"
-                            >
-                              {epGridTapMode === 'play' ? 'Tap: ▶ Play' : 'Tap: ✓ Watch'}
-                            </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => setHideFillers((v) => !v)}
-                            className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold border transition ${
-                              hideFillers
-                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                                : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
-                            }`}
-                          >
-                            {hideFillers ? 'Canon Only' : 'Hide Fillers'}
-                          </button>
-
-                          {epUsingFallback && detail.idMal && (
-                            <button
-                              type="button"
-                              disabled={loadingEps}
-                              onClick={() => void loadEpisodeChecklist(() => true)}
-                              title="Sync full episode titles"
-                              aria-label="Sync episode titles"
-                              className="min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-white/25 text-[11px] font-medium text-slate-300 inline-flex items-center gap-1 disabled:opacity-40"
-                            >
-                              <RefreshCw className={`w-3 h-3 ${loadingEps ? 'animate-spin' : ''}`} />
-                              <span className="hidden sm:inline">Sync</span>
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Episode Checklist Body (Series / OVA / ONA / Special) */}
-                    {detail.format !== 'MOVIE' && (
-                      <div className="space-y-3">
-                        {epTotalPages > 1 && (
-                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                            {Array.from({length: epTotalPages}).map((_, idx) => {
-                              const p = idx + 1;
-                              const rangeStart = (p - 1) * 100 + 1;
-                              const maxKnown = totalCount ?? p * 100;
-                              const rangeEnd = Math.min(maxKnown, p * 100);
-                              return (
-                                <button
-                                  key={p}
-                                  type="button"
-                                  disabled={loadingEps}
-                                  onClick={() => setEpPage(p)}
-                                  className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 border transition ${
-                                    epPage === p
-                                      ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                      : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
-                                  }`}
-                                >
-                                  {rangeStart}–{rangeEnd}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {filteredEpisodes.length === 0 ? (
-                          <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400">
-                            {detail.status === 'NOT_YET_RELEASED'
-                              ? 'Episodes will appear here once broadcast begins.'
-                              : hideFillers && episodes.length > 0
-                              ? 'All episodes on this page are filler. Turn off "Hide Fillers" to view them.'
-                              : 'Use the +1 Ep counter above to track progress.'}
-                          </div>
-                        ) : epViewMode === 'quick' ? (
-                          <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 space-y-2.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
-                              <div className="flex flex-wrap items-center gap-3">
-                                <span className="inline-flex items-center gap-1">
-                                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--rx-accent)]" /> Watched
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Canon
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                  <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Mixed
-                                </span>
-                              </div>
-                              <span className="text-[10px] text-slate-400">
-                                {epGridTapMode === 'play'
-                                  ? `Tap number to launch in ${getVideoPlayerLabel(preferredVideoPlayer)}`
-                                  : 'Tap number to toggle watched'}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
-                              {filteredEpisodes.map((ep) => {
-                                const checked =
-                                  watchedSet.has(ep.mal_id) ||
-                                  (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                                const lockedUnaired =
-                                  availableCap !== null && ep.mal_id > availableCap;
-                                return (
-                                  <button
-                                    key={ep.mal_id}
-                                    type="button"
-                                    disabled={
-                                      lockedUnaired ||
-                                      (epGridTapMode === 'play' && resolvingEpisodeNum !== null)
-                                    }
-                                    onClick={() => {
-                                      if (epGridTapMode === 'play') {
-                                        void handlePlayEpisodeInExternalPlayer(ep.mal_id);
-                                      } else {
-                                        void toggleEpisodeNumber(detail, ep.mal_id);
-                                      }
-                                    }}
-                                    title={
-                                      lockedUnaired
-                                        ? `Ep ${ep.mal_id} has not aired yet`
-                                        : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
-                                    }
-                                    className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed ${
-                                      checked
-                                        ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                        : ep.kind === 'filler'
-                                        ? 'bg-amber-500/15 border-amber-400/35 text-amber-300 hover:border-amber-400'
-                                        : ep.kind === 'mixed'
-                                        ? 'bg-sky-500/15 border-sky-400/35 text-sky-300 hover:border-sky-400'
-                                        : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
-                                    }`}
-                                  >
-                                    {epGridTapMode === 'play' && resolvingEpisodeNum === ep.mal_id ? (
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                      ep.mal_id
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="space-y-3">
-                            {storyArcs.length > 0 && (
-                              <div className="space-y-2">
-                                {storyArcs.map((arc) => {
-                                  const isArcOpen = Boolean(expandedArcNames[arc.name]);
-                                  const arcEps = filteredEpisodes.filter(
-                                    (ep) => ep.mal_id >= arc.start && ep.mal_id <= arc.end
-                                  );
-                                  return (
-                                    <div
-                                      key={`${arc.name}-${arc.start}`}
-                                      className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 overflow-hidden"
-                                    >
-                                      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setExpandedArcNames((prev) => ({
-                                              ...prev,
-                                              [arc.name]: !prev[arc.name],
-                                            }))
-                                          }
-                                          className="flex items-center gap-2 text-left min-w-0 flex-1"
-                                        >
-                                          {isArcOpen ? (
-                                            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                                          ) : (
-                                            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                                          )}
-                                          <span className="text-xs sm:text-sm font-semibold text-white truncate">
-                                            {arc.name}
-                                          </span>
-                                          <span className="font-mono text-[11px] text-slate-400 shrink-0">
-                                            Ep {arc.start}–{arc.end}
-                                          </span>
-                                          <span
-                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
-                                              arc.type === 'filler'
-                                                ? 'bg-amber-500/15 text-amber-300'
-                                                : arc.type === 'mixed'
-                                                ? 'bg-sky-500/15 text-sky-300'
-                                                : 'bg-emerald-500/15 text-emerald-300'
-                                            }`}
-                                          >
-                                            {arc.type}
-                                          </span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => void handleSetWatchedUpTo(arc.end)}
-                                          className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0"
-                                        >
-                                          Mark Arc
-                                        </button>
-                                      </div>
-                                      {isArcOpen && arcEps.length > 0 && (
-                                        <div className="divide-y divide-white/8 border-t border-white/8">
-                                          {arcEps.map((ep) => {
-                                            const checked =
-                                              watchedSet.has(ep.mal_id) ||
-                                              (!entry?.watchedEpisodeNumbers?.length &&
-                                                currentProgress >= ep.mal_id);
-                                            const lockedUnaired =
-                                              availableCap !== null && ep.mal_id > availableCap;
-                                            return (
-                                              <div
-                                                key={ep.mal_id}
-                                                className="w-full min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 hover:bg-white/[0.03]"
-                                              >
-                                                <button
-                                                  type="button"
-                                                  disabled={lockedUnaired}
-                                                  onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                                                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left disabled:opacity-40 disabled:cursor-not-allowed"
-                                                >
-                                                  <div
-                                                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                                                      checked
-                                                        ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                                        : 'border-white/25'
-                                                    }`}
-                                                  >
-                                                    {checked && <Check className="w-3 h-3" />}
-                                                  </div>
-                                                  <span className="font-mono text-xs text-slate-400 shrink-0">
-                                                    Ep {String(ep.mal_id).padStart(2, '0')}
-                                                  </span>
-                                                  <span
-                                                    className={`text-xs sm:text-sm truncate ${
-                                                      checked ? 'text-slate-400 line-through' : 'text-white'
-                                                    }`}
-                                                  >
-                                                    {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                                                  </span>
-                                                </button>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                  <span
-                                                    className={`text-[10px] font-semibold shrink-0 ${
-                                                      ep.kind === 'filler'
-                                                        ? 'text-amber-400'
-                                                        : ep.recap || ep.kind === 'mixed'
-                                                        ? 'text-sky-400'
-                                                        : 'text-emerald-400'
-                                                    }`}
-                                                  >
-                                                    {ep.kind === 'filler'
-                                                      ? 'Filler'
-                                                      : ep.recap
-                                                      ? 'Recap'
-                                                      : ep.kind === 'mixed'
-                                                      ? 'Mixed'
-                                                      : 'Canon'}
-                                                  </span>
-                                                  {!lockedUnaired && (
-                                                    <button
-                                                      type="button"
-                                                      disabled={resolvingEpisodeNum !== null}
-                                                      onClick={() =>
-                                                        void handlePlayEpisodeInExternalPlayer(ep.mal_id)
-                                                      }
-                                                      className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60"
-                                                    >
-                                                      {resolvingEpisodeNum === ep.mal_id ? (
-                                                        <Loader2 className="w-3 h-3 animate-spin" />
-                                                      ) : (
-                                                        <Play className="w-3 h-3 fill-current" />
-                                                      )}
-                                                      <span>
-                                                        {resolvingEpisodeNum === ep.mal_id
-                                                          ? 'Loading'
-                                                          : 'Play'}
-                                                      </span>
-                                                    </button>
-                                                  )}
-                                                </div>
-                                              </div>
-                                            );
-                                          })}
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 overflow-hidden max-h-[26rem] overflow-y-auto">
-                              {filteredEpisodes.map((ep) => {
-                                const checked =
-                                  watchedSet.has(ep.mal_id) ||
-                                  (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                                const lockedUnaired =
-                                  availableCap !== null && ep.mal_id > availableCap;
-                                const airDateText = ep.aired
-                                  ? new Date(ep.aired).toLocaleDateString('en-US', {
-                                      month: 'short',
-                                      day: 'numeric',
-                                      year: 'numeric',
-                                    })
-                                  : null;
-
-                                return (
-                                  <div
-                                    key={ep.mal_id}
-                                    className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-white/[0.03] transition-colors"
-                                  >
-                                    <button
-                                      type="button"
-                                      disabled={lockedUnaired}
-                                      onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                                      className="flex items-center gap-3 min-w-0 flex-1 text-left disabled:opacity-40 disabled:cursor-not-allowed"
-                                    >
-                                      <div
-                                        className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                                          checked
-                                            ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                            : 'border-white/25 bg-transparent text-transparent'
-                                        }`}
-                                      >
-                                        <Check className="w-3.5 h-3.5" />
-                                      </div>
-                                      <div className="min-w-0">
-                                        <div className="flex items-center gap-2 text-sm">
-                                          <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
-                                            Ep {String(ep.mal_id).padStart(2, '0')}
-                                          </span>
-                                          <span
-                                            className={`font-medium truncate ${
-                                              checked ? 'text-slate-400 line-through' : 'text-white'
-                                            }`}
-                                          >
-                                            {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                                          </span>
-                                        </div>
-                                        <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-                                          {airDateText && <span>{airDateText}</span>}
-                                          {airDateText && <span aria-hidden="true">·</span>}
-                                          <span
-                                            className={
-                                              ep.kind === 'filler'
-                                                ? 'text-amber-400 font-medium'
-                                                : ep.recap
-                                                ? 'text-sky-400 font-medium'
-                                                : ep.kind === 'mixed'
-                                                ? 'text-sky-400 font-medium'
-                                                : 'text-emerald-400 font-medium'
-                                            }
-                                          >
-                                            {ep.kind === 'filler'
-                                              ? 'Filler'
-                                              : ep.recap
-                                              ? 'Recap'
-                                              : ep.kind === 'mixed'
-                                              ? 'Mixed'
-                                              : 'Canon'}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </button>
-                                    {!lockedUnaired && (
-                                      <button
-                                        type="button"
-                                        disabled={resolvingEpisodeNum !== null}
-                                        onClick={() =>
-                                          void handlePlayEpisodeInExternalPlayer(ep.mal_id)
-                                        }
-                                        className="min-h-[32px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
-                                      >
-                                        {resolvingEpisodeNum === ep.mal_id ? (
-                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                        ) : (
-                                          <Play className="w-3.5 h-3.5 fill-current" />
-                                        )}
-                                        <span>
-                                          {resolvingEpisodeNum === ep.mal_id ? 'Loading' : 'Play'}
-                                        </span>
-                                      </button>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                );
-              })()}
-
-              {/* TIER 4 (COMPACT SECONDARY): Tabbed Telegram & Web Mirrors Card */}
-              {(() => {
-                const mirrorTabs: {track: AudioTrackOption; label: string; count: number}[] = (
-                  ['sub', 'eng_dub', 'hindi_dub'] as AudioTrackOption[]
-                ).map((track) => {
+          ) : detail ? (
+            /* Unified Watch & Stream Launcher (Primary Action Card directly below Your Watch Progress) */
+            (() => {
+              const preferredTrack: AudioTrackOption =
+                preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
+                  ? preferences.defaultAudio
+                  : 'sub';
+              const baseTrackOrder: AudioTrackOption[] = ['sub', 'eng_dub', 'hindi_dub'];
+              const orderedTabTracks: AudioTrackOption[] = [
+                preferredTrack,
+                ...baseTrackOrder.filter((t) => t !== preferredTrack),
+              ];
+              const mirrorTabs: {track: AudioTrackOption; label: string; count: number}[] =
+                orderedTabTracks.map((track) => {
                   const directCount = directLinks.filter((l) =>
                     deriveLinkAudioTracks(l).includes(track)
                   ).length;
@@ -4314,736 +3370,404 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   ).length;
                   return {
                     track,
-                    label: track === 'hindi_dub' ? 'Hindi' : track === 'eng_dub' ? 'Dub' : 'Sub',
+                    label:
+                      track === 'hindi_dub'
+                        ? 'Hindi'
+                        : track === 'eng_dub'
+                        ? isCinema
+                          ? 'English'
+                          : 'Dub'
+                        : 'Sub',
                     count: directCount + siteCount,
                   };
                 });
 
-                const activeTabDirect = [...telegramDirectLinks, ...websiteDirectLinks].filter((l) =>
-                  deriveLinkAudioTracks(l).includes(watchMirrorTab)
-                );
-                const activeTabSites = candidateGlobalSites.filter((s) =>
-                  deriveTemplateAudioTracks(s).includes(watchMirrorTab)
-                );
+              const activeTabDirect = [...telegramDirectLinks, ...websiteDirectLinks].filter((l) =>
+                deriveLinkAudioTracks(l).includes(watchMirrorTab)
+              );
+              const activeTabSites = candidateGlobalSites.filter((s) =>
+                deriveTemplateAudioTracks(s).includes(watchMirrorTab)
+              );
 
-                return (
-                  <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="font-display text-sm font-semibold text-white">
-                          Telegram &amp; Web Mirrors
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          Direct Telegram channels and external streaming mirrors
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {isAdmin ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingLink(null);
-                              setLinkModalOpen(true);
-                            }}
-                            className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-[11px] font-semibold text-sky-200 flex items-center gap-1 whitespace-nowrap"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>Add Link</span>
-                          </button>
+              return (
+                <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4 shadow-xl">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div>
+                      <h2 className="font-display text-base font-semibold text-white">
+                        Watch &amp; Stream Launcher
+                      </h2>
+                      <p className="text-[11px] sm:text-xs text-slate-400">
+                        {isCinema ? (
+                          'Direct drops & streaming mirrors organized by language'
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => setSubmitLinkModalOpen(true)}
-                            className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-[11px] font-semibold text-sky-200 flex items-center gap-1 whitespace-nowrap"
-                          >
-                            <Send className="w-3 h-3" />
-                            <span>Submit (+150 XP)</span>
-                          </button>
+                          <>
+                            Direct Telegram drops &amp; active mirrors ·{' '}
+                            <span className="text-[var(--rx-accent-text)] font-medium">
+                              {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
+                            </span>{' '}
+                            prioritized
+                          </>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => void copyText(title, 'title')}
-                          className="min-h-[32px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-200 flex items-center gap-1"
-                        >
-                          {copiedKey === 'title' ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
-                          ) : (
-                            <Copy className="w-3 h-3" />
-                          )}
-                          <span>{copiedKey === 'title' ? 'Copied' : 'Copy Title'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRequestOpen((v) => !v)}
-                          className="min-h-[32px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1 whitespace-nowrap"
-                        >
-                          <MessageSquarePlus className="w-3 h-3 text-[var(--rx-secondary)]" />
-                          <span>Request</span>
-                        </button>
-                      </div>
+                      </p>
                     </div>
 
-                    {requestOpen && (
-                      <form
-                        onSubmit={(e) => void handleSubmitRequest(e)}
-                        className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/40 p-3 space-y-2.5"
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isAdmin ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingLink(null);
+                            setLinkModalOpen(true);
+                          }}
+                          className="min-h-[34px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Link</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setSubmitLinkModalOpen(true)}
+                          className="min-h-[34px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Submit Link (+150 XP)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void copyText(title, 'title')}
+                        className="min-h-[34px] px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1.5"
                       >
-                        <label className="block text-[11px] font-medium text-slate-300">
-                          What quality / audio track do you want uploaded?
-                        </label>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            value={requestNote}
-                            onChange={(e) => setRequestNote(e.target.value)}
-                            maxLength={300}
-                            required
-                            className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                          />
-                          <button
-                            type="submit"
-                            className="min-h-[38px] px-3.5 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs font-semibold whitespace-nowrap"
-                          >
-                            {requestSent ? 'Request Sent' : 'Submit'}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    {/* Single-Row Audio Tab Bar */}
-                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--rx-bg)]/85 p-1 border border-white/10">
-                      {mirrorTabs.map((tab) => {
-                        const active = watchMirrorTab === tab.track;
-                        return (
-                          <button
-                            key={tab.track}
-                            type="button"
-                            onClick={() => setWatchMirrorTab(tab.track)}
-                            className={`min-h-[32px] px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 ${
-                              active
-                                ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                                : 'text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            <span>{tab.label}</span>
-                            <span className="font-mono text-[10px] opacity-80">({tab.count})</span>
-                          </button>
-                        );
-                      })}
+                        {copiedKey === 'title' ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedKey === 'title' ? 'Title Copied' : 'Copy Title'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRequestOpen((v) => !v)}
+                        className="min-h-[34px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
+                      >
+                        <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                        <span>Request Link</span>
+                      </button>
                     </div>
-
-                    {activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
-                      <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-3 text-xs text-slate-400 text-center">
-                        No Telegram drops or mirrors matched for {watchMirrorTab === 'hindi_dub' ? 'Hindi' : watchMirrorTab === 'eng_dub' ? 'Dub' : 'Sub'} yet.
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {activeTabDirect.length > 0 && (
-                          <div className="space-y-1.5">
-                            {activeTabDirect.map((link) => {
-                              const isTg = link.platformType === 'telegram';
-                              const linkCopyKey = `link-${link.id}`;
-                              const isCopied = copiedKey === linkCopyKey;
-                              const isReported = Boolean(reportedLinks[link.id]);
-                              const confirmingDelete = confirmDeleteLinkId === link.id;
-                              return (
-                                <div
-                                  key={link.id}
-                                  className={`min-h-[46px] flex items-center justify-between gap-2 rounded-xl px-3 py-2 border transition-colors ${
-                                    isTg
-                                      ? 'bg-sky-500/12 border-sky-400/35 hover:border-sky-400/60 text-white'
-                                      : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:border-[var(--rx-accent)]/70 text-white'
-                                  }`}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void recordLastUsedSite(detail, link.buttonLabel, link.url);
-                                      void openExternalReaderUrl(link.url);
-                                    }}
-                                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left group"
-                                  >
-                                    <div
-                                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                                        isTg
-                                          ? 'bg-sky-500/25 text-sky-300'
-                                          : 'bg-[var(--rx-accent)]/30 text-[var(--rx-accent-text)]'
-                                      }`}
-                                    >
-                                      {isTg ? <Send className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="text-xs font-semibold truncate flex items-center gap-1.5 group-hover:underline">
-                                        {linkAvailability[link.id] && (
-                                          <span
-                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                              linkAvailability[link.id].available
-                                                ? 'bg-emerald-400'
-                                                : 'bg-rose-400'
-                                            }`}
-                                          />
-                                        )}
-                                        <span className="truncate">{link.buttonLabel}</span>
-                                        {link.qualityTag && (
-                                          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-mono font-semibold text-slate-200 shrink-0">
-                                            {link.qualityTag}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </button>
-
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => void copyText(link.url, linkCopyKey)}
-                                      title="Copy Link"
-                                      aria-label={`Copy link for ${link.buttonLabel}`}
-                                      className="min-h-[30px] px-2 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1"
-                                    >
-                                      {isCopied ? (
-                                        <Check className="w-3 h-3 text-emerald-400" />
-                                      ) : (
-                                        <Copy className="w-3 h-3" />
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isReported}
-                                      onClick={() => void handleReportDeadLink(link)}
-                                      title="Report Dead Link"
-                                      aria-label={`Report dead link for ${link.buttonLabel}`}
-                                      className={`min-h-[30px] px-2 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
-                                        isReported
-                                          ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
-                                          : 'bg-white/5 hover:bg-amber-500/15 border-white/10 text-slate-400 hover:text-amber-300'
-                                      }`}
-                                    >
-                                      <Flag className="w-3 h-3" />
-                                    </button>
-                                    {isAdmin && (
-                                      <>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setEditingLink(link);
-                                            setLinkModalOpen(true);
-                                          }}
-                                          aria-label={`Edit ${link.buttonLabel}`}
-                                          className="min-h-[30px] min-w-[30px] rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
-                                        >
-                                          <Pencil className="w-3 h-3" />
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            if (confirmingDelete) {
-                                              setConfirmDeleteLinkId(null);
-                                              void deleteDirectLink(link.id);
-                                            } else {
-                                              setConfirmDeleteLinkId(link.id);
-                                              setTimeout(
-                                                () =>
-                                                  setConfirmDeleteLinkId((curr) =>
-                                                    curr === link.id ? null : curr
-                                                  ),
-                                                3000
-                                              );
-                                            }
-                                          }}
-                                          aria-label={
-                                            confirmingDelete
-                                              ? `Confirm delete ${link.buttonLabel}`
-                                              : `Delete ${link.buttonLabel}`
-                                          }
-                                          className={`min-h-[30px] px-2 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-colors ${
-                                            confirmingDelete
-                                              ? 'bg-[var(--rx-secondary)] text-white'
-                                              : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
-                                          }`}
-                                        >
-                                          {confirmingDelete ? 'Confirm' : <Trash2 className="w-3 h-3" />}
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-
-                        {activeTabSites.length > 0 && (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                            {activeTabSites.map((site) => {
-                              const url = buildSearchUrl(site.urlTemplate, title);
-                              const isVerified = siteAvailability[site.id]?.available === true;
-                              return (
-                                <div
-                                  key={site.id}
-                                  className="min-h-[38px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-bg)]/85 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-1.5 transition-colors"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      void recordLastUsedSite(detail, site.name, url);
-                                      void openExternalReaderUrl(url);
-                                    }}
-                                    title={
-                                      isVerified
-                                        ? `${site.name} · Verified match`
-                                        : `Search on ${site.name}`
-                                    }
-                                    className="flex-1 min-w-0 flex items-center justify-between gap-1 text-xs font-medium text-white text-left"
-                                  >
-                                    <span className="flex items-center gap-1 min-w-0">
-                                      {isVerified && (
-                                        <span
-                                          aria-hidden="true"
-                                          className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                                        />
-                                      )}
-                                      <span className="truncate">{site.name}</span>
-                                    </span>
-                                    <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => void toggleHiddenStreamSite(site.name)}
-                                    title={`Hide ${site.name}`}
-                                    aria-label={`Hide ${site.name}`}
-                                    className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
-                                  >
-                                    <EyeOff className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {hiddenStreamSites.length > 0 && (
-                      <div className="pt-0.5 space-y-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setShowHiddenSitesMenu((v) => !v)}
-                          className="text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-2"
-                        >
-                          {hiddenStreamSites.length} hidden site
-                          {hiddenStreamSites.length > 1 ? 's' : ''} · {showHiddenSitesMenu ? 'Hide' : 'Restore'}
-                        </button>
-                        {showHiddenSitesMenu && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {hiddenStreamSites.map((siteName) => (
-                              <button
-                                key={siteName}
-                                type="button"
-                                onClick={() => void toggleHiddenStreamSite(siteName)}
-                                className="px-2 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/15 text-[11px] text-slate-200 hover:border-[var(--rx-accent)] inline-flex items-center gap-1"
-                              >
-                                <Eye className="w-3 h-3 text-emerald-400" />
-                                <span>Restore {siteName}</span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                );
-              })()}
-            </>
-          ) : detail ? (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Watch &amp; Stream Launcher
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    {isCinema ? (
-                      'Organized by language & quality with your preferred audio tracks prioritized first'
-                    ) : (
-                      <>
-                        Organized by audio track with your preferred{' '}
-                        <span className="text-[var(--rx-accent-text)] font-medium">
-                          {LANGUAGE_CATEGORY_LABEL[preferences.defaultAudio]}
-                        </span>{' '}
-                        sources prioritized first
-                      </>
-                    )}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {isAdmin ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingLink(null);
-                        setLinkModalOpen(true);
-                      }}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Link</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setSubmitLinkModalOpen(true)}
-                      className="min-h-[38px] px-3.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Submit Link (+150 XP)</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => void copyText(title, 'title')}
-                    className="min-h-[38px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1.5"
-                  >
-                    {copiedKey === 'title' ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    <span>{copiedKey === 'title' ? 'Title Copied' : 'Copy Title'}</span>
-                  </button>
-                  <button
-                    onClick={() => setRequestOpen((v) => !v)}
-                    className="min-h-[38px] px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                    <span>Request Link</span>
-                  </button>
-                </div>
-              </div>
-
-              {requestOpen && (
-                <form
-                  onSubmit={(e) => void handleSubmitRequest(e)}
-                  className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/40 p-3.5 space-y-3"
-                >
-                  <label className="block text-xs font-medium text-slate-300">
-                    What quality / audio track do you want uploaded?
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={requestNote}
-                      onChange={(e) => setRequestNote(e.target.value)}
-                      maxLength={300}
-                      required
-                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[42px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs font-semibold whitespace-nowrap"
-                    >
-                      {requestSent ? 'Request Sent' : 'Submit Request'}
-                    </button>
                   </div>
-                </form>
-              )}
 
-              {/* Grouped Watch Buttons by Audio Language (Global Sites Gated by Availability & Dub Verification) */}
-              {checkingGlobalSites && orderedLanguageGroups.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex items-center justify-center gap-2 text-xs text-slate-300">
-                  <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
-                  <span>Verifying streaming availability for {title}...</span>
-                </div>
-              ) : orderedLanguageGroups.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400 text-center">
-                  No direct or verified global streams matched {title} yet. Tap Request Link or Submit Link above.
-                </div>
-              ) : null}
-
-              {checkingGlobalSites && orderedLanguageGroups.length > 0 && (
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                  <Loader2 className="w-3 h-3 animate-spin text-[var(--rx-accent-bright)]" />
-                  <span>Checking additional global streaming sites...</span>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                {orderedLanguageGroups.map((group) => (
-                  <div
-                    key={group.category}
-                    className={`rounded-xl border p-3.5 space-y-3 ${
-                      group.isPreferred
-                        ? 'bg-[var(--rx-bg)]/85 border-[var(--rx-accent)]/45'
-                        : 'bg-[var(--rx-bg)]/55 border-white/8'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Headphones
-                          className={`w-4 h-4 ${
-                            group.isPreferred
-                              ? 'text-[var(--rx-accent-bright)]'
-                              : 'text-slate-400'
-                          }`}
+                  {requestOpen && (
+                    <form
+                      onSubmit={(e) => void handleSubmitRequest(e)}
+                      className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/40 p-3.5 space-y-2.5"
+                    >
+                      <label className="block text-xs font-medium text-slate-300">
+                        What quality / audio track do you want uploaded?
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={requestNote}
+                          onChange={(e) => setRequestNote(e.target.value)}
+                          maxLength={300}
+                          required
+                          className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm text-white focus:outline-none focus:border-[var(--rx-accent)]"
                         />
-                        <h3 className="font-display text-sm font-semibold text-white">
-                          {group.label}
-                        </h3>
-                        {group.isPreferred && (
-                          <span className="text-[11px] font-medium text-[var(--rx-accent-text)]">
-                            · Preferred
-                          </span>
-                        )}
+                        <button
+                          type="submit"
+                          className="min-h-[40px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs font-semibold whitespace-nowrap"
+                        >
+                          {requestSent ? 'Request Sent' : 'Submit Request'}
+                        </button>
                       </div>
-                      <span className="font-mono text-[11px] text-[var(--rx-text-muted)] tabular-nums">
-                        {group.direct.length + group.sites.length}{' '}
-                        {group.direct.length + group.sites.length === 1 ? 'source' : 'sources'}
-                      </span>
+                    </form>
+                  )}
+
+                  {/* Clean Segmented Audio Tab Bar */}
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--rx-bg)]/85 p-1 border border-white/10">
+                    {mirrorTabs.map((tab) => {
+                      const active = watchMirrorTab === tab.track;
+                      return (
+                        <button
+                          key={tab.track}
+                          type="button"
+                          onClick={() => setWatchMirrorTab(tab.track)}
+                          className={`min-h-[34px] px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+                            active
+                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          <span>{tab.label}</span>
+                          <span className="font-mono text-[10px] opacity-80">({tab.count})</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {checkingGlobalSites && activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex items-center justify-center gap-2 text-xs text-slate-300">
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
+                      <span>Checking streaming mirrors for {title}...</span>
                     </div>
-
-                    {group.direct.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2">
-                        {group.direct.map((link) => {
-                          const isTg = link.platformType === 'telegram';
-                          const linkCopyKey = `link-${link.id}`;
-                          const isCopied = copiedKey === linkCopyKey;
-                          const isReported = Boolean(reportedLinks[link.id]);
-                          const confirmingDelete = confirmDeleteLinkId === link.id;
-                          return (
-                            <div
-                              key={link.id}
-                              className={`min-h-[58px] flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border transition-colors ${
-                                isTg
-                                  ? 'bg-sky-500/12 border-sky-400/35 hover:border-sky-400/60 text-white'
-                                  : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:border-[var(--rx-accent)]/70 text-white'
-                              }`}
-                            >
-                              <a
-                                href={link.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() =>
-                                  void recordLastUsedSite(detail, link.buttonLabel, link.url)
-                                }
-                                className="flex items-center gap-3 min-w-0 flex-1 group"
+                  ) : activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400 text-center">
+                      No Telegram drops or mirrors matched for{' '}
+                      {watchMirrorTab === 'hindi_dub'
+                        ? 'Hindi'
+                        : watchMirrorTab === 'eng_dub'
+                        ? isCinema
+                          ? 'English'
+                          : 'Dub'
+                        : 'Sub'}{' '}
+                      yet. Tap Request Link or Submit Link above.
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {activeTabDirect.length > 0 && (
+                        <div className="space-y-2">
+                          {activeTabDirect.map((link) => {
+                            const isTg = link.platformType === 'telegram';
+                            const linkCopyKey = `link-${link.id}`;
+                            const isCopied = copiedKey === linkCopyKey;
+                            const isReported = Boolean(reportedLinks[link.id]);
+                            const confirmingDelete = confirmDeleteLinkId === link.id;
+                            return (
+                              <div
+                                key={link.id}
+                                className={`min-h-[50px] flex items-center justify-between gap-2 rounded-xl px-3 py-2 border transition-colors ${
+                                  isTg
+                                    ? 'bg-sky-500/12 border-sky-400/35 hover:border-sky-400/60 text-white'
+                                    : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:border-[var(--rx-accent)]/70 text-white'
+                                }`}
                               >
-                                <div
-                                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                                    isTg
-                                      ? 'bg-sky-500/25 text-sky-300'
-                                      : 'bg-[var(--rx-accent)]/30 text-[var(--rx-accent-text)]'
-                                  }`}
-                                >
-                                  {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5 group-hover:underline">
-                                    {linkAvailability[link.id] && (
-                                      <span
-                                        className={`w-2 h-2 rounded-full shrink-0 ${
-                                          linkAvailability[link.id].available
-                                            ? 'bg-emerald-400'
-                                            : 'bg-rose-400'
-                                        }`}
-                                        title={
-                                          linkAvailability[link.id].available
-                                            ? 'Link reachable'
-                                            : 'Link unreachable'
-                                        }
-                                      />
-                                    )}
-                                    <span className="truncate">{link.buttonLabel}</span>
-                                    {!isTg && link.qualityTag && (
-                                      <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[10px] font-mono font-semibold text-[var(--rx-accent-text)] shrink-0">
-                                        {link.qualityTag}
-                                      </span>
-                                    )}
-                                    <ExternalLink className="w-3 h-3 text-slate-300 shrink-0" />
-                                  </div>
-                                  <div className="text-[11px] text-slate-300 truncate">
-                                    {isTg
-                                      ? [link.qualityTag, link.notes].filter(Boolean).join(' · ') ||
-                                        'Telegram Channel'
-                                      : link.notes || 'Direct Website'}
-                                  </div>
-                                </div>
-                              </a>
-
-                              <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => void copyText(link.url, linkCopyKey)}
-                                  title="Copy Link"
-                                  aria-label={`Copy link for ${link.buttonLabel}`}
-                                  className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1"
+                                  onClick={() => {
+                                    void recordLastUsedSite(detail, link.buttonLabel, link.url);
+                                    void openExternalReaderUrl(link.url);
+                                  }}
+                                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left group"
                                 >
-                                  {isCopied ? (
-                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                  ) : (
-                                    <Copy className="w-3.5 h-3.5" />
+                                  <div
+                                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                                      isTg
+                                        ? 'bg-sky-500/25 text-sky-300'
+                                        : 'bg-[var(--rx-accent)]/30 text-[var(--rx-accent-text)]'
+                                    }`}
+                                  >
+                                    {isTg ? <Send className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs sm:text-sm font-semibold truncate flex items-center gap-1.5 group-hover:underline">
+                                      {linkAvailability[link.id] && (
+                                        <span
+                                          className={`w-2 h-2 rounded-full shrink-0 ${
+                                            linkAvailability[link.id].available
+                                              ? 'bg-emerald-400'
+                                              : 'bg-rose-400'
+                                          }`}
+                                          title={
+                                            linkAvailability[link.id].available
+                                              ? 'Link reachable'
+                                              : 'Link unreachable'
+                                          }
+                                        />
+                                      )}
+                                      <span className="truncate">{link.buttonLabel}</span>
+                                      {link.qualityTag && (
+                                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono font-semibold text-slate-200 shrink-0">
+                                          {link.qualityTag}
+                                        </span>
+                                      )}
+                                      <ExternalLink className="w-3 h-3 text-slate-300 shrink-0" />
+                                    </div>
+                                    {(link.notes || isTg) && (
+                                      <div className="text-[11px] text-slate-300 truncate">
+                                        {isTg
+                                          ? [link.qualityTag, link.notes].filter(Boolean).join(' · ') ||
+                                            'Telegram Channel'
+                                          : link.notes}
+                                      </div>
+                                    )}
+                                  </div>
+                                </button>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyText(link.url, linkCopyKey)}
+                                    title="Copy Link"
+                                    aria-label={`Copy link for ${link.buttonLabel}`}
+                                    className="min-h-[32px] px-2 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1"
+                                  >
+                                    {isCopied ? (
+                                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                    ) : (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isReported}
+                                    onClick={() => void handleReportDeadLink(link)}
+                                    title="Report Dead Link"
+                                    aria-label={`Report dead link for ${link.buttonLabel}`}
+                                    className={`min-h-[32px] px-2 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                                      isReported
+                                        ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                                        : 'bg-white/5 hover:bg-amber-500/15 border-white/10 text-slate-400 hover:text-amber-300'
+                                    }`}
+                                  >
+                                    <Flag className="w-3 h-3" />
+                                  </button>
+                                  {isAdmin && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingLink(link);
+                                          setLinkModalOpen(true);
+                                        }}
+                                        aria-label={`Edit ${link.buttonLabel}`}
+                                        className="min-h-[32px] min-w-[32px] rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (confirmingDelete) {
+                                            setConfirmDeleteLinkId(null);
+                                            void deleteDirectLink(link.id);
+                                          } else {
+                                            setConfirmDeleteLinkId(link.id);
+                                            setTimeout(
+                                              () =>
+                                                setConfirmDeleteLinkId((curr) =>
+                                                  curr === link.id ? null : curr
+                                                ),
+                                              3000
+                                            );
+                                          }
+                                        }}
+                                        aria-label={
+                                          confirmingDelete
+                                            ? `Confirm delete ${link.buttonLabel}`
+                                            : `Delete ${link.buttonLabel}`
+                                        }
+                                        className={`min-h-[32px] px-2 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                                          confirmingDelete
+                                            ? 'bg-[var(--rx-secondary)] text-white'
+                                            : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
+                                        }`}
+                                      >
+                                        {confirmingDelete ? (
+                                          <span>Confirm</span>
+                                        ) : (
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        )}
+                                      </button>
+                                    </>
                                   )}
-                                  <span className="hidden sm:inline">
-                                    {isCopied ? 'Copied' : 'Copy'}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {activeTabSites.length > 0 && (
+                        <div className="grid grid-cols-2 gap-2">
+                          {activeTabSites.map((site) => {
+                            const url = buildSearchUrl(site.urlTemplate, title);
+                            const isVerified = siteAvailability[site.id]?.available === true;
+                            return (
+                              <div
+                                key={site.id}
+                                className="min-h-[42px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-bg)]/85 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-2 transition-colors"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void recordLastUsedSite(detail, site.name, url);
+                                    void openExternalReaderUrl(url);
+                                  }}
+                                  title={
+                                    isVerified
+                                      ? `${site.name} · Verified match`
+                                      : `Search on ${site.name}`
+                                  }
+                                  className="flex-1 min-w-0 flex items-center justify-between gap-1 text-[11.5px] sm:text-xs font-medium text-white leading-tight text-left"
+                                >
+                                  <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
+                                    {isVerified && (
+                                      <span
+                                        aria-hidden="true"
+                                        className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                                      />
+                                    )}
+                                    <span className="break-words">{site.name}</span>
+                                    {site.qualityTag && (
+                                      <span className="px-1 py-0.5 rounded bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
+                                        {site.qualityTag}
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="inline-flex items-center gap-0.5 shrink-0 text-slate-400">
+                                    <ExternalLink className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+                                    <Search className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
                                   </span>
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={isReported}
-                                  onClick={() => void handleReportDeadLink(link)}
-                                  title="Report Dead Link"
-                                  aria-label={`Report dead link for ${link.buttonLabel}`}
-                                  className={`min-h-[34px] px-2 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
-                                    isReported
-                                      ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
-                                      : 'bg-white/5 hover:bg-amber-500/15 border-white/10 text-slate-400 hover:text-amber-300'
-                                  }`}
+                                  onClick={() => void toggleHiddenStreamSite(site.name)}
+                                  title={`Hide ${site.name}`}
+                                  aria-label={`Hide ${site.name}`}
+                                  className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
                                 >
-                                  <Flag className="w-3 h-3" />
-                                  {isReported && <span>Reported</span>}
+                                  <EyeOff className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                                 </button>
-                                {isAdmin && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingLink(link);
-                                        setLinkModalOpen(true);
-                                      }}
-                                      aria-label={`Edit ${link.buttonLabel}`}
-                                      className="min-h-[34px] min-w-[34px] rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (confirmingDelete) {
-                                          setConfirmDeleteLinkId(null);
-                                          void deleteDirectLink(link.id);
-                                        } else {
-                                          setConfirmDeleteLinkId(link.id);
-                                          setTimeout(
-                                            () =>
-                                              setConfirmDeleteLinkId((curr) =>
-                                                curr === link.id ? null : curr
-                                              ),
-                                            3000
-                                          );
-                                        }
-                                      }}
-                                      aria-label={
-                                        confirmingDelete
-                                          ? `Confirm delete ${link.buttonLabel}`
-                                          : `Delete ${link.buttonLabel}`
-                                      }
-                                      className={`min-h-[34px] px-2 rounded-lg flex items-center justify-center text-[11px] font-semibold transition-colors ${
-                                        confirmingDelete
-                                          ? 'bg-[var(--rx-secondary)] text-white'
-                                          : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
-                                      }`}
-                                    >
-                                      {confirmingDelete ? (
-                                        <span>Confirm</span>
-                                      ) : (
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-                                  </>
-                                )}
                               </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {group.sites.length > 0 && (
-                      <div className="grid grid-cols-2 gap-2">
-                        {group.sites.map((site) => {
-                          const url = buildSearchUrl(site.urlTemplate, title);
-                          const isVerified = siteAvailability[site.id]?.available === true;
-                          return (
-                            <div
-                              key={site.id}
-                              className="min-h-[42px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-surface)]/90 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2 py-2 transition-colors"
-                            >
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                onClick={() => void recordLastUsedSite(detail, site.name, url)}
-                                title={
-                                  isVerified
-                                    ? `${site.name} · Verified match`
-                                    : `Search on ${site.name}`
-                                }
-                                className="flex-1 min-w-0 flex items-center justify-between gap-1 text-[11.5px] sm:text-xs font-medium text-white leading-tight"
-                              >
-                                <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
-                                  {isVerified && (
-                                    <span
-                                      aria-hidden="true"
-                                      className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                                    />
-                                  )}
-                                  <span className="break-words">{site.name}</span>
-                                  {site.qualityTag && (
-                                    <span className="px-1 py-0.5 rounded bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
-                                      {site.qualityTag}
-                                    </span>
-                                  )}
-                                </span>
-                                <span className="inline-flex items-center gap-0.5 shrink-0 text-slate-400">
-                                  <ExternalLink className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                                  <Search className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
-                                </span>
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => void toggleHiddenStreamSite(site.name)}
-                                title={`Hide ${site.name}`}
-                                aria-label={`Hide ${site.name}`}
-                                className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
-                              >
-                                <EyeOff className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {hiddenStreamSites.length > 0 && (
-                <div className="pt-1 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowHiddenSitesMenu((v) => !v)}
-                    className="text-xs font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-2"
-                  >
-                    {hiddenStreamSites.length} hidden site
-                    {hiddenStreamSites.length > 1 ? 's' : ''} · {showHiddenSitesMenu ? 'Hide' : 'Show'}
-                  </button>
-                  {showHiddenSitesMenu && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {hiddenStreamSites.map((siteName) => (
-                        <button
-                          key={siteName}
-                          type="button"
-                          onClick={() => void toggleHiddenStreamSite(siteName)}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/15 text-xs text-slate-200 hover:border-[var(--rx-accent)] inline-flex items-center gap-1"
-                        >
-                          <Eye className="w-3 h-3 text-emerald-400" />
-                          <span>Restore {siteName}</span>
-                        </button>
-                      ))}
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
-            </section>
+
+                  {hiddenStreamSites.length > 0 && (
+                    <div className="pt-0.5 space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowHiddenSitesMenu((v) => !v)}
+                        className="text-xs font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-2"
+                      >
+                        {hiddenStreamSites.length} hidden site
+                        {hiddenStreamSites.length > 1 ? 's' : ''} ·{' '}
+                        {showHiddenSitesMenu ? 'Hide' : 'Restore'}
+                      </button>
+                      {showHiddenSitesMenu && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {hiddenStreamSites.map((siteName) => (
+                            <button
+                              key={siteName}
+                              type="button"
+                              onClick={() => void toggleHiddenStreamSite(siteName)}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/15 text-xs text-slate-200 hover:border-[var(--rx-accent)] inline-flex items-center gap-1"
+                            >
+                              <Eye className="w-3 h-3 text-emerald-400" />
+                              <span>Restore {siteName}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              );
+            })()
           ) : null}
 
           {/* Synopsis & Trailer (Spoiler-aware) */}
@@ -5570,6 +4294,369 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
             </section>
           )}
+
+          {/* Clean Episode Checklist (Anime Series / OVA / ONA / Special — Relocated below Seasons, zero Play buttons) */}
+          {detail && !isManga && !isCinema && detail.format !== 'MOVIE' && (
+            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Episode Checklist
+                  </h2>
+                  {canonRemaining !== null && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300 tabular-nums">
+                      {canonRemaining} Canon Left
+                    </span>
+                  )}
+                  {fillerEpisodeCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 tabular-nums">
+                      {fillerEpisodeCount} Filler
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="inline-flex rounded-xl bg-[var(--rx-bg)] border border-white/10 p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setEpViewMode('arcs')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        epViewMode === 'arcs'
+                          ? 'bg-[var(--rx-accent)] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      List View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEpViewMode('quick')}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                        epViewMode === 'quick'
+                          ? 'bg-[var(--rx-accent)] text-white'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Compact Grid
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setHideFillers((v) => !v)}
+                    className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold border transition ${
+                      hideFillers
+                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                        : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    {hideFillers ? 'Canon Only' : 'Hide Fillers'}
+                  </button>
+
+                  {epUsingFallback && detail.idMal && (
+                    <button
+                      type="button"
+                      disabled={loadingEps}
+                      onClick={() => void loadEpisodeChecklist(() => true)}
+                      title="Sync full episode titles"
+                      aria-label="Sync episode titles"
+                      className="min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-white/25 text-[11px] font-medium text-slate-300 inline-flex items-center gap-1 disabled:opacity-40"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingEps ? 'animate-spin' : ''}`} />
+                      <span className="hidden sm:inline">Sync</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {epTotalPages > 1 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {Array.from({length: epTotalPages}).map((_, idx) => {
+                    const p = idx + 1;
+                    const rangeStart = (p - 1) * 100 + 1;
+                    const maxKnown = totalCount ?? p * 100;
+                    const rangeEnd = Math.min(maxKnown, p * 100);
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        disabled={loadingEps}
+                        onClick={() => setEpPage(p)}
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 border transition ${
+                          epPage === p
+                            ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                            : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
+                        }`}
+                      >
+                        {rangeStart}–{rangeEnd}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {filteredEpisodes.length === 0 ? (
+                <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400">
+                  {detail.status === 'NOT_YET_RELEASED'
+                    ? 'Episodes will appear here once broadcast begins.'
+                    : hideFillers && episodes.length > 0
+                    ? 'All episodes on this page are filler. Turn off "Hide Fillers" to view them.'
+                    : 'Use the +1 Ep counter above to track progress.'}
+                </div>
+              ) : epViewMode === 'quick' ? (
+                <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-[var(--rx-accent)]" /> Watched
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Canon
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Mixed
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-slate-400">
+                      Tap episode number to toggle watched
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
+                    {filteredEpisodes.map((ep) => {
+                      const checked =
+                        watchedSet.has(ep.mal_id) ||
+                        (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                      const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
+                      return (
+                        <button
+                          key={ep.mal_id}
+                          type="button"
+                          disabled={lockedUnaired}
+                          onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
+                          title={
+                            lockedUnaired
+                              ? `Ep ${ep.mal_id} has not aired yet`
+                              : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
+                          }
+                          className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed ${
+                            checked
+                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                              : ep.kind === 'filler'
+                              ? 'bg-amber-500/15 border-amber-400/35 text-amber-300 hover:border-amber-400'
+                              : ep.kind === 'mixed'
+                              ? 'bg-sky-500/15 border-sky-400/35 text-sky-300 hover:border-sky-400'
+                              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
+                          }`}
+                        >
+                          {ep.mal_id}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {storyArcs.length > 0 && (
+                    <div className="space-y-2">
+                      {storyArcs.map((arc) => {
+                        const isArcOpen = Boolean(expandedArcNames[arc.name]);
+                        const arcEps = filteredEpisodes.filter(
+                          (ep) => ep.mal_id >= arc.start && ep.mal_id <= arc.end
+                        );
+                        return (
+                          <div
+                            key={`${arc.name}-${arc.start}`}
+                            className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 overflow-hidden"
+                          >
+                            <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedArcNames((prev) => ({
+                                    ...prev,
+                                    [arc.name]: !prev[arc.name],
+                                  }))
+                                }
+                                className="flex items-center gap-2 text-left min-w-0 flex-1"
+                              >
+                                {isArcOpen ? (
+                                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                                )}
+                                <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                                  {arc.name}
+                                </span>
+                                <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                                  Ep {arc.start}–{arc.end}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
+                                    arc.type === 'filler'
+                                      ? 'bg-amber-500/15 text-amber-300'
+                                      : arc.type === 'mixed'
+                                      ? 'bg-sky-500/15 text-sky-300'
+                                      : 'bg-emerald-500/15 text-emerald-300'
+                                  }`}
+                                >
+                                  {arc.type}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSetWatchedUpTo(arc.end)}
+                                className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0"
+                              >
+                                Mark Arc
+                              </button>
+                            </div>
+                            {isArcOpen && arcEps.length > 0 && (
+                              <div className="divide-y divide-white/8 border-t border-white/8">
+                                {arcEps.map((ep) => {
+                                  const checked =
+                                    watchedSet.has(ep.mal_id) ||
+                                    (!entry?.watchedEpisodeNumbers?.length &&
+                                      currentProgress >= ep.mal_id);
+                                  const lockedUnaired =
+                                    availableCap !== null && ep.mal_id > availableCap;
+                                  return (
+                                    <button
+                                      key={ep.mal_id}
+                                      type="button"
+                                      disabled={lockedUnaired}
+                                      onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
+                                      className="w-full min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left hover:bg-white/[0.03] disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                        <div
+                                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                                            checked
+                                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                              : 'border-white/25'
+                                          }`}
+                                        >
+                                          {checked && <Check className="w-3 h-3" />}
+                                        </div>
+                                        <span className="font-mono text-xs text-slate-400 shrink-0">
+                                          Ep {String(ep.mal_id).padStart(2, '0')}
+                                        </span>
+                                        <span
+                                          className={`text-xs sm:text-sm truncate ${
+                                            checked ? 'text-slate-400 line-through' : 'text-white'
+                                          }`}
+                                        >
+                                          {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
+                                        </span>
+                                      </div>
+                                      <span
+                                        className={`text-[10px] font-semibold shrink-0 ${
+                                          ep.kind === 'filler'
+                                            ? 'text-amber-400'
+                                            : ep.recap || ep.kind === 'mixed'
+                                            ? 'text-sky-400'
+                                            : 'text-emerald-400'
+                                        }`}
+                                      >
+                                        {ep.kind === 'filler'
+                                          ? 'Filler'
+                                          : ep.recap
+                                          ? 'Recap'
+                                          : ep.kind === 'mixed'
+                                          ? 'Mixed'
+                                          : 'Canon'}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 overflow-hidden max-h-[26rem] overflow-y-auto">
+                    {filteredEpisodes.map((ep) => {
+                      const checked =
+                        watchedSet.has(ep.mal_id) ||
+                        (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                      const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
+                      const airDateText = ep.aired
+                        ? new Date(ep.aired).toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })
+                        : null;
+
+                      return (
+                        <button
+                          key={ep.mal_id}
+                          type="button"
+                          disabled={lockedUnaired}
+                          onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
+                          className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-white/[0.03] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div
+                              className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                                checked
+                                  ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                  : 'border-white/25 bg-transparent text-transparent'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 text-sm">
+                                <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
+                                  Ep {String(ep.mal_id).padStart(2, '0')}
+                                </span>
+                                <span
+                                  className={`font-medium truncate ${
+                                    checked ? 'text-slate-400 line-through' : 'text-white'
+                                  }`}
+                                >
+                                  {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
+                                {airDateText && <span>{airDateText}</span>}
+                                {airDateText && <span aria-hidden="true">·</span>}
+                                <span
+                                  className={
+                                    ep.kind === 'filler'
+                                      ? 'text-amber-400 font-medium'
+                                      : ep.recap
+                                      ? 'text-sky-400 font-medium'
+                                      : ep.kind === 'mixed'
+                                      ? 'text-sky-400 font-medium'
+                                      : 'text-emerald-400 font-medium'
+                                  }
+                                >
+                                  {ep.kind === 'filler'
+                                    ? 'Filler'
+                                    : ep.recap
+                                    ? 'Recap'
+                                    : ep.kind === 'mixed'
+                                    ? 'Mixed'
+                                    : 'Canon'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </div>
 
@@ -5646,45 +4733,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           onAutoTrackChapter={(chNum) => trackMangaChapterCompletion(detail, chNum)}
         />
       )}
-
-      {/* Foreground-Return "Finished Ep X?" Non-Blocking Prompt Portal */}
-      {pendingWatchedPrompt &&
-        detail &&
-        pendingWatchedPrompt.animeId === detail.id &&
-        createPortal(
-          <div
-            className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] inset-x-4 sm:inset-x-auto sm:right-6 sm:w-96 z-[115] rounded-2xl bg-[#0E111A]/95 backdrop-blur-xl border border-[var(--rx-accent)]/50 p-3.5 shadow-2xl flex items-center justify-between gap-3"
-            role="status"
-          >
-            <div className="min-w-0">
-              <div className="text-xs font-bold text-white truncate">
-                Finished Ep {pendingWatchedPrompt.episodeNumber}?
-              </div>
-              <div className="text-[11px] text-slate-400 truncate">
-                {pendingWatchedPrompt.title}
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => void handleConfirmWatchedPrompt()}
-                className="min-h-[34px] px-3 rounded-xl rx-pill-cta text-white text-xs font-semibold inline-flex items-center gap-1"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Mark Watched</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setPendingWatchedPrompt(null)}
-                aria-label="Dismiss watched prompt"
-                className="min-h-[34px] min-w-[34px] rounded-xl bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>,
-          document.body
-        )}
 
       {/* Watch Order Guide Modal (Portaled to document.body outside backdrop-filter ancestor) */}
       {detail &&

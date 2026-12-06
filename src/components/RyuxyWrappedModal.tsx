@@ -29,7 +29,7 @@ import {WatchlistEntry} from '../types/anime';
 interface RyuxyWrappedModalProps {
   open: boolean;
   onClose: () => void;
-  initialMode?: 'monthly' | 'yearly';
+  initialMode?: 'monthly' | 'yearly' | 'all_time';
 }
 
 const SLIDE_LABELS = ['Intro', '#1 Pass', 'Top 5', 'Archetype', 'Summary'] as const;
@@ -120,9 +120,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     preferences,
     monthlyWrappedStats,
     yearlyWrappedStats,
+    allTimeWrappedStats,
   } = useVault();
 
-  const [mode, setMode] = useState<'monthly' | 'yearly'>(initialMode);
+  const [mode, setMode] = useState<'monthly' | 'yearly' | 'all_time'>(initialMode);
   const [slideIndex, setSlideIndex] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [personaTitle, setPersonaTitle] = useState('Vault Tactician');
   const [previewUrls, setPreviewUrls] = useState<Partial<Record<number, string>>>({});
@@ -143,7 +144,12 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     }
   }, [open, initialMode]);
 
-  const activeWrapped = mode === 'yearly' ? yearlyWrappedStats : monthlyWrappedStats;
+  const activeWrapped =
+    mode === 'all_time'
+      ? allTimeWrappedStats
+      : mode === 'yearly'
+      ? yearlyWrappedStats
+      : monthlyWrappedStats;
   const {level} = computeLifetimeLevel(xpStats.lifetimeXP);
   const seasonal = computeSeasonalRank(xpStats.seasonalXP);
 
@@ -152,16 +158,19 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     const curYear = now.getFullYear();
     const curMonth = now.getMonth();
 
-    // Strictly filter watchlist entries by active calendar timeframe (zero all-time padding)
-    const filteredEntries = watchlistArray.filter((item) => {
-      const ms = getEntryActivityMs(item);
-      if (!ms) return false;
-      const d = new Date(ms);
-      if (mode === 'monthly') {
-        return d.getFullYear() === curYear && d.getMonth() === curMonth;
-      }
-      return d.getFullYear() === curYear;
-    });
+    // Strictly filter watchlist entries by active calendar timeframe (zero all-time padding for Monthly/Yearly)
+    const filteredEntries =
+      mode === 'all_time'
+        ? watchlistArray
+        : watchlistArray.filter((item) => {
+            const ms = getEntryActivityMs(item);
+            if (!ms) return false;
+            const d = new Date(ms);
+            if (mode === 'monthly') {
+              return d.getFullYear() === curYear && d.getMonth() === curMonth;
+            }
+            return d.getFullYear() === curYear;
+          });
 
     let ratedSum = 0;
     let ratedCount = 0;
@@ -567,19 +576,19 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
 
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-2 px-1">
-          <div className="text-sm font-bold text-white flex items-center gap-2 min-w-0">
+          <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 min-w-0">
             <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0" />
-            <span className="truncate">Ryuxy Wrapped · {slideIndex + 1}/5</span>
+            <span className="truncate">Wrapped · {slideIndex + 1}/5</span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="grid grid-cols-2 rounded-xl bg-white/10 p-0.5 border border-white/10 text-[11px] font-bold">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className="grid grid-cols-3 rounded-xl bg-white/10 p-0.5 border border-white/10 text-[10.5px] font-bold">
               <button
                 type="button"
                 onClick={() => {
                   setMode('monthly');
                   setSlideIndex(0);
                 }}
-                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                className={`px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
                   mode === 'monthly'
                     ? 'bg-[var(--rx-accent)] text-white'
                     : 'text-slate-300 hover:text-white'
@@ -593,7 +602,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
                   setMode('yearly');
                   setSlideIndex(0);
                 }}
-                className={`px-2.5 py-1 rounded-lg transition-colors ${
+                className={`px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
                   mode === 'yearly'
                     ? 'bg-[var(--rx-accent)] text-white'
                     : 'text-slate-300 hover:text-white'
@@ -601,12 +610,26 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
               >
                 Yearly
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('all_time');
+                  setSlideIndex(0);
+                }}
+                className={`px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                  mode === 'all_time'
+                    ? 'bg-[var(--rx-accent)] text-white'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                All-Time
+              </button>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Wrapped"
-              className="h-9 w-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
+              className="h-8 w-8 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0"
             >
               <X className="w-4 h-4" />
             </button>

@@ -785,8 +785,6 @@ export type AIProviderId = 'auto' | 'gemini' | 'openrouter' | 'custom';
 
 export type PreferredMusicApp = 'spotify' | 'ytmusic' | 'metrolist';
 
-export type PreferredVideoPlayer = 'mx_player' | 'vlc' | 'system' | 'browser';
-
 export interface UserPreferences {
   theme: ThemeId;
   bgMode: BgMode;
@@ -794,7 +792,6 @@ export interface UserPreferences {
   customHex?: CustomThemeHex;
   defaultAudio: LanguageCategory;
   preferredMusicApp?: PreferredMusicApp;
-  preferredVideoPlayer?: PreferredVideoPlayer;
   spoilerProtection: boolean;
   dataSaver: boolean;
   aiApiKey: string;

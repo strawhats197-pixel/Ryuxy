@@ -329,44 +329,62 @@ export async function generateCompletionShareCardBlob(params: {
   drawFourPointSparkle(ctx, w - 122, 164, 14, '#A78BFA', 0.75);
   drawFourPointSparkle(ctx, w - 110, h - 165, 16, '#D4AF37', 0.8);
 
-  // Outer Ticket / VIP Collector Pass with asymmetric corner silhouette
+  // Outer Ticket / VIP Collector Pass with asymmetric corner silhouette (matching Slide 1)
   const cardX = 72;
   const cardY = 128;
   const cardW = w - 144;
   const cardH = h - 276;
+  const spineW = 72;
+  const spineX = cardX + cardW - spineW;
 
   ctx.save();
-  asymmetricRectPath(ctx, cardX, cardY, cardW, cardH, 14, 96, 36, 36);
+  asymmetricRectPath(ctx, cardX, cardY, cardW, cardH, 12, 116, 42, 42);
   ctx.fillStyle = 'rgba(15, 16, 26, 0.92)';
   ctx.fill();
   ctx.clip();
 
-  // Vertical purple -> rose -> champagne gold left spine
-  const spineW = 68;
-  const spineGrad = ctx.createLinearGradient(cardX, cardY, cardX, cardY + cardH);
-  spineGrad.addColorStop(0, '#6D28D9');
-  spineGrad.addColorStop(0.5, '#C026D3');
-  spineGrad.addColorStop(1, '#D4AF37');
-  ctx.fillStyle = spineGrad;
-  ctx.fillRect(cardX, cardY, spineW, cardH);
+  // Inner glass highlights inside collector pass
+  const cardAura = ctx.createRadialGradient(
+    cardX + (cardW - spineW) * 0.5,
+    cardY + 420,
+    30,
+    cardX + (cardW - spineW) * 0.5,
+    cardY + 420,
+    460
+  );
+  cardAura.addColorStop(0, 'rgba(168, 85, 247, 0.24)');
+  cardAura.addColorStop(0.55, 'rgba(212, 175, 55, 0.09)');
+  cardAura.addColorStop(1, 'rgba(15, 16, 26, 0)');
+  ctx.fillStyle = cardAura;
+  ctx.fillRect(cardX, cardY, cardW - spineW, cardH);
 
-  // Spine vertical stamped text
+  // Glossy iridescent purple-to-champagne-gold spine ALONG THE RIGHT EDGE
+  const spineGrad = ctx.createLinearGradient(spineX, cardY, spineX, cardY + cardH);
+  spineGrad.addColorStop(0, '#7C3AED');
+  spineGrad.addColorStop(0.38, '#C026D3');
+  spineGrad.addColorStop(0.72, '#E5A93C');
+  spineGrad.addColorStop(1, '#F5E6C4');
+  ctx.fillStyle = spineGrad;
+  ctx.fillRect(spineX, cardY, spineW, cardH);
+
+  // Specular metallic sheen along right spine
+  const spineSheen = ctx.createLinearGradient(spineX, cardY, spineX + spineW, cardY);
+  spineSheen.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+  spineSheen.addColorStop(0.32, 'rgba(255, 255, 255, 0.04)');
+  spineSheen.addColorStop(0.78, 'rgba(0, 0, 0, 0.16)');
+  spineSheen.addColorStop(1, 'rgba(255, 255, 255, 0.18)');
+  ctx.fillStyle = spineSheen;
+  ctx.fillRect(spineX, cardY, spineW, cardH);
+
+  // Spine vertical stamped text along the right edge
   ctx.save();
-  ctx.translate(cardX + spineW / 2 + 6, cardY + cardH / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
-  ctx.font = '700 18px "JetBrains Mono", ui-monospace, monospace';
+  ctx.translate(spineX + spineW / 2 - 5, cardY + cardH / 2 + 12);
+  ctx.rotate(Math.PI / 2);
+  ctx.fillStyle = '#09090D';
+  ctx.font = '800 18px "JetBrains Mono", ui-monospace, monospace';
   ctx.textAlign = 'center';
   ctx.fillText('RYUXY VIP ARCHIVE  •  COMPLETION PASS', 0, 0);
   ctx.restore();
-
-  // Inner glass highlights inside collector pass
-  const cardAura = ctx.createRadialGradient(cardX + cardW * 0.55, cardY + 420, 30, cardX + cardW * 0.55, cardY + 420, 440);
-  cardAura.addColorStop(0, 'rgba(168, 85, 247, 0.22)');
-  cardAura.addColorStop(0.55, 'rgba(212, 175, 55, 0.08)');
-  cardAura.addColorStop(1, 'rgba(15, 16, 26, 0)');
-  ctx.fillStyle = cardAura;
-  ctx.fillRect(cardX + spineW, cardY, cardW - spineW, cardH);
   ctx.restore();
 
   // VIP Pass Outer Iridescent Stroke
@@ -376,12 +394,12 @@ export async function generateCompletionShareCardBlob(params: {
   borderGrad.addColorStop(1, 'rgba(244, 63, 94, 0.55)');
   ctx.strokeStyle = borderGrad;
   ctx.lineWidth = 2.5;
-  asymmetricRectPath(ctx, cardX, cardY, cardW, cardH, 14, 96, 36, 36);
+  asymmetricRectPath(ctx, cardX, cardY, cardW, cardH, 12, 116, 42, 42);
   ctx.stroke();
 
-  const innerCenterX = cardX + spineW + (cardW - spineW) / 2;
-  const contentLeft = cardX + spineW + 52;
-  const contentWidth = cardW - spineW - 104;
+  const innerCenterX = cardX + (cardW - spineW) / 2;
+  const contentLeft = cardX + 48;
+  const contentWidth = cardW - spineW - 96;
 
   // Completed gold/emerald seal pill
   ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
@@ -672,7 +690,7 @@ export interface WrappedTopGenreItem {
 export interface WrappedSlideParams {
   slideIndex?: 0 | 1 | 2 | 3 | 4;
   displayName: string;
-  mode?: 'monthly' | 'yearly';
+  mode?: 'monthly' | 'yearly' | 'all_time';
   periodLabel?: string;
   monthLabel?: string;
   yearNumber?: string;
@@ -828,7 +846,7 @@ function drawStoryChrome(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  mode: 'monthly' | 'yearly',
+  mode: 'monthly' | 'yearly' | 'all_time',
   periodText: string,
   slideIndex: number
 ) {
@@ -838,7 +856,14 @@ function drawStoryChrome(
   drawTrackedText(ctx, 'RYUXY', 72, 92, 3.6, 'left');
   ctx.fillStyle = 'rgba(248, 246, 240, 0.56)';
   ctx.font = `600 13px ${MONO_FONT_FAMILY}`;
-  drawTrackedText(ctx, `WRAPPED • ${mode === 'yearly' ? 'YEAR' : 'MONTH'}`, 72, 118, 2.4, 'left');
+  drawTrackedText(
+    ctx,
+    `WRAPPED • ${mode === 'all_time' ? 'ALL-TIME' : mode === 'yearly' ? 'YEAR' : 'MONTH'}`,
+    72,
+    118,
+    2.4,
+    'left'
+  );
 
   // Top-right period capsule
   const badgeText = periodText;
@@ -921,7 +946,11 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
     drawTrackedText(
       ctx,
-      mode === 'yearly' ? 'THE VAULT ARCHIVE' : `${rawPeriod} EDITION`,
+      mode === 'all_time'
+        ? 'COMPLETE ARCHIVE'
+        : mode === 'yearly'
+        ? 'THE VAULT ARCHIVE'
+        : `${rawPeriod} EDITION`,
       w / 2,
       320,
       5.2,
@@ -941,12 +970,20 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     heroGrad.addColorStop(0.78, '#F5E6C4');
     heroGrad.addColorStop(1, '#FB7185');
     ctx.fillStyle = heroGrad;
-    ctx.font = `800 ${mode === 'yearly' ? 236 : 176}px ${DISPLAY_FONT_FAMILY}`;
-    ctx.fillText(yearNum, w / 2, mode === 'yearly' ? 565 : 596);
+    ctx.font = `800 ${
+      mode === 'all_time' ? 180 : mode === 'yearly' ? 236 : 176
+    }px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(
+      mode === 'all_time' ? 'ALL-TIME' : yearNum,
+      w / 2,
+      mode === 'monthly' ? 596 : 565
+    );
 
     ctx.fillStyle = '#FAF8F5';
-    ctx.font = `800 ${mode === 'yearly' ? 168 : 144}px ${DISPLAY_FONT_FAMILY}`;
-    ctx.fillText('WRAPPED', w / 2, mode === 'yearly' ? 726 : 736);
+    ctx.font = `800 ${
+      mode === 'all_time' ? 156 : mode === 'yearly' ? 168 : 144
+    }px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText('WRAPPED', w / 2, mode === 'monthly' ? 736 : 726);
 
     // Ambient radial highlight behind giant hours metric (NO boxy bordered rectangle)
     const hoursAura = ctx.createRadialGradient(w / 2, 1110, 20, w / 2, 1110, 400);
@@ -1058,7 +1095,11 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     ctx.fillStyle = '#09090D';
     ctx.font = `800 20px ${MONO_FONT_FAMILY}`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${yearNum} WRAPPED  •  VAULT ARCHIVE`, 0, 0);
+    ctx.fillText(
+      `${mode === 'all_time' ? 'ALL-TIME' : yearNum} WRAPPED  •  VAULT ARCHIVE`,
+      0,
+      0
+    );
     ctx.restore();
     ctx.restore();
 
@@ -1446,7 +1487,11 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
   ctx.font = `700 21px ${MONO_FONT_FAMILY}`;
   drawTrackedText(
     ctx,
-    mode === 'yearly' ? `YOUR ${yearNum} IN RYUXY` : `YOUR ${rawPeriod} IN RYUXY`,
+    mode === 'all_time'
+      ? 'YOUR ALL-TIME IN RYUXY'
+      : mode === 'yearly'
+      ? `YOUR ${yearNum} IN RYUXY`
+      : `YOUR ${rawPeriod} IN RYUXY`,
     w / 2,
     206,
     4.2,

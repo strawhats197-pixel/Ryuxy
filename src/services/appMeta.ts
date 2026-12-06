@@ -2446,15 +2446,11 @@ export interface AdminServerHealth {
   render: {online: boolean; uptimeSeconds: number; version: string};
   anilist: {online: boolean; latencyMs: number};
   suwayomi: {online: boolean; status: number; latencyMs: number; wakingUp?: boolean};
-  streamResolver?: {online: boolean; status: number; latencyMs: number; wakingUp?: boolean};
 }
 
-export async function fetchAdminServerHealth(streamResolverUrl?: string): Promise<AdminServerHealth> {
+export async function fetchAdminServerHealth(): Promise<AdminServerHealth> {
   const token = await getFirebaseIdToken();
-  const qs = streamResolverUrl?.trim()
-    ? `?streamResolverUrl=${encodeURIComponent(streamResolverUrl.trim())}`
-    : '';
-  const res = await fetch(apiUrl(`/api/admin/health${qs}`), {
+  const res = await fetch(apiUrl('/api/admin/health'), {
     headers: token ? {Authorization: `Bearer ${token}`} : undefined,
     signal: AbortSignal.timeout(9000),
   });
@@ -2466,11 +2462,10 @@ export async function fetchAdminServerHealth(streamResolverUrl?: string): Promis
     render: json.render,
     anilist: json.anilist,
     suwayomi: json.suwayomi,
-    ...(json.streamResolver ? {streamResolver: json.streamResolver} : {}),
   };
 }
 
-export async function wakeAdminServers(streamResolverUrl?: string): Promise<AdminServerHealth> {
+export async function wakeAdminServers(): Promise<AdminServerHealth> {
   const token = await getFirebaseIdToken();
   const res = await fetch(apiUrl('/api/admin/wake'), {
     method: 'POST',
@@ -2478,9 +2473,7 @@ export async function wakeAdminServers(streamResolverUrl?: string): Promise<Admi
       ...(token ? {Authorization: `Bearer ${token}`} : {}),
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(
-      streamResolverUrl?.trim() ? {streamResolverUrl: streamResolverUrl.trim()} : {}
-    ),
+    body: JSON.stringify({}),
     signal: AbortSignal.timeout(15000),
   });
   const json = (await res.json()) as AdminServerHealth & {ok?: boolean; error?: string};
@@ -2491,7 +2484,6 @@ export async function wakeAdminServers(streamResolverUrl?: string): Promise<Admi
     render: json.render,
     anilist: json.anilist,
     suwayomi: json.suwayomi,
-    ...(json.streamResolver ? {streamResolver: json.streamResolver} : {}),
   };
 }
 

@@ -86,16 +86,6 @@ import {
   syncSavedExtensionsOnBoot,
   uninstallSuwayomiExtension,
 } from '../services/suwayomi';
-import {
-  getStoredStreamProviders,
-  getStoredStreamResolverUrl,
-  isValidStreamResolverInput,
-  normalizeStreamResolverUrl,
-  parseStreamProviders,
-  saveStoredStreamProviders,
-  saveStoredStreamResolverUrl,
-  wakeStreamResolver,
-} from '../services/streamResolver';
 import {computeTopGenresByMedium} from '../components/ContentMixDonut';
 import {
   CINEMA_SEARCH_TEMPLATES,
@@ -118,11 +108,6 @@ import {
   normalizePreferredMusicApp,
   saveStoredPreferredMusicApp,
 } from '../services/musicPlayer';
-import {
-  getStoredPreferredVideoPlayer,
-  normalizePreferredVideoPlayer,
-  saveStoredPreferredVideoPlayer,
-} from '../services/videoLauncher';
 import {
   ActivityItem,
   ActivityReaction,
@@ -156,7 +141,6 @@ import {
   MonthlyActivityEntry,
   PollVote,
   PreferredMusicApp,
-  PreferredVideoPlayer,
   ProfileReport,
   SearchSiteTemplate,
   SeasonTrophy,
@@ -341,9 +325,8 @@ interface VaultContextValue {
   monthlyActivity: Record<string, MonthlyActivityEntry>;
   monthlyWrappedStats: MonthlyWrappedStats;
   yearlyWrappedStats: MonthlyWrappedStats;
+  allTimeWrappedStats: MonthlyWrappedStats;
   spotlightOverride: HeroSpotlightOverride | null;
-  streamResolverUrl: string;
-  streamProviders: string[];
   onboardingDone: boolean;
   publicProfileUid: string | null;
   openPublicProfile: (uid: string) => void;
@@ -479,7 +462,6 @@ interface VaultContextValue {
     customTagline?: string;
   }) => Promise<void>;
   clearHeroSpotlight: () => Promise<void>;
-  saveStreamResolverUrl: (url: string, providers?: string | string[]) => Promise<string>;
   fetchMonarchTelemetry: () => Promise<MonarchTelemetry>;
   createCustomList: (input: {
     name: string;
@@ -553,7 +535,6 @@ interface LocalUserAppSettingsState {
   monthlyActivity: Record<string, MonthlyActivityEntry>;
   hiddenStreamSites: string[];
   preferredMusicApp: PreferredMusicApp;
-  preferredVideoPlayer: PreferredVideoPlayer;
   onboardingDone: boolean;
 }
 
@@ -567,7 +548,6 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   monthlyActivity: {},
   hiddenStreamSites: [],
   preferredMusicApp: getStoredPreferredMusicApp(),
-  preferredVideoPlayer: getStoredPreferredVideoPlayer(),
   onboardingDone: false,
 });
 
@@ -703,7 +683,6 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   },
   defaultAudio: 'sub',
   preferredMusicApp: getStoredPreferredMusicApp(),
-  preferredVideoPlayer: getStoredPreferredVideoPlayer(),
   spoilerProtection: false,
   dataSaver: false,
   aiApiKey: '',
@@ -1014,9 +993,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           preferredMusicApp: normalizePreferredMusicApp(
             parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
           ),
-          preferredVideoPlayer: normalizePreferredVideoPlayer(
-            parsed.preferredVideoPlayer ?? getStoredPreferredVideoPlayer()
-          ),
           aiProvider: parsed.aiProvider || 'auto',
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
@@ -1070,8 +1046,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [communityLinks, setCommunityLinks] = useState<CommunityLinks>(DEFAULT_COMMUNITY_LINKS);
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
-  const [streamResolverUrl, setStreamResolverUrl] = useState<string>(() => getStoredStreamResolverUrl());
-  const [streamProviders, setStreamProviders] = useState<string[]>(() => getStoredStreamProviders());
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>([]);
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
@@ -1277,7 +1251,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     try {
       localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
       saveStoredPreferredMusicApp(normalizePreferredMusicApp(preferences.preferredMusicApp));
-      saveStoredPreferredVideoPlayer(normalizePreferredVideoPlayer(preferences.preferredVideoPlayer));
     } catch {
       // ignore
     }
@@ -1361,7 +1334,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             return acc;
           }, {}),
           preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
-          preferredVideoPlayer: normalizePreferredVideoPlayer(next.preferredVideoPlayer),
           onboardingDone: Boolean(next.onboardingDone),
           updatedAt: serverTimestamp(),
         });
@@ -1392,7 +1364,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       })
       .catch(() => undefined);
 
-    // Warm Render Manga (Suwayomi) & Stream Resolver (Consumet) containers in background on launch
+    // Warm Render Manga (Suwayomi) container in background on launch
     void fetch(apiUrl('/api/suwayomi/ping')).catch(() => undefined);
     if (Capacitor.isNativePlatform()) {
       void fetch('https://ryuxy-suwayomi.onrender.com/api/graphql', {
@@ -1401,7 +1373,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         body: JSON.stringify({query: '{ __typename }'}),
       }).catch(() => undefined);
     }
-    void wakeStreamResolver(getStoredStreamResolverUrl());
   }, []);
 
   const updatePreferences = useCallback(
@@ -1409,23 +1380,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const normalizedMusicApp = patch.preferredMusicApp
         ? normalizePreferredMusicApp(patch.preferredMusicApp)
         : undefined;
-      const normalizedVideoPlayer = patch.preferredVideoPlayer
-        ? normalizePreferredVideoPlayer(patch.preferredVideoPlayer)
-        : undefined;
       setPreferences((prev) => ({
         ...prev,
         ...patch,
         ...(patch.theme ? {theme: normalizeThemeId(patch.theme)} : {}),
         ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
-        ...(normalizedVideoPlayer ? {preferredVideoPlayer: normalizedVideoPlayer} : {}),
       }));
-      if (normalizedMusicApp || normalizedVideoPlayer) {
-        if (normalizedMusicApp) saveStoredPreferredMusicApp(normalizedMusicApp);
-        if (normalizedVideoPlayer) saveStoredPreferredVideoPlayer(normalizedVideoPlayer);
+      if (normalizedMusicApp) {
+        saveStoredPreferredMusicApp(normalizedMusicApp);
         void persistUserSettings({
           ...userSettings,
-          ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
-          ...(normalizedVideoPlayer ? {preferredVideoPlayer: normalizedVideoPlayer} : {}),
+          preferredMusicApp: normalizedMusicApp,
         });
       }
     },
@@ -2498,9 +2463,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               preferredMusicApp: normalizePreferredMusicApp(
                 parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
               ),
-              preferredVideoPlayer: normalizePreferredVideoPlayer(
-                parsedSettings.preferredVideoPlayer ?? getStoredPreferredVideoPlayer()
-              ),
               onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
             });
           } else {
@@ -2767,52 +2729,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       },
       () => undefined
     );
-    const unsubStreamResolver = onSnapshot(
-      doc(db, 'systemConfig', 'streamResolver'),
-      (snap) => {
-        if (snap.exists()) {
-          const d = snap.data() as {
-            baseUrl?: string;
-            streamResolverBaseUrl?: string;
-            streamResolverUrl?: string;
-            activeProviders?: string | string[];
-            activeStreamProviders?: string | string[];
-          };
-          const rawProviders = d?.activeProviders ?? d?.activeStreamProviders;
-          if (
-            (Array.isArray(rawProviders) && rawProviders.length > 0) ||
-            (typeof rawProviders === 'string' && rawProviders.trim())
-          ) {
-            const parsedProviders = saveStoredStreamProviders(rawProviders);
-            setStreamProviders(parsedProviders);
-          } else {
-            setStreamProviders(getStoredStreamProviders());
-          }
-          const rawUrl =
-            typeof d?.baseUrl === 'string' && d.baseUrl.trim()
-              ? d.baseUrl
-              : typeof d?.streamResolverUrl === 'string' && d.streamResolverUrl.trim()
-              ? d.streamResolverUrl
-              : typeof d?.streamResolverBaseUrl === 'string'
-              ? d.streamResolverBaseUrl
-              : '';
-          if (rawUrl) {
-            const normalized = saveStoredStreamResolverUrl(rawUrl);
-            setStreamResolverUrl(normalized);
-            void wakeStreamResolver(normalized);
-            return;
-          }
-        } else {
-          setStreamProviders(getStoredStreamProviders());
-        }
-        setStreamResolverUrl(getStoredStreamResolverUrl());
-      },
-      () => undefined
-    );
     return () => {
       unsub();
       unsubSpotlight();
-      unsubStreamResolver();
     };
   }, []);
 
@@ -4205,7 +4124,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             monthlyActivity?: Record<string, MonthlyActivityEntry>;
             hiddenStreamSites?: Record<string, boolean>;
             preferredMusicApp?: PreferredMusicApp;
-            preferredVideoPlayer?: PreferredVideoPlayer;
             onboardingDone?: boolean;
           };
           const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
@@ -4226,9 +4144,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const syncedMusicApp = raw.preferredMusicApp
             ? normalizePreferredMusicApp(raw.preferredMusicApp)
             : undefined;
-          const syncedVideoPlayer = raw.preferredVideoPlayer
-            ? normalizePreferredVideoPlayer(raw.preferredVideoPlayer)
-            : undefined;
 
           setUserSettings((prev) => ({
             ...prev,
@@ -4245,26 +4160,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 : prev.monthlyActivity,
             hiddenStreamSites: hiddenSites,
             preferredMusicApp: syncedMusicApp ?? prev.preferredMusicApp,
-            preferredVideoPlayer: syncedVideoPlayer ?? prev.preferredVideoPlayer,
             onboardingDone: Boolean(raw.onboardingDone || prev.onboardingDone),
           }));
 
-          if (syncedMusicApp || syncedVideoPlayer) {
-            if (syncedMusicApp) saveStoredPreferredMusicApp(syncedMusicApp);
-            if (syncedVideoPlayer) saveStoredPreferredVideoPlayer(syncedVideoPlayer);
+          if (syncedMusicApp) {
+            saveStoredPreferredMusicApp(syncedMusicApp);
             setPreferences((prev) => {
-              const nextMusic = syncedMusicApp ?? prev.preferredMusicApp;
-              const nextVideo = syncedVideoPlayer ?? prev.preferredVideoPlayer;
-              if (
-                nextMusic === prev.preferredMusicApp &&
-                nextVideo === prev.preferredVideoPlayer
-              ) {
+              if (syncedMusicApp === prev.preferredMusicApp) {
                 return prev;
               }
               return {
                 ...prev,
-                preferredMusicApp: nextMusic,
-                preferredVideoPlayer: nextVideo,
+                preferredMusicApp: syncedMusicApp,
               };
             });
           }
@@ -7618,43 +7525,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     void writeStaffLog('Cleared Featured Hero Spotlight');
   }, [user, isOwner, writeStaffLog]);
 
-  const saveStreamResolverUrl = useCallback(
-    async (rawUrl: string, rawProviders?: string | string[]): Promise<string> => {
-      if (!isValidStreamResolverInput(rawUrl)) {
-        throw new Error('Enter a valid http:// or https:// Stream Resolver Base URL.');
-      }
-      const normalized = normalizeStreamResolverUrl(rawUrl);
-      const parsedProviders =
-        rawProviders !== undefined ? parseStreamProviders(rawProviders) : streamProviders;
-      saveStoredStreamResolverUrl(normalized);
-      setStreamResolverUrl(normalized);
-      if (rawProviders !== undefined) {
-        saveStoredStreamProviders(parsedProviders);
-        setStreamProviders(parsedProviders);
-      }
-
-      if (user && isStaff && !isBanned) {
-        await setDoc(
-          doc(db, 'systemConfig', 'streamResolver'),
-          {
-            baseUrl: normalized,
-            activeProviders: parsedProviders,
-            updatedBy: user.uid,
-            updatedAt: serverTimestamp(),
-          },
-          {merge: true}
-        );
-        void writeStaffLog(
-          'Updated Stream Resolver Config',
-          `${normalized} · ${parsedProviders.join(', ')}`
-        );
-      }
-      void wakeStreamResolver(normalized);
-      return normalized;
-    },
-    [user, isStaff, isBanned, streamProviders, writeStaffLog]
-  );
-
   const fetchMonarchTelemetry = useCallback(async (): Promise<MonarchTelemetry> => {
     const pendingBrokenLinks = brokenLinkReports.filter((r) => r.status === 'Open').length;
     if (!user || !isOwner) {
@@ -8240,6 +8110,53 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     };
   }, [watchlistArray, xpStats.dailyStreak]);
 
+  const allTimeWrappedStats = useMemo<MonthlyWrappedStats>(() => {
+    let epsFromItems = 0;
+    let chFromItems = 0;
+    let moviesFromItems = 0;
+    let completedAll = 0;
+    const genreCounts = new Map<string, number>();
+
+    for (const item of watchlistArray) {
+      const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
+      const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
+      const isMovie = item.format === 'MOVIE';
+      if (item.status === 'completed') completedAll += 1;
+      if (isMovie) {
+        if (item.status === 'completed' || (item.episodesWatched || 0) >= 1) {
+          moviesFromItems += 1;
+        }
+      } else if (isManga) {
+        chFromItems += Math.max(0, item.episodesWatched || 0);
+      } else {
+        epsFromItems += Math.max(0, item.episodesWatched || 0);
+      }
+      for (const g of toSafeArray<string>(item.genres)) {
+        genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+      }
+    }
+
+    let topGenre = 'None Yet';
+    let topCount = 0;
+    for (const [g, count] of genreCounts.entries()) {
+      if (count > topCount) {
+        topCount = count;
+        topGenre = g;
+      }
+    }
+
+    return {
+      monthKey: 'all-time',
+      monthLabel: 'All-Time',
+      titlesCompleted: completedAll,
+      episodesLogged: epsFromItems,
+      chaptersLogged: chFromItems,
+      moviesLogged: moviesFromItems,
+      topGenre,
+      streak: xpStats.dailyStreak || 0,
+    };
+  }, [watchlistArray, xpStats.dailyStreak]);
+
   // Sync local airing episode notifications when preference or watchlist changes
   useEffect(() => {
     if (!authReady) return;
@@ -8459,9 +8376,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     monthlyActivity: userSettings.monthlyActivity || {},
     monthlyWrappedStats,
     yearlyWrappedStats,
+    allTimeWrappedStats,
     spotlightOverride,
-    streamResolverUrl,
-    streamProviders,
     onboardingDone: userSettings.onboardingDone,
     publicProfileUid,
     openPublicProfile,
@@ -8545,7 +8461,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     resolveProfileReport,
     pinHeroSpotlight,
     clearHeroSpotlight,
-    saveStreamResolverUrl,
     fetchMonarchTelemetry,
     createCustomList,
     toggleItemInCustomList,

@@ -598,28 +598,16 @@ async function startServer() {
     });
   });
 
-  const DEFAULT_STREAM_RESOLVER_BASE_URL = 'https://api-consumet-org-ccd2.onrender.com';
+  const DUB_METADATA_BASE_URL = (
+    process.env.DUB_METADATA_URL || 'https://api-consumet-org-ccd2.onrender.com'
+  )
+    .trim()
+    .replace(/\/+$/, '');
 
-  function resolveValidatedStreamBaseUrl(rawUrl?: unknown): string {
-    const rawEnv = (process.env.STREAM_RESOLVER_URL || DEFAULT_STREAM_RESOLVER_BASE_URL)
-      .trim()
-      .replace(/\/+$/, '');
-    const fallback =
-      rawEnv === 'https://api-consumet-org-coe2.onrender.com'
-        ? DEFAULT_STREAM_RESOLVER_BASE_URL
-        : rawEnv;
-    if (typeof rawUrl !== 'string' || !rawUrl.trim()) return fallback;
-    const cleaned = rawUrl.trim().replace(/\/+$/, '');
-    if (cleaned === 'https://api-consumet-org-coe2.onrender.com') return DEFAULT_STREAM_RESOLVER_BASE_URL;
-    const parsed = isPublicHttpUrl(cleaned);
-    return parsed ? parsed.toString().replace(/\/+$/, '') : fallback;
-  }
-
-  async function probeAdminInfraHealth(timeoutMs = 5500, rawStreamResolverUrl?: unknown) {
+  async function probeAdminInfraHealth(timeoutMs = 5500) {
     const suwayomiUrl = (
       process.env.SUWAYOMI_URL || 'https://ryuxy-suwayomi.onrender.com'
     ).replace(/\/+$/, '');
-    const streamResolverUrl = resolveValidatedStreamBaseUrl(rawStreamResolverUrl);
 
     const probeAniList = async () => {
       const start = Date.now();
@@ -651,27 +639,7 @@ async function startServer() {
       }
     };
 
-    const probeStreamResolver = async () => {
-      const start = Date.now();
-      try {
-        const resp = await fetch(`${streamResolverUrl}/`, {
-          method: 'GET',
-          headers: {'User-Agent': BROWSER_UA, Accept: 'application/json, text/plain, */*'},
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        const online = resp.status >= 200 && resp.status < 500;
-        const wakingUp = resp.status === 502 || resp.status === 503 || resp.status === 504;
-        return {online, status: resp.status, latencyMs: Date.now() - start, wakingUp};
-      } catch {
-        return {online: false, status: 503, latencyMs: Date.now() - start, wakingUp: true};
-      }
-    };
-
-    const [anilist, suwayomi, streamResolver] = await Promise.all([
-      probeAniList(),
-      probeSuwayomi(),
-      probeStreamResolver(),
-    ]);
+    const [anilist, suwayomi] = await Promise.all([probeAniList(), probeSuwayomi()]);
     return {
       ok: true,
       render: {
@@ -681,60 +649,20 @@ async function startServer() {
       },
       anilist,
       suwayomi,
-      streamResolver,
     };
   }
 
-  app.get('/api/admin/health', async (req, res) => {
-    const result = await probeAdminInfraHealth(5500, req.query.streamResolverUrl);
+  app.get('/api/admin/health', async (_req, res) => {
+    const result = await probeAdminInfraHealth(5500);
     res.json(result);
   });
 
-  app.post('/api/admin/wake', async (req, res) => {
-    const result = await probeAdminInfraHealth(12000, req.body?.streamResolverUrl);
+  app.post('/api/admin/wake', async (_req, res) => {
+    const result = await probeAdminInfraHealth(12000);
     res.json(result);
   });
 
-  app.get('/api/stream/health', async (req, res) => {
-    const rawBase = typeof req.query.baseUrl === 'string' ? req.query.baseUrl.trim() : '';
-    const parsed = rawBase ? isPublicHttpUrl(rawBase.replace(/\/+$/, '')) : isPublicHttpUrl(DEFAULT_STREAM_RESOLVER_BASE_URL);
-    if (!parsed) {
-      res.status(400).json({ok: false, online: false, status: 400, latencyMs: 0, message: 'Invalid Stream Resolver URL.'});
-      return;
-    }
-    const base = parsed.toString().replace(/\/+$/, '');
-    const start = Date.now();
-    try {
-      const resp = await fetch(`${base}/`, {
-        method: 'GET',
-        headers: {'User-Agent': BROWSER_UA, Accept: 'application/json, text/plain, */*'},
-        signal: AbortSignal.timeout(12000),
-      });
-      const latencyMs = Date.now() - start;
-      const online = resp.status >= 200 && resp.status < 500;
-      res.json({
-        ok: true,
-        online,
-        status: resp.status,
-        latencyMs,
-        message: online
-          ? `Stream server online (${latencyMs}ms)`
-          : resp.status === 502 || resp.status === 503 || resp.status === 504
-          ? `Stream server waking up (HTTP ${resp.status})`
-          : `Stream server returned HTTP ${resp.status}`,
-      });
-    } catch {
-      res.json({
-        ok: true,
-        online: false,
-        status: 503,
-        latencyMs: Date.now() - start,
-        message: 'Stream server timed out — Render instance may still be waking up.',
-      });
-    }
-  });
-
-  function normalizeResolverMatchTitle(raw: string): string {
+  function normalizeDubMatchTitle(raw: string): string {
     return raw
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -745,7 +673,7 @@ async function startServer() {
       .trim();
   }
 
-  function extractServerSeasonNumber(raw: string): number | null {
+  function extractDubSeasonNumber(raw: string): number | null {
     const s = raw.toLowerCase();
     const explicit =
       s.match(/\b(?:season|part|cour)\s*(\d{1,2})\b/i) ||
@@ -763,25 +691,25 @@ async function startServer() {
     return null;
   }
 
-  function scoreResolverCandidate(
+  function scoreDubCandidate(
     candidateTitle: string,
     candidateId: string,
-    queries: string[],
-    preferDub: boolean
+    queries: string[]
   ): number {
-    const normCandidate = normalizeResolverMatchTitle(candidateTitle);
+    const normCandidate = normalizeDubMatchTitle(candidateTitle);
     const lowerCombined = `${candidateTitle} ${candidateId}`.toLowerCase();
     const looksDub = /\bdub\b|\(dub\)|-dub\b/.test(lowerCombined);
     const looksMovieOrSpecial = /\b(?:movie|special|ova|ona|recap)\b/.test(lowerCombined);
-    const candSeason = extractServerSeasonNumber(`${candidateTitle} ${candidateId}`);
-    const targetSeason = queries
-      .map((q) => extractServerSeasonNumber(q))
-      .find((n): n is number => n !== null) ?? null;
-    const queryMentionsSpecial = queries.some((q) => /\b(?:movie|special|ova|ona|recap)\b/i.test(q));
+    const candSeason = extractDubSeasonNumber(`${candidateTitle} ${candidateId}`);
+    const targetSeason =
+      queries.map((q) => extractDubSeasonNumber(q)).find((n): n is number => n !== null) ?? null;
+    const queryMentionsSpecial = queries.some((q) =>
+      /\b(?:movie|special|ova|ona|recap)\b/i.test(q)
+    );
     let best = 0;
 
     for (const rawQ of queries) {
-      const q = normalizeResolverMatchTitle(rawQ);
+      const q = normalizeDubMatchTitle(rawQ);
       if (!q) continue;
       let score = 0;
       if (normCandidate === q) {
@@ -803,292 +731,11 @@ async function startServer() {
         score -= 30;
       }
       if (!queryMentionsSpecial && looksMovieOrSpecial) score -= 18;
-      if (preferDub && looksDub) score += 22;
-      if (!preferDub && looksDub) score -= 24;
+      if (looksDub) score -= 24;
       if (score > best) best = score;
     }
     return best;
   }
-
-  interface ServerConsumetSource {
-    url?: string;
-    quality?: string;
-    isM3U8?: boolean;
-  }
-
-  interface ServerConsumetEpisode {
-    id?: string;
-    number?: number;
-    title?: string;
-    isDub?: boolean;
-    dub?: boolean;
-    lang?: string;
-  }
-
-  interface ServerConsumetSearchItem {
-    id?: string;
-    title?: string;
-    dub?: number | null;
-    sub?: number | null;
-    episodes?: number | {sub?: number; dub?: number} | null;
-  }
-
-  const stripServerSeasonSuffix = (raw: string): string =>
-    raw
-      .replace(/\s*[:\-–—]?\s*\b(?:season|part|cour)\s+\d+.*$/i, '')
-      .replace(/\s+\b\d+(?:st|nd|rd|th)\s+season.*$/i, '')
-      .replace(/\s+\bs\d+\b.*$/i, '')
-      .replace(/\s+(?:II|III|IV|V)\s*$/i, '')
-      .replace(/[:\-–—\s]+$/, '')
-      .trim();
-
-  const DEFAULT_SERVER_STREAM_PROVIDERS = ['anikoto', 'animeworld'];
-  const LEGACY_SERVER_PROVIDERS_KEY = 'anizone,animekai,kickassanime,allanime';
-
-  app.post('/api/stream/resolve', async (req, res) => {
-    const baseUrl = resolveValidatedStreamBaseUrl(req.body?.baseUrl);
-    const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
-    const altTitles = Array.isArray(req.body?.altTitles) ? req.body.altTitles : [];
-    const episodeNumber = Math.max(1, Math.round(Number(req.body?.episodeNumber) || 1));
-    const audioTrack = typeof req.body?.audioTrack === 'string' ? req.body.audioTrack : 'sub';
-    const preferDub = audioTrack === 'eng_dub' || audioTrack === 'hindi_dub';
-
-    const rawProviders: string[] = Array.isArray(req.body?.providers)
-      ? req.body.providers
-      : typeof req.body?.providers === 'string'
-      ? req.body.providers.split(',')
-      : [];
-    const activeProviders = Array.from(
-      new Set(
-        rawProviders
-          .map((p) => (typeof p === 'string' ? p.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') : ''))
-          .filter((p) => p.length >= 2 && p.length <= 40)
-      )
-    ).slice(0, 15);
-    const providers =
-      activeProviders.length > 0 && activeProviders.join(',') !== LEGACY_SERVER_PROVIDERS_KEY
-        ? activeProviders
-        : DEFAULT_SERVER_STREAM_PROVIDERS;
-
-    const rawTitleCandidates = [rawTitle, ...altTitles]
-      .map((s) => (typeof s === 'string' ? s.trim().slice(0, 180) : ''))
-      .filter(Boolean);
-    const queries: string[] = [];
-    const seenQueries = new Set<string>();
-    const pushServerQuery = (val: string) => {
-      const clean = val.trim();
-      const key = clean.toLowerCase();
-      if (clean && !seenQueries.has(key)) {
-        seenQueries.add(key);
-        queries.push(clean);
-      }
-    };
-    const latinRaw = rawTitleCandidates.filter((c) => /[a-zA-Z0-9]/.test(c));
-    const nonLatinRaw = rawTitleCandidates.filter((c) => !/[a-zA-Z0-9]/.test(c));
-    for (const candidate of latinRaw) pushServerQuery(candidate);
-    for (const candidate of latinRaw) pushServerQuery(stripServerSeasonSuffix(candidate));
-    for (const candidate of nonLatinRaw) pushServerQuery(candidate);
-    if (queries.length === 0) {
-      res.status(400).json({ok: false, error: 'Title is required to resolve episode stream.'});
-      return;
-    }
-
-    let waking = false;
-
-    const fetchResolverJson = async (target: string, timeoutMs = 25000) => {
-      const checked = isPublicHttpUrl(target);
-      if (!checked) return {status: 400, data: null as unknown};
-      try {
-        const resp = await fetch(checked.toString(), {
-          headers: {'User-Agent': BROWSER_UA, Accept: 'application/json'},
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (resp.status === 502 || resp.status === 503 || resp.status === 504 || resp.status === 429) {
-          waking = true;
-        }
-        let data: unknown = null;
-        try {
-          data = await resp.json();
-        } catch {
-          data = null;
-        }
-        return {status: resp.status, data};
-      } catch {
-        waking = true;
-        return {status: 504, data: null as unknown};
-      }
-    };
-
-    const pickEpisodeId = (episodes: ServerConsumetEpisode[]) => {
-      const exact = episodes.filter((e) => Number(e.number) === episodeNumber && e.id);
-      if (exact.length === 1) return exact[0].id || null;
-      if (exact.length > 1) {
-        if (preferDub) {
-          const dubHit = exact.find(
-            (e) =>
-              Boolean(e.isDub) ||
-              Boolean(e.dub) ||
-              /\bdub\b|\$both|\$dub/i.test(`${e.id || ''} ${e.lang || ''} ${e.title || ''}`)
-          );
-          if (dubHit?.id) return dubHit.id;
-        } else {
-          const subHit = exact.find(
-            (e) =>
-              !e.isDub &&
-              !e.dub &&
-              !/\bdub\b|\$dub/i.test(`${e.id || ''} ${e.lang || ''} ${e.title || ''}`)
-          );
-          if (subHit?.id) return subHit.id;
-        }
-        return exact[0].id || null;
-      }
-      const loose = episodes.find(
-        (e) =>
-          e.id &&
-          (Math.round(Number(e.number)) === episodeNumber ||
-            new RegExp(`(?:-ep-|-episode-|\\$ep=|\\/)${episodeNumber}(?:\\D|$)`).test(String(e.id)))
-      );
-      return loose?.id || null;
-    };
-
-    const extractStream = (watchData: unknown, provider: string) => {
-      const w = watchData as {
-        sources?: ServerConsumetSource[];
-        data?: {sources?: ServerConsumetSource[]};
-        headers?: {Referer?: string; referer?: string; 'User-Agent'?: string; 'user-agent'?: string};
-      } | null;
-      const sources = Array.isArray(w?.sources)
-        ? w.sources
-        : Array.isArray(w?.data?.sources)
-        ? w.data.sources
-        : [];
-      const playable = sources.filter((s) => {
-        const u = (s.url || '').trim();
-        return u && isPublicHttpUrl(u) && !/\.(html?|php|asp)(\?.*)?$/i.test(u);
-      });
-      if (playable.length === 0) return null;
-
-      const ranked = playable
-        .map((s, index) => {
-          const u = (s.url || '').toLowerCase();
-          const q = (s.quality || '').toLowerCase();
-          let score = s.isM3U8 || u.includes('.m3u8') ? 200 : u.includes('.mp4') ? 140 : 80;
-          if (q.includes('1080')) score += 45;
-          else if (q.includes('720')) score += 35;
-          else if (q.includes('default')) score += 32;
-          else if (q.includes('auto')) score += 30;
-          else if (q.includes('480')) score += 20;
-          else if (q.includes('360')) score += 10;
-          if (q.includes('backup')) score -= 12;
-          return {s, index, score};
-        })
-        .sort((a, b) => b.score - a.score || a.index - b.index);
-      const best = ranked[0]?.s || playable[0];
-      if (!best?.url) return null;
-      const cleanUrl = best.url.trim();
-      const referer = w?.headers?.Referer || w?.headers?.referer;
-      const userAgent = w?.headers?.['User-Agent'] || w?.headers?.['user-agent'];
-      return {
-        url: cleanUrl,
-        ...(referer ? {referer: referer.trim()} : {}),
-        ...(userAgent ? {userAgent: userAgent.trim()} : {}),
-        ...(best.quality ? {quality: best.quality} : {}),
-        provider,
-        isM3U8: Boolean(best.isM3U8) || cleanUrl.toLowerCase().includes('.m3u8'),
-      };
-    };
-
-    for (const provider of providers) {
-      const encProvider = encodeURIComponent(provider);
-
-      // Step 1 (Search): GET /anime/{provider}/{query}
-      const candidateIds: string[] = [];
-      const seenIds = new Set<string>();
-
-      for (const q of queries.slice(0, 4)) {
-        const searchResp = await fetchResolverJson(
-          `${baseUrl}/anime/${encProvider}/${encodeURIComponent(q)}`,
-          25000
-        );
-        if (searchResp.status < 200 || searchResp.status >= 300) continue;
-        const results = Array.isArray((searchResp.data as {results?: ServerConsumetSearchItem[]} | null)?.results)
-          ? ((searchResp.data as {results: ServerConsumetSearchItem[]}).results)
-          : [];
-        if (results.length === 0) continue;
-
-        const sorted = results
-          .filter((r) => r && r.id)
-          .map((r) => ({
-            id: String(r.id),
-            score: scoreResolverCandidate(String(r.title || ''), String(r.id), queries, preferDub),
-          }))
-          .sort((a, b) => b.score - a.score);
-
-        for (const item of sorted) {
-          if (item.score >= 25 && !seenIds.has(item.id)) {
-            seenIds.add(item.id);
-            candidateIds.push(item.id);
-          }
-        }
-        if (candidateIds.length === 0 && sorted[0]?.id && !seenIds.has(sorted[0].id)) {
-          seenIds.add(sorted[0].id);
-          candidateIds.push(sorted[0].id);
-        }
-        if (candidateIds.length > 0) break;
-      }
-
-      // Step 2 (Info & Episode Match) & Step 3 (Watch: Path Parameter First, Query Fallback)
-      for (const resultId of candidateIds.slice(0, 2)) {
-        const infoUrl = `${baseUrl}/anime/${encProvider}/info?id=${encodeURIComponent(resultId)}`;
-        const infoResp = await fetchResolverJson(infoUrl, 25000);
-        const infoData =
-          infoResp.status >= 200 && infoResp.status < 300
-            ? (infoResp.data as {
-                episodes?: ServerConsumetEpisode[];
-                dubEpisodes?: ServerConsumetEpisode[];
-              } | null)
-            : null;
-        const baseEpisodes = Array.isArray(infoData?.episodes) ? infoData.episodes : [];
-        const dubEpisodes = Array.isArray(infoData?.dubEpisodes) ? infoData.dubEpisodes : [];
-        const epId =
-          (preferDub && dubEpisodes.length > 0 ? pickEpisodeId(dubEpisodes) : null) ||
-          pickEpisodeId(baseEpisodes);
-        if (!epId) continue;
-
-        const cleanEpPath = epId.replace(/^\/+/, '');
-        const watchUrls = [
-          `${baseUrl}/anime/${encProvider}/watch/${encodeURIComponent(epId)}`,
-          ...(cleanEpPath.includes('/') ? [`${baseUrl}/anime/${encProvider}/watch/${cleanEpPath}`] : []),
-          `${baseUrl}/anime/${encProvider}/watch?episodeId=${encodeURIComponent(epId)}`,
-        ];
-
-        for (const watchUrl of watchUrls) {
-          const watchResp = await fetchResolverJson(watchUrl, 25000);
-          if (watchResp.status >= 200 && watchResp.status < 300) {
-            const stream = extractStream(watchResp.data, provider);
-            if (stream) {
-              res.json({ok: true, stream});
-              return;
-            }
-          }
-        }
-      }
-    }
-
-    if (waking) {
-      res.status(503).json({
-        ok: false,
-        waking: true,
-        error: 'Server waking up, tap Play again',
-      });
-      return;
-    }
-
-    res.status(404).json({
-      ok: false,
-      error: `No stream found on ${providers.slice(0, 4).join(' / ')} for Ep ${episodeNumber} — check Telegram & Web Mirrors below`,
-    });
-  });
 
   app.post('/api/ai/test', async (req, res) => {
     let cfg: ResolvedAiConfig | null = null;
@@ -7009,7 +6656,6 @@ async function startServer() {
     const hindiEpisodes = 0;
     const sources: string[] = [];
     const candidateTitles: string[] = clientTitle ? [clientTitle] : [];
-    const streamResolverBase = resolveValidatedStreamBaseUrl(req.query.resolverUrl);
 
     try {
       const anilistPromise =
@@ -7145,7 +6791,7 @@ async function startServer() {
             (async () => {
               try {
                 const resp = await fetch(
-                  `${streamResolverBase}/anime/${dubProv}/${encodeURIComponent(uniqueTitles[0])}`,
+                  `${DUB_METADATA_BASE_URL}/anime/${dubProv}/${encodeURIComponent(uniqueTitles[0])}`,
                   {headers: {'User-Agent': BROWSER_UA, Accept: 'application/json'}, signal: AbortSignal.timeout(4000)}
                 );
                 if (!resp.ok) return;
@@ -7159,11 +6805,10 @@ async function startServer() {
                 };
                 const results = Array.isArray(j?.results) ? j.results : [];
                 for (const item of results.slice(0, 6)) {
-                  const score = scoreResolverCandidate(
+                  const score = scoreDubCandidate(
                     String(item.title || ''),
                     String(item.id || ''),
-                    uniqueTitles,
-                    false
+                    uniqueTitles
                   );
                   if (score < 70) continue;
                   const rawDub =
@@ -7191,7 +6836,7 @@ async function startServer() {
           (async () => {
             try {
               const resp = await fetch(
-                `${streamResolverBase}/meta/anilist/info/${encodeURIComponent(String(anilistId))}?provider=allanime&dub=true`,
+                `${DUB_METADATA_BASE_URL}/meta/anilist/info/${encodeURIComponent(String(anilistId))}?provider=allanime&dub=true`,
                 {headers: {'User-Agent': BROWSER_UA, Accept: 'application/json'}, signal: AbortSignal.timeout(4000)}
               );
               if (!resp.ok) return;

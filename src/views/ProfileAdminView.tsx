@@ -122,18 +122,6 @@ import {
   MUSIC_APP_OPTIONS,
   normalizePreferredMusicApp,
 } from '../services/musicPlayer';
-import {
-  normalizePreferredVideoPlayer,
-  VIDEO_PLAYER_OPTIONS,
-} from '../services/videoLauncher';
-import {
-  DEFAULT_STREAM_PROVIDERS_TEXT,
-  DEFAULT_STREAM_RESOLVER_URL,
-  formatStreamProvidersInput,
-  isValidStreamResolverInput,
-  parseStreamProviders,
-  testStreamResolverConnection,
-} from '../services/streamResolver';
 import {pingSuwayomiServer} from '../services/suwayomi';
 import {requestAiringNotificationPermission} from '../services/notifications';
 import {
@@ -289,6 +277,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     contentMix,
     monthlyWrappedStats,
     yearlyWrappedStats,
+    allTimeWrappedStats,
     spotlightOverride,
     isListPublic,
     setIsListPublic,
@@ -326,16 +315,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     pinHeroSpotlight,
     clearHeroSpotlight,
     fetchMonarchTelemetry,
-    streamResolverUrl,
-    streamProviders,
-    saveStreamResolverUrl,
   } = useVault();
 
   const {isInstalled} = usePWAInstall();
   const [section, setSection] = useState<ProfileSection>('account');
   const [importerOpen, setImporterOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
-  const [wrappedPeriod, setWrappedPeriod] = useState<'monthly' | 'yearly'>('monthly');
+  const [wrappedPeriod, setWrappedPeriod] = useState<'monthly' | 'yearly' | 'all_time'>('monthly');
   const [recalculatingXp, setRecalculatingXp] = useState(false);
   const [recalcMsg, setRecalcMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [ranksGuideOpen, setRanksGuideOpen] = useState(false);
@@ -450,18 +436,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [wakingServers, setWakingServers] = useState(false);
   const [wakeStatusMsg, setWakeStatusMsg] = useState('');
-  const [streamResolverDraft, setStreamResolverDraft] = useState(
-    streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL
-  );
-  const [streamProvidersDraft, setStreamProvidersDraft] = useState(() =>
-    formatStreamProvidersInput(streamProviders)
-  );
-  const [savingStreamResolver, setSavingStreamResolver] = useState(false);
-  const [testingStreamResolver, setTestingStreamResolver] = useState(false);
-  const [streamResolverStatusMsg, setStreamResolverStatusMsg] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
   const [spotlightSearch, setSpotlightSearch] = useState('');
   const [spotlightMatches, setSpotlightMatches] = useState<AnimeMedia[]>([]);
   const [spotlightIdDraft, setSpotlightIdDraft] = useState(
@@ -614,21 +588,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [spotlightSearch]);
 
   useEffect(() => {
-    setStreamResolverDraft(streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL);
-  }, [streamResolverUrl]);
-
-  useEffect(() => {
-    setStreamProvidersDraft(formatStreamProvidersInput(streamProviders));
-  }, [streamProviders]);
-
-  useEffect(() => {
     if (section !== 'admin' || !isStaff) return;
     let active = true;
     setLoadingTelemetry(true);
-    const activeResolver = streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL;
     Promise.all([
       isOwner ? fetchMonarchTelemetry().catch(() => null) : Promise.resolve(null),
-      fetchAdminServerHealth(activeResolver).catch(() => null),
+      fetchAdminServerHealth().catch(() => null),
     ])
       .then(([tele, health]) => {
         if (!active) return;
@@ -641,7 +606,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     return () => {
       active = false;
     };
-  }, [section, isStaff, isOwner, fetchMonarchTelemetry, streamResolverUrl]);
+  }, [section, isStaff, isOwner, fetchMonarchTelemetry]);
 
   useEffect(() => {
     setLinksGroupBatchSize(20);
@@ -989,32 +954,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const handleRefreshTelemetry = async () => {
     if (!isStaff) return;
     setLoadingTelemetry(true);
-    const activeResolver = streamResolverDraft.trim() || streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL;
     try {
       const [tele, health] = await Promise.all([
         isOwner ? fetchMonarchTelemetry().catch(() => null) : Promise.resolve(null),
-        fetchAdminServerHealth(activeResolver).catch(() => null),
+        fetchAdminServerHealth().catch(() => null),
       ]);
       if (tele) setMonarchTelemetry(tele);
       if (health) {
         setServerHealth(health);
       } else {
-        const [resolverCheck, suwayomiOk] = await Promise.all([
-          testStreamResolverConnection(activeResolver).catch(() => null),
-          pingSuwayomiServer().catch(() => false),
-        ]);
-        if (resolverCheck) {
-          setServerHealth({
-            render: {online: false, uptimeSeconds: 0, version: 'local'},
-            anilist: {online: true, latencyMs: 0},
-            suwayomi: {online: suwayomiOk, status: suwayomiOk ? 200 : 0, latencyMs: 0},
-            streamResolver: {
-              online: resolverCheck.online,
-              status: resolverCheck.status,
-              latencyMs: resolverCheck.latencyMs,
-            },
-          });
-        }
+        const suwayomiOk = await pingSuwayomiServer().catch(() => false);
+        setServerHealth({
+          render: {online: false, uptimeSeconds: 0, version: 'local'},
+          anilist: {online: true, latencyMs: 0},
+          suwayomi: {online: suwayomiOk, status: suwayomiOk ? 200 : 0, latencyMs: 0},
+        });
       }
     } finally {
       setLoadingTelemetry(false);
@@ -1025,9 +979,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     if (!isStaff) return;
     setWakingServers(true);
     setWakeStatusMsg('Waking cloud servers... (0s)');
-    const activeResolver = streamResolverDraft.trim() || streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL;
     try {
-      const [wakeRes, resolverRes, suwayomiDirectOk] = await Promise.all([
+      const [wakeRes, suwayomiDirectOk] = await Promise.all([
         wakeServerProgressive({
           maxDurationMs: 45_000,
           intervalMs: 3_000,
@@ -1035,117 +988,26 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             setWakeStatusMsg(msg);
           },
         }),
-        testStreamResolverConnection(activeResolver).catch(() => null),
         pingSuwayomiServer().catch(() => false),
       ]);
       if (wakeRes.online) {
-        const health = await wakeAdminServers(activeResolver).catch(() => null);
+        const health = await wakeAdminServers().catch(() => null);
         if (health) setServerHealth(health);
         if (isOwner) {
           const tele = await fetchMonarchTelemetry().catch(() => null);
           if (tele) setMonarchTelemetry(tele);
         }
-        setWakeStatusMsg(
-          health?.streamResolver?.online
-            ? 'Cloud & Stream Resolver servers are online and synced.'
-            : 'Cloud server is online. Stream Resolver may still be warming up.'
-        );
+        setWakeStatusMsg('Cloud & Suwayomi servers are online and synced.');
       } else {
         setServerHealth({
           render: {online: false, uptimeSeconds: 0, version: 'local'},
           anilist: {online: true, latencyMs: 0},
           suwayomi: {online: suwayomiDirectOk, status: suwayomiDirectOk ? 200 : 0, latencyMs: 0},
-          ...(resolverRes
-            ? {
-                streamResolver: {
-                  online: resolverRes.online,
-                  status: resolverRes.status,
-                  latencyMs: resolverRes.latencyMs,
-                },
-              }
-            : {}),
         });
-        setWakeStatusMsg(
-          resolverRes?.online
-            ? `${wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE} · Stream Resolver online (${resolverRes.latencyMs}ms).`
-            : wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE
-        );
+        setWakeStatusMsg(wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE);
       }
     } finally {
       setWakingServers(false);
-    }
-  };
-
-  const handleSaveStreamResolver = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isStaff) return;
-    const raw = streamResolverDraft.trim() || DEFAULT_STREAM_RESOLVER_URL;
-    if (!isValidStreamResolverInput(raw)) {
-      setStreamResolverStatusMsg({
-        ok: false,
-        text: 'Enter a valid http:// or https:// Stream Resolver URL.',
-      });
-      return;
-    }
-    setSavingStreamResolver(true);
-    setStreamResolverStatusMsg(null);
-    try {
-      const parsedProviders = parseStreamProviders(streamProvidersDraft);
-      const saved = await saveStreamResolverUrl(raw, parsedProviders);
-      setStreamResolverDraft(saved);
-      setStreamProvidersDraft(parsedProviders.join(', '));
-      setStreamResolverStatusMsg({
-        ok: true,
-        text: `Saved Stream Resolver (${saved}) · Providers: ${parsedProviders.join(', ')}.`,
-      });
-    } catch (err) {
-      setStreamResolverStatusMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Could not save Stream Resolver settings.',
-      });
-    } finally {
-      setSavingStreamResolver(false);
-    }
-  };
-
-  const handleTestStreamResolver = async () => {
-    if (!isStaff) return;
-    const raw = streamResolverDraft.trim() || DEFAULT_STREAM_RESOLVER_URL;
-    if (!isValidStreamResolverInput(raw)) {
-      setStreamResolverStatusMsg({
-        ok: false,
-        text: 'Enter a valid http:// or https:// URL before testing.',
-      });
-      return;
-    }
-    setTestingStreamResolver(true);
-    setStreamResolverStatusMsg(null);
-    try {
-      const result = await testStreamResolverConnection(raw);
-      setServerHealth((prev) =>
-        prev
-          ? {
-              ...prev,
-              streamResolver: {
-                online: result.online,
-                status: result.status,
-                latencyMs: result.latencyMs,
-              },
-            }
-          : {
-              render: {online: false, uptimeSeconds: 0, version: 'local'},
-              anilist: {online: true, latencyMs: 0},
-              suwayomi: {online: false, status: 0, latencyMs: 0},
-              streamResolver: {
-                online: result.online,
-                status: result.status,
-                latencyMs: result.latencyMs,
-              },
-            }
-      );
-      setStreamResolverStatusMsg({ok: result.online, text: result.message});
-    } finally {
-      setTestingStreamResolver(false);
     }
   };
 
@@ -2479,10 +2341,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               <ContentMixDonut contentMix={contentMix} entries={watchlistArray} />
             )}
 
-            {/* Monthly / Yearly Wrapped Highlight Card */}
+            {/* Monthly / Yearly / All-Time Wrapped Highlight Card */}
             {(() => {
               const activeWrapped =
-                wrappedPeriod === 'yearly' ? yearlyWrappedStats : monthlyWrappedStats;
+                wrappedPeriod === 'all_time'
+                  ? allTimeWrappedStats
+                  : wrappedPeriod === 'yearly'
+                  ? yearlyWrappedStats
+                  : monthlyWrappedStats;
               return (
                 <div className="rounded-2xl bg-gradient-to-br from-rose-950/35 via-[var(--rx-bg)]/90 to-violet-950/30 border border-[var(--rx-accent)]/35 p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2493,18 +2359,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           {activeWrapped.monthLabel} Wrapped
                         </h3>
                         <p className="text-[11px] text-slate-400">
-                          {wrappedPeriod === 'yearly'
+                          {wrappedPeriod === 'all_time'
+                            ? 'Your lifetime vault totals, top genre, and longest active streak'
+                            : wrappedPeriod === 'yearly'
                             ? 'Your annual pace, top genre, and longest active streak'
                             : 'Your monthly pace, top genre, and longest active streak'}
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <div className="grid grid-cols-2 rounded-xl bg-black/40 p-0.5 border border-white/10 text-[11px] font-semibold">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="grid grid-cols-3 rounded-xl bg-black/40 p-0.5 border border-white/10 text-[11px] font-semibold">
                         <button
                           type="button"
                           onClick={() => setWrappedPeriod('monthly')}
-                          className={`px-2.5 py-1 rounded-lg transition-colors ${
+                          className={`px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
                             wrappedPeriod === 'monthly'
                               ? 'bg-[var(--rx-accent)] text-white'
                               : 'text-slate-300 hover:text-white'
@@ -2515,13 +2383,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setWrappedPeriod('yearly')}
-                          className={`px-2.5 py-1 rounded-lg transition-colors ${
+                          className={`px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
                             wrappedPeriod === 'yearly'
                               ? 'bg-[var(--rx-accent)] text-white'
                               : 'text-slate-300 hover:text-white'
                           }`}
                         >
                           Yearly
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWrappedPeriod('all_time')}
+                          className={`px-2 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                            wrappedPeriod === 'all_time'
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          All-Time
                         </button>
                       </div>
                       <button
@@ -3523,38 +3402,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-white/8 space-y-2.5">
-              <div className="flex items-center gap-2">
-                <Film className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Preferred Video Player
-                </h3>
-              </div>
-              <p className="text-xs text-slate-400">
-                Choose how Anime & Cinema episodes launch when tapping Play Episode (MX Player default on Android).
-              </p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                {VIDEO_PLAYER_OPTIONS.map((opt) => {
-                  const active =
-                    normalizePreferredVideoPlayer(preferences.preferredVideoPlayer) === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => updatePreferences({preferredVideoPlayer: opt.id})}
-                      className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                        active
-                          ? 'rx-pill-cta text-white'
-                          : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/25'
-                      }`}
-                    >
-                      {opt.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
             <div className="pt-4 border-t border-white/8 space-y-3">
               {/* Spoiler Protection Toggle */}
               <div className="flex items-center justify-between gap-4 rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3.5">
@@ -4286,18 +4133,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <span className="inline-flex items-center gap-1.5 text-slate-200">
                     <span
                       className={`w-2 h-2 rounded-full ${
-                        serverHealth?.streamResolver?.online
-                          ? 'bg-emerald-400'
-                          : serverHealth?.streamResolver
-                          ? 'bg-amber-400'
-                          : 'bg-slate-500'
-                      }`}
-                    />
-                    <span>Streams</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-slate-200">
-                    <span
-                      className={`w-2 h-2 rounded-full ${
                         serverHealth?.anilist.online
                           ? 'bg-emerald-400'
                           : serverHealth
@@ -4309,99 +4144,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </span>
                 </div>
               </div>
-
-              {/* Stream Resolver Base URL Configuration & Connection Test */}
-              <form
-                onSubmit={(e) => void handleSaveStreamResolver(e)}
-                className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 space-y-2"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    htmlFor="stream-resolver-base-url"
-                    className="text-[11px] font-semibold text-slate-300"
-                  >
-                    Stream Resolver Base URL
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setStreamResolverDraft(DEFAULT_STREAM_RESOLVER_URL)}
-                    className="text-[10px] font-medium text-slate-400 hover:text-[var(--rx-accent-text)] transition-colors"
-                  >
-                    Reset Default
-                  </button>
-                </div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="stream-resolver-base-url"
-                    type="url"
-                    value={streamResolverDraft}
-                    onChange={(e) => setStreamResolverDraft(e.target.value)}
-                    placeholder={DEFAULT_STREAM_RESOLVER_URL}
-                    className="flex-1 min-w-0 min-h-[36px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                  />
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      disabled={testingStreamResolver}
-                      onClick={() => void handleTestStreamResolver()}
-                      className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {testingStreamResolver ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <RefreshCw className="w-3 h-3" />
-                      )}
-                      <span>Test Connection</span>
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingStreamResolver}
-                      className="rx-pill-cta min-h-[36px] px-3.5 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
-                    >
-                      {savingStreamResolver ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Check className="w-3 h-3" />
-                      )}
-                      <span>Save</span>
-                    </button>
-                  </div>
-                </div>
-                <div className="pt-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label
-                      htmlFor="stream-resolver-providers"
-                      className="text-[11px] font-semibold text-slate-300"
-                    >
-                      Active Stream Providers (comma-separated)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setStreamProvidersDraft(DEFAULT_STREAM_PROVIDERS_TEXT)}
-                      className="text-[10px] font-medium text-slate-400 hover:text-[var(--rx-accent-text)] transition-colors"
-                    >
-                      Reset Providers
-                    </button>
-                  </div>
-                  <input
-                    id="stream-resolver-providers"
-                    type="text"
-                    value={streamProvidersDraft}
-                    onChange={(e) => setStreamProvidersDraft(e.target.value)}
-                    placeholder={DEFAULT_STREAM_PROVIDERS_TEXT}
-                    className="w-full min-h-[36px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
-                  />
-                </div>
-                {streamResolverStatusMsg && (
-                  <p
-                    className={`text-[11px] ${
-                      streamResolverStatusMsg.ok ? 'text-emerald-300' : 'text-rose-300'
-                    }`}
-                  >
-                    {streamResolverStatusMsg.text}
-                  </p>
-                )}
-              </form>
             </div>
 
             {/* Live Broadcast Mini-Strip (Active Banner + Hero Spotlight) */}
