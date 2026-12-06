@@ -745,6 +745,24 @@ async function startServer() {
       .trim();
   }
 
+  function extractServerSeasonNumber(raw: string): number | null {
+    const s = raw.toLowerCase();
+    const explicit =
+      s.match(/\b(?:season|part|cour)\s*(\d{1,2})\b/i) ||
+      s.match(/\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/i) ||
+      s.match(/\bs(\d{1,2})\b/i);
+    if (explicit?.[1]) {
+      const n = Number(explicit[1]);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    const roman = s.match(/\b(ii|iii|iv|v|vi)\s*(?:\(|$)/i);
+    if (roman?.[1]) {
+      const map: Record<string, number> = {ii: 2, iii: 3, iv: 4, v: 5, vi: 6};
+      return map[roman[1].toLowerCase()] ?? null;
+    }
+    return null;
+  }
+
   function scoreResolverCandidate(
     candidateTitle: string,
     candidateId: string,
@@ -754,6 +772,12 @@ async function startServer() {
     const normCandidate = normalizeResolverMatchTitle(candidateTitle);
     const lowerCombined = `${candidateTitle} ${candidateId}`.toLowerCase();
     const looksDub = /\bdub\b|\(dub\)|-dub\b/.test(lowerCombined);
+    const looksMovieOrSpecial = /\b(?:movie|special|ova|ona|recap)\b/.test(lowerCombined);
+    const candSeason = extractServerSeasonNumber(`${candidateTitle} ${candidateId}`);
+    const targetSeason = queries
+      .map((q) => extractServerSeasonNumber(q))
+      .find((n): n is number => n !== null) ?? null;
+    const queryMentionsSpecial = queries.some((q) => /\b(?:movie|special|ova|ona|recap)\b/i.test(q));
     let best = 0;
 
     for (const rawQ of queries) {
@@ -772,6 +796,13 @@ async function startServer() {
           score = Math.round((hits / qTokens.length) * 68);
         }
       }
+      if (targetSeason !== null) {
+        if (candSeason === targetSeason) score += 35;
+        else if (candSeason !== null && candSeason !== targetSeason) score -= 40;
+      } else if (candSeason !== null && candSeason > 1) {
+        score -= 30;
+      }
+      if (!queryMentionsSpecial && looksMovieOrSpecial) score -= 18;
       if (preferDub && looksDub) score += 22;
       if (!preferDub && looksDub) score -= 24;
       if (score > best) best = score;
@@ -788,8 +819,10 @@ async function startServer() {
   interface ServerConsumetEpisode {
     id?: string;
     number?: number;
+    title?: string;
     isDub?: boolean;
     dub?: boolean;
+    lang?: string;
   }
 
   interface ServerConsumetSearchItem {
@@ -809,13 +842,13 @@ async function startServer() {
       .replace(/[:\-–—\s]+$/, '')
       .trim();
 
-  const DEFAULT_SERVER_STREAM_PROVIDERS = ['anizone', 'animekai', 'kickassanime', 'allanime'];
+  const DEFAULT_SERVER_STREAM_PROVIDERS = ['anikoto', 'animeworld'];
+  const LEGACY_SERVER_PROVIDERS_KEY = 'anizone,animekai,kickassanime,allanime';
 
   app.post('/api/stream/resolve', async (req, res) => {
     const baseUrl = resolveValidatedStreamBaseUrl(req.body?.baseUrl);
     const rawTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
     const altTitles = Array.isArray(req.body?.altTitles) ? req.body.altTitles : [];
-    const anilistId = Math.max(0, Math.round(Number(req.body?.anilistId) || 0));
     const episodeNumber = Math.max(1, Math.round(Number(req.body?.episodeNumber) || 1));
     const audioTrack = typeof req.body?.audioTrack === 'string' ? req.body.audioTrack : 'sub';
     const preferDub = audioTrack === 'eng_dub' || audioTrack === 'hindi_dub';
@@ -832,23 +865,29 @@ async function startServer() {
           .filter((p) => p.length >= 2 && p.length <= 40)
       )
     ).slice(0, 15);
-    const providers = activeProviders.length > 0 ? activeProviders : DEFAULT_SERVER_STREAM_PROVIDERS;
+    const providers =
+      activeProviders.length > 0 && activeProviders.join(',') !== LEGACY_SERVER_PROVIDERS_KEY
+        ? activeProviders
+        : DEFAULT_SERVER_STREAM_PROVIDERS;
 
     const rawTitleCandidates = [rawTitle, ...altTitles]
       .map((s) => (typeof s === 'string' ? s.trim().slice(0, 180) : ''))
       .filter(Boolean);
     const queries: string[] = [];
     const seenQueries = new Set<string>();
-    for (const candidate of rawTitleCandidates) {
-      for (const variant of [candidate, stripServerSeasonSuffix(candidate)]) {
-        const clean = variant.trim();
-        const key = clean.toLowerCase();
-        if (clean && !seenQueries.has(key)) {
-          seenQueries.add(key);
-          queries.push(clean);
-        }
+    const pushServerQuery = (val: string) => {
+      const clean = val.trim();
+      const key = clean.toLowerCase();
+      if (clean && !seenQueries.has(key)) {
+        seenQueries.add(key);
+        queries.push(clean);
       }
-    }
+    };
+    const latinRaw = rawTitleCandidates.filter((c) => /[a-zA-Z0-9]/.test(c));
+    const nonLatinRaw = rawTitleCandidates.filter((c) => !/[a-zA-Z0-9]/.test(c));
+    for (const candidate of latinRaw) pushServerQuery(candidate);
+    for (const candidate of latinRaw) pushServerQuery(stripServerSeasonSuffix(candidate));
+    for (const candidate of nonLatinRaw) pushServerQuery(candidate);
     if (queries.length === 0) {
       res.status(400).json({ok: false, error: 'Title is required to resolve episode stream.'});
       return;
@@ -889,7 +928,7 @@ async function startServer() {
             (e) =>
               Boolean(e.isDub) ||
               Boolean(e.dub) ||
-              /\bdub\b|\$both|\$dub/i.test(String(e.id || ''))
+              /\bdub\b|\$both|\$dub/i.test(`${e.id || ''} ${e.lang || ''} ${e.title || ''}`)
           );
           if (dubHit?.id) return dubHit.id;
         } else {
@@ -897,7 +936,7 @@ async function startServer() {
             (e) =>
               !e.isDub &&
               !e.dub &&
-              !/\bdub\b|\$dub/i.test(String(e.id || ''))
+              !/\bdub\b|\$dub/i.test(`${e.id || ''} ${e.lang || ''} ${e.title || ''}`)
           );
           if (subHit?.id) return subHit.id;
         }
@@ -915,9 +954,14 @@ async function startServer() {
     const extractStream = (watchData: unknown, provider: string) => {
       const w = watchData as {
         sources?: ServerConsumetSource[];
+        data?: {sources?: ServerConsumetSource[]};
         headers?: {Referer?: string; referer?: string; 'User-Agent'?: string; 'user-agent'?: string};
       } | null;
-      const sources = Array.isArray(w?.sources) ? w.sources : [];
+      const sources = Array.isArray(w?.sources)
+        ? w.sources
+        : Array.isArray(w?.data?.sources)
+        ? w.data.sources
+        : [];
       const playable = sources.filter((s) => {
         const u = (s.url || '').trim();
         return u && isPublicHttpUrl(u) && !/\.(html?|php|asp)(\?.*)?$/i.test(u);
@@ -957,45 +1001,11 @@ async function startServer() {
     for (const provider of providers) {
       const encProvider = encodeURIComponent(provider);
 
-      // Step A: Direct AniList Meta Lookup -> /meta/anilist/info/{anilistId}?provider={provider}
-      if (anilistId > 0) {
-        const metaInfoUrls = preferDub
-          ? [
-              `${baseUrl}/meta/anilist/info/${anilistId}?provider=${encProvider}&dub=true`,
-              `${baseUrl}/meta/anilist/info/${anilistId}?provider=${encProvider}`,
-            ]
-          : [`${baseUrl}/meta/anilist/info/${anilistId}?provider=${encProvider}`];
-
-        let matchedEpId: string | null = null;
-        for (const infoUrl of metaInfoUrls) {
-          const metaResp = await fetchResolverJson(infoUrl, 25000);
-          if (metaResp.status >= 200 && metaResp.status < 300) {
-            const mData = metaResp.data as {episodes?: ServerConsumetEpisode[]} | null;
-            const candidate = pickEpisodeId(Array.isArray(mData?.episodes) ? mData.episodes : []);
-            if (candidate) {
-              matchedEpId = candidate;
-              break;
-            }
-          }
-        }
-        if (matchedEpId) {
-          const metaWatchUrl = `${baseUrl}/meta/anilist/watch?episodeId=${encodeURIComponent(matchedEpId)}&provider=${encProvider}`;
-          const watchResp = await fetchResolverJson(metaWatchUrl, 25000);
-          if (watchResp.status >= 200 && watchResp.status < 300) {
-            const stream = extractStream(watchResp.data, provider);
-            if (stream) {
-              res.json({ok: true, stream});
-              return;
-            }
-          }
-        }
-      }
-
-      // Step B: Direct Provider Search Fallback -> /anime/{provider}/{cleanTitle} -> /info?id= -> /watch?episodeId=
+      // Step 1 (Search): GET /anime/{provider}/{query}
       const candidateIds: string[] = [];
       const seenIds = new Set<string>();
 
-      for (const q of queries.slice(0, 3)) {
+      for (const q of queries.slice(0, 4)) {
         const searchResp = await fetchResolverJson(
           `${baseUrl}/anime/${encProvider}/${encodeURIComponent(q)}`,
           25000
@@ -1027,26 +1037,39 @@ async function startServer() {
         if (candidateIds.length > 0) break;
       }
 
+      // Step 2 (Info & Episode Match) & Step 3 (Watch: Path Parameter First, Query Fallback)
       for (const resultId of candidateIds.slice(0, 2)) {
         const infoUrl = `${baseUrl}/anime/${encProvider}/info?id=${encodeURIComponent(resultId)}`;
         const infoResp = await fetchResolverJson(infoUrl, 25000);
-        const episodes =
+        const infoData =
           infoResp.status >= 200 && infoResp.status < 300
-            ? Array.isArray((infoResp.data as {episodes?: ServerConsumetEpisode[]} | null)?.episodes)
-              ? (infoResp.data as {episodes: ServerConsumetEpisode[]}).episodes
-              : []
-            : [];
-
-        const epId = pickEpisodeId(episodes);
+            ? (infoResp.data as {
+                episodes?: ServerConsumetEpisode[];
+                dubEpisodes?: ServerConsumetEpisode[];
+              } | null)
+            : null;
+        const baseEpisodes = Array.isArray(infoData?.episodes) ? infoData.episodes : [];
+        const dubEpisodes = Array.isArray(infoData?.dubEpisodes) ? infoData.dubEpisodes : [];
+        const epId =
+          (preferDub && dubEpisodes.length > 0 ? pickEpisodeId(dubEpisodes) : null) ||
+          pickEpisodeId(baseEpisodes);
         if (!epId) continue;
 
-        const watchUrl = `${baseUrl}/anime/${encProvider}/watch?episodeId=${encodeURIComponent(epId)}`;
-        const watchResp = await fetchResolverJson(watchUrl, 25000);
-        if (watchResp.status >= 200 && watchResp.status < 300) {
-          const stream = extractStream(watchResp.data, provider);
-          if (stream) {
-            res.json({ok: true, stream});
-            return;
+        const cleanEpPath = epId.replace(/^\/+/, '');
+        const watchUrls = [
+          `${baseUrl}/anime/${encProvider}/watch/${encodeURIComponent(epId)}`,
+          ...(cleanEpPath.includes('/') ? [`${baseUrl}/anime/${encProvider}/watch/${cleanEpPath}`] : []),
+          `${baseUrl}/anime/${encProvider}/watch?episodeId=${encodeURIComponent(epId)}`,
+        ];
+
+        for (const watchUrl of watchUrls) {
+          const watchResp = await fetchResolverJson(watchUrl, 25000);
+          if (watchResp.status >= 200 && watchResp.status < 300) {
+            const stream = extractStream(watchResp.data, provider);
+            if (stream) {
+              res.json({ok: true, stream});
+              return;
+            }
           }
         }
       }

@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {isMangaMedia} from '../services/anilist';
 import {
   computeLifetimeLevel,
   computeSeasonalRank,
@@ -16,11 +17,14 @@ import {
 } from '../services/appMeta';
 import {
   WrappedSlideParams,
+  WrappedTopGenreItem,
   WrappedTopTitleItem,
   generateWrappedSlideBlob,
   saveCardBlobToDevice,
   shareOrDownloadCardBlob,
 } from '../services/shareCard';
+import {isCinemaMedia} from '../services/tmdb';
+import {WatchlistEntry} from '../types/anime';
 
 interface RyuxyWrappedModalProps {
   open: boolean;
@@ -29,6 +33,79 @@ interface RyuxyWrappedModalProps {
 }
 
 const SLIDE_LABELS = ['Intro', '#1 Pass', 'Top 5', 'Archetype', 'Summary'] as const;
+
+function resolveTimestampMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return value < 1_000_000_000_000 ? value * 1000 : value;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value === 'string') {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value === 'object') {
+    const obj = value as {
+      toMillis?: () => number;
+      seconds?: number;
+      _seconds?: number;
+    };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    const sec = typeof obj.seconds === 'number' ? obj.seconds : obj._seconds;
+    if (typeof sec === 'number' && Number.isFinite(sec)) {
+      return sec * 1000;
+    }
+  }
+  return 0;
+}
+
+function getEntryActivityMs(entry: WatchlistEntry): number {
+  const extra = entry as WatchlistEntry & {
+    lastWatchedAt?: unknown;
+    completedAt?: unknown;
+  };
+  return (
+    resolveTimestampMs(extra.lastWatchedAt) ||
+    resolveTimestampMs(extra.completedAt) ||
+    resolveTimestampMs(entry.updatedAt)
+  );
+}
+
+function computeExactMixPercentages(
+  animeCount: number,
+  mangaCount: number,
+  cinemaCount: number
+): {animePct: number; mangaPct: number; cinemaPct: number} {
+  const total = animeCount + mangaCount + cinemaCount;
+  if (total <= 0) {
+    return {animePct: 0, mangaPct: 0, cinemaPct: 0};
+  }
+  const counts = [animeCount, mangaCount, cinemaCount];
+  const exact = counts.map((c) => (c / total) * 100);
+  const floors = exact.map((v) => Math.floor(v));
+  let remainder = 100 - floors.reduce((sum, v) => sum + v, 0);
+  const order = exact
+    .map((v, idx) => ({idx, frac: v - floors[idx], count: counts[idx]}))
+    .sort((a, b) => b.frac - a.frac || b.count - a.count);
+  for (let i = 0; i < order.length && remainder > 0; i += 1) {
+    if (order[i].count > 0) {
+      floors[order[i].idx] += 1;
+      remainder -= 1;
+    }
+  }
+  return {
+    animePct: floors[0],
+    mangaPct: floors[1],
+    cinemaPct: floors[2],
+  };
+}
 
 export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   open,
@@ -43,12 +120,11 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     preferences,
     monthlyWrappedStats,
     yearlyWrappedStats,
-    contentMix,
   } = useVault();
 
   const [mode, setMode] = useState<'monthly' | 'yearly'>(initialMode);
   const [slideIndex, setSlideIndex] = useState<0 | 1 | 2 | 3 | 4>(0);
-  const [personaTitle, setPersonaTitle] = useState('Crimson Vault Tactician');
+  const [personaTitle, setPersonaTitle] = useState('Vault Tactician');
   const [previewUrls, setPreviewUrls] = useState<Partial<Record<number, string>>>({});
   const [slideBlobs, setSlideBlobs] = useState<Partial<Record<number, Blob>>>({});
   const [renderingSlide, setRenderingSlide] = useState(false);
@@ -71,45 +147,115 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   const {level} = computeLifetimeLevel(xpStats.lifetimeXP);
   const seasonal = computeSeasonalRank(xpStats.seasonalXP);
 
-  const overallSummary = useMemo(() => {
+  const periodSummary = useMemo(() => {
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+
+    // Strictly filter watchlist entries by active calendar timeframe (zero all-time padding)
+    const filteredEntries = watchlistArray.filter((item) => {
+      const ms = getEntryActivityMs(item);
+      if (!ms) return false;
+      const d = new Date(ms);
+      if (mode === 'monthly') {
+        return d.getFullYear() === curYear && d.getMonth() === curMonth;
+      }
+      return d.getFullYear() === curYear;
+    });
+
     let ratedSum = 0;
     let ratedCount = 0;
+    let animeCount = 0;
+    let mangaCount = 0;
+    let cinemaCount = 0;
+    let episodesLogged = 0;
+    let chaptersLogged = 0;
+    let moviesLogged = 0;
+    let titlesCompleted = 0;
+    let totalMinutes = 0;
     const genreCounts = new Map<string, number>();
 
-    for (const item of watchlistArray) {
+    for (const item of filteredEntries) {
+      const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
+      const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
+      const isMovie = item.format === 'MOVIE';
+
+      if (isCinema) cinemaCount += 1;
+      else if (isManga) mangaCount += 1;
+      else animeCount += 1;
+
+      if (item.status === 'completed') {
+        titlesCompleted += 1;
+      }
+
+      const rawUnits = Math.max(0, Math.round(item.episodesWatched ?? 0));
+      const extraDuration = (item as WatchlistEntry & {duration?: number | null}).duration;
+      const unitDuration =
+        typeof item.runtimeMinutes === 'number' && item.runtimeMinutes > 0
+          ? item.runtimeMinutes
+          : typeof extraDuration === 'number' && extraDuration > 0
+          ? extraDuration
+          : 24;
+
+      if (isManga) {
+        chaptersLogged += rawUnits;
+        totalMinutes += rawUnits * 6;
+      } else {
+        const effectiveUnits =
+          isMovie && item.status === 'completed' && rawUnits === 0 ? 1 : rawUnits;
+        if (isMovie) {
+          if (item.status === 'completed' || effectiveUnits >= 1) {
+            moviesLogged += 1;
+          }
+        } else {
+          episodesLogged += effectiveUnits;
+        }
+        totalMinutes += effectiveUnits * unitDuration;
+      }
+
       if (typeof item.rating === 'number' && item.rating > 0) {
         ratedSum += item.rating;
         ratedCount += 1;
       }
-      for (const g of item.genres || []) {
-        genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+
+      for (const rawGenre of item.genres || []) {
+        const g = rawGenre.trim();
+        if (g) {
+          genreCounts.set(g, (genreCounts.get(g) ?? 0) + 1);
+        }
       }
     }
 
-    const sortedEntries = [...watchlistArray].sort((a, b) => {
-      const scoreA =
-        (a.rating ?? 0) * 100 +
-        (a.status === 'completed' ? 50 : 0) +
-        Math.min(50, a.episodesWatched ?? 0);
-      const scoreB =
-        (b.rating ?? 0) * 100 +
-        (b.status === 'completed' ? 50 : 0) +
-        Math.min(50, b.episodesWatched ?? 0);
-      return scoreB - scoreA;
+    // Rank strictly by personal rating desc -> completed status -> episodes/chapters consumed desc
+    const sortedEntries = [...filteredEntries].sort((a, b) => {
+      const ratingA = typeof a.rating === 'number' && a.rating > 0 ? a.rating : 0;
+      const ratingB = typeof b.rating === 'number' && b.rating > 0 ? b.rating : 0;
+      if (ratingB !== ratingA) return ratingB - ratingA;
+
+      const compA = a.status === 'completed' ? 1 : 0;
+      const compB = b.status === 'completed' ? 1 : 0;
+      if (compB !== compA) return compB - compA;
+
+      const progA = Math.max(0, a.episodesWatched ?? 0);
+      const progB = Math.max(0, b.episodesWatched ?? 0);
+      if (progB !== progA) return progB - progA;
+
+      return getEntryActivityMs(b) - getEntryActivityMs(a);
     });
 
-    const toWrappedItem = (
-      entry: (typeof watchlistArray)[number],
-      idx: number
-    ): WrappedTopTitleItem => {
-      const isManga = entry.mediaType === 'MANGA';
-      const isCinema = entry.mediaType === 'CINEMA' || entry.anilistId >= 100_000_000;
-      const unit = isManga ? 'Ch' : isCinema && entry.format === 'MOVIE' ? 'Film' : 'Eps';
-      const ratingLabel = entry.rating && entry.rating > 0 ? ` • ★ ${entry.rating}/10` : '';
+    const toWrappedItem = (entry: WatchlistEntry, idx: number): WrappedTopTitleItem => {
+      const isCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+      const isManga = !isCinema && isMangaMedia({type: entry.mediaType, format: entry.format});
+      const unit = isManga ? 'CH' : 'EPS';
+      const units = Math.max(0, Math.round(entry.episodesWatched ?? 0));
+      const ratingLabel =
+        typeof entry.rating === 'number' && entry.rating > 0
+          ? ` • ★ ${entry.rating}/10`
+          : '';
       return {
         rank: idx + 1,
         title: entry.title,
-        subtitle: `${entry.episodesWatched ?? 0} ${unit}${ratingLabel}`,
+        subtitle: `${units.toLocaleString()} ${unit}${ratingLabel}`,
         coverImage: entry.coverImage || null,
         mediaType: isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME',
       };
@@ -117,58 +263,72 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
 
     const topTitles = sortedEntries.slice(0, 5).map(toWrappedItem);
     const topAnimeTitles = sortedEntries
-      .filter((e) => e.mediaType !== 'MANGA' && e.mediaType !== 'CINEMA' && e.anilistId < 100_000_000)
+      .filter((e) => {
+        const isCinema = isCinemaMedia({id: e.anilistId, type: e.mediaType});
+        return !isCinema && !isMangaMedia({type: e.mediaType, format: e.format});
+      })
       .slice(0, 5)
       .map(toWrappedItem);
     const topMangaCinemaTitles = sortedEntries
-      .filter((e) => e.mediaType === 'MANGA' || e.mediaType === 'CINEMA' || e.anilistId >= 100_000_000)
+      .filter(
+        (e) =>
+          isCinemaMedia({id: e.anilistId, type: e.mediaType}) ||
+          isMangaMedia({type: e.mediaType, format: e.format})
+      )
       .slice(0, 5)
       .map(toWrappedItem);
 
-    const topGenres = Array.from(genreCounts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 4)
-      .map(([g]) => g);
+    const topGenresList: WrappedTopGenreItem[] = Array.from(genreCounts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 5)
+      .map(([name, count]) => ({name, count}));
 
-    const estimatedHours = Math.max(
-      1,
-      Math.round(
-        (activeWrapped.episodesLogged * 24 +
-          activeWrapped.chaptersLogged * 8 +
-          activeWrapped.moviesLogged * 110) /
-          60
-      )
-    );
+    const mix = computeExactMixPercentages(animeCount, mangaCount, cinemaCount);
+
+    const rawHours = totalMinutes / 60;
+    const estimatedHours =
+      rawHours <= 0
+        ? 0
+        : rawHours < 10
+        ? Math.round(rawHours * 10) / 10
+        : Math.round(rawHours);
 
     return {
-      totalTitles: watchlistArray.length,
+      totalTitles: filteredEntries.length,
+      titlesCompleted,
+      episodesLogged,
+      chaptersLogged,
+      moviesLogged,
       avgRating: ratedCount > 0 ? (ratedSum / ratedCount).toFixed(1) : '—',
-      topGenres: topGenres.length > 0 ? topGenres : [activeWrapped.topGenre || 'Action'],
+      topGenresList,
+      topGenres: topGenresList.map((g) => g.name),
+      topGenre: topGenresList[0]?.name || 'None Yet',
       backdropImageUrl: topTitles[0]?.coverImage || null,
       topTitles,
       topAnimeTitles,
       topMangaCinemaTitles,
       estimatedHours,
+      animePct: mix.animePct,
+      mangaPct: mix.mangaPct,
+      cinemaPct: mix.cinemaPct,
     };
-  }, [
-    watchlistArray,
-    activeWrapped.topGenre,
-    activeWrapped.episodesLogged,
-    activeWrapped.chaptersLogged,
-    activeWrapped.moviesLogged,
-  ]);
+  }, [watchlistArray, mode]);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    if (periodSummary.totalTitles === 0) {
+      setPersonaTitle('Unwritten Archive');
+      return;
+    }
     void fetchWrappedPersona({
       stats: {
-        totalTitles: overallSummary.totalTitles,
-        totalEpisodes: activeWrapped.episodesLogged,
-        totalChapters: activeWrapped.chaptersLogged,
-        completedCount: activeWrapped.titlesCompleted,
-        avgRating: overallSummary.avgRating,
-        topGenres: overallSummary.topGenres,
+        totalTitles: periodSummary.totalTitles,
+        totalEpisodes: periodSummary.episodesLogged,
+        totalChapters: periodSummary.chaptersLogged,
+        completedCount: periodSummary.titlesCompleted,
+        avgRating: periodSummary.avgRating,
+        topGenres: periodSummary.topGenres,
         seasonalRank: seasonal.rank,
         level,
       },
@@ -186,12 +346,12 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     };
   }, [
     open,
-    overallSummary.totalTitles,
-    overallSummary.avgRating,
-    overallSummary.topGenres,
-    activeWrapped.episodesLogged,
-    activeWrapped.chaptersLogged,
-    activeWrapped.titlesCompleted,
+    periodSummary.totalTitles,
+    periodSummary.episodesLogged,
+    periodSummary.chaptersLogged,
+    periodSummary.titlesCompleted,
+    periodSummary.avgRating,
+    periodSummary.topGenres,
     seasonal.rank,
     level,
     preferences.aiApiKey,
@@ -207,36 +367,35 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       periodLabel: activeWrapped.monthLabel,
       yearNumber: String(new Date().getFullYear()),
       avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
-      backdropImageUrl: overallSummary.backdropImageUrl,
+      backdropImageUrl: periodSummary.backdropImageUrl,
       seasonalRank: seasonal.rank,
       lifetimeLevel: level,
-      titlesCompleted: activeWrapped.titlesCompleted,
-      episodesLogged: activeWrapped.episodesLogged,
-      chaptersLogged: activeWrapped.chaptersLogged,
-      moviesLogged: activeWrapped.moviesLogged,
-      estimatedHours: overallSummary.estimatedHours,
-      topGenre: activeWrapped.topGenre,
-      streak: activeWrapped.streak,
-      animePct: contentMix.animePct,
-      mangaPct: contentMix.mangaPct,
-      cinemaPct: contentMix.cinemaPct,
+      titlesCompleted: periodSummary.titlesCompleted,
+      episodesLogged: periodSummary.episodesLogged,
+      chaptersLogged: periodSummary.chaptersLogged,
+      moviesLogged: periodSummary.moviesLogged,
+      estimatedHours: periodSummary.estimatedHours,
+      topGenre: periodSummary.topGenre,
+      streak: xpStats.dailyStreak || 0,
+      animePct: periodSummary.animePct,
+      mangaPct: periodSummary.mangaPct,
+      cinemaPct: periodSummary.cinemaPct,
       personaTitle,
-      topTitles: overallSummary.topTitles,
-      topAnimeTitles: overallSummary.topAnimeTitles,
-      topMangaCinemaTitles: overallSummary.topMangaCinemaTitles,
+      topTitles: periodSummary.topTitles,
+      topGenres: periodSummary.topGenresList,
+      topAnimeTitles: periodSummary.topAnimeTitles,
+      topMangaCinemaTitles: periodSummary.topMangaCinemaTitles,
     }),
     [
       currentUserProfile.displayName,
       currentUserProfile.photoURL,
       activeAvatarUrl,
       mode,
-      activeWrapped,
-      overallSummary,
+      activeWrapped.monthLabel,
+      periodSummary,
       seasonal.rank,
       level,
-      contentMix.animePct,
-      contentMix.mangaPct,
-      contentMix.cinemaPct,
+      xpStats.dailyStreak,
       personaTitle,
     ]
   );
@@ -454,7 +613,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
           </div>
         </div>
 
-        {/* Interactive 9:16 Story Stage (Tap Left/Right + Swipe) */}
+        {/* Interactive 9:16 Full-Bleed Story Stage (Tap Left/Right + Swipe) */}
         <div
           onTouchStart={(e) => {
             touchStartXRef.current = e.changedTouches[0]?.clientX ?? null;
@@ -467,13 +626,13 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
             if (delta > 40) goPrevSlide();
             else if (delta < -40) goNextSlide();
           }}
-          className="relative mx-auto w-full max-w-[300px] aspect-[9/16] max-h-[66dvh] rounded-3xl overflow-hidden border border-[#D4AF37]/35 bg-[#07070A] shadow-[0_24px_70px_rgba(168,85,247,0.22)] flex items-center justify-center select-none"
+          className="relative mx-auto w-full max-w-[300px] aspect-[9/16] max-h-[66dvh] rounded-3xl overflow-hidden bg-[#06060A] shadow-[0_24px_70px_rgba(168,85,247,0.28)] flex items-center justify-center select-none"
         >
           {currentPreviewUrl ? (
             <img
               src={currentPreviewUrl}
               alt={`${activeWrapped.monthLabel} Slide ${slideIndex + 1}: ${SLIDE_LABELS[slideIndex]}`}
-              className="w-full h-full object-contain pointer-events-none"
+              className="w-full h-full object-cover pointer-events-none"
             />
           ) : (
             <div className="flex flex-col items-center gap-2 text-xs text-slate-300">

@@ -664,6 +664,11 @@ export interface WrappedTopTitleItem {
   mediaType?: 'ANIME' | 'MANGA' | 'CINEMA';
 }
 
+export interface WrappedTopGenreItem {
+  name: string;
+  count: number;
+}
+
 export interface WrappedSlideParams {
   slideIndex?: 0 | 1 | 2 | 3 | 4;
   displayName: string;
@@ -687,47 +692,136 @@ export interface WrappedSlideParams {
   cinemaPct?: number;
   personaTitle?: string;
   topTitles?: WrappedTopTitleItem[];
+  topGenres?: WrappedTopGenreItem[];
   topAnimeTitles?: WrappedTopTitleItem[];
   topMangaCinemaTitles?: WrappedTopTitleItem[];
 }
 
+const DISPLAY_FONT_FAMILY = '"Barlow Condensed", Montserrat, system-ui, sans-serif';
+const SANS_FONT_FAMILY = 'Montserrat, system-ui, sans-serif';
+const MONO_FONT_FAMILY = '"JetBrains Mono", ui-monospace, monospace';
+
+async function ensureWrappedFontsReady() {
+  if (typeof document === 'undefined' || !('fonts' in document)) return;
+  try {
+    await Promise.race([
+      document.fonts.ready,
+      new Promise<void>((resolve) => setTimeout(resolve, 650)),
+    ]);
+  } catch {
+    // proceed with system/loaded fonts
+  }
+}
+
+function formatWrappedHours(rawHours: number): string {
+  if (!Number.isFinite(rawHours) || rawHours <= 0) return '0';
+  if (rawHours < 10) {
+    const oneDec = Math.round(rawHours * 10) / 10;
+    return Number.isInteger(oneDec) ? String(oneDec) : oneDec.toFixed(1);
+  }
+  return Math.round(rawHours).toLocaleString();
+}
+
 function drawWrappedStoryBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, slideIndex: number) {
-  ctx.fillStyle = '#07070A';
+  ctx.fillStyle = '#06060A';
   ctx.fillRect(0, 0, w, h);
 
-  const primaryHue =
-    slideIndex === 0
-      ? 'rgba(99, 102, 241, 0.28)'
-      : slideIndex === 1
-      ? 'rgba(139, 92, 246, 0.28)'
-      : slideIndex === 2
-      ? 'rgba(225, 29, 72, 0.22)'
-      : slideIndex === 3
-      ? 'rgba(56, 189, 248, 0.22)'
-      : 'rgba(168, 85, 247, 0.26)';
+  if (slideIndex === 0) {
+    // Slide 0: Cosmic violet + crimson-rose radial burst
+    const burstA = ctx.createRadialGradient(w * 0.18, h * 0.22, 30, w * 0.18, h * 0.22, 760);
+    burstA.addColorStop(0, 'rgba(139, 92, 246, 0.48)');
+    burstA.addColorStop(0.5, 'rgba(109, 40, 217, 0.16)');
+    burstA.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = burstA;
+    ctx.fillRect(0, 0, w, h);
 
-  const topAura = ctx.createRadialGradient(w * 0.5, 320, 20, w * 0.5, 320, 680);
-  topAura.addColorStop(0, primaryHue);
-  topAura.addColorStop(0.55, 'rgba(212, 175, 55, 0.08)');
-  topAura.addColorStop(1, 'rgba(7, 7, 10, 0)');
-  ctx.fillStyle = topAura;
-  ctx.fillRect(0, 0, w, h);
+    const burstB = ctx.createRadialGradient(w * 0.86, h * 0.68, 30, w * 0.86, h * 0.68, 780);
+    burstB.addColorStop(0, 'rgba(225, 29, 72, 0.42)');
+    burstB.addColorStop(0.55, 'rgba(212, 175, 55, 0.14)');
+    burstB.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = burstB;
+    ctx.fillRect(0, 0, w, h);
 
-  const bottomAura = ctx.createRadialGradient(w * 0.82, h * 0.84, 15, w * 0.82, h * 0.84, 520);
-  bottomAura.addColorStop(0, 'rgba(212, 175, 55, 0.11)');
-  bottomAura.addColorStop(1, 'rgba(7, 7, 10, 0)');
-  ctx.fillStyle = bottomAura;
-  ctx.fillRect(0, h * 0.45, w, h * 0.55);
+    const centerGlow = ctx.createRadialGradient(w * 0.5, h * 0.46, 20, w * 0.5, h * 0.46, 560);
+    centerGlow.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
+    centerGlow.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = centerGlow;
+    ctx.fillRect(0, 0, w, h);
+  } else if (slideIndex === 1) {
+    // Slide 1: Deep obsidian velvet + violet champagne ambient glow behind collector pass
+    const auraTop = ctx.createRadialGradient(w * 0.3, h * 0.18, 20, w * 0.3, h * 0.18, 640);
+    auraTop.addColorStop(0, 'rgba(124, 58, 237, 0.36)');
+    auraTop.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = auraTop;
+    ctx.fillRect(0, 0, w, h);
+
+    const auraBot = ctx.createRadialGradient(w * 0.88, h * 0.85, 20, w * 0.88, h * 0.85, 620);
+    auraBot.addColorStop(0, 'rgba(212, 175, 55, 0.24)');
+    auraBot.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = auraBot;
+    ctx.fillRect(0, 0, w, h);
+  } else if (slideIndex === 2) {
+    // Slide 2: Crimson-rose & electric plum radial wave
+    const topWave = ctx.createRadialGradient(w * 0.82, h * 0.16, 20, w * 0.82, h * 0.16, 720);
+    topWave.addColorStop(0, 'rgba(225, 29, 72, 0.38)');
+    topWave.addColorStop(0.55, 'rgba(168, 85, 247, 0.14)');
+    topWave.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = topWave;
+    ctx.fillRect(0, 0, w, h);
+
+    const lowWave = ctx.createRadialGradient(w * 0.14, h * 0.84, 20, w * 0.14, h * 0.84, 640);
+    lowWave.addColorStop(0, 'rgba(212, 175, 55, 0.18)');
+    lowWave.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = lowWave;
+    ctx.fillRect(0, 0, w, h);
+  } else if (slideIndex === 3) {
+    // Slide 3: Cyan-violet-gold aurora mesh
+    const auroraA = ctx.createRadialGradient(w * 0.5, 430, 30, w * 0.5, 430, 680);
+    auroraA.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+    auroraA.addColorStop(0.5, 'rgba(168, 85, 247, 0.18)');
+    auroraA.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = auroraA;
+    ctx.fillRect(0, 0, w, h);
+
+    const auroraB = ctx.createRadialGradient(w * 0.8, h * 0.78, 20, w * 0.8, h * 0.78, 600);
+    auroraB.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
+    auroraB.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = auroraB;
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    // Slide 4: Summary collector poster aurora
+    const haloMesh = ctx.createRadialGradient(w * 0.5, 400, 30, w * 0.5, 400, 740);
+    haloMesh.addColorStop(0, 'rgba(168, 85, 247, 0.36)');
+    haloMesh.addColorStop(0.5, 'rgba(244, 63, 94, 0.16)');
+    haloMesh.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = haloMesh;
+    ctx.fillRect(0, 0, w, h);
+
+    const goldMesh = ctx.createRadialGradient(w * 0.18, h * 0.82, 20, w * 0.18, h * 0.82, 640);
+    goldMesh.addColorStop(0, 'rgba(212, 175, 55, 0.22)');
+    goldMesh.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = goldMesh;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Sweeping subtle orbital graphic lines (edge-to-edge editorial flow)
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.5, h * 0.42, 690, 340, -0.32, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.06)';
+  ctx.beginPath();
+  ctx.ellipse(w * 0.5, h * 0.58, 760, 410, 0.24, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 
   drawFilmGrainOverlay(ctx, w, h);
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(42, 42, w - 84, h - 84);
-
-  drawFourPointSparkle(ctx, 96, 206, 15, '#F5E6C4', 0.8);
-  drawFourPointSparkle(ctx, w - 102, 248, 12, '#A78BFA', 0.75);
-  drawFourPointSparkle(ctx, w - 114, h - 180, 14, '#D4AF37', 0.7);
+  drawFourPointSparkle(ctx, 88, 224, 15, '#F5E6C4', 0.85);
+  drawFourPointSparkle(ctx, w - 92, 260, 13, '#C4B5FD', 0.8);
+  drawFourPointSparkle(ctx, w - 102, h - 165, 14, '#D4AF37', 0.78);
 }
 
 function drawStoryChrome(
@@ -738,49 +832,37 @@ function drawStoryChrome(
   periodText: string,
   slideIndex: number
 ) {
-  // Top masthead
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
-  roundRectPath(ctx, 84, 82, 44, 44, 10);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.65)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  // Top-left minimal editorial crest
   ctx.fillStyle = '#F5E6C4';
-  ctx.font = '800 22px Montserrat, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('R', 106, 112);
-  ctx.textAlign = 'left';
+  ctx.font = `900 22px ${SANS_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'RYUXY', 72, 92, 3.6, 'left');
+  ctx.fillStyle = 'rgba(248, 246, 240, 0.56)';
+  ctx.font = `600 13px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, `WRAPPED • ${mode === 'yearly' ? 'YEAR' : 'MONTH'}`, 72, 118, 2.4, 'left');
 
-  ctx.fillStyle = '#F8F6F0';
-  ctx.font = '800 21px Montserrat, system-ui, sans-serif';
-  drawTrackedText(ctx, 'RYUXY WRAPPED', 144, 101, 2.4, 'left');
-  ctx.fillStyle = '#A1A1AA';
-  ctx.font = '600 13px "JetBrains Mono", ui-monospace, monospace';
-  drawTrackedText(ctx, `SLIDE 0${slideIndex + 1} • COLLECTOR EDITION`, 144, 122, 2.2, 'left');
-
-  const badgeText = `${periodText} • ${mode === 'yearly' ? 'YEAR' : 'CYCLE'}`;
-  ctx.font = '700 14px "JetBrains Mono", ui-monospace, monospace';
-  const badgeW = Math.min(440, Math.ceil(measureTrackedTextWidth(ctx, badgeText, 1.5) + 42));
-  const badgeX = w - 84 - badgeW;
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.1)';
-  roundRectPath(ctx, badgeX, 84, badgeW, 40, 20);
+  // Top-right period capsule
+  const badgeText = periodText;
+  ctx.font = `700 14px ${MONO_FONT_FAMILY}`;
+  const badgeW = Math.min(380, Math.ceil(measureTrackedTextWidth(ctx, badgeText, 1.6) + 38));
+  const badgeX = w - 72 - badgeW;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+  roundRectPath(ctx, badgeX, 68, badgeW, 38, 19);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.5)';
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-  ctx.fillStyle = '#EED492';
-  drawTrackedText(ctx, badgeText, badgeX + badgeW / 2, 109, 1.5, 'center');
+  ctx.fillStyle = '#F5E6C4';
+  drawTrackedText(ctx, badgeText, badgeX + badgeW / 2, 92, 1.6, 'center');
 
   // Footer
-  ctx.fillStyle = 'rgba(248, 246, 240, 0.58)';
-  ctx.font = '700 16px "JetBrains Mono", ui-monospace, monospace';
-  drawTrackedText(ctx, 'RYUXY.APP/WRAPPED', 84, h - 78, 2.2, 'left');
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.85)';
-  drawTrackedText(ctx, `0${slideIndex + 1} / 05`, w - 84, h - 78, 2.0, 'right');
+  ctx.fillStyle = 'rgba(248, 246, 240, 0.56)';
+  ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'RYUXY.APP/WRAPPED', 72, h - 68, 2.4, 'left');
+  ctx.fillStyle = 'rgba(238, 212, 146, 0.88)';
+  drawTrackedText(ctx, `0${slideIndex + 1} / 05`, w - 72, h - 68, 2.0, 'right');
   ctx.textAlign = 'left';
 }
 
 export async function generateWrappedSlideBlob(params: WrappedSlideParams): Promise<Blob> {
+  await ensureWrappedFontsReady();
+
   const w = 1080;
   const h = 1920;
   const canvas = document.createElement('canvas');
@@ -788,169 +870,242 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const slideIndex = params.slideIndex ?? 0;
   const mode = params.mode ?? 'monthly';
-  const rawPeriod = (params.periodLabel || params.monthLabel || '2026').trim().toUpperCase();
   const yearNum = params.yearNumber || String(new Date().getFullYear());
-  const estimatedHours =
-    params.estimatedHours ??
-    Math.max(
-      1,
-      Math.round((params.episodesLogged * 24 + params.chaptersLogged * 8 + params.moviesLogged * 110) / 60)
-    );
+  const rawPeriod = (params.periodLabel || params.monthLabel || yearNum).trim().toUpperCase();
+  const estimatedHours = params.estimatedHours ?? 0;
+  const hoursDisplay = formatWrappedHours(estimatedHours);
 
   const topTitles = params.topTitles ?? [];
-  const topOne = topTitles[0] || {
-    rank: 1,
-    title: params.topGenre ? `${params.topGenre} Chronicle` : 'Ryuxy Vault',
-    subtitle: `${params.episodesLogged} Eps • ${params.titlesCompleted} Completed`,
-    coverImage: params.backdropImageUrl,
-  };
+  const topOne = topTitles[0] ?? null;
+  const topGenres = params.topGenres ?? [];
 
   drawWrappedStoryBackdrop(ctx, w, h, slideIndex);
 
-  // Subtle top cover backdrop fade when available
-  const bgImg = await loadImageSafe(topOne.coverImage || params.backdropImageUrl);
+  // Subtle top atmospheric cover wash when real artwork is available
+  const bgImg = await loadImageSafe(topOne?.coverImage || params.backdropImageUrl);
   if (bgImg) {
     try {
       ctx.save();
-      ctx.globalAlpha = slideIndex === 1 ? 0.18 : 0.12;
-      if ('filter' in ctx) ctx.filter = 'blur(34px) saturate(1.15)';
-      drawCoverFitImage(ctx, bgImg, -60, -40, w + 120, h * 0.58);
+      ctx.globalAlpha = slideIndex === 0 ? 0.2 : slideIndex === 1 ? 0.16 : 0.13;
+      if ('filter' in ctx) ctx.filter = 'blur(38px) saturate(1.25)';
+      drawCoverFitImage(ctx, bgImg, -60, -40, w + 120, h * 0.62);
       ctx.restore();
-      const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.65);
-      scrim.addColorStop(0, 'rgba(7,7,10,0.4)');
-      scrim.addColorStop(0.65, 'rgba(7,7,10,0.88)');
-      scrim.addColorStop(1, 'rgba(7,7,10,1)');
+      const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.68);
+      scrim.addColorStop(0, 'rgba(6,6,10,0.38)');
+      scrim.addColorStop(0.68, 'rgba(6,6,10,0.88)');
+      scrim.addColorStop(1, 'rgba(6,6,10,1)');
       ctx.fillStyle = scrim;
-      ctx.fillRect(0, 0, w, h * 0.65);
+      ctx.fillRect(0, 0, w, h * 0.68);
     } catch {
-      // ignore
+      // ignore blur issues
     }
   }
 
   drawStoryChrome(ctx, w, h, mode, rawPeriod, slideIndex);
 
-  // SLIDE 0: Intro Story Splash
+  // =========================================================================
+  // SLIDE 0: HERO OPENING — Dramatic Full-Bleed Cosmic Violet/Crimson Burst
+  // =========================================================================
   if (slideIndex === 0) {
-    drawFourPointSparkle(ctx, w / 2 - 280, 520, 26, '#A78BFA', 0.9);
-    drawFourPointSparkle(ctx, w / 2 + 270, 690, 22, '#F5E6C4', 0.9);
+    drawFourPointSparkle(ctx, w / 2 - 310, 410, 28, '#C4B5FD', 0.92);
+    drawFourPointSparkle(ctx, w / 2 + 300, 620, 24, '#F5E6C4', 0.92);
+    drawFourPointSparkle(ctx, w / 2 + 240, 1210, 20, '#FB7185', 0.85);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#A78BFA';
-    ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, mode === 'yearly' ? `THE ${yearNum} VAULT ARCHIVE` : `${rawPeriod} RECAP`, w / 2, 430, 5.0, 'center');
-
-    ctx.fillStyle = '#FAF8F5';
-    ctx.font = '900 84px Montserrat, system-ui, sans-serif';
-    ctx.fillText(mode === 'yearly' ? `YOUR ${yearNum}` : 'YOUR CYCLE', w / 2, 540);
-
-    const heroTitleGrad = ctx.createLinearGradient(200, 580, w - 200, 740);
-    heroTitleGrad.addColorStop(0, '#FFFFFF');
-    heroTitleGrad.addColorStop(0.5, '#C4B5FD');
-    heroTitleGrad.addColorStop(1, '#D4AF37');
-    ctx.fillStyle = heroTitleGrad;
-    ctx.font = '900 94px Montserrat, system-ui, sans-serif';
-    ctx.fillText('RYUXY', w / 2, 650);
-    ctx.fillText('WRAPPED', w / 2, 748);
-
-    // Center glowing stat capsule
-    ctx.fillStyle = 'rgba(255,255,255,0.04)';
-    roundRectPath(ctx, 110, 860, w - 220, 420, 36);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(167, 139, 250, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
     ctx.fillStyle = '#EED492';
-    ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, 'TIME EXPERIENCED', w / 2, 940, 4.0, 'center');
-
-    const hrsGrad = ctx.createLinearGradient(300, 970, w - 300, 1130);
-    hrsGrad.addColorStop(0, '#FAF7F0');
-    hrsGrad.addColorStop(0.6, '#F2DC9F');
-    hrsGrad.addColorStop(1, '#D4AF37');
-    ctx.fillStyle = hrsGrad;
-    ctx.font = '900 138px Montserrat, system-ui, sans-serif';
-    ctx.fillText(`${estimatedHours.toLocaleString()}H`, w / 2, 1100);
-
-    ctx.fillStyle = '#CBD5E1';
-    ctx.font = '700 24px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(
-      `${params.episodesLogged.toLocaleString()} EPS  •  ${params.chaptersLogged.toLocaleString()} CH  •  ${params.moviesLogged.toLocaleString()} FILMS`,
+    ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(
+      ctx,
+      mode === 'yearly' ? 'THE VAULT ARCHIVE' : `${rawPeriod} EDITION`,
       w / 2,
-      1196
+      320,
+      5.2,
+      'center'
     );
 
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, `CURATED FOR ${(params.displayName || 'EXPLORER').toUpperCase().slice(0, 22)}`, w / 2, 1520, 3.0, 'center');
+    const monthOnly = rawPeriod.replace(/\s+\d{4}$/, '').trim();
+    if (mode === 'monthly' && monthOnly) {
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = `800 92px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText(monthOnly.slice(0, 14), w / 2, 430);
+    }
+
+    const heroGrad = ctx.createLinearGradient(180, 440, w - 180, 820);
+    heroGrad.addColorStop(0, '#FFFFFF');
+    heroGrad.addColorStop(0.45, '#DDD6FE');
+    heroGrad.addColorStop(0.78, '#F5E6C4');
+    heroGrad.addColorStop(1, '#FB7185');
+    ctx.fillStyle = heroGrad;
+    ctx.font = `800 ${mode === 'yearly' ? 236 : 176}px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(yearNum, w / 2, mode === 'yearly' ? 565 : 596);
+
+    ctx.fillStyle = '#FAF8F5';
+    ctx.font = `800 ${mode === 'yearly' ? 168 : 144}px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText('WRAPPED', w / 2, mode === 'yearly' ? 726 : 736);
+
+    // Ambient radial highlight behind giant hours metric (NO boxy bordered rectangle)
+    const hoursAura = ctx.createRadialGradient(w / 2, 1110, 20, w / 2, 1110, 400);
+    hoursAura.addColorStop(0, 'rgba(168, 85, 247, 0.24)');
+    hoursAura.addColorStop(0.55, 'rgba(225, 29, 72, 0.14)');
+    hoursAura.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = hoursAura;
+    ctx.fillRect(0, 760, w, 700);
+
+    ctx.fillStyle = '#C4B5FD';
+    ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'TIME EXPERIENCED', w / 2, 930, 4.4, 'center');
+
+    const hrsGrad = ctx.createLinearGradient(260, 960, w - 260, 1190);
+    hrsGrad.addColorStop(0, '#FFFFFF');
+    hrsGrad.addColorStop(0.55, '#F5E6C4');
+    hrsGrad.addColorStop(1, '#D4AF37');
+    ctx.fillStyle = hrsGrad;
+    ctx.font = `800 206px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(`${hoursDisplay}H`, w / 2, 1132);
+
+    // Sleek editorial accent divider
+    const ruleGrad = ctx.createLinearGradient(240, 0, w - 240, 0);
+    ruleGrad.addColorStop(0, 'rgba(168, 85, 247, 0)');
+    ruleGrad.addColorStop(0.5, 'rgba(238, 212, 146, 0.65)');
+    ruleGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+    ctx.fillStyle = ruleGrad;
+    ctx.fillRect(240, 1198, w - 480, 2);
+
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = `700 26px ${MONO_FONT_FAMILY}`;
+    ctx.fillText(
+      `${params.episodesLogged.toLocaleString()} EPS   •   ${params.chaptersLogged.toLocaleString()} CH   •   ${params.moviesLogged.toLocaleString()} FILMS`,
+      w / 2,
+      1264
+    );
+
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.font = `700 20px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(
+      ctx,
+      `CURATED FOR ${(params.displayName || 'EXPLORER').toUpperCase().slice(0, 24)}`,
+      w / 2,
+      1540,
+      3.4,
+      'center'
+    );
     return canvasToBlob(canvas);
   }
 
-  // SLIDE 1: #1 Top Title VIP Collector Pass
+  // =========================================================================
+  // SLIDE 1: #1 TITLE VIP COLLECTOR PASS — Asymmetric Silhouette + RIGHT Spine
+  // =========================================================================
   if (slideIndex === 1) {
-    const passX = 84;
-    const passY = 198;
-    const passW = w - 168;
-    const passH = h - 380;
+    const passX = 56;
+    const passY = 172;
+    const passW = w - 112;
+    const passH = h - 332;
+    const spineW = 78;
 
     ctx.save();
-    asymmetricRectPath(ctx, passX, passY, passW, passH, 16, 98, 38, 38);
-    ctx.fillStyle = 'rgba(15, 16, 26, 0.92)';
+    asymmetricRectPath(ctx, passX, passY, passW, passH, 12, 116, 42, 42);
+    const cardBg = ctx.createLinearGradient(passX, passY, passX + passW, passY + passH);
+    cardBg.addColorStop(0, '#12111D');
+    cardBg.addColorStop(0.55, '#0C0C14');
+    cardBg.addColorStop(1, '#140E1A');
+    ctx.fillStyle = cardBg;
     ctx.fill();
     ctx.clip();
 
-    const spineW = 68;
-    const spineGrad = ctx.createLinearGradient(passX, passY, passX, passY + passH);
-    spineGrad.addColorStop(0, '#6D28D9');
-    spineGrad.addColorStop(0.55, '#A855F7');
-    spineGrad.addColorStop(1, '#D4AF37');
+    // Soft internal ambient spotlight inside pass
+    const passGlow = ctx.createRadialGradient(
+      passX + (passW - spineW) * 0.5,
+      passY + 460,
+      30,
+      passX + (passW - spineW) * 0.5,
+      passY + 460,
+      520
+    );
+    passGlow.addColorStop(0, 'rgba(168, 85, 247, 0.28)');
+    passGlow.addColorStop(0.5, 'rgba(212, 175, 55, 0.10)');
+    passGlow.addColorStop(1, 'rgba(12, 12, 20, 0)');
+    ctx.fillStyle = passGlow;
+    ctx.fillRect(passX, passY, passW - spineW, passH);
+
+    // Glossy iridescent purple-to-champagne-gold vertical spine ALONG THE RIGHT EDGE
+    const spineX = passX + passW - spineW;
+    const spineGrad = ctx.createLinearGradient(spineX, passY, spineX, passY + passH);
+    spineGrad.addColorStop(0, '#7C3AED');
+    spineGrad.addColorStop(0.38, '#C026D3');
+    spineGrad.addColorStop(0.72, '#E5A93C');
+    spineGrad.addColorStop(1, '#F5E6C4');
     ctx.fillStyle = spineGrad;
-    ctx.fillRect(passX, passY, spineW, passH);
+    ctx.fillRect(spineX, passY, spineW, passH);
 
+    // Glossy specular sheen overlay along the spine
+    const sheen = ctx.createLinearGradient(spineX, passY, spineX + spineW, passY);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.28)');
+    sheen.addColorStop(0.3, 'rgba(255,255,255,0.04)');
+    sheen.addColorStop(0.75, 'rgba(0,0,0,0.16)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0.18)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(spineX, passY, spineW, passH);
+
+    // Spine stamped vertical label along the right edge
     ctx.save();
-    ctx.translate(passX + spineW / 2 + 6, passY + passH / 2);
-    ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 18px "JetBrains Mono", ui-monospace, monospace';
+    ctx.translate(spineX + spineW / 2 - 5, passY + passH / 2 + 24);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#09090D';
+    ctx.font = `800 20px ${MONO_FONT_FAMILY}`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${yearNum} WRAPPED  •  VAULT ARCHIVE  •  #1 OBSESSION`, 0, 0);
+    ctx.fillText(`${yearNum} WRAPPED  •  VAULT ARCHIVE`, 0, 0);
     ctx.restore();
     ctx.restore();
 
+    // Outer asymmetric pass iridescent edge highlight
     const borderGrad = ctx.createLinearGradient(passX, passY, passX + passW, passY + passH);
-    borderGrad.addColorStop(0, 'rgba(167,139,250,0.7)');
-    borderGrad.addColorStop(1, 'rgba(212,175,55,0.75)');
+    borderGrad.addColorStop(0, 'rgba(196, 181, 253, 0.72)');
+    borderGrad.addColorStop(0.55, 'rgba(212, 175, 55, 0.75)');
+    borderGrad.addColorStop(1, 'rgba(244, 63, 94, 0.55)');
     ctx.strokeStyle = borderGrad;
     ctx.lineWidth = 2.5;
-    asymmetricRectPath(ctx, passX, passY, passW, passH, 16, 98, 38, 38);
+    asymmetricRectPath(ctx, passX, passY, passW, passH, 12, 116, 42, 42);
     ctx.stroke();
 
-    const cx = passX + 68 + (passW - 68) / 2;
+    const cx = passX + (passW - spineW) / 2;
+    const contentMaxW = passW - spineW - 96;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#EED492';
-    ctx.font = '800 20px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, 'NO. 01 MOST ARCHIVED TITLE', cx, passY + 96, 3.2, 'center');
+    ctx.font = `700 20px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'NO. 01 MOST ARCHIVED TITLE', cx, passY + 96, 3.4, 'center');
 
-    // Circular #1 Cover Showcase
-    const artR = 230;
-    const artCy = passY + 410;
+    // Circular #1 Cover Portrait with Glowing Halo
+    const artR = 236;
+    const artCy = passY + 412;
+    const haloGlow = ctx.createRadialGradient(cx, artCy, artR - 10, cx, artCy, artR + 72);
+    haloGlow.addColorStop(0, 'rgba(212, 175, 55, 0.45)');
+    haloGlow.addColorStop(0.55, 'rgba(168, 85, 247, 0.25)');
+    haloGlow.addColorStop(1, 'rgba(12, 12, 20, 0)');
+    ctx.fillStyle = haloGlow;
+    ctx.beginPath();
+    ctx.arc(cx, artCy, artR + 72, 0, Math.PI * 2);
+    ctx.fill();
+
     const ringGrad = ctx.createLinearGradient(cx - artR, artCy - artR, cx + artR, artCy + artR);
     ringGrad.addColorStop(0, '#22D3EE');
-    ringGrad.addColorStop(0.45, '#A855F7');
+    ringGrad.addColorStop(0.38, '#A855F7');
+    ringGrad.addColorStop(0.72, '#F5E6C4');
     ringGrad.addColorStop(1, '#D4AF37');
     ctx.fillStyle = ringGrad;
     ctx.beginPath();
     ctx.arc(cx, artCy, artR + 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#07070A';
+    ctx.fillStyle = '#09090E';
     ctx.beginPath();
     ctx.arc(cx, artCy, artR + 2, 0, Math.PI * 2);
     ctx.fill();
 
-    const topImg = await loadImageSafe(topOne.coverImage);
+    const topImg = topOne ? await loadImageSafe(topOne.coverImage) : null;
     if (topImg) {
       ctx.save();
       ctx.beginPath();
@@ -958,87 +1113,154 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       ctx.clip();
       drawCoverFitImage(ctx, topImg, cx - artR, artCy - artR, artR * 2, artR * 2);
       ctx.restore();
+    } else {
+      ctx.fillStyle = '#151521';
+      ctx.beginPath();
+      ctx.arc(cx, artCy, artR - 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(245, 230, 196, 0.35)';
+      ctx.font = `800 120px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText('R', cx, artCy + 42);
     }
 
-    ctx.fillStyle = '#FAF8F5';
-    const tSize = topOne.title.length > 26 ? 48 : 58;
-    ctx.font = `900 ${tSize}px Montserrat, system-ui, sans-serif`;
-    const endY = drawWrappedText(ctx, topOne.title.toUpperCase(), cx, artCy + artR + 96, passW - 160, tSize + 10, 3);
+    if (topOne) {
+      ctx.fillStyle = '#FAF8F5';
+      const tSize = topOne.title.length > 28 ? 64 : 78;
+      ctx.font = `800 ${tSize}px ${DISPLAY_FONT_FAMILY}`;
+      const endY = drawWrappedText(
+        ctx,
+        topOne.title.toUpperCase(),
+        cx,
+        artCy + artR + 104,
+        contentMaxW,
+        tSize + 4,
+        3
+      );
 
-    ctx.fillStyle = '#C4B5FD';
-    ctx.font = '700 24px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText((topOne.subtitle || `${params.episodesLogged} Episodes Logged`).toUpperCase(), cx, endY + 26);
+      ctx.fillStyle = '#DDD6FE';
+      ctx.font = `700 24px ${MONO_FONT_FAMILY}`;
+      ctx.fillText((topOne.subtitle || '').toUpperCase(), cx, endY + 24);
+    } else {
+      ctx.fillStyle = '#FAF8F5';
+      ctx.font = `800 62px ${DISPLAY_FONT_FAMILY}`;
+      drawWrappedText(
+        ctx,
+        'NO TITLES LOGGED IN THIS PERIOD',
+        cx,
+        artCy + artR + 110,
+        contentMaxW,
+        68,
+        2
+      );
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = `600 22px ${MONO_FONT_FAMILY}`;
+      ctx.fillText('TRACK ANIME, MANGA OR CINEMA TO FILL YOUR PASS', cx, artCy + artR + 215);
+    }
 
-    // Bottom 3 stats inside pass
-    const footY = passY + passH - 196;
-    ctx.fillStyle = 'rgba(255,255,255,0.04)';
-    roundRectPath(ctx, passX + 108, footY, passW - 148, 136, 22);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    // Bottom 3 editorial stat columns inside pass (clean hairline dividers, NO boxy card border)
+    const footY = passY + passH - 186;
+    const innerLeft = passX + 46;
+    const innerW = passW - spineW - 92;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+    ctx.fillRect(innerLeft, footY, innerW, 1.5);
 
     const cols = [
       {label: 'COMPLETED', val: params.titlesCompleted.toLocaleString()},
-      {label: 'TOP GENRE', val: (params.topGenre || 'Action').toUpperCase().slice(0, 10)},
-      {label: 'HOURS', val: `${estimatedHours}H`},
+      {label: 'TOP GENRE', val: (params.topGenre || 'None Yet').toUpperCase().slice(0, 11)},
+      {label: 'HOURS', val: `${hoursDisplay}H`},
     ];
-    const cw = (passW - 148) / 3;
+    const cw = innerW / 3;
     cols.forEach((c, idx) => {
-      const colX = passX + 108 + cw * idx + cw / 2;
+      const colX = innerLeft + cw * idx + cw / 2;
+      if (idx > 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.fillRect(innerLeft + cw * idx, footY + 26, 1.5, 96);
+      }
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '700 15px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(c.label, colX, footY + 46);
+      ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
+      ctx.fillText(c.label, colX, footY + 56);
       ctx.fillStyle = '#F5E6C4';
-      ctx.font = '900 32px Montserrat, system-ui, sans-serif';
-      ctx.fillText(c.val, colX, footY + 98);
+      ctx.font = `800 44px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText(c.val, colX, footY + 114);
     });
     return canvasToBlob(canvas);
   }
 
-  // SLIDE 2: #1 - #5 Ranked Countdown Cards
+  // =========================================================================
+  // SLIDE 2: YOUR TOP 5 — Editorial Numbered Countdown (Zero Heavy Boxes)
+  // =========================================================================
   if (slideIndex === 2) {
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#F43F5E';
-    ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, 'HEAVY ROTATION', w / 2, 240, 4.0, 'center');
-    ctx.fillStyle = '#FAF8F5';
-    ctx.font = '900 66px Montserrat, system-ui, sans-serif';
-    ctx.fillText('YOUR TOP 5', w / 2, 318);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FB7185';
+    ctx.font = `700 20px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'HEAVY ROTATION', 72, 232, 4.4, 'left');
+
+    const titleGrad = ctx.createLinearGradient(72, 250, 720, 360);
+    titleGrad.addColorStop(0, '#FFFFFF');
+    titleGrad.addColorStop(0.65, '#F5E6C4');
+    titleGrad.addColorStop(1, '#FB7185');
+    ctx.fillStyle = titleGrad;
+    ctx.font = `800 112px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText('YOUR TOP 5', 72, 338);
 
     const list = topTitles.slice(0, 5);
     const loadedCovers = await Promise.all(list.map((item) => loadImageSafe(item.coverImage)));
 
     if (list.length === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = `800 56px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText('NO LOGGED TITLES IN THIS PERIOD', w / 2, 860);
       ctx.fillStyle = '#94A3B8';
-      ctx.font = '700 28px Montserrat, system-ui, sans-serif';
-      ctx.fillText('Track & rate titles to unlock your Top 5 countdown.', w / 2, 860);
+      ctx.font = `600 22px ${MONO_FONT_FAMILY}`;
+      ctx.fillText('TRACK OR RATE ITEMS TO BUILD YOUR REAL COUNTDOWN', w / 2, 920);
     } else {
-      const rowH = 228;
-      const startY = 390;
-      const gap = 28;
+      const startY = 408;
+      const rowStep = 268;
+      const rankGradients: [string, string][] = [
+        ['#FFF5CC', '#D4AF37'],
+        ['#F8FAFC', '#94A3B8'],
+        ['#FDBA74', '#C2410C'],
+        ['#DDD6FE', '#8B5CF6'],
+        ['#FDA4AF', '#E11D48'],
+      ];
+
       list.forEach((item, idx) => {
-        const y = startY + idx * (rowH + gap);
-        ctx.fillStyle = idx === 0 ? 'rgba(212, 175, 55, 0.10)' : 'rgba(255, 255, 255, 0.04)';
-        roundRectPath(ctx, 84, y, w - 168, rowH, 28);
-        ctx.fill();
-        ctx.strokeStyle = idx === 0 ? 'rgba(212, 175, 55, 0.55)' : 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = idx === 0 ? 2 : 1.5;
-        ctx.stroke();
+        const y = startY + idx * rowStep;
+        if (idx > 0) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+          ctx.fillRect(72, y - 28, w - 144, 1.5);
+        }
 
-        // Metallic rank badge
-        const rankColors = ['#D4AF37', '#CBD5E1', '#D97706', '#818CF8', '#94A3B8'];
-        ctx.fillStyle = rankColors[idx] || '#94A3B8';
-        ctx.font = '900 46px Montserrat, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`#${idx + 1}`, 152, y + 128);
+        if (idx === 0) {
+          const glow = ctx.createRadialGradient(260, y + 100, 10, 260, y + 100, 340);
+          glow.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
+          glow.addColorStop(1, 'rgba(6, 6, 10, 0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(60, y - 20, w - 120, 240);
+        }
 
-        // Cover thumb
+        // Giant metallic editorial rank numeral
+        const [cTop, cBot] = rankGradients[idx] || ['#E2E8F0', '#94A3B8'];
+        const numGrad = ctx.createLinearGradient(72, y + 36, 72, y + 168);
+        numGrad.addColorStop(0, cTop);
+        numGrad.addColorStop(1, cBot);
+        ctx.fillStyle = numGrad;
+        ctx.font = `800 116px ${DISPLAY_FONT_FAMILY}`;
+        ctx.textAlign = 'left';
+        ctx.fillText(`#${idx + 1}`, 72, y + 144);
+
+        // Crisp cover thumbnail
+        const thumbX = 212;
+        const thumbY = y + 8;
+        const thumbW = 132;
+        const thumbH = 194;
         const img = loadedCovers[idx];
-        const thumbX = 216;
-        const thumbY = y + 26;
-        const thumbW = 122;
-        const thumbH = 176;
+        if (idx === 0) {
+          ctx.fillStyle = 'rgba(212, 175, 55, 0.55)';
+          roundRectPath(ctx, thumbX - 3, thumbY - 3, thumbW + 6, thumbH + 6, 18);
+          ctx.fill();
+        }
         if (img) {
           ctx.save();
           roundRectPath(ctx, thumbX, thumbY, thumbW, thumbH, 16);
@@ -1046,43 +1268,61 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
           drawCoverFitImage(ctx, img, thumbX, thumbY, thumbW, thumbH);
           ctx.restore();
         } else {
-          ctx.fillStyle = '#181822';
+          ctx.fillStyle = '#14141F';
           roundRectPath(ctx, thumbX, thumbY, thumbW, thumbH, 16);
           ctx.fill();
         }
 
         ctx.textAlign = 'left';
         ctx.fillStyle = '#FAF8F5';
-        ctx.font = '800 32px Montserrat, system-ui, sans-serif';
-        drawWrappedText(ctx, item.title, 368, y + 84, w - 486, 40, 2);
+        ctx.font = `800 44px ${DISPLAY_FONT_FAMILY}`;
+        drawWrappedText(ctx, item.title.toUpperCase(), 376, y + 74, w - 448, 48, 2);
 
-        ctx.fillStyle = idx === 0 ? '#EED492' : '#94A3B8';
-        ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-        ctx.fillText((item.subtitle || item.mediaType || 'Vault Entry').toUpperCase(), 368, y + 178);
+        ctx.fillStyle = idx === 0 ? '#EED492' : '#CBD5E1';
+        ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
+        ctx.fillText(
+          (item.subtitle || item.mediaType || '').toUpperCase(),
+          376,
+          y + 186
+        );
       });
     }
     return canvasToBlob(canvas);
   }
 
-  // SLIDE 3: Persona & Vault Breakdown
+  // =========================================================================
+  // SLIDE 3: VIEWER ARCHETYPE & TRUE MIX — Iridescent Aura + Proportional Mix
+  // =========================================================================
   if (slideIndex === 3) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#38BDF8';
-    ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, 'VIEWER ARCHETYPE', w / 2, 236, 4.0, 'center');
+    ctx.font = `700 20px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'VIEWER ARCHETYPE', w / 2, 224, 4.4, 'center');
 
-    const avSize = 230;
+    const avSize = 248;
     const avCx = w / 2;
-    const avCy = 440;
-    const ringGrad = ctx.createLinearGradient(avCx - 120, avCy - 120, avCx + 120, avCy + 120);
+    const avCy = 420;
+
+    // Wide iridescent aura bloom behind avatar
+    const aura = ctx.createRadialGradient(avCx, avCy, avSize * 0.4, avCx, avCy, avSize * 1.15);
+    aura.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+    aura.addColorStop(0.5, 'rgba(168, 85, 247, 0.24)');
+    aura.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(avCx, avCy, avSize * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    const ringGrad = ctx.createLinearGradient(avCx - 130, avCy - 130, avCx + 130, avCy + 130);
     ringGrad.addColorStop(0, '#22D3EE');
-    ringGrad.addColorStop(0.5, '#A855F7');
+    ringGrad.addColorStop(0.45, '#A855F7');
+    ringGrad.addColorStop(0.75, '#F43F5E');
     ringGrad.addColorStop(1, '#D4AF37');
     ctx.fillStyle = ringGrad;
     ctx.beginPath();
-    ctx.arc(avCx, avCy, avSize / 2 + 7, 0, Math.PI * 2);
+    ctx.arc(avCx, avCy, avSize / 2 + 8, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#07070A';
+    ctx.fillStyle = '#06060A';
     ctx.beginPath();
     ctx.arc(avCx, avCy, avSize / 2 + 2, 0, Math.PI * 2);
     ctx.fill();
@@ -1096,118 +1336,151 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       drawCoverFitImage(ctx, avImg, avCx - avSize / 2, avCy - avSize / 2, avSize, avSize);
       ctx.restore();
     } else {
-      ctx.fillStyle = '#14141E';
+      ctx.fillStyle = '#141420';
       ctx.beginPath();
       ctx.arc(avCx, avCy, avSize / 2 - 3, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#EED492';
-      ctx.font = '900 84px Montserrat, system-ui, sans-serif';
-      ctx.fillText((params.displayName || 'R').slice(0, 1).toUpperCase(), avCx, avCy + 28);
+      ctx.font = `800 104px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText((params.displayName || 'R').slice(0, 1).toUpperCase(), avCx, avCy + 34);
     }
 
-    ctx.fillStyle = '#FAF8F5';
-    ctx.font = '900 54px Montserrat, system-ui, sans-serif';
-    drawWrappedText(ctx, (params.personaTitle || 'Crimson Vault Tactician').toUpperCase(), w / 2, 660, 860, 62, 2);
+    const archGrad = ctx.createLinearGradient(160, 610, w - 160, 770);
+    archGrad.addColorStop(0, '#FFFFFF');
+    archGrad.addColorStop(0.65, '#DDD6FE');
+    archGrad.addColorStop(1, '#F5E6C4');
+    ctx.fillStyle = archGrad;
+    ctx.font = `800 84px ${DISPLAY_FONT_FAMILY}`;
+    const archEndY = drawWrappedText(
+      ctx,
+      (params.personaTitle || 'Vault Tactician').toUpperCase(),
+      w / 2,
+      650,
+      880,
+      86,
+      2
+    );
 
     ctx.fillStyle = '#D4AF37';
-    ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
+    ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
     ctx.fillText(
       `${(params.seasonalRank || 'Spark').toUpperCase()} TIER  •  LV.${params.lifetimeLevel ?? 1}  •  ${params.streak}D STREAK`,
       w / 2,
-      798
+      archEndY + 26
     );
 
-    // Content Mix Ribbon
-    const mixY = 950;
-    const rawAnime = Math.max(0, Math.round(params.animePct ?? 60));
-    const rawManga = Math.max(0, Math.round(params.mangaPct ?? 25));
-    const rawCinema = Math.max(0, Math.round(params.cinemaPct ?? 15));
-    const totalPct = Math.max(1, rawAnime + rawManga + rawCinema);
-    const barX = 96;
-    const barW = w - 192;
-    const barH = 20;
+    // True Vault Content Mix Ribbon
+    const mixY = 948;
+    const rawAnime = Math.max(0, Math.round(params.animePct ?? 0));
+    const rawManga = Math.max(0, Math.round(params.mangaPct ?? 0));
+    const rawCinema = Math.max(0, Math.round(params.cinemaPct ?? 0));
+    const totalPct = rawAnime + rawManga + rawCinema;
+    const barX = 84;
+    const barW = w - 168;
+    const barH = 26;
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#A1A1AA';
-    ctx.font = '700 18px "JetBrains Mono", ui-monospace, monospace';
-    drawTrackedText(ctx, 'VAULT CONTENT MIX', barX, mixY, 3.0, 'left');
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = `700 19px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'VAULT CONTENT MIX', barX, mixY, 3.2, 'left');
 
     ctx.save();
-    roundRectPath(ctx, barX, mixY + 34, barW, barH, 10);
+    roundRectPath(ctx, barX, mixY + 34, barW, barH, 13);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.fill();
     ctx.clip();
-    const wA = barW * (rawAnime / totalPct);
-    const wM = barW * (rawManga / totalPct);
-    const wC = Math.max(0, barW - wA - wM);
-    ctx.fillStyle = '#E11D48';
-    ctx.fillRect(barX, mixY + 34, wA, barH);
-    ctx.fillStyle = '#D4AF37';
-    ctx.fillRect(barX + wA, mixY + 34, wM, barH);
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillRect(barX + wA + wM, mixY + 34, wC, barH);
+    if (totalPct > 0) {
+      const wA = barW * (rawAnime / totalPct);
+      const wM = barW * (rawManga / totalPct);
+      const wC = Math.max(0, barW - wA - wM);
+      ctx.fillStyle = '#E11D48';
+      ctx.fillRect(barX, mixY + 34, wA, barH);
+      ctx.fillStyle = '#D4AF37';
+      ctx.fillRect(barX + wA, mixY + 34, wM, barH);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(barX + wA + wM, mixY + 34, wC, barH);
+    }
     ctx.restore();
 
     const legend = [
       {label: `ANIME ${rawAnime}%`, color: '#FB7185', x: barX, align: 'left' as const},
-      {label: `MANGA ${rawManga}%`, color: '#F2DC9F', x: w / 2, align: 'center' as const},
+      {label: `MANGA ${rawManga}%`, color: '#F5E6C4', x: w / 2, align: 'center' as const},
       {label: `CINEMA ${rawCinema}%`, color: '#7DD3FC', x: w - barX, align: 'right' as const},
     ];
     legend.forEach((item) => {
       ctx.fillStyle = item.color;
-      ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-      drawTrackedText(ctx, item.label, item.x, mixY + 96, 1.5, item.align);
+      ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
+      drawTrackedText(ctx, item.label, item.x, mixY + 104, 1.4, item.align);
     });
 
-    // Bottom Affinity Grid
-    const statY = 1210;
-    const cards = [
-      {label: 'TOP GENRE', value: (params.topGenre || 'Action').toUpperCase(), accent: '#F5E6C4'},
-      {label: 'TITLES COMPLETED', value: params.titlesCompleted.toLocaleString(), accent: '#A78BFA'},
-    ];
-    cards.forEach((c, i) => {
-      const cy = statY + i * 210;
-      ctx.fillStyle = 'rgba(255,255,255,0.04)';
-      roundRectPath(ctx, 96, cy, w - 192, 176, 26);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+    // Editorial stat callouts (NO boxed bordered cards)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.fillRect(barX, 1178, barW, 1.5);
 
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = '700 18px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(c.label, w / 2, cy + 56);
-      ctx.fillStyle = c.accent;
-      ctx.font = '900 54px Montserrat, system-ui, sans-serif';
-      ctx.fillText(c.value.slice(0, 18), w / 2, cy + 128);
-    });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'TOP GENRE IN PERIOD', w / 2, 1260, 3.2, 'center');
+    ctx.fillStyle = '#F5E6C4';
+    ctx.font = `800 92px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText((params.topGenre || 'None Yet').toUpperCase().slice(0, 18), w / 2, 1358);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.fillRect(w / 2 - 140, 1412, 280, 1.5);
+
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'TITLES COMPLETED', w / 2, 1486, 3.2, 'center');
+    ctx.fillStyle = '#C4B5FD';
+    ctx.font = `800 98px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(params.titlesCompleted.toLocaleString(), w / 2, 1586);
+
     return canvasToBlob(canvas);
   }
 
-  // SLIDE 4: "Your Year in Ryuxy" Summary Poster
+  // =========================================================================
+  // SLIDE 4: "YOUR YEAR IN RYUXY" SUMMARY POSTER — Halo + 2-Col Titles & Genres
+  // =========================================================================
   ctx.textAlign = 'center';
   ctx.fillStyle = '#EED492';
-  ctx.font = '700 20px "JetBrains Mono", ui-monospace, monospace';
-  drawTrackedText(ctx, mode === 'yearly' ? `YOUR ${yearNum} IN RYUXY` : `YOUR ${rawPeriod} IN RYUXY`, w / 2, 224, 4.0, 'center');
+  ctx.font = `700 21px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(
+    ctx,
+    mode === 'yearly' ? `YOUR ${yearNum} IN RYUXY` : `YOUR ${rawPeriod} IN RYUXY`,
+    w / 2,
+    206,
+    4.2,
+    'center'
+  );
 
-  // Iridescent halo showcase around #1 artwork (or user avatar)
-  const haloR = 164;
-  const haloCy = 440;
+  // Rainbow/aurora glow halo around #1 cover artwork (or avatar if empty)
+  const haloR = 172;
+  const haloCy = 416;
+  const rainbowGlow = ctx.createRadialGradient(w / 2, haloCy, haloR - 12, w / 2, haloCy, haloR + 74);
+  rainbowGlow.addColorStop(0, 'rgba(168, 85, 247, 0.45)');
+  rainbowGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.25)');
+  rainbowGlow.addColorStop(1, 'rgba(6, 6, 10, 0)');
+  ctx.fillStyle = rainbowGlow;
+  ctx.beginPath();
+  ctx.arc(w / 2, haloCy, haloR + 74, 0, Math.PI * 2);
+  ctx.fill();
+
   const aurora = ctx.createLinearGradient(w / 2 - haloR, haloCy - haloR, w / 2 + haloR, haloCy + haloR);
   aurora.addColorStop(0, '#22D3EE');
-  aurora.addColorStop(0.35, '#A855F7');
-  aurora.addColorStop(0.7, '#F43F5E');
+  aurora.addColorStop(0.32, '#A855F7');
+  aurora.addColorStop(0.68, '#F43F5E');
   aurora.addColorStop(1, '#D4AF37');
   ctx.fillStyle = aurora;
   ctx.beginPath();
-  ctx.arc(w / 2, haloCy, haloR + 8, 0, Math.PI * 2);
+  ctx.arc(w / 2, haloCy, haloR + 9, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#07070A';
+  ctx.fillStyle = '#06060A';
   ctx.beginPath();
   ctx.arc(w / 2, haloCy, haloR + 2, 0, Math.PI * 2);
   ctx.fill();
 
-  const posterImg = await loadImageSafe(topOne.coverImage || params.avatarUrl);
+  const posterImg = await loadImageSafe(topOne?.coverImage || params.avatarUrl);
   if (posterImg) {
     ctx.save();
     ctx.beginPath();
@@ -1215,88 +1488,127 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     ctx.clip();
     drawCoverFitImage(ctx, posterImg, w / 2 - haloR, haloCy - haloR, haloR * 2, haloR * 2);
     ctx.restore();
+  } else {
+    ctx.fillStyle = '#141420';
+    ctx.beginPath();
+    ctx.arc(w / 2, haloCy, haloR - 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#F5E6C4';
+    ctx.font = `800 92px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText((params.displayName || 'R').slice(0, 1).toUpperCase(), w / 2, haloCy + 30);
   }
 
   ctx.fillStyle = '#FAF8F5';
-  ctx.font = '900 44px Montserrat, system-ui, sans-serif';
-  ctx.fillText((params.displayName || 'Ryuxy Explorer').slice(0, 22).toUpperCase(), w / 2, 672);
+  ctx.font = `800 56px ${DISPLAY_FONT_FAMILY}`;
+  ctx.fillText((params.displayName || 'Ryuxy Explorer').slice(0, 24).toUpperCase(), w / 2, 656);
 
-  // Two-column compact Top 5 lists
-  const animeList = (params.topAnimeTitles && params.topAnimeTitles.length > 0
-    ? params.topAnimeTitles
-    : topTitles.filter((t) => !t.mediaType || t.mediaType === 'ANIME')
-  ).slice(0, 5);
-  const sideList = (params.topMangaCinemaTitles && params.topMangaCinemaTitles.length > 0
-    ? params.topMangaCinemaTitles
-    : topTitles.filter((t) => t.mediaType === 'MANGA' || t.mediaType === 'CINEMA')
-  ).slice(0, 5);
+  // Clean 2-column Top 5 editorial layout (Top Titles 1-5 Left, Top Genres 1-5 Right)
+  const listTopY = 740;
+  const leftColX = 76;
+  const rightColX = w / 2 + 34;
+  const colWidth = w / 2 - 110;
 
-  const panelY = 735;
-  const panelH = 680;
-  ctx.fillStyle = 'rgba(255,255,255,0.04)';
-  roundRectPath(ctx, 76, panelY, w - 152, panelH, 30);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(212,175,55,0.28)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillRect(76, listTopY - 26, w - 152, 1.5);
+  ctx.fillRect(w / 2, listTopY + 4, 1.5, 646);
 
-  const drawColumnList = (
-    heading: string,
-    items: WrappedTopTitleItem[],
-    colX: number,
-    colWidth: number
-  ) => {
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#D4AF37';
-    ctx.font = '700 17px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(heading, colX, panelY + 62);
+  // Left Column: TOP TITLES (1-5)
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#D4AF37';
+  ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'TOP TITLES', leftColX, listTopY + 34, 2.8, 'left');
 
-    if (items.length === 0) {
-      ctx.fillStyle = '#64748B';
-      ctx.font = '600 22px Montserrat, system-ui, sans-serif';
-      ctx.fillText('No logged entries yet', colX, panelY + 135);
-      return;
-    }
-
-    items.slice(0, 5).forEach((item, idx) => {
-      const y = panelY + 132 + idx * 108;
-      ctx.fillStyle = idx === 0 ? '#EED492' : '#94A3B8';
-      ctx.font = '800 24px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(`${idx + 1}.`, colX, y);
+  const summaryTitles = topTitles.slice(0, 5);
+  if (summaryTitles.length === 0) {
+    ctx.fillStyle = '#64748B';
+    ctx.font = `600 24px ${SANS_FONT_FAMILY}`;
+    ctx.fillText('No titles logged yet', leftColX, listTopY + 114);
+  } else {
+    summaryTitles.forEach((item, idx) => {
+      const y = listTopY + 108 + idx * 116;
+      ctx.fillStyle = idx === 0 ? '#F5E6C4' : '#94A3B8';
+      ctx.font = `800 32px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText(`${idx + 1}.`, leftColX, y);
 
       ctx.fillStyle = '#FAF8F5';
-      ctx.font = '800 24px Montserrat, system-ui, sans-serif';
-      drawWrappedText(ctx, item.title, colX + 42, y, colWidth - 44, 30, 2);
+      ctx.font = `800 32px ${DISPLAY_FONT_FAMILY}`;
+      const afterY = drawWrappedText(
+        ctx,
+        item.title.toUpperCase(),
+        leftColX + 38,
+        y,
+        colWidth - 40,
+        34,
+        2
+      );
+      if (item.subtitle) {
+        ctx.fillStyle = idx === 0 ? '#DDD6FE' : '#94A3B8';
+        ctx.font = `600 14px ${MONO_FONT_FAMILY}`;
+        ctx.fillText(item.subtitle.toUpperCase(), leftColX + 38, Math.min(y + 58, afterY + 12));
+      }
     });
-  };
+  }
 
-  const innerColW = (w - 260) / 2;
-  drawColumnList('TOP ANIME', animeList, 114, innerColW);
-  drawColumnList('TOP MANGA & CINEMA', sideList, w / 2 + 24, innerColW);
+  // Right Column: TOP GENRES (1-5)
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FB7185';
+  ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'TOP GENRES', rightColX, listTopY + 34, 2.8, 'left');
 
-  // Bottom 3 summary pill boxes
-  const sumY = 1468;
-  const boxW = (w - 200) / 3;
+  const summaryGenres = topGenres.slice(0, 5);
+  if (summaryGenres.length === 0) {
+    ctx.fillStyle = '#64748B';
+    ctx.font = `600 24px ${SANS_FONT_FAMILY}`;
+    ctx.fillText('No genres tracked yet', rightColX, listTopY + 114);
+  } else {
+    summaryGenres.forEach((genreItem, idx) => {
+      const y = listTopY + 108 + idx * 116;
+      ctx.fillStyle = idx === 0 ? '#F5E6C4' : '#94A3B8';
+      ctx.font = `800 32px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText(`${idx + 1}.`, rightColX, y);
+
+      ctx.fillStyle = '#FAF8F5';
+      ctx.font = `800 34px ${DISPLAY_FONT_FAMILY}`;
+      ctx.fillText(genreItem.name.toUpperCase().slice(0, 16), rightColX + 38, y);
+
+      ctx.fillStyle = idx === 0 ? '#EED492' : '#94A3B8';
+      ctx.font = `600 15px ${MONO_FONT_FAMILY}`;
+      ctx.fillText(
+        `${genreItem.count} ${genreItem.count === 1 ? 'TITLE' : 'TITLES'}`,
+        rightColX + 38,
+        y + 30
+      );
+    });
+  }
+
+  // Bold Bottom Stats Strip (NO bordered inner boxes)
+  const sumY = 1432;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.fillRect(76, sumY, w - 152, 1.5);
+
+  const statWidth = (w - 152) / 3;
   const summaryStats = [
-    {label: 'TIME SPENT', value: `${estimatedHours} HRS`, color: '#EED492'},
-    {label: 'TOP GENRE', value: (params.topGenre || 'Action').toUpperCase().slice(0, 10), color: '#C4B5FD'},
+    {label: 'HOURS', value: `${hoursDisplay}H`, color: '#F5E6C4'},
     {label: 'COMPLETED', value: params.titlesCompleted.toLocaleString(), color: '#6EE7B7'},
+    {
+      label: 'EPS & CH',
+      value: `${(params.episodesLogged + params.chaptersLogged).toLocaleString()}`,
+      color: '#DDD6FE',
+    },
   ];
   summaryStats.forEach((s, idx) => {
-    const bx = 76 + idx * (boxW + 24);
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    roundRectPath(ctx, bx, sumY, boxW, 200, 24);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-    ctx.stroke();
-
+    const colCenter = 76 + statWidth * idx + statWidth / 2;
+    if (idx > 0) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+      ctx.fillRect(76 + statWidth * idx, sumY + 34, 1.5, 130);
+    }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '700 16px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText(s.label, bx + boxW / 2, sumY + 62);
+    ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
+    ctx.fillText(s.label, colCenter, sumY + 68);
     ctx.fillStyle = s.color;
-    ctx.font = '900 42px Montserrat, system-ui, sans-serif';
-    ctx.fillText(s.value, bx + boxW / 2, sumY + 138);
+    ctx.font = `800 72px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(s.value, colCenter, sumY + 148);
   });
 
   return canvasToBlob(canvas);

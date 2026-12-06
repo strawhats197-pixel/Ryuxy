@@ -698,11 +698,14 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation blueprint: SystemStreamResolverConfig (allows merge writes without strict hasOnly)
+    // Validation blueprint: SystemStreamResolverConfig (allows merge writes & URL/provider aliases)
     function isValidSystemStreamResolverConfig(data) {
-      return (!('baseUrl' in data) || (data.baseUrl is string && data.baseUrl.size() >= 8 && data.baseUrl.size() <= 500 && data.baseUrl.matches('^https?://.*$')))
+      return data.keys().hasOnly(['baseUrl', 'streamResolverBaseUrl', 'streamResolverUrl', 'activeProviders', 'activeStreamProviders', 'updatedBy', 'updatedAt'])
+        && (!('baseUrl' in data) || (data.baseUrl is string && data.baseUrl.size() >= 8 && data.baseUrl.size() <= 500 && data.baseUrl.matches('^https?://.*$')))
         && (!('streamResolverBaseUrl' in data) || (data.streamResolverBaseUrl is string && data.streamResolverBaseUrl.size() >= 8 && data.streamResolverBaseUrl.size() <= 500 && data.streamResolverBaseUrl.matches('^https?://.*$')))
-        && (!('activeProviders' in data) || ((data.activeProviders is list && data.activeProviders.size() <= 20) || (data.activeProviders is string && data.activeProviders.size() <= 500)))
+        && (!('streamResolverUrl' in data) || (data.streamResolverUrl is string && data.streamResolverUrl.size() >= 8 && data.streamResolverUrl.size() <= 500 && data.streamResolverUrl.matches('^https?://.*$')))
+        && (!('activeProviders' in data) || ((data.activeProviders is list && data.activeProviders.size() <= 20 && (data.activeProviders.size() == 0 || data.activeProviders[0] is string)) || (data.activeProviders is string && data.activeProviders.size() <= 500)))
+        && (!('activeStreamProviders' in data) || ((data.activeStreamProviders is list && data.activeStreamProviders.size() <= 20 && (data.activeStreamProviders.size() == 0 || data.activeStreamProviders[0] is string)) || (data.activeStreamProviders is string && data.activeStreamProviders.size() <= 500)))
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)))
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
@@ -1256,19 +1259,14 @@ service cloud.firestore {
     // /systemConfig/{configId} - Monarch-controlled app config & staff-managed stream resolver URL
     match /systemConfig/{configId} {
       allow get: if isValidId(configId) && (
+        isMonarch() ||
         configId in ['spotlight', 'streamResolver', 'streaming', 'general'] ||
-        (configId == 'roles' && isSignedIn()) ||
-        isMonarch()
+        (configId == 'roles' && isSignedIn())
       );
       allow list: if isMonarch();
       allow create, update: if isValidId(configId) && (
-        (configId in ['streamResolver', 'streaming', 'general'] && (
-          isMonarch() ||
-          (isStaff() && isValidSystemStreamResolverConfig(incoming()))
-        )) ||
-        (isMonarch() && !(configId in ['spotlight', 'roles'])) ||
-        (configId == 'spotlight' && isMonarch() && isValidSystemConfig(incoming()) && incoming().updatedBy == request.auth.uid && incoming().updatedAt == request.time) ||
-        (configId == 'roles' && isMonarch() && isValidSystemRolesConfig(incoming()) && incoming().updatedBy == request.auth.uid && incoming().updatedAt == request.time)
+        isMonarch() ||
+        (configId in ['streamResolver', 'streaming', 'general'] && isStaff() && isValidSystemStreamResolverConfig(incoming()))
       );
       allow delete: if isValidId(configId) && (
         isMonarch() ||

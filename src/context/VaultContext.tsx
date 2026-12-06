@@ -2774,13 +2774,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const d = snap.data() as {
             baseUrl?: string;
             streamResolverBaseUrl?: string;
+            streamResolverUrl?: string;
             activeProviders?: string | string[];
+            activeStreamProviders?: string | string[];
           };
+          const rawProviders = d?.activeProviders ?? d?.activeStreamProviders;
           if (
-            (Array.isArray(d?.activeProviders) && d.activeProviders.length > 0) ||
-            (typeof d?.activeProviders === 'string' && d.activeProviders.trim())
+            (Array.isArray(rawProviders) && rawProviders.length > 0) ||
+            (typeof rawProviders === 'string' && rawProviders.trim())
           ) {
-            const parsedProviders = saveStoredStreamProviders(d.activeProviders);
+            const parsedProviders = saveStoredStreamProviders(rawProviders);
             setStreamProviders(parsedProviders);
           } else {
             setStreamProviders(getStoredStreamProviders());
@@ -2788,6 +2791,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const rawUrl =
             typeof d?.baseUrl === 'string' && d.baseUrl.trim()
               ? d.baseUrl
+              : typeof d?.streamResolverUrl === 'string' && d.streamResolverUrl.trim()
+              ? d.streamResolverUrl
               : typeof d?.streamResolverBaseUrl === 'string'
               ? d.streamResolverBaseUrl
               : '';
@@ -8116,23 +8121,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const monthlyWrappedStats = useMemo<MonthlyWrappedStats>(() => {
     const monthKey = getCurrentMonthKey();
     const monthLabel = getMonthLabel(monthKey);
-    const entry = userSettings.monthlyActivity?.[monthKey];
-
     const [curYear, curMonth] = monthKey.split('-').map((n) => parseInt(n, 10));
-    const entryCompletedIds = new Set(toSafeArray<number>(entry?.completedIds));
+
     const updatedThisMonth = watchlistArray.filter((w) => {
-      const ms = getTimestampMillis(w.updatedAt);
-      if (ms) {
-        const d = new Date(ms);
-        if (d.getFullYear() === curYear && d.getMonth() + 1 === curMonth) return true;
-      }
-      return entryCompletedIds.has(w.anilistId);
+      const extra = w as WatchlistEntry & {lastWatchedAt?: unknown; completedAt?: unknown};
+      const ms =
+        getTimestampMillis(extra.lastWatchedAt) ||
+        getTimestampMillis(extra.completedAt) ||
+        getTimestampMillis(w.updatedAt);
+      if (!ms) return false;
+      const d = new Date(ms);
+      return d.getFullYear() === curYear && d.getMonth() + 1 === curMonth;
     });
 
     let epsFromItems = 0;
     let chaptersFromItems = 0;
     let moviesFromItems = 0;
     let completedFromMonth = 0;
+    const genreCounts = new Map<string, number>();
+
     for (const item of updatedThisMonth) {
       const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
       const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
@@ -8147,16 +8154,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       } else {
         epsFromItems += Math.max(0, item.episodesWatched || 0);
       }
-    }
-
-    const genreCounts = new Map<string, number>();
-    const sourceForGenres = updatedThisMonth.length > 0 ? updatedThisMonth : watchlistArray;
-    for (const item of sourceForGenres) {
       for (const g of toSafeArray<string>(item.genres)) {
         genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
       }
     }
-    let topGenre = 'Action';
+
+    let topGenre = 'None Yet';
     let topCount = 0;
     for (const [g, count] of genreCounts.entries()) {
       if (count > topCount) {
@@ -8168,40 +8171,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return {
       monthKey,
       monthLabel,
-      titlesCompleted: Math.max(entryCompletedIds.size, completedFromMonth),
-      episodesLogged: Math.max(entry?.episodes || 0, epsFromItems),
-      chaptersLogged: Math.max(entry?.chapters || 0, chaptersFromItems),
-      moviesLogged: Math.max(entry?.movies || 0, moviesFromItems),
+      titlesCompleted: completedFromMonth,
+      episodesLogged: epsFromItems,
+      chaptersLogged: chaptersFromItems,
+      moviesLogged: moviesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
-  }, [userSettings.monthlyActivity, watchlistArray, xpStats.dailyStreak]);
+  }, [watchlistArray, xpStats.dailyStreak]);
 
   const yearlyWrappedStats = useMemo<MonthlyWrappedStats>(() => {
     const curYear = new Date().getFullYear();
     const yearKey = String(curYear);
-    const yearPrefix = `${yearKey}-`;
-
-    let actEps = 0;
-    let actCh = 0;
-    let actMovies = 0;
-    const actCompletedIds = new Set<number>();
-    for (const [key, mEntry] of Object.entries(userSettings.monthlyActivity || {})) {
-      if (!key.startsWith(yearPrefix)) continue;
-      actEps += mEntry.episodes || 0;
-      actCh += mEntry.chapters || 0;
-      actMovies += mEntry.movies || 0;
-      for (const cid of toSafeArray<number>(mEntry.completedIds)) {
-        actCompletedIds.add(cid);
-      }
-    }
 
     const itemsInYear = watchlistArray.filter((w) => {
-      const ms = getTimestampMillis(w.updatedAt);
-      if (ms && new Date(ms).getFullYear() === curYear) return true;
-      return actCompletedIds.has(w.anilistId);
+      const extra = w as WatchlistEntry & {lastWatchedAt?: unknown; completedAt?: unknown};
+      const ms =
+        getTimestampMillis(extra.lastWatchedAt) ||
+        getTimestampMillis(extra.completedAt) ||
+        getTimestampMillis(w.updatedAt);
+      if (!ms) return false;
+      return new Date(ms).getFullYear() === curYear;
     });
-    const sourceItems = itemsInYear.length > 0 ? itemsInYear : watchlistArray;
 
     let epsFromItems = 0;
     let chFromItems = 0;
@@ -8209,7 +8200,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let completedFromYear = 0;
     const genreCounts = new Map<string, number>();
 
-    for (const item of sourceItems) {
+    for (const item of itemsInYear) {
       const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
       const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
       const isMovie = item.format === 'MOVIE';
@@ -8228,7 +8219,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
     }
 
-    let topGenre = 'Action';
+    let topGenre = 'None Yet';
     let topCount = 0;
     for (const [g, count] of genreCounts.entries()) {
       if (count > topCount) {
@@ -8240,14 +8231,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return {
       monthKey: yearKey,
       monthLabel: `${yearKey} Year`,
-      titlesCompleted: Math.max(actCompletedIds.size, completedFromYear),
-      episodesLogged: Math.max(actEps, epsFromItems),
-      chaptersLogged: Math.max(actCh, chFromItems),
-      moviesLogged: Math.max(actMovies, moviesFromItems),
+      titlesCompleted: completedFromYear,
+      episodesLogged: epsFromItems,
+      chaptersLogged: chFromItems,
+      moviesLogged: moviesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
-  }, [userSettings.monthlyActivity, watchlistArray, xpStats.dailyStreak]);
+  }, [watchlistArray, xpStats.dailyStreak]);
 
   // Sync local airing episode notifications when preference or watchlist changes
   useEffect(() => {

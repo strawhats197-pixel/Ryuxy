@@ -286,6 +286,7 @@ export async function launchEpisodeInVideoPlayer(params: {
       `type=${mimeType}`,
       ...(pkg ? [`package=${pkg}`] : []),
       `S.title=${encodeURIComponent(epLabel)}`,
+      ...(referer ? [`S.referer=${encodeURIComponent(referer)}`] : []),
       'end',
     ];
     const intentUri = intentParts.join(';');
