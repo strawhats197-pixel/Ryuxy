@@ -399,7 +399,11 @@ export function useAnimeAudioCounts(
       return {sub: 0, hasEng: false, eng: 0, hasHindi: false, hindi: 0};
     }
 
-    const links = directLinks.filter((l) => l.anilistId === anime.id);
+    const links = directLinks.filter((l) =>
+      l.exactSeasonOnly === true
+        ? (l.targetAnilistId || l.anilistId) === anime.id
+        : l.anilistId === anime.id
+    );
     let linkSub = 0;
     let linkEng = 0;
     let linkHindi = 0;

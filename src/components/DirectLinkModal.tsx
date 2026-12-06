@@ -80,6 +80,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
   const [url, setUrl] = useState<string>('');
   const [qualityTag, setQualityTag] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [applyAllSeasons, setApplyAllSeasons] = useState<boolean>(true);
 
   const submitModeLabel = presetSubmission ? 'Approve & Publish (+150 XP)' : 'Publish Link';
 
@@ -107,6 +108,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setUrl(editingLink.url);
       setQualityTag(editingLink.qualityTag || '');
       setNotes(editingLink.notes || '');
+      setApplyAllSeasons(editingLink.exactSeasonOnly !== true);
     } else if (presetSubmission) {
       const lowerUrl = presetSubmission.url.trim().toLowerCase();
       const detectedPlatform =
@@ -132,6 +134,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setUrl(presetSubmission.url);
       setQualityTag('');
       setNotes('');
+      setApplyAllSeasons(true);
       if (!presetSubmission.anilistId && presetSubmission.animeTitle.trim().length >= 2) {
         setSearchQuery(presetSubmission.animeTitle.trim());
       }
@@ -148,6 +151,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setUrl('');
       setQualityTag('');
       setNotes('');
+      setApplyAllSeasons(true);
     } else {
       setMediaType(presetMediaType ?? 'ANIME');
       setAnilistId('');
@@ -159,6 +163,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
       setUrl('');
       setQualityTag('');
       setNotes('');
+      setApplyAllSeasons(true);
     }
   }, [open, editingLink, presetAnime, presetSubmission, presetMediaType]);
 
@@ -323,9 +328,11 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
 
     setSaving(true);
     try {
+      const cleanId = Math.round(parsedId);
+      const exactSeasonOnly = !applyAllSeasons;
       await onSave(
         {
-          anilistId: Math.round(parsedId),
+          anilistId: cleanId,
           mediaType,
           animeTitle: cleanTitle,
           coverImage: coverImage.trim() || undefined,
@@ -336,6 +343,8 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
           url: cleanUrl,
           qualityTag: qualityTag.trim(),
           notes: notes.trim(),
+          exactSeasonOnly,
+          ...(exactSeasonOnly ? {targetAnilistId: cleanId} : {}),
         },
         editingLink?.id
       );
@@ -702,6 +711,26 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
               />
             </div>
           </div>
+
+          {/* Season / Franchise Scope Toggle */}
+          <label className="flex items-start gap-3 rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3.5 py-2.5 cursor-pointer hover:border-[var(--rx-accent)]/40 transition-colors">
+            <input
+              type="checkbox"
+              checked={applyAllSeasons}
+              onChange={(e) => setApplyAllSeasons(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-white/25 bg-[var(--rx-surface)] accent-[var(--rx-accent)] shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-white">
+                Apply to all seasons in this franchise
+              </div>
+              <div className="text-[11px] text-slate-400 leading-snug">
+                {applyAllSeasons
+                  ? 'Link will appear across matching franchise seasons & sequels.'
+                  : `Season-specific: only shown on ${animeTitle.trim() || 'this exact entry'} (#${anilistId || '—'}).`}
+              </div>
+            </div>
+          </label>
 
           {error && (
             <p className="text-xs text-[var(--rx-secondary-text)] bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/40 rounded-xl px-3 py-2">

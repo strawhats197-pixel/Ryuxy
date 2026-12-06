@@ -857,6 +857,12 @@
           "type": "string",
           "maxLength": 300
         },
+        "exactSeasonOnly": {
+          "type": "boolean"
+        },
+        "targetAnilistId": {
+          "type": "number"
+        },
         "status": {
           "type": "string",
           "enum": ["approved", "pending", "rejected"]

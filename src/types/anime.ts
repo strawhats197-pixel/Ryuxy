@@ -739,6 +739,8 @@ export interface DirectLink {
   url: string;
   qualityTag: string;
   notes: string;
+  exactSeasonOnly?: boolean;
+  targetAnilistId?: number;
   status?: 'approved' | 'pending' | 'rejected';
   visibility?: 'friends';
   createdBy?: string;
@@ -759,6 +761,8 @@ export interface DirectLinkInput {
   url: string;
   qualityTag?: string;
   notes?: string;
+  exactSeasonOnly?: boolean;
+  targetAnilistId?: number;
   status?: 'approved' | 'pending' | 'rejected';
 }
 
@@ -1009,3 +1013,5 @@ export interface RankWidgetData {
   xpSummary: string;
   updatedAt: number;
 }
+
+export type PreferredVideoPlayer = 'mx_player' | 'vlc' | 'system' | 'browser';

@@ -4011,6 +4011,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               url: raw.url || '',
               qualityTag: raw.qualityTag || '',
               notes: raw.notes || '',
+              ...(typeof raw.exactSeasonOnly === 'boolean'
+                ? {exactSeasonOnly: raw.exactSeasonOnly}
+                : {}),
+              ...(typeof raw.targetAnilistId === 'number' && raw.targetAnilistId > 0
+                ? {targetAnilistId: raw.targetAnilistId}
+                : {}),
               status: raw.status || 'approved',
               visibility: 'friends',
               createdBy: raw.createdBy,
@@ -6362,6 +6368,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               notes: cleanNotes,
             });
       const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
+      const exactSeasonOnly = Boolean(input.exactSeasonOnly);
+      const targetAnilistId = Math.max(
+        1,
+        Math.round(Number(input.targetAnilistId) || cleanAnilistId)
+      );
 
       try {
         await setDoc(doc(db, 'direct_links', id), {
@@ -6376,6 +6387,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           url: cleanUrl,
           ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
           ...(cleanNotes ? {notes: cleanNotes} : {}),
+          exactSeasonOnly,
+          ...(exactSeasonOnly ? {targetAnilistId} : {}),
           status: 'approved',
           visibility: 'friends',
           createdBy: user.uid,
@@ -6428,6 +6441,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               notes: cleanNotes,
             });
       const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
+      const exactSeasonOnly = Boolean(input.exactSeasonOnly);
+      const targetAnilistId = Math.max(
+        1,
+        Math.round(Number(input.targetAnilistId) || cleanAnilistId)
+      );
       try {
         await setDoc(
           doc(db, 'direct_links', linkId),
@@ -6443,6 +6461,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             url: cleanUrl,
             qualityTag: cleanQuality,
             notes: cleanNotes,
+            exactSeasonOnly,
+            targetAnilistId,
             status: input.status || 'approved',
             updatedBy: user.uid,
             updatedAt: serverTimestamp(),
@@ -6596,6 +6616,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               notes: cleanNotes,
             });
       const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
+      const exactSeasonOnly = Boolean(linkInput.exactSeasonOnly);
+      const targetAnilistId = Math.max(
+        1,
+        Math.round(Number(linkInput.targetAnilistId) || cleanAnilistId)
+      );
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'direct_links', linkId), {
@@ -6610,6 +6635,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         url: cleanUrl,
         ...(cleanQuality ? {qualityTag: cleanQuality} : {}),
         ...(cleanNotes ? {notes: cleanNotes} : {}),
+        exactSeasonOnly,
+        ...(exactSeasonOnly ? {targetAnilistId} : {}),
         status: 'approved',
         visibility: 'friends',
         createdBy: user.uid,

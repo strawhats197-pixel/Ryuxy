@@ -42,18 +42,23 @@ import {
   isMangaMedia,
   stripHtml,
 } from '../services/anilist';
-import {deriveLinkAudioTracks} from '../services/sheets';
+import {
+  deriveLinkAudioTracks,
+  isDeadOrStaleStreamSite,
+  matchLinksForAnime,
+  sanitizeActiveSearchTemplates,
+} from '../services/sheets';
 import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isCinemaMedia} from '../services/tmdb';
-import {AiringScheduleItem, AnimeMedia} from '../types/anime';
+import {AiringScheduleItem, AnimeMedia, AudioTrackOption} from '../types/anime';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const DISPLAY_WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sun
 
 interface HomeViewProps {
   onSelectAnime: (anime: AnimeMedia) => void;
-  onSelectAnimeId: (id: number) => void;
+  onSelectAnimeId: (id: number, options?: {scrollTo?: 'launcher'}) => void;
   onOpenExploreUpcoming: () => void;
   onOpenWallpapers?: () => void;
 }
@@ -99,6 +104,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     upsertWatchlist,
     incrementEpisode,
     directLinks,
+    searchTemplates,
+    hiddenStreamSites,
     preferences,
     spotlightOverride,
   } = useVault();
@@ -150,6 +157,84 @@ export const HomeView: React.FC<HomeViewProps> = ({
       ) ?? null,
     [watchlistArray]
   );
+
+  const continueWatchingAction = useMemo(() => {
+    if (!continueWatching) return null;
+    const watched = Math.max(0, continueWatching.episodesWatched || 0);
+    const totalEps = continueWatching.totalEpisodes || null;
+    const nextEp = totalEps && watched >= totalEps ? Math.max(1, watched) : watched + 1;
+    const preferredTrack: AudioTrackOption =
+      preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
+        ? preferences.defaultAudio
+        : 'sub';
+
+    const matchedLinks = matchLinksForAnime(
+      directLinks,
+      continueWatching.anilistId,
+      [continueWatching.title],
+      continueWatching.mediaType
+    );
+    const tgDrops = matchedLinks.filter((l) => l.platformType === 'telegram' && Boolean(l.url));
+    const bestTgDrop =
+      tgDrops.find((l) => deriveLinkAudioTracks(l).includes(preferredTrack)) || tgDrops[0];
+    if (bestTgDrop) {
+      return {
+        kind: 'telegram' as const,
+        label: bestTgDrop.buttonLabel || 'Open Telegram',
+        url: bestTgDrop.url,
+        nextEp,
+      };
+    }
+
+    const webDrops = matchedLinks.filter((l) => l.platformType === 'website' && Boolean(l.url));
+    const bestWebDrop =
+      webDrops.find((l) => deriveLinkAudioTracks(l).includes(preferredTrack)) || webDrops[0];
+    if (bestWebDrop && !isDeadOrStaleStreamSite(bestWebDrop.buttonLabel, bestWebDrop.url)) {
+      return {
+        kind: 'mirror' as const,
+        label: `Open ${bestWebDrop.buttonLabel}`,
+        url: bestWebDrop.url,
+        nextEp,
+      };
+    }
+
+    const hiddenSet = new Set((hiddenStreamSites || []).map((s) => s.toLowerCase()));
+    const activeMirrors = sanitizeActiveSearchTemplates(searchTemplates).filter(
+      (t) => !hiddenSet.has(t.id.toLowerCase()) && !hiddenSet.has(t.name.toLowerCase())
+    );
+    const lastUrl = continueWatching.lastUsedSiteUrl?.trim();
+    const lastName = continueWatching.lastUsedSiteName?.trim();
+    const hasValidLastSite =
+      Boolean(lastUrl && /^https?:\/\//i.test(lastUrl)) &&
+      !isDeadOrStaleStreamSite(lastName, lastUrl) &&
+      !(lastName && hiddenSet.has(lastName.toLowerCase())) &&
+      (activeMirrors.length === 0 ||
+        activeMirrors.some(
+          (m) =>
+            (lastName && m.name.toLowerCase() === lastName.toLowerCase()) ||
+            (lastUrl && lastUrl.toLowerCase().includes(m.id.toLowerCase()))
+        ));
+    if (hasValidLastSite && lastUrl) {
+      return {
+        kind: 'mirror' as const,
+        label: `Open ${lastName || activeMirrors[0]?.name || 'Mirror'}`,
+        url: lastUrl,
+        nextEp,
+      };
+    }
+
+    return {
+      kind: 'launcher' as const,
+      label: continueWatching.format === 'MOVIE' ? 'Watch Movie' : `Watch Ep ${nextEp}`,
+      nextEp,
+    };
+  }, [
+    continueWatching,
+    directLinks,
+    hiddenStreamSites,
+    preferences.defaultAudio,
+    searchTemplates,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -340,7 +425,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const heroAudioFlags = useMemo(() => {
     if (!currentHero) return {sub: false, eng: false, hindi: false};
-    const links = directLinks.filter((l) => l.anilistId === currentHero.id);
+    const links = directLinks.filter((l) =>
+      l.exactSeasonOnly === true
+        ? (l.targetAnilistId || l.anilistId) === currentHero.id
+        : l.anilistId === currentHero.id
+    );
     return {
       sub: links.some((l) => deriveLinkAudioTracks(l).includes('sub')),
       eng: links.some((l) => deriveLinkAudioTracks(l).includes('eng_dub')),
@@ -560,23 +649,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               <span>+1 Ep</span>
             </button>
-            {continueWatching.lastUsedSiteUrl ? (
+            {continueWatchingAction?.kind === 'telegram' ? (
               <button
                 type="button"
-                onClick={() => void openExternalReaderUrl(continueWatching.lastUsedSiteUrl!)}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                onClick={() => void openExternalReaderUrl(continueWatchingAction.url)}
+                className="min-h-[40px] max-w-[190px] px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <ExternalLink className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                <span>Open {continueWatching.lastUsedSiteName || 'Last Site'}</span>
+                <Send className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                <span className="truncate">{continueWatchingAction.label}</span>
+              </button>
+            ) : continueWatchingAction?.kind === 'mirror' ? (
+              <button
+                type="button"
+                onClick={() => void openExternalReaderUrl(continueWatchingAction.url)}
+                className="min-h-[40px] max-w-[190px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--rx-secondary)] shrink-0" />
+                <span className="truncate">{continueWatchingAction.label}</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => onSelectAnimeId(continueWatching.anilistId)}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                onClick={() =>
+                  onSelectAnimeId(continueWatching.anilistId, {scrollTo: 'launcher'})
+                }
+                className="min-h-[40px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[var(--rx-text)] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <Play className="w-3.5 h-3.5" />
-                <span>Resume</span>
+                <Play className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                <span>{continueWatchingAction?.label || 'Watch Ep 1'}</span>
               </button>
             )}
           </div>

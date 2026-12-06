@@ -167,6 +167,7 @@ const AppShell: React.FC = () => {
 
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
+  const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
   const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
   const [exitToastVisible, setExitToastVisible] = useState(false);
@@ -815,11 +816,13 @@ const AppShell: React.FC = () => {
   ]);
 
   const openMedia = (media: AnimeMedia) => {
+    setDetailScrollTarget(null);
     setDetailInitial(media);
     setDetailId(media.id);
   };
 
-  const openMediaById = (id: number) => {
+  const openMediaById = (id: number, options?: {scrollTo?: 'launcher'}) => {
+    setDetailScrollTarget(options?.scrollTo ?? null);
     const saved = watchlist[id];
     if (saved) {
       const isCinema = saved.mediaType === 'CINEMA' || saved.anilistId >= 100_000_000;
@@ -1572,7 +1575,11 @@ const AppShell: React.FC = () => {
       <AnimeDetailSheet
         animeId={detailId}
         initialMedia={detailInitial}
-        onClose={() => setDetailId(null)}
+        initialScrollTarget={detailScrollTarget}
+        onClose={() => {
+          setDetailId(null);
+          setDetailScrollTarget(null);
+        }}
         onNavigateAnime={openMediaById}
         onRegisterReaderClose={registerReaderClose}
       />

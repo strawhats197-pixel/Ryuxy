@@ -110,7 +110,16 @@ export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
 ];
 
 const DEAD_SEARCH_TEMPLATE_PATTERN =
-  /(?:hianime|animepahe|gogoanime|anitaku|aniwatch|zorox?|zoro\.to)/i;
+  /(?:hianime|animepahe|gogoanime|anitaku|aniwatch|toonstream|zorox?|zoro\.to)/i;
+
+export function isDeadOrStaleStreamSite(
+  name?: string | null,
+  url?: string | null
+): boolean {
+  const combined = `${name || ''} ${url || ''}`.trim();
+  if (!combined) return false;
+  return DEAD_SEARCH_TEMPLATE_PATTERN.test(combined);
+}
 
 export function sanitizeActiveSearchTemplates(
   templates: SearchSiteTemplate[]
@@ -346,6 +355,11 @@ export function matchLinksForAnime(
     if (mediaType === 'MANGA' && link.mediaType && link.mediaType !== 'MANGA') return false;
     if (targetIsCinema !== linkIsCinema) return false;
     if (link.mediaType && mediaType && link.mediaType !== mediaType) return false;
+
+    if (link.exactSeasonOnly === true) {
+      const targetId = link.targetAnilistId || link.anilistId;
+      return Boolean(targetId && targetId === anilistId);
+    }
 
     if (link.anilistId && link.anilistId === anilistId) return true;
     const normLinkTitle = normalizeTitle(link.animeTitle);

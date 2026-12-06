@@ -511,7 +511,7 @@ service cloud.firestore {
     // Validation blueprint: DirectLink
     function isValidDirectLink(data) {
       return data.keys().hasAll(['anilistId', 'animeTitle', 'buttonLabel', 'platformType', 'languageCategory', 'url', 'visibility', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'mediaType', 'languageCategory', 'audioTracks', 'url', 'qualityTag', 'notes', 'status', 'visibility', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'mediaType', 'languageCategory', 'audioTracks', 'url', 'qualityTag', 'notes', 'exactSeasonOnly', 'targetAnilistId', 'status', 'visibility', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'])
         && data.anilistId is number && data.anilistId > 0
         && data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
@@ -524,6 +524,8 @@ service cloud.firestore {
         && data.url.matches('^(https?://|tg://).*$')
         && (!('qualityTag' in data) || (data.qualityTag is string && data.qualityTag.size() <= 80))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+        && (!('exactSeasonOnly' in data) || data.exactSeasonOnly is bool)
+        && (!('targetAnilistId' in data) || (data.targetAnilistId is number && data.targetAnilistId > 0))
         && (!('status' in data) || data.status in ['approved', 'pending', 'rejected'])
         && data.visibility is string && data.visibility == 'friends'
         && data.createdBy is string && isValidId(data.createdBy)
@@ -1072,7 +1074,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'mediaType', 'languageCategory', 'audioTracks', 'url', 'qualityTag', 'notes', 'status', 'updatedBy', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['anilistId', 'animeTitle', 'coverImage', 'buttonLabel', 'platformType', 'mediaType', 'languageCategory', 'audioTracks', 'url', 'qualityTag', 'notes', 'exactSeasonOnly', 'targetAnilistId', 'status', 'updatedBy', 'updatedAt']);
       allow delete: if isValidId(linkId) && isSentinelOrMonarch();
     }
 
