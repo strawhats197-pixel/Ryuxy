@@ -493,6 +493,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setSavedBanner('');
     setNewTagInput('');
     setCustomListPickerOpen(false);
+    setShowReviewPanel(false);
     setEditingInlineProgress(false);
     setLinkAvailability({});
     setDubLookup(null);
@@ -2438,7 +2439,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
             </div>
 
-            <div className="flex-1 min-w-0 space-y-1.5 pt-2 sm:pt-5">
+            <div className="flex-1 min-w-0 space-y-2 pt-2 sm:pt-5">
               {loadingDetail && !detail ? (
                 <div className="space-y-2.5 animate-pulse">
                   <div className="h-6 w-48 sm:w-64 bg-white/10 rounded-lg" />
@@ -2546,12 +2547,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <span>{detail.seasonsCount} Seasons</span>
                       </>
                     )}
-                    {!isManga && detail?.format !== 'MOVIE' && (detail?.runtimeMinutes || detail?.duration) && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{detail.runtimeMinutes || detail.duration} min</span>
-                      </>
-                    )}
                     {(() => {
                       if (isManga) {
                         if (isUnreleasedMedia(detail) || !detail?.averageScore) return null;
@@ -2652,32 +2647,51 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[var(--rx-text-muted)]">
-                    <span>
-                      Status:{' '}
-                      <strong className="text-[var(--rx-text)] font-medium">
-                        {detail?.status === 'RELEASING'
-                          ? isManga
-                            ? 'Publishing'
-                            : 'Airing Now'
-                          : detail?.status === 'NOT_YET_RELEASED'
-                          ? 'Upcoming'
-                          : detail?.status === 'FINISHED'
-                          ? 'Finished'
-                          : detail?.status || 'Unknown'}
-                      </strong>
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      Release: {formatAniListDate(detail?.startDate, detail?.season, detail?.seasonYear)}
-                    </span>
-                    {detail?.genres && detail.genres.length > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{detail.genres.slice(0, 4).join(' / ')}</span>
-                      </>
-                    )}
-                  </div>
+                  {(() => {
+                    const conciseStatus =
+                      detail?.status === 'RELEASING'
+                        ? isManga
+                          ? 'Publishing'
+                          : 'Airing'
+                        : detail?.status === 'NOT_YET_RELEASED'
+                        ? 'Upcoming'
+                        : detail?.status === 'FINISHED'
+                        ? 'Finished'
+                        : detail?.status === 'CANCELLED'
+                        ? 'Cancelled'
+                        : detail?.status === 'HIATUS'
+                        ? 'Hiatus'
+                        : detail?.status || '';
+                    const releaseYear = detail?.startDate?.year || detail?.seasonYear || null;
+                    const runtimeMins =
+                      !isManga && detail?.format !== 'MOVIE'
+                        ? detail?.runtimeMinutes || detail?.duration || null
+                        : null;
+                    const summaryParts = [
+                      conciseStatus,
+                      releaseYear ? String(releaseYear) : '',
+                      runtimeMins ? `${runtimeMins}m` : '',
+                    ].filter(Boolean);
+                    if (summaryParts.length === 0) return null;
+                    return (
+                      <p className="text-xs text-[var(--rx-text-muted)] font-medium tabular-nums">
+                        {summaryParts.join(' · ')}
+                      </p>
+                    );
+                  })()}
+
+                  {detail?.genres && detail.genres.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {detail.genres.slice(0, 4).map((genre) => (
+                        <span
+                          key={genre}
+                          className="px-2 py-0.5 rounded-md bg-white/[0.05] border border-white/10 text-[10px] font-medium text-[var(--rx-text-muted)]"
+                        >
+                          {genre}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {detail?.nextAiringEpisode && (
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -2833,18 +2847,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Compact Progress Tracking Section */}
           {detail && (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 sm:p-4 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="font-display text-sm sm:text-base font-semibold text-white">
                   {isManga ? 'Your Reading Progress' : 'Your Watch Progress'}
                 </h2>
-                <div className="flex flex-wrap items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {detail.format !== 'MOVIE' && currentProgress > 0 && (
                     <button
                       type="button"
                       disabled={catchUpLoading}
                       onClick={() => void handleCatchMeUp()}
-                      className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
+                      className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
                     >
                       {catchUpLoading ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -2859,7 +2873,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setCustomListPickerOpen((v) => !v)}
-                        className="min-h-[28px] px-2 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
                       >
                         <Plus className="w-3 h-3 text-[var(--rx-accent-bright)]" />
                         <span>Custom List</span>
@@ -2951,7 +2965,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
 
               {/* Single-Row Status Pill Bar */}
-              <div className="grid grid-cols-4 gap-1 sm:gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
                 {statusOptions.map((opt) => {
                   const active = entry?.status === opt.value;
                   const lockedReleasing =
@@ -2967,7 +2981,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           : undefined
                       }
                       onClick={() => void handleStatusChange(opt.value)}
-                      className={`min-h-[34px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                      className={`min-h-[36px] px-2 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap truncate ${
                         active
                           ? 'bg-[var(--rx-accent)] text-white shadow-sm'
                           : lockedReleasing
@@ -2988,7 +3002,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
 
               {/* Integrated Compact Progress Bar + Tappable Inline Episode Editor + - / +1 Controls */}
-              <div className="flex items-center gap-2.5 pt-0.5">
+              <div className="flex items-center gap-3 pt-0.5">
                 <div className="flex-1 min-w-0 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
                     <span className="text-slate-400 shrink-0 whitespace-nowrap">
@@ -3085,12 +3099,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     disabled={currentProgress <= 0}
                     onClick={() => void handleProgressDelta(-1)}
-                    className="min-h-[34px] min-w-[34px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-sm flex items-center justify-center disabled:opacity-40"
+                    className="min-h-[36px] min-w-[36px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-sm flex items-center justify-center disabled:opacity-40"
                     aria-label="Decrease progress"
                   >
                     -
@@ -3104,7 +3118,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         ? `All ${availableCap} available ${unitLabel} tracked`
                         : undefined
                     }
-                    className="rx-pill-cta min-h-[34px] px-2.5 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="rx-pill-cta min-h-[36px] px-3 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <span>
                       {isManga
