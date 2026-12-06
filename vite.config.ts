@@ -6,7 +6,16 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const pkgPath = path.resolve(__dirname, 'package.json');
+  const pkg = fs.existsSync(pkgPath)
+    ? (JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {version?: string})
+    : {};
+  const resolvedAppVersion = (process.env.VITE_APP_VERSION || pkg.version || '2.1.0').trim();
+
   return {
+    define: {
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(resolvedAppVersion),
+    },
     plugins: [
       react(),
       tailwindcss(),

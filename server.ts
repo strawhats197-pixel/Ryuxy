@@ -564,21 +564,24 @@ async function startServer() {
 
   function readServerVersion(): string {
     try {
+      if (process.env.VITE_APP_VERSION?.trim()) {
+        return process.env.VITE_APP_VERSION.trim().replace(/^v/i, '');
+      }
+      const pkgPath = path.resolve(__dirname, 'package.json');
+      if (fs.existsSync(pkgPath)) {
+        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {version?: string};
+        if (pkg.version) return pkg.version.replace(/^v/i, '');
+      }
       const metaPath = path.resolve(__dirname, 'src', 'services', 'appMeta.ts');
       if (fs.existsSync(metaPath)) {
         const txt = fs.readFileSync(metaPath, 'utf8');
         const m = txt.match(/APP_VERSION\s*=.*?['"](v?[\d.]+)['"]/);
         if (m?.[1]) return m[1].replace(/^v/i, '');
       }
-      const pkgPath = path.resolve(__dirname, 'package.json');
-      if (fs.existsSync(pkgPath)) {
-        const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as {version?: string};
-        if (pkg.version) return pkg.version;
-      }
     } catch {
       // fallback below
     }
-    return '2.0.0';
+    return '2.1.0';
   }
 
   app.get('/api/health', (_req, res) => {

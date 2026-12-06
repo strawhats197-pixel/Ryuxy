@@ -49,7 +49,8 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RAW_VER="${GITHUB_REF_NAME#v}"
           else
-            RAW_VER="2.0.${{ github.run_number }}"
+            MAJOR_MINOR=$(node -e "const v = String(require('./package.json').version || '2.1.0').trim().replace(/^v/i, ''); const parts = v.split('.'); console.log((parts[0] || '2') + '.' + (parts[1] || '1'));")
+            RAW_VER="${MAJOR_MINOR}.${{ github.run_number }}"
           fi
           echo "version=$RAW_VER" >> $GITHUB_OUTPUT
           echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
@@ -64,7 +65,7 @@ jobs:
       - name: Build web assets for Capacitor
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
-          VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.ver.outputs.tag }}
           VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
         run: npm run build
 
@@ -167,10 +168,10 @@ jobs:
                   sx.write_text(stxt)
 
           # 3) Dynamic versionCode & versionName
-          clean_ver = os.environ.get("BUILD_VER", "2.0.1").lstrip("vV").split("-")[0]
+          clean_ver = os.environ.get("BUILD_VER", "2.1.1").lstrip("vV").split("-")[0]
           parts = [int(p) if p.isdigit() else 0 for p in clean_ver.split(".")]
           while len(parts) < 3: parts.append(0)
-          ver_code = max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
+          ver_code = max(1, parts[0] * 1000000 + parts[1] * 10000 + parts[2])
           gp = Path("android/app/build.gradle")
           gt = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", gp.read_text(), count=1)
           gt = re.sub(r"versionName\s+\"[^\"]+\"", f"versionName \"{clean_ver}\"", gt, count=1)

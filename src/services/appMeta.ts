@@ -28,8 +28,10 @@ import {
 } from '../types/anime';
 
 export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy';
-export const APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v2.0.0').trim();
-export const BUILD_DATE = (import.meta.env.VITE_BUILD_DATE || '2026-12-02').trim();
+const RAW_APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v2.1.0').trim();
+const CLEAN_APP_VERSION = RAW_APP_VERSION.replace(/^v/i, '');
+export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v2.1.0';
+export const BUILD_DATE = (import.meta.env.VITE_BUILD_DATE || '2026-12-06').trim();
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
 export interface AIKeyConfig {
@@ -1049,25 +1051,32 @@ export function normalizeVersionLabel(version: string): string {
 export async function getInstalledAppInfo(): Promise<InstalledAppInfo> {
   const isNativeAndroid =
     Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const normalizedBundleVersion = normalizeVersionLabel(APP_VERSION);
   if (isNativeAndroid) {
     try {
       const info = await CapApp.getInfo();
       const rawVersion = (info.version || '').trim();
+      const normalizedNative = rawVersion ? normalizeVersionLabel(rawVersion) : '';
+      const useBundleVersion =
+        !normalizedNative ||
+        normalizedNative === 'v1.0' ||
+        normalizedNative === 'v1.0.0' ||
+        compareSemver(normalizedBundleVersion, normalizedNative) > 0;
       return {
-        version: rawVersion ? normalizeVersionLabel(rawVersion) : APP_VERSION,
+        version: useBundleVersion ? normalizedBundleVersion : normalizedNative,
         build: String(info.build || '1'),
         isNativeAndroid: true,
       };
     } catch {
       return {
-        version: APP_VERSION,
+        version: normalizedBundleVersion,
         build: '1',
         isNativeAndroid: true,
       };
     }
   }
   return {
-    version: normalizeVersionLabel(APP_VERSION),
+    version: normalizedBundleVersion,
     build: 'web',
     isNativeAndroid: false,
   };
@@ -1169,6 +1178,7 @@ export function selectApkAssetFromRelease(
     const score = (item: GitHubReleaseAsset) => {
       const lower = item.name.toLowerCase();
       let s = 0;
+      if (lower === 'ryuxy-debug.apk') s += 8;
       if (lower.includes('ryuxy')) s += 4;
       if (lower.includes('release')) s += 2;
       if (lower.includes('universal') || lower.includes('arm64')) s += 1;
@@ -1640,6 +1650,18 @@ export function getReadableReleaseNotes(rawBody?: string): string {
   return sanitized || RELEASE_NOTES_FALLBACK;
 }
 
+interface RawGithubRelease {
+  tag_name?: string;
+  name?: string;
+  html_url?: string;
+  published_at?: string;
+  created_at?: string;
+  body?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: RawGithubAsset[];
+}
+
 export async function fetchLatestGithubRelease(
   repo: string = GITHUB_RELEASE_REPO,
   installedVersionOverride?: string
@@ -1652,54 +1674,99 @@ export async function fetchLatestGithubRelease(
   const installedVersion =
     installedVersionOverride?.trim() || (await getInstalledAppInfo()).version;
 
-  const res = await fetch(`https://api.github.com/repos/${cleanRepo}/releases/latest`, {
-    headers: {Accept: 'application/vnd.github+json'},
-    cache: 'no-store',
-    signal: AbortSignal.timeout(12000),
+  const url = `https://api.github.com/repos/${cleanRepo}/releases?per_page=5&_=${Date.now()}`;
+  let status = 0;
+  let payload: unknown = null;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeRes = await CapacitorHttp.get({
+        url,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'Cache-Control': 'no-cache',
+        },
+        connectTimeout: 12000,
+        readTimeout: 12000,
+      });
+      status = nativeRes.status;
+      if (typeof nativeRes.data === 'string') {
+        try {
+          payload = JSON.parse(nativeRes.data);
+        } catch {
+          payload = null;
+        }
+      } else {
+        payload = nativeRes.data;
+      }
+    } catch {
+      status = 0;
+      payload = null;
+    }
+  }
+
+  if (!status || (status >= 500 && !payload)) {
+    const res = await fetch(url, {
+      cache: 'no-store',
+      headers: {Accept: 'application/vnd.github+json'},
+      signal: AbortSignal.timeout(12000),
+    });
+    status = res.status;
+    if (res.ok) {
+      payload = await res.json();
+    }
+  }
+
+  if (status === 404) {
+    return {
+      tagName: installedVersion,
+      name: installedVersion,
+      htmlUrl: `https://github.com/${cleanRepo}/releases`,
+      publishedAt: '',
+      body: '',
+      hasUpdate: false,
+      installedVersion,
+      apkAsset: null,
+      noPublishedRelease: true,
+    };
+  }
+  if (status < 200 || status >= 300) {
+    throw new Error(`Update check failed (${status || 'network'}).`);
+  }
+
+  const rawList: RawGithubRelease[] = Array.isArray(payload)
+    ? (payload as RawGithubRelease[])
+    : payload && typeof payload === 'object'
+    ? [payload as RawGithubRelease]
+    : [];
+
+  const nonDraftReleases = rawList.filter((item) => Boolean(item) && !item.draft);
+  if (nonDraftReleases.length === 0) {
+    return {
+      tagName: installedVersion,
+      name: installedVersion,
+      htmlUrl: `https://github.com/${cleanRepo}/releases`,
+      publishedAt: '',
+      body: '',
+      hasUpdate: false,
+      installedVersion,
+      apkAsset: null,
+      noPublishedRelease: true,
+    };
+  }
+
+  nonDraftReleases.sort((a, b) => {
+    const verDiff = compareSemver(
+      normalizeVersionLabel(b.tag_name || b.name || '0.0.0'),
+      normalizeVersionLabel(a.tag_name || a.name || '0.0.0')
+    );
+    if (verDiff !== 0) return verDiff;
+    const dateB = Date.parse(b.published_at || b.created_at || '') || 0;
+    const dateA = Date.parse(a.published_at || a.created_at || '') || 0;
+    return dateB - dateA;
   });
 
-  if (res.status === 404) {
-    return {
-      tagName: installedVersion,
-      name: installedVersion,
-      htmlUrl: `https://github.com/${cleanRepo}/releases`,
-      publishedAt: '',
-      body: '',
-      hasUpdate: false,
-      installedVersion,
-      apkAsset: null,
-      noPublishedRelease: true,
-    };
-  }
-  if (!res.ok) {
-    throw new Error(`Update check failed (${res.status}).`);
-  }
-
-  const data = (await res.json()) as {
-    tag_name?: string;
-    name?: string;
-    html_url?: string;
-    published_at?: string;
-    body?: string;
-    draft?: boolean;
-    prerelease?: boolean;
-    assets?: RawGithubAsset[];
-  };
-
-  if (data.draft || data.prerelease) {
-    return {
-      tagName: installedVersion,
-      name: installedVersion,
-      htmlUrl: `https://github.com/${cleanRepo}/releases`,
-      publishedAt: '',
-      body: '',
-      hasUpdate: false,
-      installedVersion,
-      apkAsset: null,
-      noPublishedRelease: true,
-    };
-  }
-
+  const data = nonDraftReleases[0];
   const tagName = normalizeVersionLabel(data.tag_name || data.name || '0.0.0');
   const apkAsset = selectApkAssetFromRelease(data.assets);
   const cleanName = sanitizeUpdateErrorMessage(data.name || tagName, tagName);
@@ -1709,7 +1776,7 @@ export async function fetchLatestGithubRelease(
     tagName,
     name: cleanName,
     htmlUrl: data.html_url || `https://github.com/${cleanRepo}/releases`,
-    publishedAt: data.published_at || '',
+    publishedAt: data.published_at || data.created_at || '',
     body: cleanBody,
     hasUpdate: compareSemver(tagName, installedVersion) > 0,
     installedVersion,
