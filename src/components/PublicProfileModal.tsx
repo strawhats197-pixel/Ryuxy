@@ -5,7 +5,6 @@ import {
   Check,
   Clock,
   Copy,
-  Crown,
   Flag,
   Flame,
   Heart,
@@ -34,7 +33,12 @@ import {
   PublicUserDoc,
   WatchlistEntry,
 } from '../types/anime';
-import {AstralRankBadge} from './AstralRankBadge';
+import {
+  AstralRankBadge,
+  AstralRankPill,
+  getAvatarHaloClass,
+  StaffRoleBadge,
+} from './AstralRankBadge';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
 
 interface PublicProfileModalProps {
@@ -562,12 +566,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
                   {displayName}
                 </h2>
-                {isMonarchProfile && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
-                    <Crown className="w-3 h-3 text-amber-300" />
-                    <span>Monarch</span>
-                  </span>
-                )}
+                <StaffRoleBadge
+                  role={resolvedRole}
+                  isOwnerFlag={isMonarchProfile}
+                  size="xs"
+                />
               </div>
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
                 {usernameHandle && <span className="truncate">@{usernameHandle}</span>}
@@ -595,27 +598,34 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         <div className="p-4 sm:p-5 space-y-4">
           {/* Identity & Actions */}
           <div className="flex items-start gap-3.5">
-            {avatarPhoto ? (
-              <img
-                src={avatarPhoto}
-                alt={displayName}
-                referrerPolicy="no-referrer"
-                className="w-16 h-16 rounded-2xl object-cover border border-white/15 shrink-0"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-xl font-bold text-white shrink-0">
-                {displayName.charAt(0).toUpperCase()}
-              </div>
-            )}
+            <div
+              className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
+                seasonalRank.rank,
+                isMonarchProfile ? 'owner' : resolvedRole
+              )} shrink-0`}
+            >
+              {avatarPhoto ? (
+                <img
+                  src={avatarPhoto}
+                  alt={displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-16 h-16 rounded-2xl object-cover border border-white/15 bg-[var(--rx-bg)]"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-xl font-bold text-white">
+                  {displayName.charAt(0).toUpperCase()}
+                </div>
+              )}
+            </div>
 
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span
-                  className="px-2 py-0.5 rounded-lg text-[10px] font-bold border border-white/10 bg-white/5"
-                  style={{color: seasonalRank.color}}
-                >
-                  {rankLabel} · Lv.{levelNumber}
-                </span>
+                <AstralRankPill
+                  rank={seasonalRank.rank}
+                  color={seasonalRank.color}
+                  suffix={`Lv.${levelNumber}`}
+                  size="xs"
+                />
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
                   <Flame className="w-3 h-3" />
                   {streakCount}d streak

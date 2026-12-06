@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
-import {AstralRankBadge, getAstralRankTierKey} from './components/AstralRankBadge';
+import {AstralRankBadge, getAvatarHaloClass} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {OnboardingModal} from './components/OnboardingModal';
@@ -152,6 +152,7 @@ const AppShell: React.FC = () => {
     user,
     authReady,
     isBanned,
+    userRole,
     currentUserProfile,
     activeAvatarUrl,
     xpStats,
@@ -1237,7 +1238,7 @@ const AppShell: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <div
                 className={`relative shrink-0 ${
-                  user ? `rx-avatar-halo rx-avatar-halo-${getAstralRankTierKey(seasonalRankInfo.rank)}` : ''
+                  user ? `rx-avatar-halo ${getAvatarHaloClass(seasonalRankInfo.rank, userRole)}` : ''
                 }`}
               >
                 {activeAvatarUrl ? (
@@ -1356,7 +1357,7 @@ const AppShell: React.FC = () => {
             >
               <span
                 className={`relative inline-flex items-center justify-center ${
-                  user ? `rx-avatar-halo rx-avatar-halo-${getAstralRankTierKey(seasonalRankInfo.rank)}` : ''
+                  user ? `rx-avatar-halo ${getAvatarHaloClass(seasonalRankInfo.rank, userRole)}` : ''
                 }`}
               >
                 {activeAvatarUrl ? (

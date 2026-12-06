@@ -71,7 +71,14 @@ import {
 } from 'lucide-react';
 import {Capacitor} from '@capacitor/core';
 import {Share} from '@capacitor/share';
-import {AstralRankBadge, getAstralRankTierKey} from '../components/AstralRankBadge';
+import {
+  AstralRankBadge,
+  AstralRankPill,
+  getAstralRankTierKey,
+  getAvatarHaloClass,
+  RankGlyph,
+  StaffRoleBadge,
+} from '../components/AstralRankBadge';
 import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
 import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
@@ -1708,7 +1715,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
                 <div
-                  className={`rx-avatar-halo rx-avatar-halo-rounded rx-avatar-halo-${rankTierKey} shrink-0`}
+                  className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
+                    seasonalInfo.rank,
+                    userRole
+                  )} shrink-0`}
                 >
                   {activeAvatarUrl ? (
                     <img
@@ -1723,7 +1733,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   )}
                 </div>
-                <div className="min-w-0 space-y-1">
+                <div className="min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-lg font-bold text-white truncate">
                       {user ? displayName : 'Guest Mode'}
@@ -1733,22 +1743,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         @{currentUserProfile.username}
                       </span>
                     )}
-                    {userRole === 'owner' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-xs font-bold text-amber-200">
-                        <Crown className="w-3 h-3" />
-                        Monarch
-                      </span>
-                    )}
-                    {userRole === 'admin' && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-xs font-bold text-cyan-200">
-                        <Shield className="w-3 h-3" />
-                        Sentinel
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-xs font-mono font-bold text-[var(--rx-accent-text)]">
-                      <Sparkles className="w-3 h-3" />
-                      {seasonalInfo.rank} · {xpStats.seasonalXP} XP
-                    </span>
+                    <StaffRoleBadge role={userRole} size="sm" />
+                    <AstralRankPill
+                      rank={seasonalInfo.rank}
+                      color={seasonalInfo.color}
+                      suffix={`${xpStats.seasonalXP.toLocaleString()} XP`}
+                      size="sm"
+                      onClick={() => setRanksGuideOpen(true)}
+                    />
                   </div>
                   <p className="text-xs text-slate-400 truncate">
                     {user
@@ -1952,53 +1954,92 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Astral Rank & Lifetime XP Card */}
-          <section
-            className={`rx-glass-card rx-rank-card rx-rank-${rankTierKey}${
-              rankTierKey === 'transcendent' || rankTierKey === 'celestial' ? ' rx-foil-sheen' : ''
-            } rounded-2xl p-4 sm:p-5 space-y-4`}
-          >
-            <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Award className="w-5 h-5" style={{color: seasonalInfo.color}} />
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Astral Rank &amp; Lifetime Progress
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Active Season: {xpStats.activeSeasonKey} · Earn XP on every episode, chapter &amp; completion
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={sharingRankCard}
-                  onClick={() => void handleShareRankCard()}
-                  className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className={`rx-collector-card rx-tier-${rankTierKey}`}>
+              <div
+                className={`rx-collector-body ${
+                  rankTierKey === 'transcendent'
+                    ? 'rx-foil-gold'
+                    : rankTierKey === 'celestial'
+                    ? 'rx-foil-sheen'
+                    : rankTierKey === 'flame'
+                    ? 'rx-heat-wave'
+                    : rankTierKey === 'nova'
+                    ? 'rx-glint-sweep'
+                    : ''
+                } p-4`}
+              >
+                <div className="rx-collector-texture" />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background: `radial-gradient(circle at 92% 8%, ${seasonalInfo.color}38 0%, transparent 65%)`,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute -right-3 top-1/2 -translate-y-1/2 opacity-10 scale-150 -rotate-12 pointer-events-none select-none z-[1]"
                 >
-                  {sharingRankCard ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Share2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>Share Rank Card</span>
-                </button>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-500/15 border border-orange-400/35 text-xs font-bold text-orange-200">
-                  <Flame className="w-3.5 h-3.5" />
-                  {xpStats.dailyStreak}d streak
-                </span>
-                <span
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-white/15 bg-white/5 text-xs font-extrabold"
-                  style={{color: seasonalInfo.color}}
-                >
-                  <AstralRankBadge
+                  <RankGlyph
                     rank={seasonalInfo.rank}
                     color={seasonalInfo.color}
-                    size="xs"
-                    variant="icon"
+                    className="w-24 h-24 sm:w-28 sm:h-28"
                   />
-                  <span>{seasonalInfo.rank} Tier</span>
-                </span>
+                </div>
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                      style={{
+                        background: `radial-gradient(circle at 35% 30%, ${seasonalInfo.color}38, rgba(10, 12, 20, 0.96) 78%)`,
+                        border: `1px solid ${seasonalInfo.color}70`,
+                        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.2), 0 0 14px -3px ${seasonalInfo.color}70`,
+                      }}
+                    >
+                      <AstralRankBadge
+                        rank={seasonalInfo.rank}
+                        color={seasonalInfo.color}
+                        size="sm"
+                        variant="icon"
+                      />
+                    </div>
+                    <div>
+                      <h2 className="font-display text-base font-semibold text-white">
+                        Astral Rank &amp; Lifetime Progress
+                      </h2>
+                      <p className="text-xs text-slate-400">
+                        Active Season: {xpStats.activeSeasonKey} · Earn XP on every episode, chapter &amp; completion
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={sharingRankCard}
+                      onClick={() => void handleShareRankCard()}
+                      className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+                    >
+                      {sharingRankCard ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>Share Rank Card</span>
+                    </button>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-orange-500/15 border border-orange-400/35 text-xs font-bold text-orange-200">
+                      <Flame className="w-3.5 h-3.5" />
+                      {xpStats.dailyStreak}d streak
+                    </span>
+                    <AstralRankPill
+                      rank={seasonalInfo.rank}
+                      color={seasonalInfo.color}
+                      suffix="Tier"
+                      size="sm"
+                      onClick={() => setRanksGuideOpen(true)}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 
