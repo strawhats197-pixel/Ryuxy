@@ -165,6 +165,19 @@ function RankGlyph({rank, color, className}: {rank: string; color: string; class
   );
 }
 
+export function getAstralRankTierKey(
+  rank: string
+): 'spark' | 'ember' | 'flame' | 'nova' | 'eclipse' | 'celestial' | 'transcendent' {
+  const key = rank.trim().toLowerCase();
+  if (key === 'transcendent' || key === 'monarch') return 'transcendent';
+  if (key === 'celestial' || key === 'sovereign') return 'celestial';
+  if (key === 'eclipse') return 'eclipse';
+  if (key === 'nova') return 'nova';
+  if (key === 'flame' || key === 'vanguard') return 'flame';
+  if (key === 'ember' || key === 'awakened') return 'ember';
+  return 'spark';
+}
+
 export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
   rank,
   color,
@@ -173,6 +186,8 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
   className = '',
 }) => {
   const resolvedColor = resolveRankColor(rank, color);
+  const tierKey = getAstralRankTierKey(rank);
+  const animatedTierClass = tierKey !== 'spark' ? 'rx-rank-glyph-animate' : '';
 
   if (variant === 'icon') {
     const iconSize = size === 'xs' ? 'w-3.5 h-3.5' : size === 'md' ? 'w-5 h-5' : 'w-4 h-4';
@@ -180,7 +195,7 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
       <span
         title={`${rank} Rank`}
         aria-label={`${rank} Rank`}
-        className={`inline-flex items-center justify-center shrink-0 ${className}`}
+        className={`inline-flex items-center justify-center shrink-0 ${animatedTierClass} ${className}`}
         style={{filter: `drop-shadow(0 0 6px ${resolvedColor}70)`}}
       >
         <RankGlyph rank={rank} color={resolvedColor} className={iconSize} />
@@ -201,7 +216,7 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
     <span
       title={`${rank} Rank`}
       aria-label={`${rank} Rank`}
-      className={`inline-flex items-center justify-center rounded-full shrink-0 ${containerSize} ${className}`}
+      className={`inline-flex items-center justify-center rounded-full shrink-0 ${animatedTierClass} ${containerSize} ${className}`}
       style={{
         backgroundColor: 'var(--rx-surface)',
         backgroundImage: `radial-gradient(circle at 35% 30%, ${resolvedColor}40, transparent 78%)`,

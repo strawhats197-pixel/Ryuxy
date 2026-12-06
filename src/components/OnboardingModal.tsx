@@ -9,6 +9,7 @@ import {
   Compass,
   Download,
   ExternalLink,
+  Gift,
   Image,
   KeyRound,
   Layers,
@@ -223,6 +224,8 @@ export const OnboardingModal: React.FC = () => {
     onboardingDone,
     completeOnboarding,
     friendCode,
+    redeemedReferralCode,
+    redeemReferralCode,
     preferences,
     updatePreferences,
   } = useVault();
@@ -230,6 +233,9 @@ export const OnboardingModal: React.FC = () => {
   const [showHandbook, setShowHandbook] = useState(false);
   const [geminiDraft, setGeminiDraft] = useState(preferences.aiApiKey || '');
   const [geminiSaved, setGeminiSaved] = useState(false);
+  const [referralDraft, setReferralDraft] = useState('');
+  const [applyingReferral, setApplyingReferral] = useState(false);
+  const [referralFeedback, setReferralFeedback] = useState<{ok: boolean; text: string} | null>(null);
 
   if (!authReady || !user || onboardingDone) return null;
 
@@ -245,6 +251,28 @@ export const OnboardingModal: React.FC = () => {
 
   const handleFinish = async () => {
     await completeOnboarding();
+  };
+
+  const handleApplyReferral = async () => {
+    const clean = referralDraft.trim().toUpperCase();
+    if (!clean) return;
+    setApplyingReferral(true);
+    setReferralFeedback(null);
+    try {
+      const res = await redeemReferralCode(clean);
+      setReferralDraft('');
+      setReferralFeedback({
+        ok: true,
+        text: `Applied! +100 XP welcome bonus unlocked (${res.referrerName} earned +200 XP).`,
+      });
+    } catch (err) {
+      setReferralFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to redeem referral code.',
+      });
+    } finally {
+      setApplyingReferral(false);
+    }
   };
 
   return createPortal(
@@ -433,14 +461,64 @@ export const OnboardingModal: React.FC = () => {
           )}
 
           {isLast && (
-            <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <span>Your Friend ID</span>
+            <div className="space-y-2.5">
+              <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs text-slate-300">
+                  <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <span>Your Friend &amp; Referral ID</span>
+                </div>
+                <span className="font-mono text-xs font-bold text-[var(--rx-accent-text)]">
+                  {friendCode}
+                </span>
               </div>
-              <span className="font-mono text-xs font-bold text-[var(--rx-accent-text)]">
-                {friendCode}
-              </span>
+
+              {redeemedReferralCode ? (
+                <div className="rounded-xl bg-emerald-500/12 border border-emerald-400/35 px-3 py-2.5 flex items-center gap-2 text-xs text-emerald-200 font-semibold">
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Referral {redeemedReferralCode} applied (+100 XP welcome bonus claimed)
+                  </span>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                      <Gift className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Have a Referral Code?</span>
+                    </span>
+                    <span className="text-[11px] font-semibold text-amber-300">
+                      +100 XP Bonus
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={referralDraft}
+                      onChange={(e) => setReferralDraft(e.target.value.toUpperCase())}
+                      placeholder="Friend Code (e.g. RYX-XXXX)"
+                      maxLength={20}
+                      className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      disabled={applyingReferral || !referralDraft.trim()}
+                      onClick={() => void handleApplyReferral()}
+                      className="rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-xs font-semibold text-white shrink-0 disabled:opacity-50"
+                    >
+                      {applyingReferral ? 'Applying...' : 'Apply'}
+                    </button>
+                  </div>
+                  {referralFeedback && (
+                    <p
+                      className={`text-[11px] ${
+                        referralFeedback.ok ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {referralFeedback.text}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

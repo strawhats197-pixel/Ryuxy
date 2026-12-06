@@ -592,7 +592,7 @@ export async function generateRankShareCardBlob(params: {
   username?: string;
   avatarUrl?: string | null;
   friendCode?: string;
-  userRole?: 'owner' | 'admin' | 'member';
+  userRole?: 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
   seasonalRank: string;
   rankColor?: string;
   rankProgressPct?: number;
@@ -749,9 +749,9 @@ export async function generateRankShareCardBlob(params: {
   ctx.fillStyle = pal.label;
   ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
   const crestLabel =
-    params.userRole === 'owner'
+    params.userRole === 'owner' || params.userRole === 'monarch'
       ? '👑 MONARCH SOVEREIGN'
-      : params.userRole === 'admin'
+      : params.userRole === 'admin' || params.userRole === 'sentinel'
       ? '🛡️ SENTINEL GUARDIAN'
       : '✦ ASTRAL COLLECTOR PASS';
   drawTrackedText(ctx, crestLabel, textLeft, 118, 2.4, 'left');

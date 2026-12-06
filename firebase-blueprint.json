@@ -117,6 +117,22 @@
           "type": "string",
           "maxLength": 16
         },
+        "redeemedReferralCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "referredByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "referralCount": {
+          "type": "number"
+        },
+        "referralXpEarned": {
+          "type": "number"
+        },
         "contentMix": {
           "type": "object"
         },
@@ -258,6 +274,12 @@
         "friendCode": {
           "type": "string",
           "maxLength": 20
+        },
+        "referralCount": {
+          "type": "number"
+        },
+        "referralXpEarned": {
+          "type": "number"
         },
         "contentMix": {
           "type": "object"
@@ -1367,6 +1389,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["deletedUids", "updatedBy", "updatedAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Single-use referral redemption record keyed by inviteeUid awarding +200 XP to referrer and +100 XP welcome bonus to invitee.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteeUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "referrerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referralCodeUsed": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "referrerBonusXp": { "type": "number" },
+        "inviteeBonusXp": { "type": "number" },
+        "notifiedReferrer": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "inviteeUid", "inviteeName", "referrerUid", "referralCodeUsed", "referrerBonusXp", "inviteeBonusXp", "notifiedReferrer", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1485,6 +1525,10 @@
     "/system/deleted_users": {
       "schema": { "$ref": "#/entities/DeletedUsersRegistry" },
       "description": "Monarch-controlled registry of permanently deleted UIDs filtered out of leaderboards, friend lists, and moderation."
+    },
+    "/referrals/{inviteeUid}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Single-use referral redemption records keyed by inviteeUid."
     }
   }
 }

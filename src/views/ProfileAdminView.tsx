@@ -25,6 +25,7 @@ import {
   Film,
   Flag,
   Flame,
+  Gift,
   Globe,
   HardDriveDownload,
   Headphones,
@@ -68,9 +69,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import {AstralRankBadge} from '../components/AstralRankBadge';
+import {Capacitor} from '@capacitor/core';
+import {Share} from '@capacitor/share';
+import {AstralRankBadge, getAstralRankTierKey} from '../components/AstralRankBadge';
 import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
+import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {RanksXpGuideModal} from '../components/RanksXpGuideModal';
@@ -122,6 +126,17 @@ import {
   MUSIC_APP_OPTIONS,
   normalizePreferredMusicApp,
 } from '../services/musicPlayer';
+import {
+  connectSpotify,
+  disconnectSpotify,
+  getSpotifyClientId,
+  getSpotifyDevices,
+  getSpotifyRedirectUri,
+  getSpotifySession,
+  setSpotifyClientId,
+  SpotifyDeviceInfo,
+  SpotifyTokenSession,
+} from '../services/spotifyAuth';
 import {pingSuwayomiServer} from '../services/suwayomi';
 import {requestAiringNotificationPermission} from '../services/notifications';
 import {
@@ -193,56 +208,6 @@ function formatShortTime(ts: unknown): string {
   });
 }
 
-async function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image file.'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Unsupported image format.'));
-      img.onload = () => {
-        const minSide = Math.min(img.width, img.height);
-        const sx = Math.max(0, (img.width - minSide) / 2);
-        const sy = Math.max(0, (img.height - minSide) / 2);
-
-        const renderAtSize = (targetSize: number, quality: number): string => {
-          const canvas = document.createElement('canvas');
-          canvas.width = targetSize;
-          canvas.height = targetSize;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) throw new Error('Canvas context unavailable.');
-          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
-          return canvas.toDataURL('image/jpeg', quality);
-        };
-
-        try {
-          const MAX_DATA_URL_BYTES = 30 * 1024;
-          const qualitySteps = [0.75, 0.65, 0.55, 0.45];
-          for (const q of qualitySteps) {
-            const url = renderAtSize(256, q);
-            if (url.length <= MAX_DATA_URL_BYTES) {
-              resolve(url);
-              return;
-            }
-          }
-          for (const q of [0.55, 0.42]) {
-            const url = renderAtSize(192, q);
-            if (url.length <= MAX_DATA_URL_BYTES) {
-              resolve(url);
-              return;
-            }
-          }
-          resolve(renderAtSize(160, 0.4));
-        } catch (err) {
-          reject(err instanceof Error ? err : new Error('Canvas context unavailable.'));
-        }
-      };
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   onSelectMedia: _onSelectMedia,
 }) => {
@@ -274,6 +239,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     activeAvatarUrl,
     hasServerAiKey,
     friendCode,
+    referrals,
+    redeemedReferralCode,
+    referralCount,
+    referralXpEarned,
+    redeemReferralCode,
     contentMix,
     monthlyWrappedStats,
     yearlyWrappedStats,
@@ -343,27 +313,24 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     });
   }, [guideCategory, guideQuery]);
 
-  // Profile editor state
+  // Profile editor modal & referral hub state
   const [editingProfile, setEditingProfile] = useState(false);
-  const [nameDraft, setNameDraft] = useState(currentUserProfile.displayName);
-  const [usernameDraft, setUsernameDraft] = useState(currentUserProfile.username);
-  const [avatarDraft, setAvatarDraft] = useState(currentUserProfile.photoURL);
-  const [moodDraft, setMoodDraft] = useState(currentUserProfile.mood);
-  const [favCharDraft, setFavCharDraft] = useState(currentUserProfile.favoriteCharacter);
-  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(
-    Array.isArray(currentUserProfile?.topFavorites) ? currentUserProfile.topFavorites : []
-  );
-  const [favSearch, setFavSearch] = useState('');
-  const [favMatches, setFavMatches] = useState<AnimeMedia[]>([]);
-  const [usernameStatus, setUsernameStatus] = useState<{
-    checking?: boolean;
-    available?: boolean;
-    message?: string;
-  }>({});
-  const [savingProfile, setSavingProfile] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ok: boolean; text: string} | null>(null);
-  const avatarFileRef = useRef<HTMLInputElement | null>(null);
+  const [referralCodeDraft, setReferralCodeDraft] = useState('');
+  const [applyingReferral, setApplyingReferral] = useState(false);
+  const [referralMsg, setReferralMsg] = useState<{ok: boolean; text: string} | null>(null);
+
+  // Spotify background playback OAuth PKCE state
+  const [spotifyClientIdDraft, setSpotifyClientIdDraft] = useState(() => getSpotifyClientId());
+  const [spotifySession, setSpotifySession] = useState<SpotifyTokenSession | null>(() =>
+    getSpotifySession()
+  );
+  const [spotifyDevices, setSpotifyDevices] = useState<SpotifyDeviceInfo[]>([]);
+  const [spotifyConnecting, setSpotifyConnecting] = useState(false);
+  const [spotifyLoadingDevices, setSpotifyLoadingDevices] = useState(false);
+  const [copiedSpotifyRedirect, setCopiedSpotifyRedirect] = useState(false);
+  const [spotifyMsg, setSpotifyMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Account Linking state (Email + Phone + PIN)
   const [linkEmail, setLinkEmail] = useState('');
@@ -625,94 +592,23 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [adminToast]);
 
   useEffect(() => {
-    if (editingProfile) return;
-    setNameDraft(currentUserProfile.displayName);
-    setUsernameDraft(currentUserProfile.username);
-    setAvatarDraft(currentUserProfile.photoURL);
-    setMoodDraft(currentUserProfile.mood);
-    setFavCharDraft(currentUserProfile.favoriteCharacter);
-    setTopFavsDraft(
-      Array.isArray(currentUserProfile?.topFavorites) ? currentUserProfile.topFavorites : []
-    );
-  }, [currentUserProfile, editingProfile]);
-
-  useEffect(() => {
-    setTemplatesDraft(searchTemplates);
-  }, [searchTemplates]);
-
-  useEffect(() => {
-    setCinemaTemplatesDraft(cinemaSearchTemplates);
-  }, [cinemaSearchTemplates]);
-
-  useEffect(() => {
-    setCommunityLinksDraft(communityLinks);
-  }, [communityLinks]);
-
-  useEffect(() => {
-    setAnnounceText(announcement?.message ?? '');
-    setAnnounceTone(announcement?.tone ?? 'crimson');
-    setAnnounceActive(Boolean(announcement?.active));
-  }, [announcement]);
-
-  useEffect(() => {
-    const slot0Uid = sentinelUids[0] ?? '';
-    const slot1Uid = sentinelUids[1] ?? '';
-    setSentinelSlotUids([slot0Uid, slot1Uid]);
-    setSentinelSlotLabels([
-      slot0Uid ? adminRecords.find((r) => r.uid === slot0Uid)?.label || '' : '',
-      slot1Uid ? adminRecords.find((r) => r.uid === slot1Uid)?.label || '' : '',
-    ]);
-  }, [sentinelUids, adminRecords]);
-
-  useEffect(() => {
-    if (!isStaff && section === 'admin') {
-      setSection('account');
-    }
-  }, [isStaff, section]);
-
-  useEffect(() => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .getRegistrations()
-        .then((regs) => {
-          setSwActive(regs.length > 0);
-        })
-        .catch(() => setSwActive(false));
-    }
+    const syncSpotify = () => {
+      setSpotifySession(getSpotifySession());
+    };
+    window.addEventListener('ryuxy:spotify-auth-changed', syncSpotify);
+    return () => window.removeEventListener('ryuxy:spotify-auth-changed', syncSpotify);
   }, []);
 
   useEffect(() => {
-    const clean = usernameDraft.trim().toLowerCase().replace(/^@+/, '');
-    if (!editingProfile || !clean || clean === currentUserProfile.username) {
-      setUsernameStatus({});
-      return;
+    if (section === 'appearance' && spotifySession) {
+      setSpotifyLoadingDevices(true);
+      void getSpotifyDevices()
+        .then(setSpotifyDevices)
+        .finally(() => setSpotifyLoadingDevices(false));
+    } else if (!spotifySession) {
+      setSpotifyDevices([]);
     }
-    setUsernameStatus({checking: true});
-    const timer = setTimeout(() => {
-      void checkUsernameAvailable(clean).then((res) => {
-        setUsernameStatus({
-          checking: false,
-          available: res.available,
-          message: res.available ? `@${clean} is available` : res.reason,
-        });
-      });
-    }, 380);
-    return () => clearTimeout(timer);
-  }, [usernameDraft, editingProfile, currentUserProfile.username, checkUsernameAvailable]);
-
-  useEffect(() => {
-    const q = favSearch.trim();
-    if (q.length < 2) {
-      setFavMatches([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then(setFavMatches)
-        .catch(() => setFavMatches([]));
-    }, 320);
-    return () => clearTimeout(timer);
-  }, [favSearch]);
+  }, [section, spotifySession]);
 
   const stats = useMemo(() => {
     let episodes = 0;
@@ -838,7 +734,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     try {
       const blob = await generateRankShareCardBlob({
         displayName,
+        username: currentUserProfile.username || undefined,
+        avatarUrl: activeAvatarUrl || undefined,
+        friendCode,
+        userRole,
         seasonalRank: seasonalInfo.rank,
+        rankColor: seasonalInfo.color,
+        rankProgressPct: seasonalInfo.progressPct,
+        nextRank: seasonalInfo.nextRank,
+        nextThreshold: seasonalInfo.nextThreshold,
         lifetimeLevel: lifetimeInfo.level,
         lifetimeXP: xpStats.lifetimeXP,
         seasonalXP: xpStats.seasonalXP,
@@ -856,6 +760,110 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       });
     } finally {
       setSharingRankCard(false);
+    }
+  };
+
+  const handleShareReferralInvite = async () => {
+    if (!friendCode) return;
+    const shareUrl = 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/latest';
+    const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${friendCode} to claim +100 XP welcome bonus: ${shareUrl}`;
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await Share.share({
+          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          text: shareText,
+          url: shareUrl,
+          dialogTitle: 'Invite a Friend to Ryuxy',
+        });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch {
+      // fall through to clipboard copy if share canceled or unsupported
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setReferralMsg({ok: true, text: 'Invite message & code copied to clipboard!'});
+    } catch {
+      setReferralMsg({ok: false, text: 'Copy failed — share your Friend ID manually above.'});
+    }
+  };
+
+  const handleRedeemReferral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = referralCodeDraft.trim().toUpperCase();
+    if (!clean) return;
+    setApplyingReferral(true);
+    setReferralMsg(null);
+    try {
+      const res = await redeemReferralCode(clean);
+      setReferralCodeDraft('');
+      setReferralMsg({
+        ok: true,
+        text: `Applied! +100 XP welcome bonus unlocked (${res.referrerName} earned +200 XP).`,
+      });
+    } catch (err) {
+      setReferralMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to apply referral code.',
+      });
+    } finally {
+      setApplyingReferral(false);
+    }
+  };
+
+  const handleConnectSpotify = async () => {
+    const cleanClientId = spotifyClientIdDraft.trim();
+    if (!cleanClientId) {
+      setSpotifyMsg({
+        ok: false,
+        text: 'Enter your Spotify App Client ID first, then tap Connect Spotify.',
+      });
+      return;
+    }
+    setSpotifyConnecting(true);
+    setSpotifyMsg(null);
+    try {
+      setSpotifyClientId(cleanClientId);
+      const session = await connectSpotify(cleanClientId);
+      setSpotifySession(session);
+      setSpotifyMsg({
+        ok: true,
+        text: `Connected Spotify${session.displayName ? ` as ${session.displayName}` : ''}!`,
+      });
+      const devices = await getSpotifyDevices().catch(() => []);
+      setSpotifyDevices(devices);
+    } catch (err) {
+      setSpotifyMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Spotify connection failed.',
+      });
+    } finally {
+      setSpotifyConnecting(false);
+    }
+  };
+
+  const handleRefreshSpotifyDevices = async () => {
+    setSpotifyLoadingDevices(true);
+    try {
+      const devices = await getSpotifyDevices();
+      setSpotifyDevices(devices);
+      setSpotifyMsg({
+        ok: true,
+        text:
+          devices.length > 0
+            ? `Detected ${devices.length} Spotify device${devices.length === 1 ? '' : 's'}.`
+            : 'No awake Spotify device detected yet — open Spotify once to wake it.',
+      });
+    } finally {
+      setSpotifyLoadingDevices(false);
     }
   };
 
@@ -1055,48 +1063,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       });
     } finally {
       setSavingSpotlight(false);
-    }
-  };
-
-  const handlePickAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const dataUrl = await compressImageToDataUrl(file);
-      setAvatarDraft(dataUrl);
-      setProfileMsg(null);
-    } catch (err) {
-      setProfileMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Unable to process image.',
-      });
-    } finally {
-      e.target.value = '';
-    }
-  };
-
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingProfile(true);
-    setProfileMsg(null);
-    try {
-      await updateUserProfile({
-        displayName: nameDraft,
-        username: usernameDraft,
-        photoURL: avatarDraft,
-        mood: moodDraft,
-        favoriteCharacter: favCharDraft,
-        topFavorites: topFavsDraft,
-      });
-      setProfileMsg({ok: true, text: 'Profile saved and synced!'});
-      setEditingProfile(false);
-    } catch (err) {
-      setProfileMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Could not update profile.',
-      });
-    } finally {
-      setSavingProfile(false);
     }
   };
 
@@ -1705,6 +1671,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
+  const rankTierKey = getAstralRankTierKey(seasonalInfo.rank);
 
   return (
     <div className="space-y-5 px-0 pb-32 lg:pb-12 max-w-4xl">
@@ -1740,18 +1707,22 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4 min-w-0">
-                {activeAvatarUrl ? (
-                  <img
-                    src={activeAvatarUrl}
-                    alt={displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-14 h-14 rounded-2xl object-cover border border-white/15 shrink-0"
-                  />
-                ) : (
-                  <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] font-display text-xl font-bold shrink-0">
-                    {user ? displayName.charAt(0).toUpperCase() : 'G'}
-                  </div>
-                )}
+                <div
+                  className={`rx-avatar-halo rx-avatar-halo-rounded rx-avatar-halo-${rankTierKey} shrink-0`}
+                >
+                  {activeAvatarUrl ? (
+                    <img
+                      src={activeAvatarUrl}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-14 rounded-2xl object-cover border border-white/15 bg-[var(--rx-bg)]"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] font-display text-xl font-bold">
+                      {user ? displayName.charAt(0).toUpperCase() : 'G'}
+                    </div>
+                  )}
+                </div>
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-lg font-bold text-white truncate">
@@ -1814,11 +1785,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={() => setEditingProfile((v) => !v)}
+                      onClick={() => setEditingProfile(true)}
                       className="inline-flex items-center gap-1 text-[11px] font-semibold text-white hover:text-[var(--rx-accent-text)]"
                     >
                       <Pencil className="w-3 h-3" />
-                      <span>{editingProfile ? 'Close Editor' : 'Edit Profile'}</span>
+                      <span>Edit Profile</span>
                     </button>
                     {Boolean(activeAvatarUrl && activeAvatarUrl !== user?.photoURL) && (
                       <button
@@ -1854,7 +1825,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               ) : null}
             </div>
 
-            {profileMsg && !editingProfile && (
+            {profileMsg && (
               <p
                 className={`text-xs flex items-center gap-1.5 ${
                   profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
@@ -1892,245 +1863,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 <span>Ranks &amp; XP Guide</span>
               </button>
             </div>
-
-            {/* Inline Profile Editor */}
-            {editingProfile && (
-              <form
-                onSubmit={(e) => void handleSaveProfile(e)}
-                className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-3.5 sm:p-4 space-y-4"
-              >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-300">Display Name</label>
-                    <input
-                      type="text"
-                      value={nameDraft}
-                      onChange={(e) => setNameDraft(e.target.value)}
-                      maxLength={80}
-                      required
-                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-300">
-                      Unique Username (@handle)
-                    </label>
-                    <input
-                      type="text"
-                      value={usernameDraft}
-                      onChange={(e) => setUsernameDraft(e.target.value.toLowerCase())}
-                      placeholder="ryuxy_fan"
-                      maxLength={24}
-                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    {usernameStatus.checking ? (
-                      <p className="text-[11px] text-slate-400">Checking availability...</p>
-                    ) : usernameStatus.message ? (
-                      <p
-                        className={`text-[11px] ${
-                          usernameStatus.available ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
-                      >
-                        {usernameStatus.message}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-
-                {/* Avatar URL + Gallery Photo Picker */}
-                <div className="space-y-2">
-                  <label className="text-xs font-medium text-slate-300">
-                    Profile Picture (Image URL or Phone Gallery)
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={avatarDraft}
-                      onChange={(e) => setAvatarDraft(e.target.value)}
-                      placeholder="https://... or upload from gallery"
-                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => avatarFileRef.current?.click()}
-                      className="min-h-[42px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0"
-                    >
-                      <Camera className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                      <span>Upload Photo</span>
-                    </button>
-                    <input
-                      ref={avatarFileRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => void handlePickAvatarFile(e)}
-                      className="hidden"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-300">Mood / Bio</label>
-                    <input
-                      type="text"
-                      value={moodDraft}
-                      onChange={(e) => setMoodDraft(e.target.value)}
-                      placeholder="e.g., Binging Solo Leveling S2"
-                      maxLength={120}
-                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-300">
-                      Favorite Character
-                    </label>
-                    <input
-                      type="text"
-                      value={favCharDraft}
-                      onChange={(e) => setFavCharDraft(e.target.value)}
-                      placeholder="e.g., Gojo Satoru"
-                      maxLength={80}
-                      className="w-full min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                  </div>
-                </div>
-
-                {/* Top 3x3 Favorites Picker */}
-                <div className="space-y-2 pt-2 border-t border-white/8">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-300">
-                      Top 3x3 Favorites Grid ({topFavsDraft.length}/9)
-                    </label>
-                    {topFavsDraft.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setTopFavsDraft([])}
-                        className="text-[11px] text-slate-400 hover:text-white"
-                      >
-                        Clear grid
-                      </button>
-                    )}
-                  </div>
-
-                  {topFavsDraft.length < 9 && (
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={favSearch}
-                        onChange={(e) => setFavSearch(e.target.value)}
-                        placeholder="Search anime to pin to your 3x3..."
-                        className="w-full min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-9 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                    </div>
-                  )}
-
-                  {favMatches.length > 0 && (
-                    <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-44 overflow-y-auto">
-                      {favMatches.map((m) => (
-                        <button
-                          type="button"
-                          key={m.id}
-                          onClick={() => {
-                            if (
-                              topFavsDraft.length < 9 &&
-                              !topFavsDraft.some((f) => f.anilistId === m.id)
-                            ) {
-                              setTopFavsDraft((prev) => [
-                                ...prev,
-                                {
-                                  anilistId: m.id,
-                                  title: getPreferredTitle(m.title),
-                                  coverImage:
-                                    m.coverImage?.large || m.coverImage?.extraLarge || undefined,
-                                  mediaType: m.type || 'ANIME',
-                                },
-                              ]);
-                            }
-                            setFavSearch('');
-                            setFavMatches([]);
-                          }}
-                          className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-white/5"
-                        >
-                          {m.coverImage?.large && (
-                            <img
-                              src={m.coverImage.large}
-                              alt={getPreferredTitle(m.title)}
-                              referrerPolicy="no-referrer"
-                              className="w-7 h-10 rounded object-cover shrink-0"
-                            />
-                          )}
-                          <span className="text-xs text-white truncate flex-1">
-                            {getPreferredTitle(m.title)}
-                          </span>
-                          <Plus className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {topFavsDraft.length > 0 && (
-                    <div className="grid grid-cols-3 sm:grid-cols-9 gap-2 pt-1">
-                      {topFavsDraft.map((slot) => (
-                        <div
-                          key={slot.anilistId}
-                          className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/10"
-                        >
-                          {slot.coverImage && (
-                            <img
-                              src={slot.coverImage}
-                              alt={slot.title}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setTopFavsDraft((prev) =>
-                                prev.filter((f) => f.anilistId !== slot.anilistId)
-                              )
-                            }
-                            aria-label={`Remove ${slot.title}`}
-                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-rose-600"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {profileMsg && (
-                  <p
-                    className={`text-xs ${
-                      profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                    }`}
-                  >
-                    {profileMsg.text}
-                  </p>
-                )}
-
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingProfile(false)}
-                    className="min-h-[40px] px-4 rounded-xl bg-white/5 text-xs font-medium text-slate-300"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={savingProfile || usernameStatus.available === false}
-                    className="rx-pill-cta min-h-[40px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{savingProfile ? 'Saving...' : 'Save Profile'}</span>
-                  </button>
-                </div>
-              </form>
-            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/8">
               <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
@@ -2220,8 +1952,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           </section>
 
           {/* Astral Rank & Lifetime XP Card */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <section
+            className={`rx-glass-card rx-rank-card rx-rank-${rankTierKey}${
+              rankTierKey === 'transcendent' || rankTierKey === 'celestial' ? ' rx-foil-sheen' : ''
+            } rounded-2xl p-4 sm:p-5 space-y-4`}
+          >
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Award className="w-5 h-5" style={{color: seasonalInfo.color}} />
                 <div>
@@ -2266,7 +2002,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="text-slate-300 font-semibold">
@@ -2451,6 +2187,194 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               );
             })()}
+          </section>
+
+          {/* Referral Hub: Invite Friends & Earn +200 XP */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center shrink-0">
+                  <Gift className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                    Invite Friends &amp; Earn +200 XP
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Friends claim +100 XP when joining with your code, and you receive +200 XP per invite.
+                  </p>
+                </div>
+              </div>
+              {user && (
+                <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-300">
+                  +200 XP / Friend
+                </span>
+              )}
+            </div>
+
+            {user ? (
+              <div className="space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5">
+                  <div className="space-y-0.5">
+                    <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                      Your Unique Referral Code
+                    </div>
+                    <div className="font-mono text-base sm:text-lg font-bold tracking-wider text-white">
+                      {friendCode || 'Generating...'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!friendCode}
+                      onClick={() => void handleCopyFriendId()}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {copiedFriendId ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedFriendId ? 'Copied' : 'Copy Code'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!friendCode}
+                      onClick={() => void handleShareReferralInvite()}
+                      className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share Invite</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
+                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                      <span>Friends Invited</span>
+                    </div>
+                    <div className="font-mono text-xl font-bold text-white tabular-nums mt-1">
+                      {referralCount}
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
+                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Referral XP Earned</span>
+                    </div>
+                    <div className="font-mono text-xl font-bold text-emerald-300 tabular-nums mt-1">
+                      +{referralXpEarned.toLocaleString()} XP
+                    </div>
+                  </div>
+                </div>
+
+                {referrals.length > 0 && (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/55 border border-white/8 p-3 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Recent Invited Friends
+                    </div>
+                    <div className="space-y-1.5">
+                      {referrals.slice(0, 3).map((rec) => (
+                        <div
+                          key={rec.inviteeUid}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="text-slate-200 font-medium truncate">
+                            {rec.inviteeName || 'Ryuxy Member'}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[11px] text-slate-500">
+                              {formatShortTime(rec.createdAt)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 font-mono text-[11px] font-bold text-emerald-300">
+                              +{rec.referrerBonusXp || 200} XP
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {redeemedReferralCode ? (
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-200">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>
+                      Referral code <strong className="font-mono">{redeemedReferralCode}</strong>{' '}
+                      applied (+100 XP welcome bonus unlocked).
+                    </span>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => void handleRedeemReferral(e)}
+                    className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-2"
+                  >
+                    <label
+                      htmlFor="profile-referral-code-input"
+                      className="text-xs font-semibold text-white block"
+                    >
+                      Have a Referral Code?
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id="profile-referral-code-input"
+                        type="text"
+                        value={referralCodeDraft}
+                        onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
+                        placeholder="Enter friend code (e.g., RYX-4A92)"
+                        maxLength={16}
+                        className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white uppercase tracking-wider focus:outline-none focus:border-[var(--rx-accent)]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={applyingReferral || !referralCodeDraft.trim()}
+                        className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
+                      >
+                        {applyingReferral ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Gift className="w-3.5 h-3.5" />
+                        )}
+                        <span>{applyingReferral ? 'Applying...' : 'Claim +100 XP'}</span>
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {referralMsg && (
+                  <p
+                    className={`text-xs flex items-center gap-1.5 ${
+                      referralMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                    }`}
+                  >
+                    {referralMsg.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{referralMsg.text}</span>
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-slate-300">
+                  Sign in to generate your unique referral code, invite friends, and claim +200 XP
+                  rewards.
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    requestSignIn('Sign in to unlock your Ryuxy referral code and earn +200 XP per invite.')
+                  }
+                  className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white shrink-0"
+                >
+                  Sign In to Unlock
+                </button>
+              </div>
+            )}
           </section>
 
           {/* Account Linking Card (Collapsed by default with compact status summary) */}
@@ -3399,6 +3323,180 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-white/8 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Headphones className="w-4 h-4 text-emerald-400" />
+                  <h3 className="font-display text-sm sm:text-base font-semibold text-white">
+                    Connect Spotify (Background Playback)
+                  </h3>
+                </div>
+                {spotifySession && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-300">
+                    Connected{spotifySession.product ? ` · ${spotifySession.product}` : ''}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-400">
+                Link your Spotify account via OAuth PKCE so Raphael AI can launch anime tracks
+                directly on your active Spotify device in the background without leaving Ryuxy.
+              </p>
+
+              <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-slate-300 block">
+                    Spotify App Client ID
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={spotifyClientIdDraft}
+                      onChange={(e) => setSpotifyClientIdDraft(e.target.value)}
+                      placeholder="Paste your Spotify Developer Client ID"
+                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpotifyClientId(spotifyClientIdDraft);
+                        setSpotifyMsg({
+                          ok: true,
+                          text: spotifyClientIdDraft.trim()
+                            ? 'Spotify Client ID saved locally.'
+                            : 'Spotify Client ID cleared.',
+                        });
+                      }}
+                      className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white shrink-0"
+                    >
+                      Save ID
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/30 border border-white/8 px-2.5 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                      Spotify Redirect URI (add to Spotify Dashboard)
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-200 truncate">
+                      {getSpotifyRedirectUri()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard
+                        .writeText(getSpotifyRedirectUri())
+                        .then(() => {
+                          setCopiedSpotifyRedirect(true);
+                          setTimeout(() => setCopiedSpotifyRedirect(false), 1800);
+                        })
+                        .catch(() => undefined);
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1 shrink-0"
+                  >
+                    {copiedSpotifyRedirect ? (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    <span>{copiedSpotifyRedirect ? 'Copied' : 'Copy URL'}</span>
+                  </button>
+                </div>
+
+                {spotifySession ? (
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs text-slate-200">
+                        Signed in as{' '}
+                        <strong className="text-white">
+                          {spotifySession.displayName || 'Spotify Listener'}
+                        </strong>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={spotifyLoadingDevices}
+                          onClick={() => void handleRefreshSpotifyDevices()}
+                          className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          <RefreshCw
+                            className={`w-3.5 h-3.5 ${spotifyLoadingDevices ? 'animate-spin' : ''}`}
+                          />
+                          <span>Refresh Devices</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            disconnectSpotify();
+                            setSpotifySession(null);
+                            setSpotifyDevices([]);
+                            setSpotifyMsg({ok: true, text: 'Spotify account disconnected.'});
+                          }}
+                          className="min-h-[36px] px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-semibold text-rose-200"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    </div>
+
+                    {spotifyDevices.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {spotifyDevices.map((dev) => (
+                          <span
+                            key={dev.id}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium ${
+                              dev.is_active
+                                ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                                : 'bg-white/5 border-white/10 text-slate-300'
+                            }`}
+                          >
+                            {dev.name} · {dev.type}
+                            {dev.is_active ? ' (Active)' : ''}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400">
+                        {spotifyLoadingDevices
+                          ? 'Scanning Spotify Connect devices...'
+                          : 'No awake Spotify device found yet — open Spotify on your phone or desktop once to enable instant background playback.'}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={spotifyConnecting}
+                    onClick={() => void handleConnectSpotify()}
+                    className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-60"
+                  >
+                    {spotifyConnecting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Headphones className="w-4 h-4" />
+                    )}
+                    <span>{spotifyConnecting ? 'Connecting Spotify...' : 'Connect Spotify'}</span>
+                  </button>
+                )}
+
+                {spotifyMsg && (
+                  <p
+                    className={`text-xs flex items-center gap-1.5 ${
+                      spotifyMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                    }`}
+                  >
+                    {spotifyMsg.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{spotifyMsg.text}</span>
+                  </p>
+                )}
               </div>
             </div>
 
@@ -5868,6 +5966,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         open={ranksGuideOpen}
         onClose={() => setRanksGuideOpen(false)}
         xpStats={xpStats}
+      />
+      <EditProfileModal
+        open={editingProfile}
+        initialProfile={currentUserProfile}
+        onClose={() => setEditingProfile(false)}
+        checkUsernameAvailable={checkUsernameAvailable}
+        onSave={async (payload: EditProfilePayload) => {
+          await updateUserProfile(payload);
+          setProfileMsg({ok: true, text: 'Profile saved and synced!'});
+        }}
       />
 
       {deleteModalOpen &&

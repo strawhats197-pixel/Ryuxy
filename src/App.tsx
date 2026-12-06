@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
-import {AstralRankBadge} from './components/AstralRankBadge';
+import {AstralRankBadge, getAstralRankTierKey} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {OnboardingModal} from './components/OnboardingModal';
@@ -589,7 +589,7 @@ const AppShell: React.FC = () => {
                 title: st.title || prev.title,
                 artist: st.artist || prev.artist,
                 artworkUrl: st.artworkUrl || prev.artworkUrl,
-                deviceName: st.deviceName || prev.deviceName,
+                spotifyDeviceName: st.deviceName || prev.spotifyDeviceName,
                 spotifyUrl: st.spotifyUrl || prev.spotifyUrl,
               }
             : prev
@@ -1235,13 +1235,17 @@ const AppShell: React.FC = () => {
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="relative shrink-0">
+              <div
+                className={`relative shrink-0 ${
+                  user ? `rx-avatar-halo rx-avatar-halo-${getAstralRankTierKey(seasonalRankInfo.rank)}` : ''
+                }`}
+              >
                 {activeAvatarUrl ? (
                   <img
                     src={activeAvatarUrl}
                     alt={displayName}
                     referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover"
+                    className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
                   />
                 ) : (
                   <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
@@ -1293,14 +1297,18 @@ const AppShell: React.FC = () => {
         </div>
       </aside>
 
-      {/* Fixed Safe-Area Status Bar Shield prevents scrolled cards bleeding into Android status bar */}
+      {/* Fixed Safe-Area Status Bar Shield prevents scrolled cards bleeding through top edge / Android status bar */}
       <div
         aria-hidden="true"
-        className="lg:hidden fixed top-0 inset-x-0 h-9 h-[max(env(safe-area-inset-top,2.25rem),2.25rem)] bg-[var(--rx-bg)] z-50 pointer-events-none"
+        className="lg:hidden fixed top-0 inset-x-0 z-30 bg-[#090d16] rx-sticky-topbar pointer-events-none"
+        style={{height: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
       />
 
-      {/* Mobile Compact App Header (100% opaque to stop scroll bleed-through on Explore & Profile) */}
-      <header className="lg:hidden sticky top-0 z-40 pt-9 pt-[max(env(safe-area-inset-top,2.25rem),2.25rem)] bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm">
+      {/* Mobile Compact App Header (100% opaque #090d16 covering top safe-area inset to stop scroll bleed-through) */}
+      <header
+        className="lg:hidden sticky top-0 z-30 bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
+        style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
+      >
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('explore')}
@@ -1346,13 +1354,17 @@ const AppShell: React.FC = () => {
                 activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-[var(--rx-text-muted)]'
               }`}
             >
-              <span className="relative inline-flex items-center justify-center">
+              <span
+                className={`relative inline-flex items-center justify-center ${
+                  user ? `rx-avatar-halo rx-avatar-halo-${getAstralRankTierKey(seasonalRankInfo.rank)}` : ''
+                }`}
+              >
                 {activeAvatarUrl ? (
                   <img
                     src={activeAvatarUrl}
                     alt={displayName}
                     referrerPolicy="no-referrer"
-                    className={`w-8 h-8 rounded-full object-cover border ${
+                    className={`w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)] border ${
                       activeTab === 'profile'
                         ? 'border-[var(--rx-accent)]'
                         : 'border-[var(--rx-border)]'

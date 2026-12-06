@@ -136,7 +136,7 @@ service cloud.firestore {
     // Validation blueprint: UserPrivateProfile (strictly non-PII)
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'redeemedReferralCode', 'referredByUid', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 80))
@@ -188,6 +188,10 @@ service cloud.firestore {
         && (!('streak' in data) || (data.streak is number && data.streak >= 0 && data.streak <= 10000))
         && (!('dailyStreak' in data) || (data.dailyStreak is number && data.dailyStreak >= 0 && data.dailyStreak <= 10000))
         && (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() <= 16))
+        && (!('redeemedReferralCode' in data) || (data.redeemedReferralCode is string && data.redeemedReferralCode.size() <= 20))
+        && (!('referredByUid' in data) || isValidId(data.referredByUid))
+        && (!('referralCount' in data) || (data.referralCount is number && data.referralCount >= 0 && data.referralCount <= 10000))
+        && (!('referralXpEarned' in data) || (data.referralXpEarned is number && data.referralXpEarned >= 0 && data.referralXpEarned <= 10000000))
         && (!('contentMix' in data) || isValidContentMix(data.contentMix))
         && (!('topGenres' in data) || isValidTopGenres(data.topGenres))
         && (!('watchlistItems' in data) || isValidWatchlistSummaryList(data.watchlistItems))
@@ -207,7 +211,7 @@ service cloud.firestore {
     // Validation blueprint: FriendProfile
     function isValidFriendProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'episodesWatched', 'moviesWatched', 'completedCount', 'visibility', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'visibility', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
@@ -249,6 +253,8 @@ service cloud.firestore {
         && (!('dailyStreak' in data) || (data.dailyStreak is number && data.dailyStreak >= 0 && data.dailyStreak <= 10000))
         && (!('lastActiveDate' in data) || (data.lastActiveDate is string && data.lastActiveDate.size() <= 16))
         && (!('friendCode' in data) || (data.friendCode is string && data.friendCode.size() <= 20))
+        && (!('referralCount' in data) || (data.referralCount is number && data.referralCount >= 0 && data.referralCount <= 10000))
+        && (!('referralXpEarned' in data) || (data.referralXpEarned is number && data.referralXpEarned >= 0 && data.referralXpEarned <= 10000000))
         && (!('contentMix' in data) || isValidContentMix(data.contentMix))
         && (!('topGenres' in data) || isValidTopGenres(data.topGenres))
         && (!('isListPublic' in data) || data.isListPublic is bool)
@@ -770,6 +776,22 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: Referral
+    function isValidReferral(data, inviteeUid) {
+      return data.keys().hasAll(['id', 'inviteeUid', 'inviteeName', 'referrerUid', 'referralCodeUsed', 'referrerBonusXp', 'inviteeBonusXp', 'notifiedReferrer', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'inviteeUid', 'inviteeName', 'referrerUid', 'referralCodeUsed', 'referrerBonusXp', 'inviteeBonusXp', 'notifiedReferrer', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == inviteeUid && isValidId(data.id)
+        && data.inviteeUid is string && data.inviteeUid == inviteeUid && isValidId(data.inviteeUid)
+        && data.inviteeName is string && data.inviteeName.size() >= 1 && data.inviteeName.size() <= 80
+        && data.referrerUid is string && isValidId(data.referrerUid) && data.referrerUid != data.inviteeUid
+        && data.referralCodeUsed is string && data.referralCodeUsed.size() >= 3 && data.referralCodeUsed.size() <= 20
+        && data.referrerBonusXp is number && data.referrerBonusXp == 200
+        && data.inviteeBonusXp is number && data.inviteeBonusXp == 100
+        && data.notifiedReferrer is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // /users/{userId} - Non-PII user profile, live stats, and full owner access to nested subcollections
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
@@ -906,13 +928,23 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'updatedAt'])
             && (
               !incoming().diff(existing()).affectedKeys().hasAny(['role']) ||
               incoming().role == 'member' ||
               (incoming().role in ['owner', 'monarch'] && isMonarch()) ||
               (incoming().role in ['admin', 'sentinel'] && isSentinelOrMonarch())
             )) ||
+          (isVerifiedUser()
+            && userId != request.auth.uid
+            && !exists(/databases/$(database)/documents/referrals/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lifetimeXP', 'seasonalXP', 'referralCount', 'referralXpEarned', 'updatedAt'])
+            && incoming().lifetimeXP == (('lifetimeXP' in existing() && existing().lifetimeXP is number ? existing().lifetimeXP : 0) + 200)
+            && incoming().seasonalXP == (('seasonalXP' in existing() && existing().seasonalXP is number ? existing().seasonalXP : 0) + 200)
+            && incoming().referralCount == (('referralCount' in existing() && existing().referralCount is number ? existing().referralCount : 0) + 1)
+            && incoming().referralXpEarned == (('referralXpEarned' in existing() && existing().referralXpEarned is number ? existing().referralXpEarned : 0) + 200)) ||
           (isSentinelOrMonarch()
             && incoming().diff(existing()).affectedKeys().hasOnly(['lifetimeXP', 'seasonalXP', 'updatedAt'])
             && incoming().lifetimeXP == (('lifetimeXP' in existing() ? existing().lifetimeXP : 0) + 150)
@@ -1286,6 +1318,45 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // /referrals/{inviteeUid} - Single-use verified user referrals (+200 XP referrer, +100 XP invitee)
+    match /referrals/{inviteeUid} {
+      allow get: if isValidId(inviteeUid) && isSignedIn() && (
+        isMonarch() ||
+        inviteeUid == request.auth.uid ||
+        (resource != null && existing().referrerUid == request.auth.uid)
+      );
+      allow list: if isMonarch() || (isSignedIn() && (
+        resource.data.referrerUid == request.auth.uid ||
+        resource.data.inviteeUid == request.auth.uid
+      ));
+      allow create: if isValidId(inviteeUid)
+        && isVerifiedUser()
+        && inviteeUid == request.auth.uid
+        && isValidReferral(incoming(), inviteeUid)
+        && incoming().inviteeUid == request.auth.uid
+        && exists(/databases/$(database)/documents/friendProfiles/$(incoming().referrerUid))
+        && incoming().notifiedReferrer == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteeUid)
+        && isVerifiedUser()
+        && isValidReferral(incoming(), inviteeUid)
+        && incoming().id == existing().id
+        && incoming().inviteeUid == existing().inviteeUid
+        && incoming().referrerUid == existing().referrerUid
+        && incoming().referralCodeUsed == existing().referralCodeUsed
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isMonarch() ||
+          (existing().referrerUid == request.auth.uid
+            && existing().notifiedReferrer == false
+            && incoming().notifiedReferrer == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['notifiedReferrer', 'updatedAt']))
+        );
+      allow delete: if isValidId(inviteeUid) && (isMonarch() || isOwner(inviteeUid));
     }
   }
 }

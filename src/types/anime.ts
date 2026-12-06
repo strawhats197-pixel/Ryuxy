@@ -444,6 +444,8 @@ export interface FriendProfile {
   dailyStreak?: number;
   lastActiveDate?: string;
   friendCode?: string;
+  referralCount?: number;
+  referralXpEarned?: number;
   contentMix?: ContentMix;
   topGenres?: TopGenresByMedium;
   isListPublic?: boolean;
@@ -487,9 +489,26 @@ export interface PublicUserDoc {
   streak?: number;
   dailyStreak?: number;
   lastActiveDate?: string;
+  redeemedReferralCode?: string;
+  referredByUid?: string;
+  referralCount?: number;
+  referralXpEarned?: number;
   contentMix?: ContentMix;
   topGenres?: TopGenresByMedium;
   watchlistItems?: UserWatchlistSummaryItem[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ReferralRecord {
+  id: string;
+  inviteeUid: string;
+  inviteeName: string;
+  referrerUid: string;
+  referralCodeUsed: string;
+  referrerBonusXp: number;
+  inviteeBonusXp: number;
+  notifiedReferrer: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

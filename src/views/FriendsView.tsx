@@ -560,13 +560,34 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     [outgoingFriendRequests, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl]
   );
 
+  const cachedFriendsByUidRef = useRef<Map<string, FriendProfile>>(new Map());
+
+  useEffect(() => {
+    cachedFriendsByUidRef.current.clear();
+  }, [user?.uid]);
+
   const myFriendsList = useMemo(() => {
     const profileMap = new Map(
       friendProfiles.filter(isActiveMemberProfile).map((fp) => [fp.uid, withSafeAvatar(fp)])
     );
-    return myFriendUids
-      .map((uid) => profileMap.get(uid))
-      .filter((fp): fp is FriendProfile => Boolean(fp));
+    const resolved: FriendProfile[] = [];
+    for (const uid of myFriendUids) {
+      if (bannedUidSet.has(uid) || deletedUidSet.has(uid)) {
+        cachedFriendsByUidRef.current.delete(uid);
+        continue;
+      }
+      const live = profileMap.get(uid);
+      if (live) {
+        cachedFriendsByUidRef.current.set(uid, live);
+        resolved.push(live);
+      } else {
+        const cached = cachedFriendsByUidRef.current.get(uid);
+        if (cached) {
+          resolved.push(cached);
+        }
+      }
+    }
+    return resolved;
   }, [friendProfiles, myFriendUids, bannedUidSet, deletedUidSet, user?.uid, activeAvatarUrl]);
 
   const friendSearchMatches = useMemo(() => {

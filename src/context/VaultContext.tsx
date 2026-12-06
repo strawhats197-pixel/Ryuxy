@@ -19,6 +19,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -142,6 +143,7 @@ import {
   PollVote,
   PreferredMusicApp,
   ProfileReport,
+  ReferralRecord,
   SearchSiteTemplate,
   SeasonTrophy,
   SharedWatchlist,
@@ -313,6 +315,11 @@ interface VaultContextValue {
   activeAvatarUrl: string;
   hasServerAiKey: boolean;
   friendCode: string;
+  referrals: ReferralRecord[];
+  redeemedReferralCode: string;
+  referralCount: number;
+  referralXpEarned: number;
+  redeemReferralCode: (code: string) => Promise<{referrerName: string}>;
   contentMix: ContentMix;
   isListPublic: boolean;
   setIsListPublic: (isPublic: boolean) => Promise<void>;
@@ -516,6 +523,8 @@ const LOCAL_XP_KEY = 'ryuxy_xp_stats_v1';
 const LOCAL_USER_SETTINGS_KEY = 'ryuxy_user_app_settings_v1';
 const LOCAL_PUBLIC_SHELF_KEY = 'ryuxy_public_shelf_v1';
 const LOCAL_ONBOARDING_KEY = 'ryuxy_onboarding_seen';
+const LOCAL_FRIEND_PROFILES_CACHE_KEY = 'ryuxy_friend_profiles_v1';
+const LOCAL_FRIENDSHIPS_CACHE_KEY = 'ryuxy_friendships_v1';
 
 function scopedStorageKey(base: string, uid?: string | null): string {
   return uid ? `${base}_${uid}` : '';
@@ -523,6 +532,42 @@ function scopedStorageKey(base: string, uid?: string | null): string {
 
 function getWatchlistIdbKey(uid?: string | null): string {
   return uid ? `watchlist_v2_${uid}` : '';
+}
+
+function compactFriendProfileForCache(fp: FriendProfile): FriendProfile {
+  const safeAvatar =
+    typeof fp.photoURL === 'string' && !fp.photoURL.startsWith('data:')
+      ? fp.photoURL.slice(0, 500)
+      : typeof fp.avatar === 'string' && !fp.avatar.startsWith('data:')
+      ? fp.avatar.slice(0, 500)
+      : undefined;
+  return {
+    ...fp,
+    ...(safeAvatar ? {photoURL: safeAvatar, avatar: safeAvatar} : {photoURL: undefined, avatar: undefined}),
+    topFavorites: Array.isArray(fp.topFavorites) ? fp.topFavorites.slice(0, 9) : [],
+    currentlyWatching: Array.isArray(fp.currentlyWatching) ? fp.currentlyWatching.slice(0, 5) : [],
+    pastSeasonTrophies: Array.isArray(fp.pastSeasonTrophies) ? fp.pastSeasonTrophies.slice(0, 6) : [],
+  };
+}
+
+function persistFriendProfilesCache(list: FriendProfile[], uid?: string | null): void {
+  const key = scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, uid);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 250).map(compactFriendProfileForCache)));
+  } catch {
+    // ignore localStorage quota errors
+  }
+}
+
+function persistFriendshipsCache(list: FriendshipRecord[], uid?: string | null): void {
+  const key = scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, uid);
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 250)));
+  } catch {
+    // ignore localStorage quota errors
+  }
 }
 
 interface LocalUserAppSettingsState {
@@ -966,6 +1011,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     topFavorites?: FavoriteSlot[];
     isListPublic?: boolean;
     hasCompletedOnboarding?: boolean;
+    redeemedReferralCode?: string;
+    referredByUid?: string;
+    referralCount?: number;
+    referralXpEarned?: number;
   } | null>(null);
   const [localListPublic, setLocalListPublic] = useState<boolean>(true);
   const [authRefreshTick, setAuthRefreshTick] = useState(0);
@@ -1049,8 +1098,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>([]);
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
+  const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
+  const [myReferralRecord, setMyReferralRecord] = useState<ReferralRecord | null>(null);
   const streakCheckedDateRef = useRef<string>('');
   const claimedSubIdsRef = useRef<Set<string>>(new Set());
+  const notifiedReferralIdsRef = useRef<Set<string>>(new Set());
 
   const [customLists, setCustomLists] = useState<CustomList[]>([]);
   const [sharedWatchlists, setSharedWatchlists] = useState<SharedWatchlist[]>([]);
@@ -1068,14 +1120,32 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [publicProfileUid, setPublicProfileUid] = useState<string | null>(null);
   const [friendships, setFriendships] = useState<FriendshipRecord[]>([]);
   const [friendRequests, setFriendRequests] = useState<FriendRequestRecord[]>([]);
+  const activeUid = user?.uid ?? null;
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
   const releasingIdsRef = useRef<Set<number>>(new Set());
   const airedCapsRef = useRef<Map<number, number>>(new Map());
   const authSubsRef = useRef<Set<() => void>>(new Set());
   const isSigningOutRef = useRef<boolean>(false);
   const syncedExtsBootUidRef = useRef<string>('');
   const syncProfileTailRef = useRef<Promise<void>>(Promise.resolve());
+  const lastWatchlistProfileSyncSigRef = useRef<string>('');
   const watchlistRef = useRef<Record<number, WatchlistEntry>>({});
   watchlistRef.current = watchlist;
+  const deletedUidsRef = useRef<string[]>(deletedUids);
+  deletedUidsRef.current = deletedUids;
+  const bannedUidsRef = useRef<string[]>(staffSettings.bannedUids ?? []);
+  bannedUidsRef.current = staffSettings.bannedUids ?? [];
+  const friendshipsRef = useRef<FriendshipRecord[]>(friendships);
+  friendshipsRef.current = friendships;
+  const myFriendUidsRef = useRef<string[]>([]);
+  myFriendUidsRef.current = activeUid
+    ? Array.from(
+        new Set(
+          friendships.flatMap((f) => f.uids.filter((id) => id && id !== activeUid))
+        )
+      )
+    : [];
   const optimisticLocksRef = useRef<
     Map<number, {entry: WatchlistEntry | null; expiresAt: number}>
   >(new Map());
@@ -1541,6 +1611,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const friendCode = useMemo(
     () => myFriendDoc?.friendCode || deriveFriendCode(user?.uid),
     [myFriendDoc?.friendCode, user?.uid]
+  );
+
+  const redeemedReferralCode = useMemo(
+    () => myReferralRecord?.referralCodeUsed || userPrivateDoc?.redeemedReferralCode || '',
+    [myReferralRecord?.referralCodeUsed, userPrivateDoc?.redeemedReferralCode]
+  );
+
+  const referralCount = useMemo(
+    () =>
+      Math.max(
+        referrals.length,
+        myFriendDoc?.referralCount ?? userPrivateDoc?.referralCount ?? 0
+      ),
+    [referrals.length, myFriendDoc?.referralCount, userPrivateDoc?.referralCount]
+  );
+
+  const referralXpEarned = useMemo(
+    () =>
+      Math.max(
+        referrals.length * 200,
+        myFriendDoc?.referralXpEarned ?? userPrivateDoc?.referralXpEarned ?? 0
+      ),
+    [referrals.length, myFriendDoc?.referralXpEarned, userPrivateDoc?.referralXpEarned]
   );
 
   const contentMix = useMemo(() => computeContentMix(Object.values(watchlist)), [watchlist]);
@@ -2031,12 +2124,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         localStorage.removeItem(scopedStorageKey(OFFLINE_QUEUE_KEY, wipeUid));
         localStorage.removeItem(scopedStorageKey(LOCAL_PUBLIC_SHELF_KEY, wipeUid));
         localStorage.removeItem(scopedStorageKey(LOCAL_ONBOARDING_KEY, wipeUid));
+        localStorage.removeItem(scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, wipeUid));
+        localStorage.removeItem(scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, wipeUid));
       } catch {
         // ignore
       }
     }
     saveStoredCinemaKeys({tmdbKey: '', omdbKey: ''});
     watchlistRef.current = {};
+    lastWatchlistProfileSyncSigRef.current = '';
     setWatchlist({});
     setGroupWatchlist([]);
     setFriendProfiles([]);
@@ -2493,6 +2589,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             );
           }
 
+          const cachedProfilesRaw = localStorage.getItem(
+            scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, uid)
+          );
+          if (cachedProfilesRaw) {
+            const parsedProfiles = JSON.parse(cachedProfilesRaw) as FriendProfile[];
+            if (Array.isArray(parsedProfiles) && parsedProfiles.length > 0) {
+              setFriendProfiles(parsedProfiles);
+            }
+          }
+
+          const cachedFriendshipsRaw = localStorage.getItem(
+            scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, uid)
+          );
+          if (cachedFriendshipsRaw) {
+            const parsedFriendships = JSON.parse(cachedFriendshipsRaw) as FriendshipRecord[];
+            if (Array.isArray(parsedFriendships) && parsedFriendships.length > 0) {
+              setFriendships(parsedFriendships);
+            }
+          }
+
           setPendingSyncCount(readOfflineQueue(uid).length);
         } catch {
           // ignore local cache hydration errors
@@ -2738,7 +2854,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   // Staff settings, system roles, private user role doc & admin record listeners (when signed in)
   // Error callbacks never downgrade Owner role state.
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !activeUid) {
       setSystemRoles({sentinels: [], updatedBy: ''});
       setSystemRolesLoaded(false);
       setMyAdminLoaded(false);
@@ -2746,7 +2862,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
     const unsubUserPrivate = registerAuthUnsub(
       onSnapshot(
-        doc(db, 'users', user.uid),
+        doc(db, 'users', activeUid),
         (snap) => {
           if (snap.exists()) {
             const d = snap.data() as {
@@ -2834,7 +2950,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
     const unsubMyAdmin = registerAuthUnsub(
       onSnapshot(
-        doc(db, 'admins', user.uid),
+        doc(db, 'admins', activeUid),
         (snap) => {
           if (snap.exists()) {
             setMyAdminRecord(snap.data() as AdminRecord);
@@ -2856,11 +2972,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubDeletedUsers();
       unsubMyAdmin();
     };
-  }, [authReady, user, registerAuthUnsub]);
+  }, [authReady, activeUid, registerAuthUnsub]);
 
   // Staff-only collections (admins list + staff_logs)
   useEffect(() => {
-    if (!authReady || !user || !isStaff) {
+    if (!authReady || !activeUid || !isStaff) {
       setAdminRecords([]);
       setStaffLogs([]);
       return;
@@ -2895,7 +3011,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubAdmins();
       unsubLogs();
     };
-  }, [authReady, user, isStaff, registerAuthUnsub]);
+  }, [authReady, activeUid, isStaff, registerAuthUnsub]);
 
   const syncFriendProfileStats = useCallback(
     async (
@@ -3124,6 +3240,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           'dailyStreak',
           'lastActiveDate',
           'friendCode',
+          'referralCount',
+          'referralXpEarned',
           'contentMix',
           'topGenres',
           'isListPublic',
@@ -3331,7 +3449,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             (typeof existingData.photoURL !== 'string' || existingData.photoURL.length > 150000);
           const hasInvalidMood =
             existingData.mood !== undefined &&
-            (typeof existingData.mood !== 'string' || existingData.mood.length > 120);
+            (typeof existingData.mood !== 'string' || existingData.mood.length > 240);
           const hasInvalidFavChar =
             existingData.favoriteCharacter !== undefined &&
             (typeof existingData.favoriteCharacter !== 'string' ||
@@ -3432,7 +3550,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ...(preservedUsername ? {username: preservedUsername} : {}),
               ...(preservedPhoto ? {avatar: preservedPhoto, photoURL: preservedPhoto} : {}),
               ...(typeof existingData.mood === 'string' && existingData.mood
-                ? {mood: existingData.mood.slice(0, 120)}
+                ? {mood: existingData.mood.slice(0, 240)}
                 : {}),
               ...(typeof existingData.favoriteCharacter === 'string' &&
               existingData.favoriteCharacter
@@ -3713,10 +3831,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     void syncWatchingWidgetData(list);
   }, [watchlist]);
 
-  // Authenticated Firestore subscriptions
+  const syncFriendProfileStatsRef = useRef(syncFriendProfileStats);
+  syncFriendProfileStatsRef.current = syncFriendProfileStats;
+  const computeNextXpStatsRef = useRef(computeNextXpStats);
+  computeNextXpStatsRef.current = computeNextXpStats;
+
+  // Authenticated Firestore subscriptions (keyed strictly on primitive activeUid so user/callback churn never tears down listeners)
   useEffect(() => {
-    if (!authReady || !user) return;
-    const activeUid = user.uid;
+    if (!authReady || !activeUid) return;
     const guardListenerError = (err: unknown, op: OperationType, path: string) => {
       if (isSigningOutRef.current || !auth.currentUser || auth.currentUser.uid !== activeUid) {
         return;
@@ -3796,7 +3918,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           watchlistRef.current = nextMap;
           setWatchlist(nextMap);
           persistWatchlistCache(nextMap, activeUid);
-          void syncFriendProfileStats(user, entries);
+
+          const activeUser = auth.currentUser ?? userRef.current;
+          if (activeUser && activeUser.uid === activeUid && (!snapshot.metadata.fromCache || entries.length > 0)) {
+            const syncSig = `${activeUid}:${entries.length}:${entries.reduce(
+              (acc, e) => acc + (e.episodesWatched || 0) + (e.status === 'completed' ? 1000 : 0),
+              0
+            )}`;
+            if (lastWatchlistProfileSyncSigRef.current !== syncSig) {
+              lastWatchlistProfileSyncSigRef.current = syncSig;
+              void syncFriendProfileStatsRef.current(activeUser, entries);
+            }
+          }
         },
         (err) => {
           guardListenerError(err, OperationType.LIST, watchlistPath);
@@ -3839,11 +3972,83 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               pastSeasonTrophies: toSafeArray<SeasonTrophy>(raw.pastSeasonTrophies),
             });
           });
-          list.sort(
-            (a, b) =>
-              (b.lifetimeXP ?? b.episodesWatched * 15) - (a.lifetimeXP ?? a.episodesWatched * 15)
-          );
-          setFriendProfiles(list);
+          setFriendProfiles((prev) => {
+            if (snapshot.metadata.fromCache && list.length === 0 && prev.length > 0) {
+              return prev;
+            }
+            const prevMap = new Map(prev.map((p) => [p.uid, p]));
+            const mergedMap = new Map<string, FriendProfile>();
+            for (const incoming of list) {
+              const existing = prevMap.get(incoming.uid);
+              mergedMap.set(
+                incoming.uid,
+                existing
+                  ? {
+                      ...existing,
+                      ...incoming,
+                      displayName: incoming.displayName?.trim()
+                        ? incoming.displayName
+                        : existing.displayName,
+                      photoURL:
+                        incoming.photoURL ||
+                        incoming.avatar ||
+                        existing.photoURL ||
+                        existing.avatar,
+                      avatar:
+                        incoming.avatar ||
+                        incoming.photoURL ||
+                        existing.avatar ||
+                        existing.photoURL,
+                      friendCode: incoming.friendCode || existing.friendCode,
+                    }
+                  : incoming
+              );
+            }
+
+            const excluded = new Set([...deletedUidsRef.current, ...bannedUidsRef.current]);
+            const keepUids = new Set(myFriendUidsRef.current);
+            keepUids.add(activeUid);
+            for (const cachedFp of prev) {
+              if (
+                !mergedMap.has(cachedFp.uid) &&
+                !excluded.has(cachedFp.uid) &&
+                (snapshot.metadata.fromCache || keepUids.has(cachedFp.uid))
+              ) {
+                mergedMap.set(cachedFp.uid, cachedFp);
+              }
+            }
+
+            const nextList = Array.from(mergedMap.values()).sort(
+              (a, b) =>
+                (b.lifetimeXP ?? b.episodesWatched * 15) - (a.lifetimeXP ?? a.episodesWatched * 15)
+            );
+
+            if (
+              prev.length === nextList.length &&
+              prev.every((p, idx) => {
+                const n = nextList[idx];
+                return (
+                  p.uid === n.uid &&
+                  p.displayName === n.displayName &&
+                  (p.username || '') === (n.username || '') &&
+                  (p.photoURL || p.avatar || '') === (n.photoURL || n.avatar || '') &&
+                  (p.lifetimeXP ?? 0) === (n.lifetimeXP ?? 0) &&
+                  (p.seasonalXP ?? 0) === (n.seasonalXP ?? 0) &&
+                  (p.episodesWatched ?? 0) === (n.episodesWatched ?? 0) &&
+                  (p.chaptersRead ?? 0) === (n.chaptersRead ?? 0) &&
+                  (p.completedCount ?? 0) === (n.completedCount ?? 0) &&
+                  (p.mood || '') === (n.mood || '') &&
+                  (p.role || '') === (n.role || '') &&
+                  Boolean(p.isListPublic) === Boolean(n.isListPublic)
+                );
+              })
+            ) {
+              return prev;
+            }
+
+            persistFriendProfilesCache(nextList, activeUid);
+            return nextList;
+          });
         },
         (err) => {
           guardListenerError(err, OperationType.LIST, 'friendProfiles');
@@ -4236,7 +4441,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             const data = d.data() as Omit<FriendshipRecord, 'id'>;
             list.push({id: d.id, ...data, uids: toSafeArray<string>(data.uids)});
           });
-          setFriendships(list);
+          setFriendships((prev) => {
+            if (snap.metadata.fromCache && list.length === 0 && prev.length > 0) {
+              return prev;
+            }
+            let nextList = list;
+            if (snap.metadata.hasPendingWrites && list.length < prev.length) {
+              const mergedMap = new Map(prev.map((f) => [f.id, f]));
+              for (const item of list) mergedMap.set(item.id, item);
+              nextList = Array.from(mergedMap.values());
+            }
+            const prevSig = prev.map((f) => `${f.id}:${f.uids.join(',')}`).sort().join('|');
+            const nextSig = nextList.map((f) => `${f.id}:${f.uids.join(',')}`).sort().join('|');
+            if (prevSig === nextSig) {
+              return prev;
+            }
+            persistFriendshipsCache(nextList, activeUid);
+            return nextList;
+          });
         },
         () => undefined
       )
@@ -4263,11 +4485,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       unsubOutgoingFriendReqs();
       unsubFriendships();
     };
-  }, [authReady, user, registerAuthUnsub, syncFriendProfileStats]);
+  }, [authReady, activeUid, registerAuthUnsub]);
 
   // Paginated Community Chat listener (50 at a time + Load older)
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !activeUid) {
       setCommunityMessages([]);
       return;
     }
@@ -4294,7 +4516,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
 
     return () => unsubChat();
-  }, [authReady, user, chatLimit, registerAuthUnsub]);
+  }, [authReady, activeUid, chatLimit, registerAuthUnsub]);
 
   // Keep localXpStats synchronized upward with Firestore myFriendDoc (e.g. +150 XP admin link award)
   useEffect(() => {
@@ -4342,7 +4564,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const autoXpReconcileKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!authReady || !user || isBanned || isSigningOutRef.current) return;
+    const activeUser = userRef.current;
+    if (!authReady || !activeUid || !activeUser || isBanned || isSigningOutRef.current) return;
     const entries = Object.values(watchlist);
     if (entries.length === 0) return;
 
@@ -4366,7 +4589,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
     const nextLifetime = Math.min(100_000_000, Math.max(bestLifetime, minEarnedXp));
     const nextSeasonal = Math.min(100_000_000, Math.max(bestSeasonal, minExpectedSeasonal));
-    const reconcileKey = `${user.uid}:${minEarnedXp}:${nextLifetime}:${nextSeasonal}`;
+    const reconcileKey = `${activeUid}:${minEarnedXp}:${nextLifetime}:${nextSeasonal}`;
     if (autoXpReconcileKeyRef.current === reconcileKey) return;
     autoXpReconcileKeyRef.current = reconcileKey;
 
@@ -4379,10 +4602,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       pastSeasonTrophies: trophies,
     };
     setLocalXpStats(reconciled);
-    void syncFriendProfileStats(user, entries, reconciled);
+    void syncFriendProfileStatsRef.current(activeUser, entries, reconciled);
   }, [
     authReady,
-    user,
+    activeUid,
     isBanned,
     watchlist,
     xpStats.lifetimeXP,
@@ -4391,37 +4614,38 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     xpStats.lastActiveDate,
     xpStats.pastSeasonTrophies,
     myFriendDoc,
-    syncFriendProfileStats,
   ]);
 
   // Automatic daily login streak tracker (once per local calendar day YYYY-MM-DD)
   useEffect(() => {
-    if (!authReady || !user || isBanned || !isOnline) return;
+    const activeUser = userRef.current;
+    if (!authReady || !activeUid || !activeUser || isBanned || !isOnline) return;
     const today = getTodayDateString();
-    const checkKey = `${user.uid}:${today}`;
+    const checkKey = `${activeUid}:${today}`;
     if (streakCheckedDateRef.current === checkKey) return;
     streakCheckedDateRef.current = checkKey;
 
     let cancelled = false;
     void (async () => {
       try {
-        const snap = await getDoc(doc(db, 'friendProfiles', user.uid));
+        const snap = await getDoc(doc(db, 'friendProfiles', activeUid));
         if (cancelled) return;
         const currentKey = getCurrentAndNextSeason().current.key;
         const serverData = snap.exists() ? (snap.data() as Partial<FriendProfile>) : null;
+        const xpNow = syncProfileContextRef.current.xpStats;
         const base: XpStats = {
-          lifetimeXP: Math.max(localXpStats.lifetimeXP, serverData?.lifetimeXP ?? 0),
+          lifetimeXP: Math.max(xpNow.lifetimeXP, serverData?.lifetimeXP ?? 0),
           seasonalXP:
-            (serverData?.activeSeasonKey || currentKey) === localXpStats.activeSeasonKey
-              ? Math.max(localXpStats.seasonalXP, serverData?.seasonalXP ?? 0)
-              : serverData?.seasonalXP ?? localXpStats.seasonalXP,
-          activeSeasonKey: serverData?.activeSeasonKey || localXpStats.activeSeasonKey || currentKey,
-          dailyStreak: serverData?.dailyStreak ?? localXpStats.dailyStreak ?? 0,
-          lastActiveDate: serverData?.lastActiveDate || localXpStats.lastActiveDate || '',
+            (serverData?.activeSeasonKey || currentKey) === xpNow.activeSeasonKey
+              ? Math.max(xpNow.seasonalXP, serverData?.seasonalXP ?? 0)
+              : serverData?.seasonalXP ?? xpNow.seasonalXP,
+          activeSeasonKey: serverData?.activeSeasonKey || xpNow.activeSeasonKey || currentKey,
+          dailyStreak: serverData?.dailyStreak ?? xpNow.dailyStreak ?? 0,
+          lastActiveDate: serverData?.lastActiveDate || xpNow.lastActiveDate || '',
           pastSeasonTrophies: toSafeArray<SeasonTrophy>(
             Array.isArray(serverData?.pastSeasonTrophies)
               ? serverData?.pastSeasonTrophies
-              : localXpStats.pastSeasonTrophies
+              : xpNow.pastSeasonTrophies
           ),
         };
 
@@ -4429,8 +4653,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           return;
         }
 
-        const nextStats = computeNextXpStats(0, base);
-        await syncFriendProfileStats(user, Object.values(watchlist), nextStats);
+        const nextStats = computeNextXpStatsRef.current(0, base);
+        await syncFriendProfileStatsRef.current(
+          activeUser,
+          Object.values(watchlistRef.current),
+          nextStats
+        );
       } catch {
         // allow retry on next mount/navigation if transient error occurred
         streakCheckedDateRef.current = '';
@@ -4440,18 +4668,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, isBanned, isOnline, localXpStats, computeNextXpStats, syncFriendProfileStats, watchlist]);
+  }, [authReady, activeUid, isBanned, isOnline]);
 
   // Community link_submissions listener (all friends submissions for Monarch/Sentinel; own submissions for members)
   useEffect(() => {
-    if (!authReady || !user) {
+    if (!authReady || !activeUid) {
       setLinkSubmissions([]);
       return;
     }
 
     const q = isAdmin
       ? query(collection(db, 'link_submissions'), where('visibility', '==', 'friends'))
-      : query(collection(db, 'link_submissions'), where('uid', '==', user.uid));
+      : query(collection(db, 'link_submissions'), where('uid', '==', activeUid));
 
     const unsub = registerAuthUnsub(
       onSnapshot(
@@ -4464,26 +4692,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
           setLinkSubmissions(list);
 
+          const activeUser = userRef.current;
           // Fallback XP claim if admin approved while member had no friendProfile doc yet
           for (const sub of list) {
             if (
-              sub.uid === user.uid &&
+              activeUser &&
+              sub.uid === activeUid &&
               sub.status === 'approved' &&
               !sub.xpAwarded &&
               !claimedSubIdsRef.current.has(sub.id)
             ) {
               claimedSubIdsRef.current.add(sub.id);
-              const nextStats = computeNextXpStats(150);
-              void syncFriendProfileStats(user, Object.values(watchlist), nextStats).then(() =>
-                setDoc(
-                  doc(db, 'link_submissions', sub.id),
-                  {
-                    xpAwarded: true,
-                    updatedAt: serverTimestamp(),
-                  },
-                  {merge: true}
-                ).catch(() => undefined)
-              );
+              const nextStats = computeNextXpStatsRef.current(150);
+              void syncFriendProfileStatsRef
+                .current(activeUser, Object.values(watchlistRef.current), nextStats)
+                .then(() =>
+                  setDoc(
+                    doc(db, 'link_submissions', sub.id),
+                    {
+                      xpAwarded: true,
+                      updatedAt: serverTimestamp(),
+                    },
+                    {merge: true}
+                  ).catch(() => undefined)
+                );
             }
           }
         },
@@ -4492,7 +4724,72 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     );
 
     return () => unsub();
-  }, [authReady, user, isAdmin, computeNextXpStats, syncFriendProfileStats, watchlist, registerAuthUnsub]);
+  }, [authReady, activeUid, isAdmin, registerAuthUnsub]);
+
+  // Referral listeners (own redemption record + friends invited as referrer)
+  useEffect(() => {
+    if (!authReady || !activeUid) {
+      setReferrals([]);
+      setMyReferralRecord(null);
+      return;
+    }
+
+    const unsubOwnReferral = registerAuthUnsub(
+      onSnapshot(
+        doc(db, 'referrals', activeUid),
+        (snap) => {
+          if (snap.exists()) {
+            setMyReferralRecord({id: snap.id, ...(snap.data() as Omit<ReferralRecord, 'id'>)});
+          } else {
+            setMyReferralRecord(null);
+          }
+        },
+        () => undefined
+      )
+    );
+
+    const unsubInvitedReferrals = registerAuthUnsub(
+      onSnapshot(
+        query(
+          collection(db, 'referrals'),
+          where('referrerUid', '==', activeUid),
+          limit(200)
+        ),
+        (snap) => {
+          const list: ReferralRecord[] = [];
+          snap.forEach((d) => {
+            list.push({id: d.id, ...(d.data() as Omit<ReferralRecord, 'id'>)});
+          });
+          list.sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+          setReferrals(list);
+
+          for (const item of list) {
+            if (!item.notifiedReferrer && !notifiedReferralIdsRef.current.has(item.id)) {
+              notifiedReferralIdsRef.current.add(item.id);
+              showToast(
+                `+200 XP Referral Bonus! ${item.inviteeName || 'A friend'} joined using your code.`,
+                'success'
+              );
+              void setDoc(
+                doc(db, 'referrals', item.id),
+                {
+                  notifiedReferrer: true,
+                  updatedAt: serverTimestamp(),
+                },
+                {merge: true}
+              ).catch(() => undefined);
+            }
+          }
+        },
+        () => undefined
+      )
+    );
+
+    return () => {
+      unsubOwnReferral();
+      unsubInvitedReferrals();
+    };
+  }, [authReady, activeUid, registerAuthUnsub, showToast]);
 
   const directLinks = useMemo(() => {
     return allDirectLinks.filter((link) => !link.status || link.status === 'approved');
@@ -5784,16 +6081,151 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     await persistUserSettings({...userSettings, onboardingDone: true});
   }, [user?.uid, userSettings, persistUserSettings]);
 
+  const redeemReferralCode = useCallback(
+    async (rawCode: string): Promise<{referrerName: string}> => {
+      if (!user) {
+        requestSignIn('Sign in to redeem a friend referral code and claim +100 XP.');
+        throw new Error('Sign in required to redeem a referral code.');
+      }
+      if (isBanned) {
+        throw new Error('Account access is restricted.');
+      }
+      const cleanCode = rawCode.trim().toUpperCase();
+      if (cleanCode.length < 4 || cleanCode.length > 20) {
+        throw new Error('Enter a valid referral code (e.g. RYX-XXXX).');
+      }
+      if (redeemedReferralCode || myReferralRecord) {
+        throw new Error('You have already redeemed a referral code.');
+      }
+      if (cleanCode === friendCode.trim().toUpperCase()) {
+        throw new Error('You cannot redeem your own referral code.');
+      }
+
+      const ownRefSnap = await getDoc(doc(db, 'referrals', user.uid)).catch(() => null);
+      if (ownRefSnap?.exists()) {
+        throw new Error('You have already redeemed a referral code.');
+      }
+
+      let referrer: FriendProfile | undefined = friendProfiles.find(
+        (f) =>
+          (f.friendCode || '').trim().toUpperCase() === cleanCode &&
+          !deletedUids.includes(f.uid)
+      );
+      if (!referrer) {
+        const snap = await getDocs(
+          query(collection(db, 'friendProfiles'), where('friendCode', '==', cleanCode), limit(1))
+        );
+        if (!snap.empty) {
+          const d = snap.docs[0];
+          const data = d.data() as FriendProfile;
+          if (!deletedUids.includes(d.id)) {
+            referrer = {...data, uid: d.id};
+          }
+        }
+      }
+
+      if (!referrer) {
+        throw new Error('Referral code not found. Double-check your friend’s Friend ID.');
+      }
+      if (referrer.uid === user.uid) {
+        throw new Error('You cannot redeem your own referral code.');
+      }
+
+      const inviteeName = (currentUserProfile.displayName || 'Ryuxy Member').trim().slice(0, 80) || 'Ryuxy Member';
+      const batch = writeBatch(db);
+      const referralRef = doc(db, 'referrals', user.uid);
+      const referrerProfileRef = doc(db, 'friendProfiles', referrer.uid);
+      const inviteeUserRef = doc(db, 'users', user.uid);
+
+      batch.set(referralRef, {
+        id: user.uid,
+        inviteeUid: user.uid,
+        inviteeName,
+        referrerUid: referrer.uid,
+        referralCodeUsed: cleanCode,
+        referrerBonusXp: 200,
+        inviteeBonusXp: 100,
+        notifiedReferrer: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(referrerProfileRef, {
+        lifetimeXP: increment(200),
+        seasonalXP: increment(200),
+        referralCount: increment(1),
+        referralXpEarned: increment(200),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(
+        inviteeUserRef,
+        {
+          uid: user.uid,
+          displayName: inviteeName,
+          redeemedReferralCode: cleanCode,
+          referredByUid: referrer.uid,
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `referrals/${user.uid}`);
+        throw new Error(formatFirestoreErrorMessage(err, 'Could not apply referral code.'));
+      }
+
+      const nextXp = computeNextXpStats(100);
+      setMyReferralRecord({
+        id: user.uid,
+        inviteeUid: user.uid,
+        inviteeName,
+        referrerUid: referrer.uid,
+        referralCodeUsed: cleanCode,
+        referrerBonusXp: 200,
+        inviteeBonusXp: 100,
+        notifiedReferrer: false,
+      });
+      setUserPrivateDoc((prev) => ({
+        ...(prev || {}),
+        redeemedReferralCode: cleanCode,
+        referredByUid: referrer.uid,
+      }));
+      void syncFriendProfileStats(user, Object.values(watchlistRef.current), nextXp).catch(
+        () => undefined
+      );
+      showToast(
+        `Referral applied! +100 XP welcome bonus unlocked (${referrer.displayName || 'Friend'} earned +200 XP).`,
+        'success'
+      );
+      return {referrerName: referrer.displayName || 'Your friend'};
+    },
+    [
+      user,
+      isBanned,
+      redeemedReferralCode,
+      myReferralRecord,
+      friendCode,
+      friendProfiles,
+      deletedUids,
+      currentUserProfile.displayName,
+      requestSignIn,
+      computeNextXpStats,
+      syncFriendProfileStats,
+      showToast,
+    ]
+  );
+
   const myFriendUids = useMemo(() => {
-    if (!user) return [];
+    if (!activeUid) return [];
     const set = new Set<string>();
     for (const f of friendships) {
       for (const id of f.uids) {
-        if (id !== user.uid) set.add(id);
+        if (id !== activeUid) set.add(id);
       }
     }
     return Array.from(set);
-  }, [user, friendships]);
+  }, [activeUid, friendships]);
 
   const incomingFriendRequests = useMemo(
     () => (user ? friendRequests.filter((r) => r.toUid === user.uid && r.status === 'pending') : []),
@@ -5853,6 +6285,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      setFriendships((prev) => {
+        if (prev.some((f) => f.id === friendshipId)) return prev;
+        const next = [...prev, {id: friendshipId, uids: pair}];
+        persistFriendshipsCache(next, user.uid);
+        return next;
+      });
     },
     [user, isBanned]
   );
@@ -5899,7 +6337,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!user || isBanned) return;
       const pair = [user.uid, friendUid].sort();
       const friendshipId = `${pair[0]}_${pair[1]}`;
-      await deleteDoc(doc(db, 'friendships', friendshipId)).catch(() => undefined);
+      const previous = friendshipsRef.current;
+      const next = previous.filter((f) => f.id !== friendshipId);
+      setFriendships(next);
+      persistFriendshipsCache(next, user.uid);
+      try {
+        await deleteDoc(doc(db, 'friendships', friendshipId));
+      } catch {
+        setFriendships(previous);
+        persistFriendshipsCache(previous, user.uid);
+      }
     },
     [user, isBanned]
   );
@@ -7893,9 +8340,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let triviaXp = 0;
     for (const val of triviaByDate.values()) triviaXp += val;
 
+    const referralEarned = referralXpEarned + (redeemedReferralCode ? 100 : 0);
+
     const totalLifetime = Math.min(
       100000000,
-      Math.max(0, Math.round(progressTotal + completionTotal + linksXp + streakXp + triviaXp))
+      Math.max(0, Math.round(progressTotal + completionTotal + linksXp + streakXp + triviaXp + referralEarned))
     );
     const pastTrophiesXp = toSafeArray<SeasonTrophy>(xpStats.pastSeasonTrophies).reduce(
       (sum, t) => sum + Math.max(0, t.xp || 0),
@@ -7920,7 +8369,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       await syncFriendProfileStats(user, entries, recalculatedStats);
     }
 
-    const breakdown = `List Progress: ${progressTotal.toLocaleString()} XP · Completions: ${completionTotal.toLocaleString()} XP · Links/Trivia/Streak: ${(linksXp + streakXp + triviaXp).toLocaleString()} XP`;
+    const breakdown = `List Progress: ${progressTotal.toLocaleString()} XP · Completions: ${completionTotal.toLocaleString()} XP · Links/Trivia/Streak/Referrals: ${(linksXp + streakXp + triviaXp + referralEarned).toLocaleString()} XP`;
     return {lifetimeXP: totalLifetime, seasonalXP: totalSeasonal, breakdown};
   }, [
     user,
@@ -7929,6 +8378,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     xpStats,
     userSettings,
     arenaScores,
+    referralXpEarned,
+    redeemedReferralCode,
     persistUserSettings,
     syncFriendProfileStats,
   ]);
@@ -8391,6 +8842,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     activeAvatarUrl,
     hasServerAiKey,
     friendCode,
+    referrals,
+    redeemedReferralCode,
+    referralCount,
+    referralXpEarned,
+    redeemReferralCode,
     contentMix,
     isListPublic,
     setIsListPublic,
