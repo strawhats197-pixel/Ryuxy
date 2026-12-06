@@ -1,5 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {Capacitor} from '@capacitor/core';
+import {App as CapApp} from '@capacitor/app';
 import {
   ArrowLeft,
   Bell,
@@ -69,12 +71,7 @@ import {
   fetchFillerRanges,
   isUnreleasedMedia,
 } from '../services/appMeta';
-import {
-  DubLookupResult,
-  fetchAnimeDubInfo,
-  getReleasedSubEpisodeCount,
-  inferLocalDubMetadata,
-} from '../services/dubMetadata';
+import {DubLookupResult, fetchAnimeDubInfo} from '../services/dubMetadata';
 import {
   fetchAnimeEpisodes,
   fetchKitsuEpisodeTitleMap,
@@ -93,7 +90,6 @@ import {
   ensureTrackPlayableStream,
   getMusicAppLabel,
   openPreferredMusicApp,
-  triggerSilentBackgroundMusicIntent,
 } from '../services/musicPlayer';
 import {
   WatchOrderEntry,
@@ -126,9 +122,19 @@ import {
   buildSearchUrl,
   deriveLinkAudioTracks,
   deriveTemplateAudioTracks,
+  getAudioTrackOptions,
+  getWatchGroupAudioLabel,
   isExtensionCompatibleWithMedia,
   matchLinksForAnime,
 } from '../services/sheets';
+import {
+  VIDEO_PLAYER_OPTIONS,
+  getVideoPlayerLabel,
+  launchEpisodeInVideoPlayer,
+  normalizePreferredVideoPlayer,
+  resolveBestEpisodeLaunchUrl,
+  saveStoredPreferredVideoPlayer,
+} from '../services/videoLauncher';
 import {
   AnimeEpisodeInfo,
   AnimeMedia,
@@ -142,6 +148,7 @@ import {
   ImdbRating,
   JikanEpisode,
   MangaChapter,
+  PreferredVideoPlayer,
   SearchSiteTemplate,
   StoryArc,
   WatchStatus,
@@ -295,6 +302,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     mangaExtensions,
     installedExtPkgs,
     preferences,
+    updatePreferences,
+    showToast,
     hiddenStreamSites,
     toggleHiddenStreamSite,
     upsertWatchlist,
@@ -324,6 +333,22 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [richEpisodes, setRichEpisodes] = useState<AnimeEpisodeInfo[]>([]);
   const [storyArcs, setStoryArcs] = useState<StoryArc[]>([]);
   const [epViewMode, setEpViewMode] = useState<'arcs' | 'quick'>('arcs');
+  const [epGridTapMode, setEpGridTapMode] = useState<'play' | 'track'>('play');
+  const [epAudioFilter, setEpAudioFilter] = useState<AudioTrackOption>('sub');
+  const [watchMirrorTab, setWatchMirrorTab] = useState<AudioTrackOption>('sub');
+  const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
+  const [pendingWatchedPrompt, setPendingWatchedPrompt] = useState<{
+    animeId: number;
+    episodeNumber: number;
+    title: string;
+  } | null>(null);
+  const pendingLaunchRef = useRef<{
+    animeId: number;
+    episodeNumber: number;
+    title: string;
+    launchedAt: number;
+  } | null>(null);
+  const leftAppAtRef = useRef<number | null>(null);
   const [expandedArcNames, setExpandedArcNames] = useState<Record<string, boolean>>({});
   const [epPage, setEpPage] = useState(1);
   const [epTotalPages, setEpTotalPages] = useState(1);
@@ -468,6 +493,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setSiteAvailability({});
     setCheckingGlobalSites(false);
     setShowHiddenSitesMenu(false);
+    setPlayerMenuOpen(false);
+    setPendingWatchedPrompt(null);
+    pendingLaunchRef.current = null;
+    leftAppAtRef.current = null;
+    const initialTrack: AudioTrackOption =
+      preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
+        ? preferences.defaultAudio
+        : 'sub';
+    setWatchMirrorTab(initialTrack);
+    setEpAudioFilter('sub');
     setChapters([]);
     setChapterChunkPage(0);
     setChapterVolumeFilter('all');
@@ -560,9 +595,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             setIsThemePlaying(true);
           } catch {
             setIsThemePlaying(false);
-            triggerSilentBackgroundMusicIntent(spotifyQuery, preferredMusicApp);
             setThemeAudioError(
-              `In-app audio unavailable — triggered ${preferredMusicAppLabel} background intent or tap ${preferredMusicAppLabel} below.`
+              `In-app audio unavailable — tap ${preferredMusicAppLabel} below to listen.`
             );
           }
         }
@@ -594,6 +628,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           });
           if (themePlayReqIdRef.current !== reqId) return;
           streamUrl = resolved.streamUrl || '';
+          if (resolved.durationSec && resolved.durationSec > 0) {
+            setThemeDuration(resolved.durationSec);
+          }
           if (streamUrl) {
             const updatedTrack: AnimeThemeTrack = {...track, audioUrl: streamUrl};
             setActiveThemeTrack(updatedTrack);
@@ -615,9 +652,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
       if (!streamUrl) {
         setIsThemePlaying(false);
-        triggerSilentBackgroundMusicIntent(spotifyQuery, preferredMusicApp);
         setThemeAudioError(
-          `Direct stream unavailable — triggered ${preferredMusicAppLabel} intent, or tap ${preferredMusicAppLabel} below.`
+          `Direct stream unavailable — tap ${preferredMusicAppLabel} below to listen.`
         );
         return;
       }
@@ -632,9 +668,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       } catch {
         if (themePlayReqIdRef.current === reqId) {
           setIsThemePlaying(false);
-          triggerSilentBackgroundMusicIntent(spotifyQuery, preferredMusicApp);
           setThemeAudioError(
-            `Playback blocked — triggered ${preferredMusicAppLabel} intent, or tap ${preferredMusicAppLabel} below.`
+            `Playback blocked — tap ${preferredMusicAppLabel} below to listen.`
           );
         }
       }
@@ -1226,11 +1261,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [detail, isManga, isCinema]);
 
-  const localDubMeta = useMemo(() => {
-    if (!detail || isManga || isCinema || detail.status === 'NOT_YET_RELEASED') return null;
-    return inferLocalDubMetadata(detail, getReleasedSubEpisodeCount(detail));
-  }, [detail, isManga, isCinema]);
-
   const telegramDirectLinks = useMemo(
     () => directLinks.filter((l) => l.platformType !== 'website'),
     [directLinks]
@@ -1248,14 +1278,75 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       hasEng:
         isCinema ||
         directTracks.has('eng_dub') ||
-        Boolean(dubLookup?.hasEnglishDub) ||
-        Boolean(localDubMeta?.hasEnglishDub),
+        Boolean(dubLookup?.hasEnglishDub),
       hasHindi:
         directTracks.has('hindi_dub') ||
-        Boolean(dubLookup?.hasHindiDub) ||
-        Boolean(localDubMeta?.hasHindiDub),
+        Boolean(dubLookup?.hasHindiDub),
     };
-  }, [isManga, isCinema, directLinks, dubLookup, localDubMeta]);
+  }, [isManga, isCinema, directLinks, dubLookup]);
+
+  // Keep Episode Hub audio filter aligned with verified audio availability on the active title
+  useEffect(() => {
+    const pref = preferences.defaultAudio;
+    if (pref === 'hindi_dub' && audioAvailability.hasHindi) {
+      setEpAudioFilter('hindi_dub');
+    } else if (pref === 'eng_dub' && audioAvailability.hasEng) {
+      setEpAudioFilter('eng_dub');
+    } else {
+      setEpAudioFilter('sub');
+    }
+  }, [animeId, preferences.defaultAudio, audioAvailability.hasEng, audioAvailability.hasHindi]);
+
+  // Foreground-return detector for "Finished Ep X?" watched prompt
+  useEffect(() => {
+    const maybePromptOnReturn = () => {
+      const pending = pendingLaunchRef.current;
+      if (!pending) return;
+      const baseline = leftAppAtRef.current ?? pending.launchedAt;
+      if (Date.now() - baseline >= 4000) {
+        setPendingWatchedPrompt({
+          animeId: pending.animeId,
+          episodeNumber: pending.episodeNumber,
+          title: pending.title,
+        });
+        pendingLaunchRef.current = null;
+        leftAppAtRef.current = null;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (pendingLaunchRef.current && !leftAppAtRef.current) {
+          leftAppAtRef.current = Date.now();
+        }
+      } else if (document.visibilityState === 'visible') {
+        maybePromptOnReturn();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    let capHandle: {remove: () => Promise<void>} | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void CapApp.addListener('appStateChange', ({isActive}) => {
+        if (!isActive) {
+          if (pendingLaunchRef.current && !leftAppAtRef.current) {
+            leftAppAtRef.current = Date.now();
+          }
+        } else {
+          maybePromptOnReturn();
+        }
+      })
+        .then((handle) => {
+          capHandle = handle;
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (capHandle) void capHandle.remove();
+    };
+  }, []);
 
   const candidateGlobalSites = useMemo(() => {
     if (!detail || isManga) return [] as SearchSiteTemplate[];
@@ -1352,7 +1443,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       if (catDirect.length > 0 || catSites.length > 0) {
         grouped.push({
           category: cat,
-          label: LANGUAGE_CATEGORY_LABEL[cat],
+          label: getWatchGroupAudioLabel(cat, isCinema),
           isPreferred: cat === preferredTrack,
           direct: catDirect,
           sites: catSites,
@@ -1363,6 +1454,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [
     detail,
     isManga,
+    isCinema,
     telegramDirectLinks,
     websiteDirectLinks,
     candidateGlobalSites,
@@ -1500,6 +1592,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       if (item.relationType === 'SPIN_OFF') {
         prefix = 'Spin-off';
         typeLabel = 'Spin-off';
+      } else if (item.relationType === 'SIDE_STORY') {
+        prefix = 'Side Story';
+        typeLabel = 'Side Story';
+      } else if (item.relationType === 'SUMMARY') {
+        prefix = 'Summary';
+        typeLabel = 'Summary';
+      } else if (item.relationType === 'ALTERNATIVE') {
+        prefix = 'Alt';
+        typeLabel = 'Alternative';
       } else if (item.format === 'MOVIE') {
         prefix = 'Movie';
         typeLabel = 'Movie';
@@ -1512,10 +1613,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       } else if (item.format === 'SPECIAL') {
         prefix = 'Special';
         typeLabel = 'Special';
-      } else {
+      } else if (item.format === 'TV_SHORT') {
+        prefix = 'Short';
+        typeLabel = 'TV Short';
+      } else if (item.format === 'TV') {
         tvIdx += 1;
         prefix = `S${tvIdx}`;
         typeLabel = `Season ${tvIdx}`;
+      } else {
+        prefix = item.format || 'Entry';
+        typeLabel = item.format || 'Special';
       }
       const sortDateScore = (item.year || 9999) * 10000 + item.month * 100 + item.day;
       return {
@@ -1734,6 +1841,65 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       watchedEpisodeNumbers: nextNums,
       status: nextStatus,
     });
+  };
+
+  const preferredVideoPlayer = normalizePreferredVideoPlayer(preferences.preferredVideoPlayer);
+
+  const handleSelectVideoPlayer = (player: PreferredVideoPlayer) => {
+    saveStoredPreferredVideoPlayer(player);
+    updatePreferences({preferredVideoPlayer: player});
+    setPlayerMenuOpen(false);
+    showToast(`Default video player set to ${getVideoPlayerLabel(player)}`, 'success');
+  };
+
+  const handlePlayEpisodeInExternalPlayer = async (episodeNumber: number) => {
+    if (!detail) return;
+    const resolved = resolveBestEpisodeLaunchUrl({
+      title,
+      mediaType: detail.type,
+      episodeNumber,
+      audioTrack: epAudioFilter,
+      directLinks,
+      siteTemplates: candidateGlobalSites,
+      hiddenStreamSites,
+      lastUsedSiteUrl: entry?.lastUsedSiteUrl,
+      lastUsedSiteName: entry?.lastUsedSiteName,
+    });
+
+    void recordLastUsedSite(detail, resolved.sourceName, resolved.url);
+    pendingLaunchRef.current = {
+      animeId: detail.id,
+      episodeNumber,
+      title,
+      launchedAt: Date.now(),
+    };
+    leftAppAtRef.current = Date.now();
+    showToast(
+      `Launching Ep ${episodeNumber} via ${resolved.sourceName} in ${getVideoPlayerLabel(preferredVideoPlayer)}`,
+      'info'
+    );
+
+    await launchEpisodeInVideoPlayer({
+      url: resolved.url,
+      player: preferredVideoPlayer,
+      title,
+      episodeNumber,
+    });
+  };
+
+  const handleConfirmWatchedPrompt = async () => {
+    if (!pendingWatchedPrompt || !detail || detail.id !== pendingWatchedPrompt.animeId) {
+      setPendingWatchedPrompt(null);
+      return;
+    }
+    const targetEp = pendingWatchedPrompt.episodeNumber;
+    setPendingWatchedPrompt(null);
+    if (targetEp === (entry?.episodesWatched ?? 0) + 1) {
+      await handleProgressDelta(1);
+    } else if (!watchedSet.has(targetEp)) {
+      await toggleEpisodeNumber(detail, targetEp);
+    }
+    showToast(`Marked Episode ${targetEp} watched`, 'success');
   };
 
   const handleCatchMeUp = async () => {
@@ -2333,22 +2499,30 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
                   </div>
 
-                  {/* Audio Availability Badges */}
+                  {/* Audio Availability Badges (Strict True-Data-Only) */}
                   {(audioAvailability.hasSub || audioAvailability.hasEng || audioAvailability.hasHindi) && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {audioAvailability.hasSub && (
                         <span className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
-                          CC Sub
+                          {isCinema ? 'Sub' : 'CC Sub'}
                         </span>
                       )}
                       {audioAvailability.hasEng && (
                         <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)]">
-                          Eng Dub
+                          {isCinema
+                            ? 'English'
+                            : dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0
+                            ? `Eng Dub · ${dubLookup.dubEpisodes} Eps`
+                            : 'Eng Dub'}
                         </span>
                       )}
                       {audioAvailability.hasHindi && (
                         <span className="px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-[var(--rx-secondary-text)]">
-                          Hindi Dub
+                          {isCinema
+                            ? 'Hindi'
+                            : dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0
+                            ? `Hindi Dub · ${dubLookup.hindiEpisodes} Eps`
+                            : 'Hindi Dub'}
                         </span>
                       )}
                     </div>
@@ -2466,70 +2640,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
             </div>
           </div>
-
-          {/* Horizontal Poster Card Carousel for Franchise Seasons, Movies & Spin-offs */}
-          {detail && !detail.cinemaSeasons?.length && seasonPills.length > 1 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Seasons, Movies &amp; Spin-offs
-                  </h2>
-                </div>
-                {combinedSeasonEpisodes > 0 && (
-                  <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums">
-                    {combinedSeasonEpisodes} Total Eps
-                  </span>
-                )}
-              </div>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                {seasonPills.map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    onClick={() => {
-                      if (!sp.isCurrent) onNavigateAnime(sp.id);
-                    }}
-                    className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
-                      sp.isCurrent
-                        ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
-                        : 'bg-[var(--rx-surface)]/80 border-white/8 hover:border-[var(--rx-accent)]/60'
-                    }`}
-                  >
-                    <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
-                      {sp.coverImage ? (
-                        <img
-                          src={sp.coverImage}
-                          alt={sp.label}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <Tv className="w-6 h-6 text-slate-600" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="p-2.5 space-y-1">
-                      <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
-                        {sp.typeLabel}
-                      </div>
-                      <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
-                        {sp.label}
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate tabular-nums">
-                        {[sp.year, sp.episodes ? `${sp.episodes} Eps` : null]
-                          .filter(Boolean)
-                          .join(' · ') || sp.prefix}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
 
           {/* Horizontal Poster Card Carousel for Cinema Franchise & Sequels */}
           {detail && isCinema && cinemaCollectionParts.length > 1 && (
@@ -3453,6 +3563,909 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 )}
               </div>
             </section>
+          ) : detail && !isManga && !isCinema ? (
+            <>
+              {/* TIER 3 (PRIMARY HERO): Episodes & External Player Hub */}
+              {(() => {
+                const nextEpisodeNum =
+                  detail.format === 'MOVIE'
+                    ? 1
+                    : Math.min(
+                        availableCap ?? totalCount ?? Math.max(1, currentProgress + 1),
+                        Math.max(1, currentProgress + 1)
+                      );
+                const verifiedAudioTabs = getAudioTrackOptions(false).filter((opt) => {
+                  if (opt.value === 'sub') return true;
+                  if (opt.value === 'eng_dub') return audioAvailability.hasEng;
+                  if (opt.value === 'hindi_dub') return audioAvailability.hasHindi;
+                  return false;
+                });
+                const activeAudioShort =
+                  epAudioFilter === 'hindi_dub'
+                    ? 'Hindi'
+                    : epAudioFilter === 'eng_dub'
+                    ? 'Dub'
+                    : 'Sub';
+                const nextSourcePreview = resolveBestEpisodeLaunchUrl({
+                  title,
+                  mediaType: detail.type,
+                  episodeNumber: nextEpisodeNum,
+                  audioTrack: epAudioFilter,
+                  directLinks,
+                  siteTemplates: candidateGlobalSites,
+                  hiddenStreamSites,
+                  lastUsedSiteUrl: entry?.lastUsedSiteUrl,
+                  lastUsedSiteName: entry?.lastUsedSiteName,
+                });
+
+                return (
+                  <section className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4 shadow-xl">
+                    {/* Header + External Player Selector */}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <h2 className="font-display text-base font-semibold text-white">
+                          {detail.format === 'MOVIE' ? 'Watch · External Player' : 'Episodes · External Player'}
+                        </h2>
+                        {detail.format !== 'MOVIE' && canonRemaining !== null && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300 tabular-nums">
+                            {canonRemaining} Canon Left
+                          </span>
+                        )}
+                        {detail.format !== 'MOVIE' && fillerEpisodeCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 tabular-nums">
+                            {fillerEpisodeCount} Filler
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPlayerMenuOpen((v) => !v)}
+                          className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/45 hover:border-[var(--rx-accent)] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <Play className="w-3 h-3 text-[var(--rx-accent-bright)] fill-current" />
+                          <span>{getVideoPlayerLabel(preferredVideoPlayer)}</span>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                        </button>
+                        {playerMenuOpen && (
+                          <div className="absolute right-0 mt-1.5 w-64 rounded-2xl bg-[#0E111A] border border-white/15 p-1.5 shadow-2xl z-30 space-y-1">
+                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Preferred Video Player
+                            </div>
+                            {VIDEO_PLAYER_OPTIONS.map((opt) => {
+                              const selected = preferredVideoPlayer === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => handleSelectVideoPlayer(opt.id)}
+                                  className={`w-full px-2.5 py-2 rounded-xl text-left flex items-start justify-between gap-2 transition-colors ${
+                                    selected
+                                      ? 'bg-[var(--rx-accent-soft)] text-white'
+                                      : 'hover:bg-white/8 text-slate-200'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold">{opt.label}</div>
+                                    <div className="text-[10px] text-slate-400 leading-snug">
+                                      {opt.subtitle}
+                                    </div>
+                                  </div>
+                                  {selected && (
+                                    <Check className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0 mt-0.5" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Primary Launch CTA */}
+                    {detail.status !== 'NOT_YET_RELEASED' && (
+                      <button
+                        type="button"
+                        onClick={() => void handlePlayEpisodeInExternalPlayer(nextEpisodeNum)}
+                        className="w-full min-h-[48px] px-4 rounded-xl rx-pill-cta text-white font-semibold text-sm flex items-center justify-between gap-3 shadow-lg hover:opacity-95 active:scale-[0.99] transition"
+                      >
+                        <span className="inline-flex items-center gap-2.5 min-w-0">
+                          <Play className="w-4 h-4 fill-current shrink-0" />
+                          <span className="truncate">
+                            {detail.format === 'MOVIE'
+                              ? `Play Movie · ${activeAudioShort}`
+                              : `Play Episode ${nextEpisodeNum} · ${activeAudioShort}`}
+                          </span>
+                        </span>
+                        <span className="text-[11px] font-mono text-white/85 truncate max-w-[44%] shrink-0">
+                          {nextSourcePreview.sourceName} · {getVideoPlayerLabel(preferredVideoPlayer)}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Verified Audio Filter Pills */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {verifiedAudioTabs.map((opt) => {
+                          const active = epAudioFilter === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                setEpAudioFilter(opt.value);
+                                setWatchMirrorTab(opt.value);
+                              }}
+                              className={`min-h-[30px] px-3 rounded-lg text-xs font-semibold border transition ${
+                                active
+                                  ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                  : 'bg-[var(--rx-bg)]/80 border-white/10 text-slate-300 hover:border-white/25'
+                              }`}
+                            >
+                              {opt.longLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {detail.format !== 'MOVIE' && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <div className="inline-flex rounded-xl bg-[var(--rx-bg)] border border-white/10 p-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setEpViewMode('arcs')}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                                epViewMode === 'arcs'
+                                  ? 'bg-[var(--rx-accent)] text-white'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              List View
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEpViewMode('quick')}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                                epViewMode === 'quick'
+                                  ? 'bg-[var(--rx-accent)] text-white'
+                                  : 'text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              Compact Grid
+                            </button>
+                          </div>
+
+                          {epViewMode === 'quick' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEpGridTapMode((m) => (m === 'play' ? 'track' : 'play'))
+                              }
+                              className="min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-white/12 text-[11px] font-semibold text-slate-200 hover:border-[var(--rx-accent)]"
+                            >
+                              {epGridTapMode === 'play' ? 'Tap: ▶ Play' : 'Tap: ✓ Watch'}
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setHideFillers((v) => !v)}
+                            className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold border transition ${
+                              hideFillers
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                                : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
+                            }`}
+                          >
+                            {hideFillers ? 'Canon Only' : 'Hide Fillers'}
+                          </button>
+
+                          {epUsingFallback && detail.idMal && (
+                            <button
+                              type="button"
+                              disabled={loadingEps}
+                              onClick={() => void loadEpisodeChecklist(() => true)}
+                              title="Sync full episode titles"
+                              aria-label="Sync episode titles"
+                              className="min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-white/25 text-[11px] font-medium text-slate-300 inline-flex items-center gap-1 disabled:opacity-40"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${loadingEps ? 'animate-spin' : ''}`} />
+                              <span className="hidden sm:inline">Sync</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Episode Checklist Body (Series / OVA / ONA / Special) */}
+                    {detail.format !== 'MOVIE' && (
+                      <div className="space-y-3">
+                        {epTotalPages > 1 && (
+                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                            {Array.from({length: epTotalPages}).map((_, idx) => {
+                              const p = idx + 1;
+                              const rangeStart = (p - 1) * 100 + 1;
+                              const maxKnown = totalCount ?? p * 100;
+                              const rangeEnd = Math.min(maxKnown, p * 100);
+                              return (
+                                <button
+                                  key={p}
+                                  type="button"
+                                  disabled={loadingEps}
+                                  onClick={() => setEpPage(p)}
+                                  className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 border transition ${
+                                    epPage === p
+                                      ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                      : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
+                                  }`}
+                                >
+                                  {rangeStart}–{rangeEnd}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {filteredEpisodes.length === 0 ? (
+                          <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400">
+                            {detail.status === 'NOT_YET_RELEASED'
+                              ? 'Episodes will appear here once broadcast begins.'
+                              : hideFillers && episodes.length > 0
+                              ? 'All episodes on this page are filler. Turn off "Hide Fillers" to view them.'
+                              : 'Use the +1 Ep counter above to track progress.'}
+                          </div>
+                        ) : epViewMode === 'quick' ? (
+                          <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                              <div className="flex flex-wrap items-center gap-3">
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-sm bg-[var(--rx-accent)]" /> Watched
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Canon
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Mixed
+                                </span>
+                              </div>
+                              <span className="text-[10px] text-slate-400">
+                                {epGridTapMode === 'play'
+                                  ? `Tap number to launch in ${getVideoPlayerLabel(preferredVideoPlayer)}`
+                                  : 'Tap number to toggle watched'}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
+                              {filteredEpisodes.map((ep) => {
+                                const checked =
+                                  watchedSet.has(ep.mal_id) ||
+                                  (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                                const lockedUnaired =
+                                  availableCap !== null && ep.mal_id > availableCap;
+                                return (
+                                  <button
+                                    key={ep.mal_id}
+                                    type="button"
+                                    disabled={lockedUnaired}
+                                    onClick={() => {
+                                      if (epGridTapMode === 'play') {
+                                        void handlePlayEpisodeInExternalPlayer(ep.mal_id);
+                                      } else {
+                                        void toggleEpisodeNumber(detail, ep.mal_id);
+                                      }
+                                    }}
+                                    title={
+                                      lockedUnaired
+                                        ? `Ep ${ep.mal_id} has not aired yet`
+                                        : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
+                                    }
+                                    className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition disabled:opacity-35 disabled:cursor-not-allowed ${
+                                      checked
+                                        ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                        : ep.kind === 'filler'
+                                        ? 'bg-amber-500/15 border-amber-400/35 text-amber-300 hover:border-amber-400'
+                                        : ep.kind === 'mixed'
+                                        ? 'bg-sky-500/15 border-sky-400/35 text-sky-300 hover:border-sky-400'
+                                        : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
+                                    }`}
+                                  >
+                                    {ep.mal_id}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {storyArcs.length > 0 && (
+                              <div className="space-y-2">
+                                {storyArcs.map((arc) => {
+                                  const isArcOpen = Boolean(expandedArcNames[arc.name]);
+                                  const arcEps = filteredEpisodes.filter(
+                                    (ep) => ep.mal_id >= arc.start && ep.mal_id <= arc.end
+                                  );
+                                  return (
+                                    <div
+                                      key={`${arc.name}-${arc.start}`}
+                                      className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 overflow-hidden"
+                                    >
+                                      <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedArcNames((prev) => ({
+                                              ...prev,
+                                              [arc.name]: !prev[arc.name],
+                                            }))
+                                          }
+                                          className="flex items-center gap-2 text-left min-w-0 flex-1"
+                                        >
+                                          {isArcOpen ? (
+                                            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                                          ) : (
+                                            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                                          )}
+                                          <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                                            {arc.name}
+                                          </span>
+                                          <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                                            Ep {arc.start}–{arc.end}
+                                          </span>
+                                          <span
+                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
+                                              arc.type === 'filler'
+                                                ? 'bg-amber-500/15 text-amber-300'
+                                                : arc.type === 'mixed'
+                                                ? 'bg-sky-500/15 text-sky-300'
+                                                : 'bg-emerald-500/15 text-emerald-300'
+                                            }`}
+                                          >
+                                            {arc.type}
+                                          </span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleSetWatchedUpTo(arc.end)}
+                                          className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0"
+                                        >
+                                          Mark Arc
+                                        </button>
+                                      </div>
+                                      {isArcOpen && arcEps.length > 0 && (
+                                        <div className="divide-y divide-white/8 border-t border-white/8">
+                                          {arcEps.map((ep) => {
+                                            const checked =
+                                              watchedSet.has(ep.mal_id) ||
+                                              (!entry?.watchedEpisodeNumbers?.length &&
+                                                currentProgress >= ep.mal_id);
+                                            const lockedUnaired =
+                                              availableCap !== null && ep.mal_id > availableCap;
+                                            return (
+                                              <div
+                                                key={ep.mal_id}
+                                                className="w-full min-h-[46px] px-3.5 py-2 flex items-center justify-between gap-2.5 hover:bg-white/[0.03]"
+                                              >
+                                                <button
+                                                  type="button"
+                                                  disabled={lockedUnaired}
+                                                  onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
+                                                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left disabled:opacity-40 disabled:cursor-not-allowed"
+                                                >
+                                                  <div
+                                                    className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
+                                                      checked
+                                                        ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                                        : 'border-white/25'
+                                                    }`}
+                                                  >
+                                                    {checked && <Check className="w-3 h-3" />}
+                                                  </div>
+                                                  <span className="font-mono text-xs text-slate-400 shrink-0">
+                                                    Ep {String(ep.mal_id).padStart(2, '0')}
+                                                  </span>
+                                                  <span
+                                                    className={`text-xs sm:text-sm truncate ${
+                                                      checked ? 'text-slate-400 line-through' : 'text-white'
+                                                    }`}
+                                                  >
+                                                    {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
+                                                  </span>
+                                                </button>
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                  <span
+                                                    className={`text-[10px] font-semibold shrink-0 ${
+                                                      ep.kind === 'filler'
+                                                        ? 'text-amber-400'
+                                                        : ep.recap || ep.kind === 'mixed'
+                                                        ? 'text-sky-400'
+                                                        : 'text-emerald-400'
+                                                    }`}
+                                                  >
+                                                    {ep.kind === 'filler'
+                                                      ? 'Filler'
+                                                      : ep.recap
+                                                      ? 'Recap'
+                                                      : ep.kind === 'mixed'
+                                                      ? 'Mixed'
+                                                      : 'Canon'}
+                                                  </span>
+                                                  {!lockedUnaired && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() =>
+                                                        void handlePlayEpisodeInExternalPlayer(ep.mal_id)
+                                                      }
+                                                      className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1"
+                                                    >
+                                                      <Play className="w-3 h-3 fill-current" />
+                                                      <span>Play</span>
+                                                    </button>
+                                                  )}
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 overflow-hidden max-h-[26rem] overflow-y-auto">
+                              {filteredEpisodes.map((ep) => {
+                                const checked =
+                                  watchedSet.has(ep.mal_id) ||
+                                  (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                                const lockedUnaired =
+                                  availableCap !== null && ep.mal_id > availableCap;
+                                const airDateText = ep.aired
+                                  ? new Date(ep.aired).toLocaleDateString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      year: 'numeric',
+                                    })
+                                  : null;
+
+                                return (
+                                  <div
+                                    key={ep.mal_id}
+                                    className="w-full min-h-[54px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-white/[0.03] transition-colors"
+                                  >
+                                    <button
+                                      type="button"
+                                      disabled={lockedUnaired}
+                                      onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
+                                      className="flex items-center gap-3 min-w-0 flex-1 text-left disabled:opacity-40 disabled:cursor-not-allowed"
+                                    >
+                                      <div
+                                        className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                                          checked
+                                            ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
+                                            : 'border-white/25 bg-transparent text-transparent'
+                                        }`}
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                      </div>
+                                      <div className="min-w-0">
+                                        <div className="flex items-center gap-2 text-sm">
+                                          <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
+                                            Ep {String(ep.mal_id).padStart(2, '0')}
+                                          </span>
+                                          <span
+                                            className={`font-medium truncate ${
+                                              checked ? 'text-slate-400 line-through' : 'text-white'
+                                            }`}
+                                          >
+                                            {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
+                                          {airDateText && <span>{airDateText}</span>}
+                                          {airDateText && <span aria-hidden="true">·</span>}
+                                          <span
+                                            className={
+                                              ep.kind === 'filler'
+                                                ? 'text-amber-400 font-medium'
+                                                : ep.recap
+                                                ? 'text-sky-400 font-medium'
+                                                : ep.kind === 'mixed'
+                                                ? 'text-sky-400 font-medium'
+                                                : 'text-emerald-400 font-medium'
+                                            }
+                                          >
+                                            {ep.kind === 'filler'
+                                              ? 'Filler'
+                                              : ep.recap
+                                              ? 'Recap'
+                                              : ep.kind === 'mixed'
+                                              ? 'Mixed'
+                                              : 'Canon'}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </button>
+                                    {!lockedUnaired && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handlePlayEpisodeInExternalPlayer(ep.mal_id)
+                                        }
+                                        className="min-h-[32px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                                      >
+                                        <Play className="w-3.5 h-3.5 fill-current" />
+                                        <span>Play</span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
+              {/* TIER 4 (COMPACT SECONDARY): Tabbed Telegram & Web Mirrors Card */}
+              {(() => {
+                const mirrorTabs: {track: AudioTrackOption; label: string; count: number}[] = (
+                  ['sub', 'eng_dub', 'hindi_dub'] as AudioTrackOption[]
+                ).map((track) => {
+                  const directCount = directLinks.filter((l) =>
+                    deriveLinkAudioTracks(l).includes(track)
+                  ).length;
+                  const siteCount = candidateGlobalSites.filter((s) =>
+                    deriveTemplateAudioTracks(s).includes(track)
+                  ).length;
+                  return {
+                    track,
+                    label: track === 'hindi_dub' ? 'Hindi' : track === 'eng_dub' ? 'Dub' : 'Sub',
+                    count: directCount + siteCount,
+                  };
+                });
+
+                const activeTabDirect = [...telegramDirectLinks, ...websiteDirectLinks].filter((l) =>
+                  deriveLinkAudioTracks(l).includes(watchMirrorTab)
+                );
+                const activeTabSites = candidateGlobalSites.filter((s) =>
+                  deriveTemplateAudioTracks(s).includes(watchMirrorTab)
+                );
+
+                return (
+                  <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-display text-sm font-semibold text-white">
+                          Telegram &amp; Web Mirrors
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          Direct Telegram channels and external streaming mirrors
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isAdmin ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingLink(null);
+                              setLinkModalOpen(true);
+                            }}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-[11px] font-semibold text-sky-200 flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Link</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setSubmitLinkModalOpen(true)}
+                            className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-[11px] font-semibold text-sky-200 flex items-center gap-1 whitespace-nowrap"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span>Submit (+150 XP)</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void copyText(title, 'title')}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-200 flex items-center gap-1"
+                        >
+                          {copiedKey === 'title' ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{copiedKey === 'title' ? 'Copied' : 'Copy Title'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRequestOpen((v) => !v)}
+                          className="min-h-[32px] px-2.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <MessageSquarePlus className="w-3 h-3 text-[var(--rx-secondary)]" />
+                          <span>Request</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {requestOpen && (
+                      <form
+                        onSubmit={(e) => void handleSubmitRequest(e)}
+                        className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/40 p-3 space-y-2.5"
+                      >
+                        <label className="block text-[11px] font-medium text-slate-300">
+                          What quality / audio track do you want uploaded?
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={requestNote}
+                            onChange={(e) => setRequestNote(e.target.value)}
+                            maxLength={300}
+                            required
+                            className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                          />
+                          <button
+                            type="submit"
+                            className="min-h-[38px] px-3.5 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs font-semibold whitespace-nowrap"
+                          >
+                            {requestSent ? 'Request Sent' : 'Submit'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {/* Single-Row Audio Tab Bar */}
+                    <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--rx-bg)]/85 p-1 border border-white/10">
+                      {mirrorTabs.map((tab) => {
+                        const active = watchMirrorTab === tab.track;
+                        return (
+                          <button
+                            key={tab.track}
+                            type="button"
+                            onClick={() => setWatchMirrorTab(tab.track)}
+                            className={`min-h-[32px] px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1 ${
+                              active
+                                ? 'bg-[var(--rx-accent)] text-white shadow-sm'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            <span>{tab.label}</span>
+                            <span className="font-mono text-[10px] opacity-80">({tab.count})</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
+                      <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-3 text-xs text-slate-400 text-center">
+                        No Telegram drops or mirrors matched for {watchMirrorTab === 'hindi_dub' ? 'Hindi' : watchMirrorTab === 'eng_dub' ? 'Dub' : 'Sub'} yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {activeTabDirect.length > 0 && (
+                          <div className="space-y-1.5">
+                            {activeTabDirect.map((link) => {
+                              const isTg = link.platformType === 'telegram';
+                              const linkCopyKey = `link-${link.id}`;
+                              const isCopied = copiedKey === linkCopyKey;
+                              const isReported = Boolean(reportedLinks[link.id]);
+                              const confirmingDelete = confirmDeleteLinkId === link.id;
+                              return (
+                                <div
+                                  key={link.id}
+                                  className={`min-h-[46px] flex items-center justify-between gap-2 rounded-xl px-3 py-2 border transition-colors ${
+                                    isTg
+                                      ? 'bg-sky-500/12 border-sky-400/35 hover:border-sky-400/60 text-white'
+                                      : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:border-[var(--rx-accent)]/70 text-white'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void recordLastUsedSite(detail, link.buttonLabel, link.url);
+                                      void openExternalReaderUrl(link.url);
+                                    }}
+                                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left group"
+                                  >
+                                    <div
+                                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                                        isTg
+                                          ? 'bg-sky-500/25 text-sky-300'
+                                          : 'bg-[var(--rx-accent)]/30 text-[var(--rx-accent-text)]'
+                                      }`}
+                                    >
+                                      {isTg ? <Send className="w-3.5 h-3.5" /> : <Globe className="w-3.5 h-3.5" />}
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-xs font-semibold truncate flex items-center gap-1.5 group-hover:underline">
+                                        {linkAvailability[link.id] && (
+                                          <span
+                                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                              linkAvailability[link.id].available
+                                                ? 'bg-emerald-400'
+                                                : 'bg-rose-400'
+                                            }`}
+                                          />
+                                        )}
+                                        <span className="truncate">{link.buttonLabel}</span>
+                                        {link.qualityTag && (
+                                          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9px] font-mono font-semibold text-slate-200 shrink-0">
+                                            {link.qualityTag}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </button>
+
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => void copyText(link.url, linkCopyKey)}
+                                      title="Copy Link"
+                                      aria-label={`Copy link for ${link.buttonLabel}`}
+                                      className="min-h-[30px] px-2 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center gap-1"
+                                    >
+                                      {isCopied ? (
+                                        <Check className="w-3 h-3 text-emerald-400" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isReported}
+                                      onClick={() => void handleReportDeadLink(link)}
+                                      title="Report Dead Link"
+                                      aria-label={`Report dead link for ${link.buttonLabel}`}
+                                      className={`min-h-[30px] px-2 rounded-lg border text-[11px] font-medium flex items-center gap-1 transition-colors ${
+                                        isReported
+                                          ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                                          : 'bg-white/5 hover:bg-amber-500/15 border-white/10 text-slate-400 hover:text-amber-300'
+                                      }`}
+                                    >
+                                      <Flag className="w-3 h-3" />
+                                    </button>
+                                    {isAdmin && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingLink(link);
+                                            setLinkModalOpen(true);
+                                          }}
+                                          aria-label={`Edit ${link.buttonLabel}`}
+                                          className="min-h-[30px] min-w-[30px] rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
+                                        >
+                                          <Pencil className="w-3 h-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (confirmingDelete) {
+                                              setConfirmDeleteLinkId(null);
+                                              void deleteDirectLink(link.id);
+                                            } else {
+                                              setConfirmDeleteLinkId(link.id);
+                                              setTimeout(
+                                                () =>
+                                                  setConfirmDeleteLinkId((curr) =>
+                                                    curr === link.id ? null : curr
+                                                  ),
+                                                3000
+                                              );
+                                            }
+                                          }}
+                                          aria-label={
+                                            confirmingDelete
+                                              ? `Confirm delete ${link.buttonLabel}`
+                                              : `Delete ${link.buttonLabel}`
+                                          }
+                                          className={`min-h-[30px] px-2 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                                            confirmingDelete
+                                              ? 'bg-[var(--rx-secondary)] text-white'
+                                              : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
+                                          }`}
+                                        >
+                                          {confirmingDelete ? 'Confirm' : <Trash2 className="w-3 h-3" />}
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {activeTabSites.length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                            {activeTabSites.map((site) => {
+                              const url = buildSearchUrl(site.urlTemplate, title);
+                              const isVerified = siteAvailability[site.id]?.available === true;
+                              return (
+                                <div
+                                  key={site.id}
+                                  className="min-h-[38px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-bg)]/85 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-1.5 transition-colors"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void recordLastUsedSite(detail, site.name, url);
+                                      void openExternalReaderUrl(url);
+                                    }}
+                                    title={
+                                      isVerified
+                                        ? `${site.name} · Verified match`
+                                        : `Search on ${site.name}`
+                                    }
+                                    className="flex-1 min-w-0 flex items-center justify-between gap-1 text-xs font-medium text-white text-left"
+                                  >
+                                    <span className="flex items-center gap-1 min-w-0">
+                                      {isVerified && (
+                                        <span
+                                          aria-hidden="true"
+                                          className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
+                                        />
+                                      )}
+                                      <span className="truncate">{site.name}</span>
+                                    </span>
+                                    <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleHiddenStreamSite(site.name)}
+                                    title={`Hide ${site.name}`}
+                                    aria-label={`Hide ${site.name}`}
+                                    className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
+                                  >
+                                    <EyeOff className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {hiddenStreamSites.length > 0 && (
+                      <div className="pt-0.5 space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowHiddenSitesMenu((v) => !v)}
+                          className="text-[11px] font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] underline underline-offset-2"
+                        >
+                          {hiddenStreamSites.length} hidden site
+                          {hiddenStreamSites.length > 1 ? 's' : ''} · {showHiddenSitesMenu ? 'Hide' : 'Restore'}
+                        </button>
+                        {showHiddenSitesMenu && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {hiddenStreamSites.map((siteName) => (
+                              <button
+                                key={siteName}
+                                type="button"
+                                onClick={() => void toggleHiddenStreamSite(siteName)}
+                                className="px-2 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/15 text-[11px] text-slate-200 hover:border-[var(--rx-accent)] inline-flex items-center gap-1"
+                              >
+                                <Eye className="w-3 h-3 text-emerald-400" />
+                                <span>Restore {siteName}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+            </>
           ) : detail ? (
             <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3941,11 +4954,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     ref={themeAudioRef}
                     preload="none"
                     onTimeUpdate={(e) => setThemeProgress(e.currentTarget.currentTime || 0)}
-                    onLoadedMetadata={(e) =>
-                      setThemeDuration(
-                        Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0
-                      )
-                    }
+                    onLoadedMetadata={(e) => {
+                      const d = e.currentTarget.duration;
+                      if (Number.isFinite(d) && d > 0) setThemeDuration(d);
+                    }}
                     onPlay={() => setIsThemePlaying(true)}
                     onPause={() => setIsThemePlaying(false)}
                     onEnded={() => {
@@ -3955,12 +4967,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     onError={() => {
                       setIsThemePlaying(false);
                       setResolvingThemeTrackId(null);
-                      if (activeThemeTrack) {
-                        const q = `${activeThemeTrack.title} ${activeThemeTrack.artist}`.trim();
-                        triggerSilentBackgroundMusicIntent(q, preferredMusicApp);
-                      }
                       setThemeAudioError(
-                        `In-app audio unavailable — triggered ${preferredMusicAppLabel} intent, or tap ${preferredMusicAppLabel} below.`
+                        `In-app audio unavailable — tap ${preferredMusicAppLabel} below to listen.`
                       );
                     }}
                   />
@@ -4310,364 +5318,68 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           )}
 
-          {/* Dual-Mode Episode Breakdown & Story Arcs (Anime only) */}
-          {detail && !isManga && detail.format !== 'MOVIE' && (
+          {/* Tier 5: Franchise Seasons, Movies & Spin-offs (Relocated below Source Material so Episodes & Player appear first) */}
+          {detail && !detail.cinemaSeasons?.length && seasonPills.length > 1 && (
             <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-base font-semibold text-white">Episode Checklist</h2>
-                  {canonRemaining !== null && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300 tabular-nums">
-                      {canonRemaining} Canon Eps Remaining
-                    </span>
-                  )}
-                  {fillerEpisodeCount > 0 && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[11px] font-semibold text-amber-300 tabular-nums">
-                      {fillerEpisodeCount} Filler
-                    </span>
-                  )}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Seasons, Movies &amp; Spin-offs
+                  </h2>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-xl bg-[var(--rx-surface)] border border-white/10 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setEpViewMode('arcs')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                        epViewMode === 'arcs'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Arcs &amp; Episodes
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEpViewMode('quick')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition ${
-                        epViewMode === 'quick'
-                          ? 'bg-[var(--rx-accent)] text-white'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      Quick Guide
-                    </button>
-                  </div>
-                  {epUsingFallback && detail.idMal && (
-                    <button
-                      type="button"
-                      disabled={loadingEps}
-                      onClick={() => void loadEpisodeChecklist(() => true)}
-                      title="Sync full episode titles"
-                      aria-label="Sync episode titles"
-                      className="min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-surface)] border border-white/10 hover:border-white/25 text-xs font-medium text-slate-300 inline-flex items-center gap-1.5 disabled:opacity-40"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${loadingEps ? 'animate-spin' : ''}`} />
-                      <span className="hidden sm:inline">Sync Titles</span>
-                    </button>
-                  )}
+                {combinedSeasonEpisodes > 0 && (
+                  <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums">
+                    {combinedSeasonEpisodes} Total Eps
+                  </span>
+                )}
+              </div>
+              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                {seasonPills.map((sp) => (
                   <button
+                    key={sp.id}
                     type="button"
-                    onClick={() => setHideFillers((v) => !v)}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold border transition ${
-                      hideFillers
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                        : 'bg-[var(--rx-surface)] border-white/10 text-slate-300 hover:border-white/25'
+                    onClick={() => {
+                      if (!sp.isCurrent) onNavigateAnime(sp.id);
+                    }}
+                    className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
+                      sp.isCurrent
+                        ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
+                        : 'bg-[var(--rx-surface)]/80 border-white/8 hover:border-[var(--rx-accent)]/60'
                     }`}
                   >
-                    {hideFillers ? 'Showing Canon Only' : 'Hide Fillers'}
-                  </button>
-                  {epTotalPages > 1 && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        disabled={epPage <= 1 || loadingEps}
-                        onClick={() => setEpPage((p) => Math.max(1, p - 1))}
-                        className="min-h-[38px] min-w-[38px] rounded-lg bg-[var(--rx-surface)] border border-white/10 flex items-center justify-center text-slate-200 disabled:opacity-40"
-                        aria-label="Previous episode page"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <span className="text-xs font-mono tabular-nums text-slate-300">
-                        Page {epPage} / {epTotalPages}
-                      </span>
-                      <button
-                        disabled={epPage >= epTotalPages || loadingEps}
-                        onClick={() => setEpPage((p) => Math.min(epTotalPages, p + 1))}
-                        className="min-h-[38px] min-w-[38px] rounded-lg bg-[var(--rx-surface)] border border-white/10 flex items-center justify-center text-slate-200 disabled:opacity-40"
-                        aria-label="Next episode page"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
+                    <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                      {sp.coverImage ? (
+                        <img
+                          src={sp.coverImage}
+                          alt={sp.label}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Tv className="w-6 h-6 text-slate-600" />
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
-
-              {filteredEpisodes.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-surface)]/60 border border-white/8 p-4 text-xs text-slate-400">
-                  {detail.status === 'NOT_YET_RELEASED'
-                    ? 'Episodes will appear here once broadcast begins.'
-                    : hideFillers && episodes.length > 0
-                    ? 'All episodes on this page are filler. Turn off "Hide Fillers" to view them.'
-                    : 'Use the +1 Episode counter above to track progress.'}
-                </div>
-              ) : epViewMode === 'quick' ? (
-                <div className="rounded-2xl bg-[var(--rx-surface)]/70 border border-white/8 p-3.5 space-y-3">
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-[var(--rx-accent)]" /> Watched
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Canon
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Mixed
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-6 sm:grid-cols-10 md:grid-cols-12 gap-1.5">
-                    {filteredEpisodes.map((ep) => {
-                      const checked =
-                        watchedSet.has(ep.mal_id) ||
-                        (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                      const lockedUnaired =
-                        availableCap !== null && ep.mal_id > availableCap;
-                      return (
-                        <button
-                          key={ep.mal_id}
-                          type="button"
-                          disabled={lockedUnaired}
-                          onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                          title={
-                            lockedUnaired
-                              ? `Ep ${ep.mal_id} has not aired yet`
-                              : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
-                          }
-                          className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition disabled:opacity-35 disabled:cursor-not-allowed ${
-                            checked
-                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                              : ep.kind === 'filler'
-                              ? 'bg-amber-500/15 border-amber-400/35 text-amber-300 hover:border-amber-400'
-                              : ep.kind === 'mixed'
-                              ? 'bg-sky-500/15 border-sky-400/35 text-sky-300 hover:border-sky-400'
-                              : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
-                          }`}
-                        >
-                          {ep.mal_id}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {storyArcs.length > 0 && (
-                    <div className="space-y-2">
-                      {storyArcs.map((arc) => {
-                        const isArcOpen = Boolean(expandedArcNames[arc.name]);
-                        const arcEps = filteredEpisodes.filter(
-                          (ep) => ep.mal_id >= arc.start && ep.mal_id <= arc.end
-                        );
-                        return (
-                          <div
-                            key={`${arc.name}-${arc.start}`}
-                            className="rounded-2xl bg-[var(--rx-surface)]/75 border border-white/10 overflow-hidden"
-                          >
-                            <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedArcNames((prev) => ({
-                                    ...prev,
-                                    [arc.name]: !prev[arc.name],
-                                  }))
-                                }
-                                className="flex items-center gap-2 text-left min-w-0 flex-1"
-                              >
-                                {isArcOpen ? (
-                                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                                ) : (
-                                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                                )}
-                                <span className="text-xs sm:text-sm font-semibold text-white truncate">
-                                  {arc.name}
-                                </span>
-                                <span className="font-mono text-[11px] text-slate-400 shrink-0">
-                                  Ep {arc.start}–{arc.end}
-                                </span>
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
-                                    arc.type === 'filler'
-                                      ? 'bg-amber-500/15 text-amber-300'
-                                      : arc.type === 'mixed'
-                                      ? 'bg-sky-500/15 text-sky-300'
-                                      : 'bg-emerald-500/15 text-emerald-300'
-                                  }`}
-                                >
-                                  {arc.type}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleSetWatchedUpTo(arc.end)}
-                                className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0"
-                              >
-                                Mark Arc Watched
-                              </button>
-                            </div>
-                            {isArcOpen && arcEps.length > 0 && (
-                              <div className="divide-y divide-white/8 border-t border-white/8">
-                                {arcEps.map((ep) => {
-                                  const checked =
-                                    watchedSet.has(ep.mal_id) ||
-                                    (!entry?.watchedEpisodeNumbers?.length &&
-                                      currentProgress >= ep.mal_id);
-                                  const lockedUnaired =
-                                    availableCap !== null && ep.mal_id > availableCap;
-                                  return (
-                                    <button
-                                      key={ep.mal_id}
-                                      type="button"
-                                      disabled={lockedUnaired}
-                                      onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                                      className="w-full min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] disabled:opacity-40 disabled:cursor-not-allowed"
-                                    >
-                                      <div className="flex items-center gap-3 min-w-0">
-                                        <div
-                                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                                            checked
-                                              ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                              : 'border-white/25'
-                                          }`}
-                                        >
-                                          {checked && <Check className="w-3 h-3" />}
-                                        </div>
-                                        <span className="font-mono text-xs text-slate-400 shrink-0">
-                                          Ep {String(ep.mal_id).padStart(2, '0')}
-                                        </span>
-                                        <span
-                                          className={`text-xs sm:text-sm truncate ${
-                                            checked ? 'text-slate-400 line-through' : 'text-white'
-                                          }`}
-                                        >
-                                          {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                                        </span>
-                                      </div>
-                                        <span
-                                          className={`text-[11px] font-medium shrink-0 ${
-                                            ep.kind === 'filler'
-                                              ? 'text-amber-400'
-                                              : ep.recap
-                                              ? 'text-sky-400'
-                                              : ep.kind === 'mixed'
-                                              ? 'text-sky-400'
-                                              : 'text-emerald-400'
-                                          }`}
-                                        >
-                                          {ep.kind === 'filler'
-                                            ? 'Filler'
-                                            : ep.recap
-                                            ? 'Recap'
-                                            : ep.kind === 'mixed'
-                                            ? 'Mixed'
-                                            : 'Canon'}
-                                        </span>
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                    <div className="p-2.5 space-y-1">
+                      <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
+                        {sp.typeLabel}
                       </div>
-                    )}
-
-                    <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-surface)]/70 border border-white/8 overflow-hidden">
-                      {filteredEpisodes.map((ep) => {
-                        const checked =
-                          watchedSet.has(ep.mal_id) ||
-                          (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                        const lockedUnaired =
-                          availableCap !== null && ep.mal_id > availableCap;
-                        const airDateText = ep.aired
-                          ? new Date(ep.aired).toLocaleDateString('en-US', {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })
-                          : null;
-
-                        return (
-                          <button
-                            key={ep.mal_id}
-                            type="button"
-                            disabled={lockedUnaired}
-                            onClick={() => void toggleEpisodeNumber(detail, ep.mal_id)}
-                            className="w-full min-h-[56px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-white/[0.03] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className={`w-6 h-6 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
-                                  checked
-                                    ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                    : 'border-white/25 bg-transparent text-transparent'
-                                }`}
-                              >
-                                <Check className="w-3.5 h-3.5" />
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 text-sm">
-                                  <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
-                                    Ep {String(ep.mal_id).padStart(2, '0')}
-                                  </span>
-                                  <span
-                                    className={`font-medium truncate ${
-                                      checked ? 'text-slate-400 line-through' : 'text-white'
-                                    }`}
-                                  >
-                                    {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
-                                  {airDateText && <span>{airDateText}</span>}
-                                  {airDateText && <span aria-hidden="true">·</span>}
-                                  <span
-                                    className={
-                                      ep.kind === 'filler'
-                                        ? 'text-amber-400 font-medium'
-                                        : ep.recap
-                                        ? 'text-sky-400 font-medium'
-                                        : ep.kind === 'mixed'
-                                        ? 'text-sky-400 font-medium'
-                                        : 'text-emerald-400 font-medium'
-                                    }
-                                  >
-                                    {ep.kind === 'filler'
-                                      ? 'Filler'
-                                      : ep.recap
-                                      ? 'Recap'
-                                      : ep.kind === 'mixed'
-                                      ? 'Mixed'
-                                      : 'Canon'}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                            <Bookmark
-                              className={`w-4 h-4 shrink-0 ${
-                                checked ? 'text-[var(--rx-accent)]' : 'text-slate-600'
-                              }`}
-                            />
-                          </button>
-                        );
-                      })}
+                      <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                        {sp.label}
+                      </div>
+                      <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                        {[sp.year, sp.episodes ? `${sp.episodes} Eps` : null]
+                          .filter(Boolean)
+                          .join(' · ') || sp.prefix}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </section>
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
         </div>
       </div>
@@ -4746,190 +5458,235 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         />
       )}
 
-      {/* Watch Order Guide Modal */}
-      {detail && !isManga && !isCinema && watchOrderOpen && seasonPills.length >= 2 && (
-        <div
-          onClick={() => setWatchOrderOpen(false)}
-          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${title} Watch Order`}
-        >
+      {/* Foreground-Return "Finished Ep X?" Non-Blocking Prompt Portal */}
+      {pendingWatchedPrompt &&
+        detail &&
+        pendingWatchedPrompt.animeId === detail.id &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[85dvh] rounded-t-3xl sm:rounded-3xl bg-[var(--rx-surface)] border border-white/15 flex flex-col overflow-hidden shadow-2xl"
+            className="fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] inset-x-4 sm:inset-x-auto sm:right-6 sm:w-96 z-[115] rounded-2xl bg-[#0E111A]/95 backdrop-blur-xl border border-[var(--rx-accent)]/50 p-3.5 shadow-2xl flex items-center justify-between gap-3"
+            role="status"
           >
-            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
-                  <ListOrdered className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
-                    Watch Order · {watchOrderList.length} Steps
-                  </h3>
-                  <p className="text-[11px] text-slate-400 truncate">
-                    Episode-interleaved sequence for {title}
-                  </p>
-                </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">
+                Finished Ep {pendingWatchedPrompt.episodeNumber}?
               </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {pendingWatchedPrompt.title}
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setWatchOrderOpen(false)}
-                aria-label="Close watch order"
-                className="min-h-[36px] min-w-[36px] rounded-xl bg-[var(--rx-bg)] flex items-center justify-center text-slate-400 hover:text-white shrink-0"
+                onClick={() => void handleConfirmWatchedPrompt()}
+                className="min-h-[34px] px-3 rounded-xl rx-pill-cta text-white text-xs font-semibold inline-flex items-center gap-1"
               >
-                <X className="w-4 h-4" />
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Mark Watched</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingWatchedPrompt(null)}
+                aria-label="Dismiss watched prompt"
+                className="min-h-[34px] min-w-[34px] rounded-xl bg-white/8 hover:bg-white/15 text-slate-300 flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5" />
               </button>
             </div>
+          </div>,
+          document.body
+        )}
 
-            <div className="px-5 py-3 border-b border-white/8 space-y-2 shrink-0 bg-[var(--rx-bg)]/45">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setWatchOrderMode('chronological')}
-                  className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
-                    watchOrderMode === 'chronological'
-                      ? 'rx-pill-cta text-white'
-                      : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
-                  }`}
-                >
-                  Chronological Order
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWatchOrderMode('release')}
-                  className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
-                    watchOrderMode === 'release'
-                      ? 'rx-pill-cta text-white'
-                      : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
-                  }`}
-                >
-                  Release Order
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 rounded-xl bg-[var(--rx-surface)]/80 p-1 border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setWatchOrderFilter('all')}
-                  className={`flex-1 min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
-                    watchOrderFilter === 'all'
-                      ? 'bg-white/15 text-white'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  All Entries
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWatchOrderFilter('canon')}
-                  className={`flex-1 min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
-                    watchOrderFilter === 'canon'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  Canon &amp; Essential
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              {watchOrderList.length === 0 ? (
-                <div className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 text-center text-xs text-slate-400">
-                  No canon entries match this filter. Switch to All Entries to view spin-offs and filler specials.
+      {/* Watch Order Guide Modal (Portaled to document.body outside backdrop-filter ancestor) */}
+      {detail &&
+        !isManga &&
+        !isCinema &&
+        watchOrderOpen &&
+        seasonPills.length >= 2 &&
+        createPortal(
+          <div
+            onClick={() => setWatchOrderOpen(false)}
+            className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${title} Watch Order`}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl max-h-[82dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0D14] border border-white/15 shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            >
+              <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center shrink-0">
+                    <ListOrdered className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-sm sm:text-base font-bold text-white truncate">
+                      Watch Order · {watchOrderList.length} Steps
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Episode-interleaved sequence for {title}
+                    </p>
+                  </div>
                 </div>
-              ) : (
-                watchOrderList.map((item, idx) => {
-                  const isSpecialFormat =
-                    item.format === 'MOVIE' ||
-                    item.format === 'OVA' ||
-                    item.format === 'ONA' ||
-                    item.format === 'SPECIAL';
-                  const epMeta =
-                    item.episodeRangeStart !== undefined
-                      ? `Episodes ${item.episodeRangeStart}–${item.episodeRangeEnd ?? item.episodeRangeStart}`
-                      : item.episodes
-                      ? `${item.episodes} Eps`
-                      : null;
-                  return (
-                    <button
-                      key={item.entryKey}
-                      type="button"
-                      onClick={() => {
-                        setWatchOrderOpen(false);
-                        if (!item.isCurrent) onNavigateAnime(item.id);
-                      }}
-                      className={`w-full rounded-2xl p-2.5 flex items-center gap-3 text-left border transition-colors ${
-                        item.isCurrent
-                          ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)] ring-1 ring-[var(--rx-accent)]'
-                          : 'bg-[var(--rx-bg)]/70 border-white/8 hover:border-[var(--rx-accent)]/55'
-                      }`}
-                    >
-                      <div
-                        className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
+                <button
+                  type="button"
+                  onClick={() => setWatchOrderOpen(false)}
+                  aria-label="Close watch order"
+                  className="min-h-[36px] min-w-[36px] rounded-xl bg-white/8 flex items-center justify-center text-slate-400 hover:text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-5 py-3 border-b border-white/8 space-y-2 shrink-0 bg-black/25">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWatchOrderMode('chronological')}
+                    className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                      watchOrderMode === 'chronological'
+                        ? 'rx-pill-cta text-white'
+                        : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
+                    }`}
+                  >
+                    Chronological Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWatchOrderMode('release')}
+                    className={`flex-1 min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                      watchOrderMode === 'release'
+                        ? 'rx-pill-cta text-white'
+                        : 'bg-[var(--rx-surface)] text-slate-300 border border-white/10 hover:text-white'
+                    }`}
+                  >
+                    Release Order
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 rounded-xl bg-[var(--rx-surface)]/80 p-1 border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setWatchOrderFilter('all')}
+                    className={`flex-1 min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      watchOrderFilter === 'all'
+                        ? 'bg-white/15 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    All Entries
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWatchOrderFilter('canon')}
+                    className={`flex-1 min-h-[28px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      watchOrderFilter === 'canon'
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Canon &amp; Essential
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                {watchOrderList.length === 0 ? (
+                  <div className="rounded-2xl bg-[var(--rx-bg)]/60 border border-white/10 p-4 text-center text-xs text-slate-400">
+                    No canon entries match this filter. Switch to All Entries to view spin-offs and filler specials.
+                  </div>
+                ) : (
+                  watchOrderList.map((item, idx) => {
+                    const isSpecialFormat =
+                      item.format === 'MOVIE' ||
+                      item.format === 'OVA' ||
+                      item.format === 'ONA' ||
+                      item.format === 'SPECIAL';
+                    const epMeta =
+                      item.episodeRangeStart !== undefined
+                        ? `Episodes ${item.episodeRangeStart}–${item.episodeRangeEnd ?? item.episodeRangeStart}`
+                        : item.episodes
+                        ? `${item.episodes} Eps`
+                        : null;
+                    return (
+                      <button
+                        key={item.entryKey}
+                        type="button"
+                        onClick={() => {
+                          setWatchOrderOpen(false);
+                          if (!item.isCurrent) onNavigateAnime(item.id);
+                        }}
+                        className={`w-full rounded-2xl p-2.5 flex items-center gap-3 text-left border transition-colors ${
                           item.isCurrent
-                            ? 'bg-[var(--rx-accent)] text-white'
-                            : 'bg-white/8 text-slate-300'
+                            ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)] ring-1 ring-[var(--rx-accent)]'
+                            : 'bg-[var(--rx-surface)]/70 border-white/8 hover:border-[var(--rx-accent)]/55'
                         }`}
                       >
-                        {String(idx + 1).padStart(2, '0')}
-                      </div>
-                      <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
-                        {item.coverImage ? (
-                          <img
-                            src={item.coverImage}
-                            alt={item.label}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <Tv className="w-4 h-4 text-slate-500" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-bold text-[var(--rx-secondary)] uppercase">
-                            {item.typeLabel}
-                          </span>
-                          {item.isCanon && isSpecialFormat && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300 uppercase">
-                              Canon
-                            </span>
-                          )}
-                          {item.isCurrent && (
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)] text-[10px] font-bold text-white uppercase">
-                              You are here
-                            </span>
+                        <div
+                          className={`w-7 h-7 rounded-lg font-mono text-xs font-bold flex items-center justify-center shrink-0 ${
+                            item.isCurrent
+                              ? 'bg-[var(--rx-accent)] text-white'
+                              : 'bg-white/8 text-slate-300'
+                          }`}
+                        >
+                          {String(idx + 1).padStart(2, '0')}
+                        </div>
+                        <div className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-white/5 shrink-0 border border-white/10">
+                          {item.coverImage ? (
+                            <img
+                              src={item.coverImage}
+                              alt={item.label}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center">
+                              <Tv className="w-4 h-4 text-slate-500" />
+                            </div>
                           )}
                         </div>
-                        <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
-                          {item.label}
-                        </div>
-                        {item.watchHint && (
-                          <div className="text-[11px] font-medium text-[var(--rx-accent-bright)] truncate">
-                            {item.watchHint}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-bold text-[var(--rx-secondary)] uppercase">
+                              {item.typeLabel}
+                            </span>
+                            {item.isCanon && isSpecialFormat && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300 uppercase">
+                                Canon
+                              </span>
+                            )}
+                            {item.isCurrent && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent)] text-[10px] font-bold text-white uppercase">
+                                You are here
+                              </span>
+                            )}
                           </div>
-                        )}
-                        <div className="text-[11px] text-slate-400 tabular-nums">
-                          {[item.year, epMeta]
-                            .filter(Boolean)
-                            .join(' · ') || item.format || 'ANIME'}
+                          <div className="text-xs sm:text-sm font-semibold text-white truncate mt-0.5">
+                            {item.label}
+                          </div>
+                          {item.watchHint && (
+                            <div className="text-[11px] font-medium text-[var(--rx-accent-bright)] truncate">
+                              {item.watchHint}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-slate-400 tabular-nums">
+                            {[item.year, epMeta]
+                              .filter(Boolean)
+                              .join(' · ') || item.format || 'ANIME'}
+                          </div>
                         </div>
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                    </button>
-                  );
-                })
-              )}
+                        <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>,
     document.body
   );

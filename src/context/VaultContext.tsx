@@ -24,7 +24,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -109,6 +108,11 @@ import {
   saveStoredPreferredMusicApp,
 } from '../services/musicPlayer';
 import {
+  getStoredPreferredVideoPlayer,
+  normalizePreferredVideoPlayer,
+  saveStoredPreferredVideoPlayer,
+} from '../services/videoLauncher';
+import {
   ActivityItem,
   ActivityReaction,
   ActivityReactionEmoji,
@@ -141,6 +145,7 @@ import {
   MonthlyActivityEntry,
   PollVote,
   PreferredMusicApp,
+  PreferredVideoPlayer,
   ProfileReport,
   SearchSiteTemplate,
   SeasonTrophy,
@@ -534,6 +539,7 @@ interface LocalUserAppSettingsState {
   monthlyActivity: Record<string, MonthlyActivityEntry>;
   hiddenStreamSites: string[];
   preferredMusicApp: PreferredMusicApp;
+  preferredVideoPlayer: PreferredVideoPlayer;
   onboardingDone: boolean;
 }
 
@@ -547,6 +553,7 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   monthlyActivity: {},
   hiddenStreamSites: [],
   preferredMusicApp: getStoredPreferredMusicApp(),
+  preferredVideoPlayer: getStoredPreferredVideoPlayer(),
   onboardingDone: false,
 });
 
@@ -682,6 +689,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   },
   defaultAudio: 'sub',
   preferredMusicApp: getStoredPreferredMusicApp(),
+  preferredVideoPlayer: getStoredPreferredVideoPlayer(),
   spoilerProtection: false,
   dataSaver: false,
   aiApiKey: '',
@@ -992,6 +1000,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           preferredMusicApp: normalizePreferredMusicApp(
             parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
           ),
+          preferredVideoPlayer: normalizePreferredVideoPlayer(
+            parsed.preferredVideoPlayer ?? getStoredPreferredVideoPlayer()
+          ),
           aiProvider: parsed.aiProvider || 'auto',
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
@@ -1250,6 +1261,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     try {
       localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
       saveStoredPreferredMusicApp(normalizePreferredMusicApp(preferences.preferredMusicApp));
+      saveStoredPreferredVideoPlayer(normalizePreferredVideoPlayer(preferences.preferredVideoPlayer));
     } catch {
       // ignore
     }
@@ -1333,6 +1345,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             return acc;
           }, {}),
           preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
+          preferredVideoPlayer: normalizePreferredVideoPlayer(next.preferredVideoPlayer),
           onboardingDone: Boolean(next.onboardingDone),
           updatedAt: serverTimestamp(),
         });
@@ -1369,15 +1382,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const normalizedMusicApp = patch.preferredMusicApp
         ? normalizePreferredMusicApp(patch.preferredMusicApp)
         : undefined;
+      const normalizedVideoPlayer = patch.preferredVideoPlayer
+        ? normalizePreferredVideoPlayer(patch.preferredVideoPlayer)
+        : undefined;
       setPreferences((prev) => ({
         ...prev,
         ...patch,
         ...(patch.theme ? {theme: normalizeThemeId(patch.theme)} : {}),
         ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
+        ...(normalizedVideoPlayer ? {preferredVideoPlayer: normalizedVideoPlayer} : {}),
       }));
-      if (normalizedMusicApp) {
-        saveStoredPreferredMusicApp(normalizedMusicApp);
-        void persistUserSettings({...userSettings, preferredMusicApp: normalizedMusicApp});
+      if (normalizedMusicApp || normalizedVideoPlayer) {
+        if (normalizedMusicApp) saveStoredPreferredMusicApp(normalizedMusicApp);
+        if (normalizedVideoPlayer) saveStoredPreferredVideoPlayer(normalizedVideoPlayer);
+        void persistUserSettings({
+          ...userSettings,
+          ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
+          ...(normalizedVideoPlayer ? {preferredVideoPlayer: normalizedVideoPlayer} : {}),
+        });
       }
     },
     [userSettings, persistUserSettings]
@@ -2115,15 +2137,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           patch.phoneNumber = deleteField();
         }
         if (ownerNow && (existingData.role !== 'owner' || existingData.isOwner !== true)) {
-          await updateDoc(userRef, {
-            ...patch,
-            role: 'owner',
-            isOwner: true,
-          }).catch(async () => {
-            await updateDoc(userRef, patch).catch(() => undefined);
+          await setDoc(
+            userRef,
+            {
+              ...patch,
+              role: 'owner',
+              isOwner: true,
+            },
+            {merge: true}
+          ).catch(async () => {
+            await setDoc(userRef, patch, {merge: true}).catch(() => undefined);
           });
         } else {
-          await updateDoc(userRef, patch).catch(() => undefined);
+          await setDoc(userRef, patch, {merge: true}).catch(() => undefined);
         }
       }
     } catch {
@@ -2445,6 +2471,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               preferredMusicApp: normalizePreferredMusicApp(
                 parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
               ),
+              preferredVideoPlayer: normalizePreferredVideoPlayer(
+                parsedSettings.preferredVideoPlayer ?? getStoredPreferredVideoPlayer()
+              ),
               onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
             });
           } else {
@@ -2596,15 +2625,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             }
 
             if (ownerNow && (existingData?.role !== 'owner' || existingData?.isOwner !== true)) {
-              await updateDoc(userRef, {
-                ...basePatch,
-                role: 'owner',
-                isOwner: true,
-              }).catch(async () => {
-                await updateDoc(userRef, basePatch).catch(() => undefined);
+              await setDoc(
+                userRef,
+                {
+                  ...basePatch,
+                  role: 'owner',
+                  isOwner: true,
+                },
+                {merge: true}
+              ).catch(async () => {
+                await setDoc(userRef, basePatch, {merge: true}).catch(() => undefined);
               });
             } else {
-              await updateDoc(userRef, basePatch).catch(() => undefined);
+              await setDoc(userRef, basePatch, {merge: true}).catch(() => undefined);
             }
           }
         } catch {
@@ -3193,10 +3226,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             ];
             for (const grp of optionalGroups) {
               if (Object.keys(grp).length === 0) continue;
-              await updateDoc(ref, {
-                ...grp,
-                updatedAt: serverTimestamp(),
-              }).catch(() => undefined);
+              await setDoc(
+                ref,
+                {
+                  ...grp,
+                  updatedAt: serverTimestamp(),
+                },
+                {merge: true}
+              ).catch(() => undefined);
             }
           };
 
@@ -3552,7 +3589,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   : baseUpdatePayload;
 
               try {
-                await updateDoc(ref, updateWithRole);
+                await setDoc(ref, updateWithRole, {merge: true});
               } catch (updateErr) {
                 if (!isPermissionDeniedError(updateErr)) {
                   throw updateErr;
@@ -3560,7 +3597,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 let updatedWithoutRole = false;
                 if ('role' in updateWithRole) {
                   try {
-                    await updateDoc(ref, baseUpdatePayload);
+                    await setDoc(ref, baseUpdatePayload, {merge: true});
                     updatedWithoutRole = true;
                   } catch (retryErr) {
                     if (!isPermissionDeniedError(retryErr)) {
@@ -3608,11 +3645,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
         if (userSnap.exists()) {
           const existingUserData = userSnap.data() as {email?: string; phoneNumber?: string};
-          await updateDoc(userRef, {
-            ...statsPayload,
-            ...(existingUserData.email !== undefined ? {email: deleteField()} : {}),
-            ...(existingUserData.phoneNumber !== undefined ? {phoneNumber: deleteField()} : {}),
-          }).catch(() => undefined);
+          await setDoc(
+            userRef,
+            {
+              ...statsPayload,
+              ...(existingUserData.email !== undefined ? {email: deleteField()} : {}),
+              ...(existingUserData.phoneNumber !== undefined ? {phoneNumber: deleteField()} : {}),
+            },
+            {merge: true}
+          ).catch(() => undefined);
         } else {
           const safeEmail = resolvePrimaryEmail(firebaseUser);
           const safeAuthName =
@@ -4092,6 +4133,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             monthlyActivity?: Record<string, MonthlyActivityEntry>;
             hiddenStreamSites?: Record<string, boolean>;
             preferredMusicApp?: PreferredMusicApp;
+            preferredVideoPlayer?: PreferredVideoPlayer;
             onboardingDone?: boolean;
           };
           const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
@@ -4112,6 +4154,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const syncedMusicApp = raw.preferredMusicApp
             ? normalizePreferredMusicApp(raw.preferredMusicApp)
             : undefined;
+          const syncedVideoPlayer = raw.preferredVideoPlayer
+            ? normalizePreferredVideoPlayer(raw.preferredVideoPlayer)
+            : undefined;
 
           setUserSettings((prev) => ({
             ...prev,
@@ -4128,16 +4173,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 : prev.monthlyActivity,
             hiddenStreamSites: hiddenSites,
             preferredMusicApp: syncedMusicApp ?? prev.preferredMusicApp,
+            preferredVideoPlayer: syncedVideoPlayer ?? prev.preferredVideoPlayer,
             onboardingDone: Boolean(raw.onboardingDone || prev.onboardingDone),
           }));
 
-          if (syncedMusicApp) {
-            saveStoredPreferredMusicApp(syncedMusicApp);
-            setPreferences((prev) =>
-              prev.preferredMusicApp === syncedMusicApp
-                ? prev
-                : {...prev, preferredMusicApp: syncedMusicApp}
-            );
+          if (syncedMusicApp || syncedVideoPlayer) {
+            if (syncedMusicApp) saveStoredPreferredMusicApp(syncedMusicApp);
+            if (syncedVideoPlayer) saveStoredPreferredVideoPlayer(syncedVideoPlayer);
+            setPreferences((prev) => {
+              const nextMusic = syncedMusicApp ?? prev.preferredMusicApp;
+              const nextVideo = syncedVideoPlayer ?? prev.preferredVideoPlayer;
+              if (
+                nextMusic === prev.preferredMusicApp &&
+                nextVideo === prev.preferredVideoPlayer
+              ) {
+                return prev;
+              }
+              return {
+                ...prev,
+                preferredMusicApp: nextMusic,
+                preferredVideoPlayer: nextVideo,
+              };
+            });
           }
 
           if (syncedExtsBootUidRef.current !== activeUid && installed.length > 0) {
@@ -4433,10 +4490,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               claimedSubIdsRef.current.add(sub.id);
               const nextStats = computeNextXpStats(150);
               void syncFriendProfileStats(user, Object.values(watchlist), nextStats).then(() =>
-                updateDoc(doc(db, 'link_submissions', sub.id), {
-                  xpAwarded: true,
-                  updatedAt: serverTimestamp(),
-                }).catch(() => undefined)
+                setDoc(
+                  doc(db, 'link_submissions', sub.id),
+                  {
+                    xpAwarded: true,
+                    updatedAt: serverTimestamp(),
+                  },
+                  {merge: true}
+                ).catch(() => undefined)
               );
             }
           }
@@ -4737,32 +4798,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedAt: serverTimestamp(),
       };
 
-      if (!existing) {
-        await setDoc(ref, {
+      await setDoc(
+        ref,
+        {
           uid: firebaseUser.uid,
           anilistId: anime.id,
-          ...baseFields,
-          ...(nextRating !== null && nextRating !== undefined
-            ? {rating: Math.min(10, Math.max(1, Math.round(nextRating)))}
-            : {}),
-          ...(nextNotes ? {notes: nextNotes} : {}),
-        });
-      } else {
-        await updateDoc(ref, {
           ...baseFields,
           rating:
             nextRating !== null && nextRating !== undefined
               ? Math.min(10, Math.max(1, Math.round(nextRating)))
               : deleteField(),
           notes: nextNotes ? nextNotes : deleteField(),
-        });
-      }
+        },
+        {merge: true}
+      );
 
       // Secondary fan-out writes (group trend summary, friend stats, social feed) must never break primary watchlist saves
       try {
         const groupDocId = `${firebaseUser.uid}_${anime.id}`;
         const groupRef = doc(db, 'groupWatchlist', groupDocId);
-        const groupSnap = await getDoc(groupRef);
         const userName = currentUserProfile.displayName.slice(0, 80);
         const groupFields = {
           userName,
@@ -4782,25 +4836,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           updatedAt: serverTimestamp(),
         };
 
-        if (!groupSnap.exists()) {
-          await setDoc(groupRef, {
+        await setDoc(
+          groupRef,
+          {
             uid: firebaseUser.uid,
             anilistId: anime.id,
             visibility: 'friends' as const,
-            ...groupFields,
-            ...(nextRating !== null && nextRating !== undefined
-              ? {rating: Math.min(10, Math.max(1, Math.round(nextRating)))}
-              : {}),
-          });
-        } else {
-          await updateDoc(groupRef, {
             ...groupFields,
             rating:
               nextRating !== null && nextRating !== undefined
                 ? Math.min(10, Math.max(1, Math.round(nextRating)))
                 : deleteField(),
-          });
-        }
+          },
+          {merge: true}
+        );
       } catch {
         // Non-critical group fan-out failure; primary user watchlist entry succeeded
       }
@@ -5080,11 +5129,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const existing = watchlist[media.id];
       if (!existing) return;
       try {
-        await updateDoc(doc(db, 'users', user.uid, 'watchlist', String(media.id)), {
-          lastUsedSiteName: cleanName,
-          lastUsedSiteUrl: cleanUrl,
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'users', user.uid, 'watchlist', String(media.id)),
+          {
+            uid: user.uid,
+            anilistId: existing.anilistId,
+            title: existing.title.slice(0, 240),
+            format: existing.format,
+            mediaType: existing.mediaType,
+            status: existing.status,
+            episodesWatched: existing.episodesWatched,
+            mustWatch: Boolean(existing.mustWatch),
+            lastUsedSiteName: cleanName,
+            lastUsedSiteUrl: cleanUrl,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
       } catch {
         // non-blocking convenience tracking
       }
@@ -5293,23 +5354,42 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const docPath = `users/${user.uid}/watchlist/${entry.anilistId}`;
       try {
-        await updateDoc(doc(db, 'users', user.uid, 'watchlist', String(entry.anilistId)), {
-          ...(resolvedMediaStatus && !entry.mediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
-          episodesWatched: nextCount,
-          status: nextStatus,
-          watchedEpisodeNumbers,
-          ...(nextCompletionAwarded ? {completionXpAwarded: true} : {}),
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'users', user.uid, 'watchlist', String(entry.anilistId)),
+          {
+            uid: user.uid,
+            anilistId: entry.anilistId,
+            title: entry.title.slice(0, 240),
+            format: entry.format,
+            mediaType: entry.mediaType,
+            mustWatch: Boolean(entry.mustWatch),
+            ...(resolvedMediaStatus && !entry.mediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
+            episodesWatched: nextCount,
+            status: nextStatus,
+            watchedEpisodeNumbers,
+            ...(nextCompletionAwarded ? {completionXpAwarded: true} : {}),
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
         const groupRef = doc(db, 'groupWatchlist', `${user.uid}_${entry.anilistId}`);
-        const groupSnap = await getDoc(groupRef);
-        if (groupSnap.exists()) {
-          await updateDoc(groupRef, {
+        await setDoc(
+          groupRef,
+          {
+            uid: user.uid,
+            userName: currentUserProfile.displayName.slice(0, 80),
+            anilistId: entry.anilistId,
+            title: entry.title.slice(0, 240),
+            format: entry.format,
+            mediaType: entry.mediaType,
+            mustWatch: Boolean(entry.mustWatch),
+            visibility: 'friends' as const,
             episodesWatched: nextCount,
             status: nextStatus,
             updatedAt: serverTimestamp(),
-          });
-        }
+          },
+          {merge: true}
+        );
         void syncFriendProfileStats(
           user,
           Object.values({...watchlistRef.current, [entry.anilistId]: optimisticEntry}),
@@ -5706,10 +5786,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       } catch {
         // ignore
       }
-      void updateDoc(doc(db, 'users', user.uid), {
-        hasCompletedOnboarding: true,
-        updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
+      void setDoc(
+        doc(db, 'users', user.uid),
+        {
+          uid: user.uid,
+          hasCompletedOnboarding: true,
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      ).catch(() => undefined);
     }
     await persistUserSettings({...userSettings, onboardingDone: true});
   }, [user?.uid, userSettings, persistUserSettings]);
@@ -5769,10 +5854,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!user || isBanned || req.toUid !== user.uid) return;
       const pair = [req.fromUid, req.toUid].sort();
       const friendshipId = `${pair[0]}_${pair[1]}`;
-      await updateDoc(doc(db, 'friend_requests', req.id), {
-        status: 'accepted',
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'friend_requests', req.id),
+        {
+          status: 'accepted',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
       await setDoc(doc(db, 'friendships', friendshipId), {
         id: friendshipId,
         uids: pair,
@@ -5808,10 +5897,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         await cancelFriendRequest(reqId);
         return;
       }
-      await updateDoc(doc(db, 'friend_requests', reqId), {
-        status: 'declined',
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'friend_requests', reqId),
+        {
+          status: 'declined',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
     },
     [user, isBanned, friendRequests, cancelFriendRequest]
   );
@@ -6081,10 +6174,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const path = `requests/${req.id}`;
       const nextStatus = req.status === 'Pending' ? 'Added' : 'Pending';
       try {
-        await updateDoc(doc(db, 'requests', req.id), {
-          status: nextStatus,
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'requests', req.id),
+          {
+            status: nextStatus,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
         void writeStaffLog('Marked request ' + nextStatus, req.animeTitle);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
@@ -6218,10 +6315,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!user || !isStaff || isBanned) return;
       const path = `broken_link_reports/${reportId}`;
       try {
-        await updateDoc(doc(db, 'broken_link_reports', reportId), {
-          status: 'Resolved',
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'broken_link_reports', reportId),
+          {
+            status: 'Resolved',
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
         void writeStaffLog('Resolved broken link report', reportId);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
@@ -6349,22 +6450,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             });
       const cleanLegacyCat = tracksToLegacyLanguageCategory(cleanTracks);
       try {
-        await updateDoc(doc(db, 'direct_links', linkId), {
-          anilistId: cleanAnilistId,
-          animeTitle: cleanTitle,
-          coverImage: cleanCover,
-          buttonLabel: cleanLabel,
-          platformType: input.platformType === 'website' ? 'website' : 'telegram',
-          mediaType: cleanMediaType,
-          languageCategory: cleanLegacyCat,
-          audioTracks: cleanTracks,
-          url: cleanUrl,
-          qualityTag: cleanQuality,
-          notes: cleanNotes,
-          status: input.status || 'approved',
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'direct_links', linkId),
+          {
+            anilistId: cleanAnilistId,
+            animeTitle: cleanTitle,
+            coverImage: cleanCover,
+            buttonLabel: cleanLabel,
+            platformType: input.platformType === 'website' ? 'website' : 'telegram',
+            mediaType: cleanMediaType,
+            languageCategory: cleanLegacyCat,
+            audioTracks: cleanTracks,
+            url: cleanUrl,
+            qualityTag: cleanQuality,
+            notes: cleanNotes,
+            status: input.status || 'approved',
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
         void writeStaffLog('Updated direct link', cleanTitle, cleanLabel);
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, path);
@@ -6534,22 +6639,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedAt: serverTimestamp(),
       });
 
-      batch.update(subRef, {
-        status: 'approved',
-        xpAwarded: canCreditDirectly,
-        approvedLinkId: linkId,
-        reviewedBy: user.uid,
-        updatedAt: serverTimestamp(),
-      });
+      batch.set(
+        subRef,
+        {
+          status: 'approved',
+          xpAwarded: canCreditDirectly,
+          approvedLinkId: linkId,
+          reviewedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
 
       if (canCreditDirectly && profileData) {
         const nextLifetime = Math.min(100000000, (profileData.lifetimeXP ?? 0) + 150);
         const nextSeasonal = Math.min(100000000, (profileData.seasonalXP ?? 0) + 150);
-        batch.update(profileRef, {
-          lifetimeXP: nextLifetime,
-          seasonalXP: nextSeasonal,
-          updatedAt: serverTimestamp(),
-        });
+        batch.set(
+          profileRef,
+          {
+            lifetimeXP: nextLifetime,
+            seasonalXP: nextSeasonal,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
       }
 
       try {
@@ -6571,11 +6684,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!user || !isAdmin || isBanned) return;
       const target = linkSubmissions.find((s) => s.id === submissionId);
       try {
-        await updateDoc(doc(db, 'link_submissions', submissionId), {
-          status: 'rejected',
-          reviewedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'link_submissions', submissionId),
+          {
+            status: 'rejected',
+            reviewedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
         void writeStaffLog(
           'Rejected community link',
           target?.animeTitle || submissionId,
@@ -6678,11 +6795,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const publicSnap = await getDoc(publicRef);
         if (publicSnap.exists()) {
           // Scoped update allows both Sentinels (['announcement', 'updatedBy', 'updatedAt']) and Monarch
-          await updateDoc(publicRef, {
-            announcement: payload,
-            updatedBy: user.uid,
-            updatedAt: serverTimestamp(),
-          });
+          await setDoc(
+            publicRef,
+            {
+              announcement: payload,
+              updatedBy: user.uid,
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
         } else {
           if (!isOwner) {
             throw new Error('Public settings document must be initialized by the Monarch first.');
@@ -6860,14 +6981,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       if (previousInSlot && previousInSlot !== cleanUid && !nextSentinels.includes(previousInSlot)) {
         await deleteDoc(doc(db, 'admins', previousInSlot)).catch(() => undefined);
-        await updateDoc(doc(db, 'users', previousInSlot), {
-          role: 'member',
-          updatedAt: serverTimestamp(),
-        }).catch(() => undefined);
-        await updateDoc(doc(db, 'friendProfiles', previousInSlot), {
-          role: 'member',
-          updatedAt: serverTimestamp(),
-        }).catch(() => undefined);
+        await setDoc(
+          doc(db, 'users', previousInSlot),
+          {
+            role: 'member',
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        ).catch(() => undefined);
+        await setDoc(
+          doc(db, 'friendProfiles', previousInSlot),
+          {
+            role: 'member',
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        ).catch(() => undefined);
       }
 
       await setDoc(doc(db, 'systemConfig', 'roles'), {
@@ -6888,14 +7017,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         label: label.trim().slice(0, 80) || `Sentinel ${targetSlot + 1}`,
         grantedAt: serverTimestamp(),
       });
-      await updateDoc(doc(db, 'users', cleanUid), {
-        role: 'sentinel',
-        updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
-      await updateDoc(doc(db, 'friendProfiles', cleanUid), {
-        role: 'sentinel',
-        updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
+      await setDoc(
+        doc(db, 'users', cleanUid),
+        {
+          role: 'sentinel',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      ).catch(() => undefined);
+      await setDoc(
+        doc(db, 'friendProfiles', cleanUid),
+        {
+          role: 'sentinel',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      ).catch(() => undefined);
 
       void writeStaffLog(
         'Assigned Sentinel role',
@@ -6927,14 +7064,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedAt: serverTimestamp(),
       });
       await deleteDoc(doc(db, 'admins', cleanUid)).catch(() => undefined);
-      await updateDoc(doc(db, 'users', cleanUid), {
-        role: 'member',
-        updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
-      await updateDoc(doc(db, 'friendProfiles', cleanUid), {
-        role: 'member',
-        updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
+      await setDoc(
+        doc(db, 'users', cleanUid),
+        {
+          role: 'member',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      ).catch(() => undefined);
+      await setDoc(
+        doc(db, 'friendProfiles', cleanUid),
+        {
+          role: 'member',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      ).catch(() => undefined);
 
       void writeStaffLog('Revoked Sentinel role', cleanUid);
     },
@@ -6957,11 +7102,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const ref = doc(db, 'settings', 'staff');
       const snap = await getDoc(ref);
       if (snap.exists()) {
-        await updateDoc(ref, {
-          bannedUids: nextBanned,
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          ref,
+          {
+            bannedUids: nextBanned,
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
       } else {
         await setDoc(ref, {
           sentinelUid: sentinelUids[0] || '',
@@ -7260,10 +7409,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const resolveProfileReport = useCallback(
     async (reportId: string) => {
       if (!user || !isStaff || isBanned) return;
-      await updateDoc(doc(db, 'profile_reports', reportId), {
-        status: 'Resolved',
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'profile_reports', reportId),
+        {
+          status: 'Resolved',
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
       void writeStaffLog('Resolved profile report', reportId);
     },
     [user, isStaff, isBanned, writeStaffLog]
@@ -7305,14 +7458,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const friendRef = doc(db, 'friendProfiles', cleanUid);
       const friendSnap = await getDoc(friendRef);
       if (friendSnap.exists()) {
-        await updateDoc(friendRef, friendPatch);
+        await setDoc(friendRef, friendPatch, {merge: true});
       }
 
       if (options.resetName) {
-        await updateDoc(doc(db, 'users', cleanUid), {
-          displayName: 'Ryuxy Member',
-          updatedAt: serverTimestamp(),
-        }).catch(() => undefined);
+        await setDoc(
+          doc(db, 'users', cleanUid),
+          {
+            displayName: 'Ryuxy Member',
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        ).catch(() => undefined);
       }
 
       const matchingOpenReports = profileReports.filter(
@@ -7320,10 +7477,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       );
       await Promise.allSettled(
         matchingOpenReports.map((r) =>
-          updateDoc(doc(db, 'profile_reports', r.id), {
-            status: 'Resolved',
-            updatedAt: serverTimestamp(),
-          })
+          setDoc(
+            doc(db, 'profile_reports', r.id),
+            {
+              status: 'Resolved',
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          )
         )
       );
 
@@ -7458,10 +7619,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const nextIds = exists
         ? target.anilistIds.filter((id) => id !== anilistId)
         : [...target.anilistIds, anilistId].slice(0, 250);
-      await updateDoc(doc(db, 'custom_lists', listId), {
-        anilistIds: nextIds,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'custom_lists', listId),
+        {
+          anilistIds: nextIds,
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
     },
     [user, isBanned, customLists]
   );
@@ -7538,10 +7703,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         },
       ].slice(0, 60);
 
-      await updateDoc(doc(db, 'shared_watchlists', listId), {
-        entries: nextEntries,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'shared_watchlists', listId),
+        {
+          entries: nextEntries,
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
     },
     [user, isBanned, sharedWatchlists, currentUserProfile.displayName]
   );
@@ -7552,10 +7721,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const target = sharedWatchlists.find((l) => l.id === listId);
       if (!target) return;
       const nextEntries = target.entries.filter((e) => e.anilistId !== anilistId);
-      await updateDoc(doc(db, 'shared_watchlists', listId), {
-        entries: nextEntries,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'shared_watchlists', listId),
+        {
+          entries: nextEntries,
+          updatedAt: serverTimestamp(),
+        },
+        {merge: true}
+      );
     },
     [user, isBanned, sharedWatchlists]
   );

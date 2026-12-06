@@ -128,6 +128,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [loading, setLoading] = useState(() => !initialSwr);
   const [error, setError] = useState('');
   const [heroIdx, setHeroIdx] = useState(0);
+  const [showAllTelegramDrops, setShowAllTelegramDrops] = useState(false);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const touchStartX = useRef<number | null>(null);
   const touchDeltaX = useRef<number>(0);
@@ -355,7 +356,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return () => clearInterval(timer);
   }, [heroSlides.length]);
 
-  const telegramLinks = directLinks.filter((l) => l.platformType === 'telegram').slice(0, 8);
+  const telegramLinks = useMemo(
+    () =>
+      directLinks.filter(
+        (l) =>
+          l.platformType === 'telegram' &&
+          Boolean(l.url) &&
+          /(t\.me|telegram\.me|^tg:\/\/)/i.test(l.url.trim())
+      ),
+    [directLinks]
+  );
+  const visibleTelegramLinks = showAllTelegramDrops
+    ? telegramLinks.slice(0, 12)
+    : telegramLinks.slice(0, 3);
 
   const handleCopyTelegramLink = async (id: string, url: string) => {
     try {
@@ -1003,58 +1016,81 @@ export const HomeView: React.FC<HomeViewProps> = ({
               : 'Sign in with Google to view your friend group’s shared Telegram anime drops.'}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {telegramLinks.map((link) => {
-              const isCopied = copiedLinkId === link.id;
-              return (
-                <div
-                  key={link.id}
-                  className="rx-glass-card rounded-2xl hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
-                >
-                  <div className="space-y-1">
-                    <div className="text-xs font-medium text-sky-400 truncate">
-                      {link.qualityTag || 'Telegram Drop'}
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {visibleTelegramLinks.map((link) => {
+                const isCopied = copiedLinkId === link.id;
+                return (
+                  <div
+                    key={link.id}
+                    className="rx-glass-card rounded-2xl hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
+                  >
+                    <div className="space-y-1">
+                      <div className="text-xs font-medium text-sky-400 truncate">
+                        {link.qualityTag || 'Telegram Drop'}
+                      </div>
+                      <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] truncate">
+                        {link.animeTitle}
+                      </h3>
+                      <p className="text-xs text-[var(--rx-text-muted)] line-clamp-1">{link.buttonLabel}</p>
                     </div>
-                    <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] truncate">
-                      {link.animeTitle}
-                    </h3>
-                    <p className="text-xs text-[var(--rx-text-muted)] line-clamp-1">{link.buttonLabel}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5 pt-1">
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Open</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyTelegramLink(link.id, link.url)}
-                      aria-label={`Copy link for ${link.animeTitle}`}
-                      className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center transition-colors"
-                    >
-                      {isCopied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                    {link.anilistId > 0 && (
-                      <button
-                        onClick={() => onSelectAnimeId(link.anilistId)}
-                        className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text)] transition-colors"
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                       >
-                        Details
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Open</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyTelegramLink(link.id, link.url)}
+                        aria-label={`Copy link for ${link.animeTitle}`}
+                        className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center transition-colors"
+                      >
+                        {isCopied ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
                       </button>
-                    )}
+                      {link.anilistId > 0 && (
+                        <button
+                          onClick={() => onSelectAnimeId(link.anilistId)}
+                          className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text)] transition-colors"
+                        >
+                          Details
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            {telegramLinks.length > 3 && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowAllTelegramDrops((prev) => !prev)}
+                  className="min-h-[36px] px-4 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-sky-400 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  {showAllTelegramDrops ? (
+                    <>
+                      <span>Show Less</span>
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <>
+                      <span>Show More ({Math.min(12, telegramLinks.length) - 3})</span>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

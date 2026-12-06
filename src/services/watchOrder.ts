@@ -1341,15 +1341,20 @@ export function buildWatchOrderEntries(
       continue;
     }
 
-    // If explicitly marked PREQUEL to first season
+    // Any Prequel, OVA, Special, or Side Story released before Season 1 premieres belongs before Season 1
+    const firstTvStartMs = tvWindows[0]?.startMs ?? null;
     if (
-      side.relationType === 'PREQUEL' &&
-      (side.sequelIds?.includes(tvWindows[0].tv.id) || sideMs < (tvWindows[0].startMs ?? Infinity))
+      (side.relationType === 'PREQUEL' &&
+        (side.sequelIds?.includes(tvWindows[0].tv.id) || sideMs < (firstTvStartMs ?? Infinity))) ||
+      (firstTvStartMs !== null && sideMs < firstTvStartMs)
     ) {
       beforeFirst.push({
         ...side,
         entryKey: `side-${side.id}`,
-        watchHint: 'Prequel · Watch first',
+        watchHint:
+          side.relationType === 'PREQUEL'
+            ? 'Prequel · Watch first'
+            : 'Pilot / Pre-Season Special · Watch first',
         isCanon,
       });
       continue;
@@ -1406,6 +1411,8 @@ export function buildWatchOrderEntries(
       });
     }
   }
+
+  beforeFirst.sort((a, b) => (toTimestampMs(a) ?? 0) - (toTimestampMs(b) ?? 0));
 
   const finalEntries: WatchOrderEntry[] = [...beforeFirst];
   for (const w of tvWindows) {

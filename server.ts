@@ -6527,30 +6527,7 @@ async function startServer() {
     'toho',
   ]);
 
-  const STRONG_ENGLISH_STREAMING_SITES = new Set([
-    'funimation',
-    'hidive',
-    'netflix',
-    'hulu',
-    'disney plus',
-    'disney+',
-    'adult swim',
-    'cartoon network',
-    'tubi tv',
-    'max',
-    'gkids',
-    'viz media',
-  ]);
-
-  const ENGLISH_CAPABLE_STREAMING_SITES = new Set([
-    'crunchyroll',
-    'amazon',
-    'amazon prime video',
-    'apple tv',
-    'youtube',
-  ]);
-
-  const HINDI_STREAMING_SITES = new Set([
+  const VERIFIED_HINDI_STREAMING_SITES = new Set([
     'muse india',
     'ani-one india',
     'jiocinema',
@@ -6564,210 +6541,6 @@ async function startServer() {
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
 
-  // Official Hindi Dub franchises/titles available via Crunchyroll India, Netflix India, Muse India, JioCinema, Sony YAY!, or Cartoon Network India
-  const HINDI_DUB_TITLE_FRAGMENTS = [
-    'solo leveling',
-    'ore dake level up na ken',
-    'kaguya sama',
-    'kaguya-sama',
-    'your name',
-    'kimi no na wa',
-    'one piece',
-    'suzume',
-    'weathering with you',
-    'tenki no ko',
-    'a silent voice',
-    'koe no katachi',
-    'jujutsu kaisen',
-    'demon slayer',
-    'kimetsu no yaiba',
-    'attack on titan',
-    'shingeki no kyojin',
-    'naruto',
-    'boruto',
-    'dragon ball',
-    'spy x family',
-    'chainsaw man',
-    'my hero academia',
-    'boku no hero academia',
-    'death note',
-    'blue lock',
-    'kaiju no 8',
-    'kaiju 8',
-    'vinland saga',
-    'frieren',
-    'sousou no frieren',
-    'mashle',
-    'dan da dan',
-    'dandadan',
-    'tower of god',
-    'kami no tou',
-    'wind breaker',
-    'shangri la frontier',
-    'ranking of kings',
-    'ousama ranking',
-    'haikyu',
-    'dr stone',
-    'black clover',
-    'bleach',
-    'hunter x hunter',
-    'fullmetal alchemist',
-    'tokyo revengers',
-    're zero',
-    'rezero',
-    'that time i got reincarnated as a slime',
-    'tensei shitara slime',
-    'apothecary diaries',
-    'kusuriya no hitorigoto',
-    'horimiya',
-    'mushoku tensei',
-    'fire force',
-    'enen no shouboutai',
-    'darling in the franxx',
-    'rent a girlfriend',
-    'kanojo okarishimasu',
-    'my dress up darling',
-    'sono bisque doll',
-    'classroom of the elite',
-    'youkoso jitsuryoku',
-    'rising of the shield hero',
-    'tate no yuusha',
-    'overlord',
-    'sword art online',
-    'mob psycho 100',
-    'one punch man',
-    'code geass',
-    'steins gate',
-    'cowboy bebop',
-    'cyberpunk edgerunners',
-    'sakamoto days',
-    'hell s paradise',
-    'hells paradise',
-    'jigokuraku',
-    'oshi no ko',
-    'lookism',
-    'viral hit',
-    'god of high school',
-    'noblesse',
-    'buddy daddies',
-    'zom 100',
-    'bungo stray dogs',
-    'eighty six',
-    'violet evergarden',
-    'your lie in april',
-    'shigatsu wa kimi no uso',
-    'i want to eat your pancreas',
-    'kimi no suizou wo tabetai',
-    'spirited away',
-    'sen to chihiro',
-    'howl s moving castle',
-    'howls moving castle',
-    'princess mononoke',
-    'mononoke hime',
-    'my neighbor totoro',
-    'tonari no totoro',
-    'pokemon',
-    'beyblade',
-    'inazuma eleven',
-    'digimon',
-    'yu gi oh',
-    'fairy tail',
-    'tomodachi game',
-    'summer time rendering',
-    'link click',
-    'shiguang dailiren',
-    'tomo chan is a girl',
-    'alya sometimes hides her feelings',
-    'tokidoki bosotto',
-    'delicious in dungeon',
-    'dungeon meshi',
-    'ninja kamui',
-    'wrong way to use healing magic',
-    '7th time loop',
-    'konosuba',
-    'kono subarashii',
-    'date a live',
-    'black butler',
-    'kuroshitsuji',
-    'trigun',
-    'parasyte',
-    'kiseijuu',
-    'erased',
-    'boku dake ga inai machi',
-    'assassination classroom',
-    'ansatsu kyoushitsu',
-    'noragami',
-    'akame ga kill',
-    'toradora',
-    'kakegurui',
-    'devilman crybaby',
-    'pluto',
-    'record of ragnarok',
-    'shuumatsu no walkure',
-    'baki',
-    'kengan ashura',
-    'way of the househusband',
-    'gokushufudou',
-    'romantic killer',
-    'a whisker away',
-    'nakitai watashi wa neko wo kaburu',
-    '5 centimeters per second',
-    'byousoku 5 centimeter',
-    'garden of words',
-    'kotonoha no niwa',
-    'blue box',
-    'ao no hako',
-    'orb on the movements of the earth',
-    'ranma',
-    'uzumaki',
-    'terminator zero',
-    'beastars',
-    'seven deadly sins',
-    'nanatsu no taizai',
-    'jojo s bizarre adventure',
-    'jojos bizarre adventure',
-    'steel ball run',
-    'neon genesis evangelion',
-    'blue period',
-    'komi can t communicate',
-    'komi cant communicate',
-    'uncle from another world',
-    'kotaro lives alone',
-    'tengoku daimakyo',
-    'heavenly delusion',
-    'campfire cooking in another world',
-    'tondemo skill de isekai',
-    'tsukimichi',
-    're monster',
-    'wistoria',
-    'elusive samurai',
-    'nige jouzu no wakagimi',
-    'crayon shin chan',
-    'shin chan',
-    'doraemon',
-    'kochi kame',
-    'kochikame',
-    'perman',
-    'ninja hattori',
-    'idaten jump',
-    'gachiakuta',
-    'dandadan',
-  ];
-
-  const matchesHindiDubCatalog = (titles: string[]): boolean => {
-    for (const raw of titles) {
-      if (!raw) continue;
-      const norm = normalizeDubTitle(raw);
-      if (!norm) continue;
-      for (const frag of HINDI_DUB_TITLE_FRAGMENTS) {
-        if (norm === frag || norm.includes(frag)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-
   app.get('/api/anime/dub-info', async (req, res) => {
     const anilistId = Math.max(0, Math.round(Number(req.query.anilistId) || 0));
     let malId = Math.max(0, Math.round(Number(req.query.malId) || 0));
@@ -6775,15 +6548,13 @@ async function startServer() {
     const status = typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
     const clientTitle =
       typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 160) : '';
-    const clientFormat =
-      typeof req.query.format === 'string' ? req.query.format.trim().toUpperCase().slice(0, 24) : '';
 
     if (!anilistId && !malId && !clientTitle) {
       res.status(400).json({ok: false, error: 'anilistId, malId, or title is required'});
       return;
     }
 
-    const cacheKey = `v5_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
+    const cacheKey = `v6_true_${anilistId || 0}_${malId || 0}_${airedEps}_${status}_${normalizeDubTitle(clientTitle)}`;
     const cached = dubInfoCache.get(cacheKey);
     const cacheMaxAge = cached?.source === 'none' ? 5 * 60 * 1000 : 24 * 3600 * 1000;
     if (cached && Date.now() - cached.ts < cacheMaxAge) {
@@ -6801,11 +6572,8 @@ async function startServer() {
     let hasEnglishDub = false;
     let hasHindiDub = false;
     const sources: string[] = [];
-    let resolvedEps = airedEps;
-    const candidateTitles: string[] = clientTitle ? [clientTitle] : [];
 
     try {
-      // Run AniList GraphQL, MALSync, and Jikan /full in parallel with tight timeouts
       const anilistPromise =
         anilistId > 0
           ? fetch('https://graphql.anilist.co', {
@@ -6817,11 +6585,6 @@ async function startServer() {
                     id
                     idMal
                     episodes
-                    popularity
-                    format
-                    isAdult
-                    title { romaji english native }
-                    synonyms
                     externalLinks { site url language }
                   }
                 }`,
@@ -6843,31 +6606,12 @@ async function startServer() {
               .catch(() => null)
           : Promise.resolve(null);
 
-      const jikanPromise =
-        malId > 0
-          ? fetch(`https://api.jikan.moe/v4/anime/${encodeURIComponent(String(malId))}/full`, {
-              headers: {Accept: 'application/json'},
-              signal: AbortSignal.timeout(3500),
-            })
-              .then((r) => (r.ok ? r.json() : null))
-              .catch(() => null)
-          : Promise.resolve(null);
-
-      const [aniJson, msJson, jJson] = (await Promise.all([
-        anilistPromise,
-        malsyncPromise,
-        jikanPromise,
-      ])) as [
+      const [aniJson, msJson] = (await Promise.all([anilistPromise, malsyncPromise])) as [
         {
           data?: {
             Media?: {
               idMal?: number | null;
               episodes?: number | null;
-              popularity?: number | null;
-              format?: string | null;
-              isAdult?: boolean | null;
-              title?: {romaji?: string | null; english?: string | null; native?: string | null};
-              synonyms?: string[] | null;
               externalLinks?: {site?: string | null; url?: string | null; language?: string | null}[];
             };
           };
@@ -6878,63 +6622,37 @@ async function startServer() {
             Record<string, {title?: string; identifier?: string; url?: string}>
           >;
         } | null,
-        {
-          data?: {
-            title?: string | null;
-            title_english?: string | null;
-            licensors?: {name?: string}[];
-            streaming?: {name?: string}[];
-            episodes?: number | null;
-          };
-        } | null,
       ];
 
-      // Inspect AniList metadata
       const media = aniJson?.data?.Media;
       if (media) {
         if (!malId && media.idMal) {
           malId = Number(media.idMal) || 0;
         }
-        if (!resolvedEps && media.episodes && media.episodes > 0) {
-          resolvedEps = media.episodes;
-        }
-        if (media.title?.english) candidateTitles.push(media.title.english);
-        if (media.title?.romaji) candidateTitles.push(media.title.romaji);
-        if (Array.isArray(media.synonyms)) {
-          candidateTitles.push(...media.synonyms.filter(Boolean));
-        }
-
-        const isAdult = Boolean(media.isAdult);
-        const popularity = Number(media.popularity || 0);
-        const format = String(media.format || clientFormat || '').toUpperCase();
         const links = Array.isArray(media.externalLinks) ? media.externalLinks : [];
-
         for (const link of links) {
           const site = String(link?.site || '').trim().toLowerCase();
           const lang = String(link?.language || '').trim().toLowerCase();
           const url = String(link?.url || '').trim().toLowerCase();
 
-          if (lang === 'hindi' || HINDI_STREAMING_SITES.has(site) || /hindi|\bhi-dub\b/.test(url)) {
+          if (
+            lang === 'hindi' ||
+            VERIFIED_HINDI_STREAMING_SITES.has(site) ||
+            /\bhindi-dub\b|\bhi-dub\b/.test(url)
+          ) {
             hasHindiDub = true;
             sources.push('anilist_hindi');
           }
-          if (!isAdult) {
-            if (
-              lang === 'english' ||
-              STRONG_ENGLISH_STREAMING_SITES.has(site) ||
-              (ENGLISH_CAPABLE_STREAMING_SITES.has(site) &&
-                (popularity >= 15000 || format === 'MOVIE'))
-            ) {
-              hasEnglishDub = true;
-              sources.push('anilist_links');
-            }
+          if (/\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)/i.test(url)) {
+            hasEnglishDub = true;
+            sources.push('anilist_dub_link');
           }
         }
       }
 
-      // Inspect MALSync metadata
-      if (msJson?.Sites) {
-        for (const providerMap of Object.values(msJson.Sites)) {
+      const inspectMalSync = (msData: typeof msJson) => {
+        if (!msData?.Sites) return;
+        for (const providerMap of Object.values(msData.Sites)) {
           for (const entry of Object.values(providerMap || {})) {
             const combined = `${entry?.title || ''} ${entry?.identifier || ''} ${entry?.url || ''}`.toLowerCase();
             if (/\(dub\)|-dub\b|\bdubbed\b/.test(combined)) {
@@ -6947,117 +6665,26 @@ async function startServer() {
             }
           }
         }
-      }
+      };
 
-      // Inspect Jikan licensors + streaming + titles
-      if (jJson?.data) {
-        if (jJson.data.title_english) candidateTitles.push(jJson.data.title_english);
-        if (jJson.data.title) candidateTitles.push(jJson.data.title);
-        if (!resolvedEps && jJson.data.episodes && jJson.data.episodes > 0) {
-          resolvedEps = jJson.data.episodes;
-        }
-        const licensors = (jJson.data.licensors ?? []).map((l) =>
-          String(l.name || '').trim().toLowerCase()
-        );
-        const streaming = (jJson.data.streaming ?? []).map((s) =>
-          String(s.name || '').trim().toLowerCase()
-        );
-        if (
-          licensors.some((name) => ENGLISH_LICENSORS.has(name)) ||
-          streaming.some((name) => ENGLISH_LICENSORS.has(name))
-        ) {
-          hasEnglishDub = true;
-          sources.push('jikan_licensors');
-        }
-      }
+      inspectMalSync(msJson);
 
-      // Check Hindi dub official catalog across all collected title aliases
-      if (!hasHindiDub && matchesHindiDubCatalog(candidateTitles)) {
-        hasHindiDub = true;
-        sources.push('hindi_catalog');
-      }
-
-      // If aniList discovered malId late and we still don't have English Dub, do one quick fallback check
-      if (!hasEnglishDub && malId > 0 && !msJson && !jJson) {
-        const [lateMs, lateJikan] = await Promise.all([
-          fetch(`https://api.malsync.moe/mal/anime/${encodeURIComponent(String(malId))}`, {
-            headers: {Accept: 'application/json'},
-            signal: AbortSignal.timeout(2500),
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null) as Promise<{
-            Sites?: Record<
-              string,
-              Record<string, {title?: string; identifier?: string; url?: string}>
-            >;
-          } | null>,
-          fetch(`https://api.jikan.moe/v4/anime/${encodeURIComponent(String(malId))}/full`, {
-            headers: {Accept: 'application/json'},
-            signal: AbortSignal.timeout(2500),
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .catch(() => null) as Promise<{
-            data?: {
-              licensors?: {name?: string}[];
-              streaming?: {name?: string}[];
-              episodes?: number | null;
-            };
-          } | null>,
-        ]);
-        if (lateMs?.Sites) {
-          for (const providerMap of Object.values(lateMs.Sites)) {
-            for (const entry of Object.values(providerMap || {})) {
-              const combined = `${entry?.title || ''} ${entry?.identifier || ''} ${entry?.url || ''}`.toLowerCase();
-              if (/\(dub\)|-dub\b|\bdubbed\b/.test(combined)) {
-                hasEnglishDub = true;
-                sources.push('malsync');
-                break;
-              }
-            }
-            if (hasEnglishDub) break;
-          }
-        }
-        if (!hasEnglishDub && lateJikan?.data) {
-          const lic = (lateJikan.data.licensors ?? []).map((l) => String(l.name || '').toLowerCase());
-          const st = (lateJikan.data.streaming ?? []).map((s) => String(s.name || '').toLowerCase());
-          if (lic.some((n) => ENGLISH_LICENSORS.has(n)) || st.some((n) => ENGLISH_LICENSORS.has(n))) {
-            hasEnglishDub = true;
-            sources.push('jikan_licensors');
-          }
-          if (!resolvedEps && lateJikan.data.episodes && lateJikan.data.episodes > 0) {
-            resolvedEps = lateJikan.data.episodes;
-          }
-        }
-      }
-
-      // Official Hindi dubs on Crunchyroll/Netflix/Muse almost always accompany an English dub on Western releases
-      if (hasHindiDub && !hasEnglishDub) {
-        hasEnglishDub = true;
-        sources.push('hindi_implies_dub');
+      if (!hasEnglishDub && malId > 0 && !msJson) {
+        const lateMs = (await fetch(
+          `https://api.malsync.moe/mal/anime/${encodeURIComponent(String(malId))}`,
+          {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(2500)}
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)) as typeof msJson;
+        inspectMalSync(lateMs);
       }
     } catch {
-      // keep fallback values
+      // keep verified results only
     }
 
-    let dubEpisodes = 0;
-    if (hasEnglishDub) {
-      if (status === 'NOT_YET_RELEASED') {
-        dubEpisodes = 0;
-      } else if (resolvedEps > 0) {
-        dubEpisodes =
-          status === 'RELEASING' && resolvedEps > 100 ? Math.max(1, resolvedEps - 2) : resolvedEps;
-      } else {
-        dubEpisodes = 1;
-      }
-    }
-
-    // Show exact Hindi dub count on seasonal/standard anime (<= 100 eps); keep legacy 100+ ep series unnumbered ([HI]).
-    const hindiEpisodes =
-      hasHindiDub && status !== 'NOT_YET_RELEASED' && resolvedEps > 0 && resolvedEps <= 100
-        ? dubEpisodes > 0
-          ? dubEpisodes
-          : resolvedEps
-        : 0;
+    // Strict verified episode counts only — never guess counts for airing or partial dubs
+    const dubEpisodes = 0;
+    const hindiEpisodes = 0;
 
     const result: DubCacheEntry = {
       ts: Date.now(),
@@ -7078,7 +6705,7 @@ async function startServer() {
     });
   });
 
-  // Full-Length In-App Music Resolver (YouTube / Piped / Audius — never 30s clips)
+  // Full-Length In-App Music Resolver (YouTube / Piped / Invidious / Audius / iTunes fallback)
   interface ServerMusicMatch {
     id: string;
     videoId?: string;
@@ -7088,17 +6715,29 @@ async function startServer() {
     artworkUrl?: string;
     streamUrl: string;
     hasFullAudio: boolean;
-    source: 'youtube' | 'piped' | 'audius';
+    source: 'youtube' | 'piped' | 'invidious' | 'audius' | 'itunes';
   }
 
   const MUSIC_CACHE_TTL_MS = 25 * 60_000;
-  const musicResolveCache = new Map<string, {ts: number; matches: ServerMusicMatch[]}>();
+  const musicResolveCache = new Map<string, {ts: number; ttlMs: number; matches: ServerMusicMatch[]}>();
   const musicStreamCache = new Map<
     string,
     {ts: number; audioUrl: string; contentType?: string; durationSec?: number}
   >();
 
-  const PIPED_API_HOSTS = ['https://api.piped.private.coffee'];
+  const PIPED_API_HOSTS = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.private.coffee',
+    'https://pipedapi.adminforge.de',
+    'https://pipedapi.nosebs.ru',
+  ];
+
+  const INVIDIOUS_API_HOSTS = [
+    'https://inv.nadeko.net',
+    'https://invidious.nerdvpn.de',
+    'https://yewtu.be',
+    'https://invidious.privacyredirect.com',
+  ];
 
   function parseLengthTextSeconds(raw?: string): number | undefined {
     if (!raw || typeof raw !== 'string') return undefined;
@@ -7191,12 +6830,17 @@ async function startServer() {
   }
 
   async function resolveDirectAudioUrlForVideoId(
-    videoId: string
+    videoId: string,
+    bypassCache = false
   ): Promise<{audioUrl: string; contentType?: string; durationSec?: number} | null> {
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return null;
-    const cached = musicStreamCache.get(videoId);
-    if (cached && Date.now() - cached.ts < MUSIC_CACHE_TTL_MS) {
-      return {audioUrl: cached.audioUrl, contentType: cached.contentType, durationSec: cached.durationSec};
+    if (!bypassCache) {
+      const cached = musicStreamCache.get(videoId);
+      if (cached && Date.now() - cached.ts < MUSIC_CACHE_TTL_MS) {
+        return {audioUrl: cached.audioUrl, contentType: cached.contentType, durationSec: cached.durationSec};
+      }
+    } else {
+      musicStreamCache.delete(videoId);
     }
 
     const remember = (audioUrl: string, contentType?: string, durationSec?: number) => {
@@ -7208,14 +6852,15 @@ async function startServer() {
       return {audioUrl, contentType, durationSec};
     };
 
-    // 1) Try Piped API instances
-    for (const host of PIPED_API_HOSTS) {
-      try {
-        const r = await fetch(`${host}/streams/${videoId}`, {
-          signal: AbortSignal.timeout(4500),
-          headers: {'User-Agent': 'Mozilla/5.0 (compatible; Ryuxy/1.0)'},
-        });
-        if (r.ok) {
+    // 1) Try Piped API instances in parallel race
+    try {
+      const pipedHit = await Promise.any(
+        PIPED_API_HOSTS.map(async (host) => {
+          const r = await fetch(`${host}/streams/${videoId}`, {
+            signal: AbortSignal.timeout(3800),
+            headers: {'User-Agent': 'Mozilla/5.0 (compatible; Ryuxy/1.0)'},
+          });
+          if (!r.ok) throw new Error(`piped ${r.status}`);
           const j = (await r.json()) as {
             duration?: number;
             audioStreams?: Array<{url?: string; mimeType?: string; bitrate?: number}>;
@@ -7228,16 +6873,59 @@ async function startServer() {
               if (aMp4 !== bMp4) return bMp4 - aMp4;
               return (b.bitrate ?? 0) - (a.bitrate ?? 0);
             })[0];
-          if (best?.url) {
-            return remember(best.url, best.mimeType, j.duration);
-          }
-        }
-      } catch {
-        // try next source
-      }
+          if (!best?.url) throw new Error('piped no audio');
+          return {url: best.url, mime: best.mimeType, dur: j.duration};
+        })
+      );
+      return remember(pipedHit.url, pipedHit.mime, pipedHit.dur);
+    } catch {
+      // fall through to Invidious
     }
 
-    // 2) Try YouTube watch page key + Innertube ANDROID_VR / IOS
+    // 2) Try Invidious API instances in parallel race
+    try {
+      const invHit = await Promise.any(
+        INVIDIOUS_API_HOSTS.map(async (host) => {
+          const r = await fetch(`${host}/api/v1/videos/${videoId}?local=true`, {
+            signal: AbortSignal.timeout(4000),
+            headers: {'User-Agent': 'Mozilla/5.0 (compatible; Ryuxy/1.0)'},
+          });
+          if (!r.ok) throw new Error(`invidious ${r.status}`);
+          const j = (await r.json()) as {
+            lengthSeconds?: number;
+            adaptiveFormats?: Array<{
+              url?: string;
+              type?: string;
+              bitrate?: string | number;
+            }>;
+          };
+          const best = (j.adaptiveFormats ?? [])
+            .filter(
+              (f) =>
+                Boolean(f.url) &&
+                Boolean(f.type?.startsWith('audio/')) &&
+                isPublicHttpUrl(f.url!)
+            )
+            .sort((a, b) => {
+              const aMp4 = a.type?.includes('audio/mp4') ? 1 : 0;
+              const bMp4 = b.type?.includes('audio/mp4') ? 1 : 0;
+              if (aMp4 !== bMp4) return bMp4 - aMp4;
+              return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+            })[0];
+          if (!best?.url) throw new Error('invidious no audio');
+          return {
+            url: best.url,
+            mime: best.type?.split(';')[0],
+            dur: j.lengthSeconds,
+          };
+        })
+      );
+      return remember(invHit.url, invHit.mime, invHit.dur);
+    } catch {
+      // fall through to YouTube Innertube
+    }
+
+    // 3) Try YouTube watch page key + Innertube ANDROID_VR / IOS / TVHTML5_SIMPLY_EMBEDDED_PLAYER
     try {
       const wr = await fetch(`https://www.youtube.com/watch?v=${videoId}&bpctr=9999999999&has_verified=1`, {
         headers: {
@@ -7250,11 +6938,22 @@ async function startServer() {
       const html = wr.ok ? await wr.text() : '';
       const keyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
       if (keyMatch?.[1]) {
-        const clients = [
+        const clients: Array<{
+          clientName: string;
+          clientVersion: string;
+          ua: string;
+          thirdParty?: {embedUrl: string};
+        }> = [
           {
             clientName: 'ANDROID_VR',
             clientVersion: '1.60.19',
             ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+          },
+          {
+            clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+            clientVersion: '2.0',
+            ua: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version',
+            thirdParty: {embedUrl: 'https://www.youtube.com/'},
           },
           {
             clientName: 'IOS',
@@ -7271,6 +6970,7 @@ async function startServer() {
                 videoId,
                 context: {
                   client: {clientName: c.clientName, clientVersion: c.clientVersion, hl: 'en', gl: 'US'},
+                  ...(c.thirdParty ? {thirdParty: c.thirdParty} : {}),
                 },
               }),
               signal: AbortSignal.timeout(4500),
@@ -7362,7 +7062,7 @@ async function startServer() {
 
     const cacheKey = q.toLowerCase();
     const cached = musicResolveCache.get(cacheKey);
-    if (cached && Date.now() - cached.ts < MUSIC_CACHE_TTL_MS) {
+    if (cached && Date.now() - cached.ts < cached.ttlMs) {
       res.json({ok: true, matches: cached.matches});
       return;
     }
@@ -7370,13 +7070,13 @@ async function startServer() {
     const matches: ServerMusicMatch[] = [];
     const seenVideoIds = new Set<string>();
 
-    const [pipedSearchRes, ytHtmlRes, audiusRes] = await Promise.all([
+    const [pipedSearchRes, invidiousSearchRes, ytHtmlRes, audiusRes, itunesRes] = await Promise.all([
       (async () => {
         for (const host of PIPED_API_HOSTS) {
           try {
             const r = await fetch(
               `${host}/search?q=${encodeURIComponent(q)}&filter=music_songs`,
-              {signal: AbortSignal.timeout(4500)}
+              {signal: AbortSignal.timeout(4000)}
             );
             if (!r.ok) continue;
             const j = (await r.json()) as {
@@ -7407,6 +7107,47 @@ async function startServer() {
                 source: 'piped',
               });
               if (list.length >= 5) break;
+            }
+            if (list.length > 0) return list;
+          } catch {
+            // continue
+          }
+        }
+        return [] as ServerMusicMatch[];
+      })(),
+      (async () => {
+        for (const host of INVIDIOUS_API_HOSTS.slice(0, 2)) {
+          try {
+            const r = await fetch(
+              `${host}/api/v1/search?q=${encodeURIComponent(q)}&type=video`,
+              {signal: AbortSignal.timeout(4000)}
+            );
+            if (!r.ok) continue;
+            const j = (await r.json()) as Array<{
+              videoId?: string;
+              title?: string;
+              author?: string;
+              lengthSeconds?: number;
+              videoThumbnails?: Array<{url?: string}>;
+            }>;
+            const list: ServerMusicMatch[] = [];
+            for (const item of Array.isArray(j) ? j : []) {
+              const vid = item.videoId;
+              if (!vid || !/^[a-zA-Z0-9_-]{11}$/.test(vid)) continue;
+              if (item.lengthSeconds && (item.lengthSeconds < 45 || item.lengthSeconds > 1200)) continue;
+              list.push({
+                id: `inv-${vid}`,
+                videoId: vid,
+                title: (item.title || q).trim(),
+                artist: (item.author || 'YouTube Music').replace(/\s*-\s*Topic$/i, '').trim(),
+                durationSec: item.lengthSeconds,
+                artworkUrl:
+                  item.videoThumbnails?.[0]?.url || `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                streamUrl: '',
+                hasFullAudio: false,
+                source: 'invidious',
+              });
+              if (list.length >= 4) break;
             }
             if (list.length > 0) return list;
           } catch {
@@ -7460,7 +7201,7 @@ async function startServer() {
             if (!t.id || !t.title) continue;
             const artist = (t.user?.name || 'Audius Artist').trim();
             const score = scoreAudiusMatch(q, t.title, artist);
-            if (score < 0.75) continue;
+            if (score < 0.45) continue;
             if (t.duration && (t.duration < 45 || t.duration > 1200)) continue;
             const rawStream = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(t.id)}/stream`;
             list.push({
@@ -7479,9 +7220,51 @@ async function startServer() {
           return [] as ServerMusicMatch[];
         }
       })(),
+      (async () => {
+        try {
+          const r = await fetch(
+            `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&limit=5`,
+            {signal: AbortSignal.timeout(4000)}
+          );
+          if (!r.ok) return [] as ServerMusicMatch[];
+          const j = (await r.json()) as {
+            results?: Array<{
+              trackId?: number;
+              trackName?: string;
+              artistName?: string;
+              artworkUrl100?: string;
+              previewUrl?: string;
+              trackTimeMillis?: number;
+            }>;
+          };
+          const list: ServerMusicMatch[] = [];
+          for (const t of j.results ?? []) {
+            if (!t.trackName || !t.previewUrl || !isPublicHttpUrl(t.previewUrl)) continue;
+            list.push({
+              id: `itunes-${t.trackId || Math.random().toString(36).slice(2)}`,
+              title: t.trackName.trim(),
+              artist: (t.artistName || 'Artist').trim(),
+              durationSec: 30,
+              artworkUrl: t.artworkUrl100?.replace('100x100bb', '300x300bb'),
+              streamUrl: `/api/music/stream?url=${encodeURIComponent(t.previewUrl)}`,
+              hasFullAudio: true,
+              source: 'itunes',
+            });
+          }
+          return list;
+        } catch {
+          return [] as ServerMusicMatch[];
+        }
+      })(),
     ]);
 
     for (const m of pipedSearchRes) matches.push(m);
+    for (const m of invidiousSearchRes) {
+      if (m.videoId && !seenVideoIds.has(m.videoId) && matches.length < 6) {
+        seenVideoIds.add(m.videoId);
+        matches.push(m);
+      }
+    }
     for (const m of ytHtmlRes) {
       if (m.videoId && !seenVideoIds.has(m.videoId) && matches.length < 6) {
         seenVideoIds.add(m.videoId);
@@ -7489,9 +7272,9 @@ async function startServer() {
       }
     }
 
-    // Try server-side stream resolution for top 2 YouTube/Piped hits in parallel
+    // Try server-side stream resolution for top 3 YouTube/Piped/Invidious hits in parallel
     await Promise.all(
-      matches.slice(0, 2).map(async (m) => {
+      matches.slice(0, 3).map(async (m) => {
         if (!m.videoId) return;
         const resolved = await resolveDirectAudioUrlForVideoId(m.videoId);
         if (resolved) {
@@ -7502,17 +7285,27 @@ async function startServer() {
       })
     );
 
-    // If YouTube server IP couldn't extract streams, prioritize matching full-length Audius streams
-    const hasPlayableYt = matches.some((m) => m.hasFullAudio);
-    const merged: ServerMusicMatch[] = hasPlayableYt
-      ? [...matches, ...audiusRes].slice(0, 6)
-      : [...audiusRes, ...matches].slice(0, 6);
+    const playableYt = matches.filter((m) => m.hasFullAudio && Boolean(m.streamUrl));
+    const unplayableYt = matches.filter((m) => !m.hasFullAudio || !m.streamUrl);
+    const hasFullPlayable = playableYt.length > 0 || audiusRes.length > 0;
 
+    // Always surface playable full-length tracks first; if YouTube/Audius extractors are blocked,
+    // elevate verified iTunes M4A streams so playback + duration + scrubber always work immediately,
+    // while keeping unplayableYt (with videoId) available for native device resolution.
+    const merged: ServerMusicMatch[] = hasFullPlayable
+      ? [...playableYt, ...audiusRes, ...itunesRes, ...unplayableYt].slice(0, 6)
+      : [...itunesRes, ...unplayableYt].slice(0, 6);
+
+    const hasAnyPlayable = merged.some((m) => m.hasFullAudio && Boolean(m.streamUrl));
     if (musicResolveCache.size >= 200) {
       const oldest = musicResolveCache.keys().next().value;
       if (oldest) musicResolveCache.delete(oldest);
     }
-    musicResolveCache.set(cacheKey, {ts: Date.now(), matches: merged});
+    musicResolveCache.set(cacheKey, {
+      ts: Date.now(),
+      ttlMs: hasAnyPlayable ? MUSIC_CACHE_TTL_MS : 60_000,
+      matches: merged,
+    });
     res.json({ok: true, matches: merged});
   });
 
@@ -7545,11 +7338,24 @@ async function startServer() {
         reqHeaders.Range = rangeHeader;
       }
 
-      const upstream = await fetch(targetUrl.toString(), {
+      let upstream = await fetch(targetUrl.toString(), {
         headers: reqHeaders,
         redirect: 'follow',
         signal: AbortSignal.timeout(15000),
       });
+
+      // Retry once with fresh extraction if cached Google/Piped CDN URL expired (403/410/5xx)
+      if (!upstream.ok && upstream.status !== 206 && rawVideoId) {
+        const refreshed = await resolveDirectAudioUrlForVideoId(rawVideoId, true);
+        const refreshedUrl = refreshed?.audioUrl ? isPublicHttpUrl(refreshed.audioUrl) : null;
+        if (refreshedUrl) {
+          upstream = await fetch(refreshedUrl.toString(), {
+            headers: reqHeaders,
+            redirect: 'follow',
+            signal: AbortSignal.timeout(15000),
+          });
+        }
+      }
 
       if (!upstream.ok && upstream.status !== 206) {
         res.status(upstream.status).send('Upstream audio error');

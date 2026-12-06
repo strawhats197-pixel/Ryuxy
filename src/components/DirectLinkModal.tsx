@@ -14,9 +14,9 @@ import {
 } from 'lucide-react';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
 import {
-  AUDIO_TRACK_OPTIONS,
   AUDIO_TRACK_ORDER,
   deriveLinkAudioTracks,
+  getAudioTrackOptions,
   tracksToLegacyLanguageCategory,
 } from '../services/sheets';
 import {searchCinema, TMDB_MOVIE_OFFSET, toImdbNumericId} from '../services/tmdb';
@@ -596,7 +596,7 @@ export const DirectLinkModal: React.FC<DirectLinkModalProps> = ({
                 <span>Audio Tracks (Multi-Select)</span>
               </label>
               <div className="grid grid-cols-3 gap-1.5">
-                {AUDIO_TRACK_OPTIONS.map((opt) => {
+                {getAudioTrackOptions(mediaType === 'CINEMA').map((opt) => {
                   const selected = audioTracks.includes(opt.value);
                   return (
                     <button

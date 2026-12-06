@@ -2,7 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {CheckCircle2, Headphones, Link2, Send, Sparkles, X} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {AUDIO_TRACK_OPTIONS, AUDIO_TRACK_ORDER} from '../services/sheets';
+import {AUDIO_TRACK_ORDER, getAudioTrackOptions} from '../services/sheets';
 import {AudioTrackOption} from '../types/anime';
 
 export interface SubmitLinkPreset {
@@ -167,7 +167,10 @@ export const SubmitLinkModal: React.FC<SubmitLinkModalProps> = ({
                 <span>Audio Tracks (Multi-Select)</span>
               </label>
               <div className="grid grid-cols-3 gap-2">
-                {AUDIO_TRACK_OPTIONS.map((opt) => {
+                {getAudioTrackOptions(
+                  presetAnime?.mediaType === 'CINEMA' ||
+                    (presetAnime?.anilistId ?? 0) >= 100_000_000
+                ).map((opt) => {
                   const selected = audioTracks.includes(opt.value);
                   return (
                     <button

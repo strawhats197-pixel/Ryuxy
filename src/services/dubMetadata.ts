@@ -16,12 +16,11 @@ export interface DubLookupResult {
 
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_KEY_PREFIX = 'v5';
+const CACHE_KEY_PREFIX = 'v6_true';
 const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
 
-// Simple concurrency limiter so visible card grids stay responsive without bursting upstreams
 let activeRequests = 0;
 const MAX_CONCURRENT = 4;
 const waitQueue: (() => void)[] = [];
@@ -45,30 +44,7 @@ function releaseSlot(): void {
   if (next) next();
 }
 
-const STRONG_ENGLISH_STREAMING_SITES = new Set([
-  'funimation',
-  'hidive',
-  'netflix',
-  'hulu',
-  'disney plus',
-  'disney+',
-  'adult swim',
-  'cartoon network',
-  'tubi tv',
-  'max',
-  'gkids',
-  'viz media',
-]);
-
-const ENGLISH_CAPABLE_STREAMING_SITES = new Set([
-  'crunchyroll',
-  'amazon',
-  'amazon prime video',
-  'apple tv',
-  'youtube',
-]);
-
-const HINDI_STREAMING_SITES = new Set([
+const VERIFIED_HINDI_STREAMING_SITES = new Set([
   'muse india',
   'ani-one india',
   'jiocinema',
@@ -76,173 +52,10 @@ const HINDI_STREAMING_SITES = new Set([
   'sony yay',
 ]);
 
-// Client-side official Hindi Dub catalog mirror so badges appear reliably even when backend is offline/rate-limited
-const HINDI_DUB_TITLE_FRAGMENTS = [
-  'solo leveling',
-  'ore dake level up na ken',
-  'kaguya sama',
-  'kaguya-sama',
-  'your name',
-  'kimi no na wa',
-  'one piece',
-  'suzume',
-  'weathering with you',
-  'tenki no ko',
-  'a silent voice',
-  'koe no katachi',
-  'jujutsu kaisen',
-  'demon slayer',
-  'kimetsu no yaiba',
-  'attack on titan',
-  'shingeki no kyojin',
-  'naruto',
-  'boruto',
-  'dragon ball',
-  'spy x family',
-  'chainsaw man',
-  'my hero academia',
-  'boku no hero academia',
-  'death note',
-  'blue lock',
-  'kaiju no 8',
-  'kaiju 8',
-  'vinland saga',
-  'frieren',
-  'sousou no frieren',
-  'mashle',
-  'dan da dan',
-  'dandadan',
-  'tower of god',
-  'kami no tou',
-  'wind breaker',
-  'shangri la frontier',
-  'ranking of kings',
-  'ousama ranking',
-  'haikyu',
-  'dr stone',
-  'black clover',
-  'bleach',
-  'hunter x hunter',
-  'fullmetal alchemist',
-  'tokyo revengers',
-  're zero',
-  'rezero',
-  'that time i got reincarnated as a slime',
-  'tensei shitara slime',
-  'apothecary diaries',
-  'kusuriya no hitorigoto',
-  'horimiya',
-  'mushoku tensei',
-  'fire force',
-  'enen no shouboutai',
-  'darling in the franxx',
-  'rent a girlfriend',
-  'kanojo okarishimasu',
-  'my dress up darling',
-  'sono bisque doll',
-  'classroom of the elite',
-  'youkoso jitsuryoku',
-  'rising of the shield hero',
-  'tate no yuusha',
-  'overlord',
-  'sword art online',
-  'mob psycho 100',
-  'one punch man',
-  'code geass',
-  'steins gate',
-  'cowboy bebop',
-  'cyberpunk edgerunners',
-  'sakamoto days',
-  'hell s paradise',
-  'hells paradise',
-  'jigokuraku',
-  'oshi no ko',
-  'lookism',
-  'viral hit',
-  'god of high school',
-  'noblesse',
-  'buddy daddies',
-  'zom 100',
-  'bungo stray dogs',
-  'eighty six',
-  'violet evergarden',
-  'your lie in april',
-  'shigatsu wa kimi no uso',
-  'i want to eat your pancreas',
-  'kimi no suizou wo tabetai',
-  'spirited away',
-  'sen to chihiro',
-  'howl s moving castle',
-  'howls moving castle',
-  'princess mononoke',
-  'mononoke hime',
-  'my neighbor totoro',
-  'tonari no totoro',
-  'pokemon',
-  'beyblade',
-  'digimon',
-  'yu gi oh',
-  'fairy tail',
-  'tomodachi game',
-  'summer time rendering',
-  'link click',
-  'tomo chan is a girl',
-  'alya sometimes hides her feelings',
-  'tokidoki bosotto',
-  'delicious in dungeon',
-  'dungeon meshi',
-  'ninja kamui',
-  'konosuba',
-  'kono subarashii',
-  'date a live',
-  'black butler',
-  'kuroshitsuji',
-  'trigun',
-  'parasyte',
-  'kiseijuu',
-  'erased',
-  'boku dake ga inai machi',
-  'assassination classroom',
-  'ansatsu kyoushitsu',
-  'noragami',
-  'akame ga kill',
-  'toradora',
-  'kakegurui',
-  'devilman crybaby',
-  'pluto',
-  'record of ragnarok',
-  'baki',
-  'kengan ashura',
-  'blue box',
-  'ao no hako',
-  'beastars',
-  'seven deadly sins',
-  'nanatsu no taizai',
-  'jojo s bizarre adventure',
-  'jojos bizarre adventure',
-  'steel ball run',
-  'neon genesis evangelion',
-  'blue period',
-  'komi can t communicate',
-  'komi cant communicate',
-  'heavenly delusion',
-  'tsukimichi',
-  'wistoria',
-  'elusive samurai',
-  'crayon shin chan',
-  'shin chan',
-  'doraemon',
-  'gachiakuta',
-];
-
-function normalizeDubTitle(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-}
-
-export function inferLocalDubMetadata(anime: AnimeMedia, airedEps: number): DubLookupResult {
+/**
+ * Strictly inspect explicit external links from AniList without guessing from popularity, status, or title fragments.
+ */
+export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): DubLookupResult {
   if (isMangaMedia(anime) || isCinemaMedia(anime) || anime.status === 'NOT_YET_RELEASED') {
     return {
       hasEnglishDub: false,
@@ -256,32 +69,9 @@ export function inferLocalDubMetadata(anime: AnimeMedia, airedEps: number): DubL
   let hasEnglishDub = false;
   let hasHindiDub = false;
 
-  const titles = [
-    anime.title.english,
-    anime.title.romaji,
-    anime.title.native,
-    ...(anime.synonyms ?? []),
-  ].filter((t): t is string => Boolean(t && t.trim()));
-
-  for (const raw of titles) {
-    const norm = normalizeDubTitle(raw);
-    if (!norm) continue;
-    for (const frag of HINDI_DUB_TITLE_FRAGMENTS) {
-      if (norm === frag || norm.includes(frag)) {
-        hasHindiDub = true;
-        break;
-      }
-    }
-    if (hasHindiDub) break;
-  }
-
   const extAnime = anime as AnimeMedia & {
-    isAdult?: boolean | null;
     externalLinks?: {site?: string | null; url?: string | null; language?: string | null}[] | null;
   };
-  const popularity = Number(anime.popularity || 0);
-  const format = String(anime.format || '').toUpperCase();
-  const isAdult = Boolean(extAnime.isAdult);
   const links = Array.isArray(extAnime.externalLinks) ? extAnime.externalLinks : [];
 
   for (const link of links) {
@@ -289,44 +79,19 @@ export function inferLocalDubMetadata(anime: AnimeMedia, airedEps: number): DubL
     const lang = String(link?.language || '').trim().toLowerCase();
     const url = String(link?.url || '').trim().toLowerCase();
 
-    if (lang === 'hindi' || HINDI_STREAMING_SITES.has(site) || /hindi|\bhi-dub\b/.test(url)) {
+    if (lang === 'hindi' || VERIFIED_HINDI_STREAMING_SITES.has(site) || /\bhindi-dub\b|\bhi-dub\b/.test(url)) {
       hasHindiDub = true;
     }
-    if (!isAdult) {
-      if (
-        lang === 'english' ||
-        STRONG_ENGLISH_STREAMING_SITES.has(site) ||
-        (ENGLISH_CAPABLE_STREAMING_SITES.has(site) && (popularity >= 15000 || format === 'MOVIE'))
-      ) {
-        hasEnglishDub = true;
-      }
+    if (/\benglish-dub\b|\beng-dub\b|\/dub\b|\(dub\)/i.test(url)) {
+      hasEnglishDub = true;
     }
-  }
-
-  if (hasHindiDub && !hasEnglishDub) {
-    hasEnglishDub = true;
-  }
-
-  let dubEpisodes = 0;
-  if (hasEnglishDub) {
-    if (airedEps > 0) {
-      dubEpisodes =
-        anime.status === 'RELEASING' && airedEps > 100 ? Math.max(1, airedEps - 2) : airedEps;
-    } else {
-      dubEpisodes = 1;
-    }
-  }
-
-  let hindiEpisodes = 0;
-  if (hasHindiDub && airedEps > 0 && airedEps <= 100) {
-    hindiEpisodes = dubEpisodes > 0 ? dubEpisodes : airedEps;
   }
 
   return {
     hasEnglishDub,
-    dubEpisodes,
+    dubEpisodes: 0,
     hasHindiDub,
-    hindiEpisodes,
+    hindiEpisodes: 0,
     cachedAt: Date.now(),
   };
 }
@@ -388,15 +153,14 @@ function writeDubCache(key: string, val: DubLookupResult): void {
 
 function mergeDubResults(base: DubLookupResult, local: DubLookupResult): DubLookupResult {
   const hasHindiDub = base.hasHindiDub || local.hasHindiDub;
-  const hasEnglishDub = base.hasEnglishDub || local.hasEnglishDub || hasHindiDub;
-  const dubEpisodes = hasEnglishDub
-    ? Math.max(base.dubEpisodes, local.dubEpisodes)
-    : 0;
+  const hasEnglishDub = base.hasEnglishDub || local.hasEnglishDub;
+  const dubEpisodes = hasEnglishDub ? Math.max(base.dubEpisodes, local.dubEpisodes) : 0;
+  const hindiEpisodes = hasHindiDub ? Math.max(base.hindiEpisodes, local.hindiEpisodes) : 0;
   return {
     hasEnglishDub,
     dubEpisodes,
     hasHindiDub,
-    hindiEpisodes: Math.max(base.hindiEpisodes, local.hindiEpisodes),
+    hindiEpisodes,
     cachedAt: base.cachedAt || Date.now(),
   };
 }
@@ -468,7 +232,7 @@ export function useAnimeAudioCounts(
   anime: AnimeMedia,
   directLinks: DirectLink[],
   enabled: boolean
-): {sub: number; eng: number; hasHindi: boolean; hindi: number} {
+): {sub: number; hasEng: boolean; eng: number; hasHindi: boolean; hindi: number} {
   const isManga = isMangaMedia(anime);
   const isCinema = isCinemaMedia(anime);
   const airedSubCount = useMemo(() => getReleasedSubEpisodeCount(anime), [anime]);
@@ -513,7 +277,7 @@ export function useAnimeAudioCounts(
 
   return useMemo(() => {
     if (!enabled || isManga || anime.status === 'NOT_YET_RELEASED') {
-      return {sub: 0, eng: 0, hasHindi: false, hindi: 0};
+      return {sub: 0, hasEng: false, eng: 0, hasHindi: false, hindi: 0};
     }
 
     const links = directLinks.filter((l) => l.anilistId === anime.id);
@@ -529,50 +293,28 @@ export function useAnimeAudioCounts(
     }
 
     if (isCinema) {
-      return {sub: linkSub, eng: linkEng, hasHindi: linkHindi > 0, hindi: 0};
+      return {
+        sub: linkSub,
+        hasEng: linkEng > 0,
+        eng: linkEng,
+        hasHindi: linkHindi > 0,
+        hindi: 0,
+      };
     }
 
-    const effectiveHasHindi =
+    const hasEng =
+      Boolean(dubResult?.hasEnglishDub) || Boolean(localFallback?.hasEnglishDub) || linkEng > 0;
+    const hasHindi =
       Boolean(dubResult?.hasHindiDub) || Boolean(localFallback?.hasHindiDub) || linkHindi > 0;
-    const effectiveHasEng =
-      Boolean(dubResult?.hasEnglishDub) ||
-      Boolean(localFallback?.hasEnglishDub) ||
-      linkEng > 0 ||
-      effectiveHasHindi;
 
-    const sub = airedSubCount > 0 ? airedSubCount : linkSub;
-    const engFromRemote =
-      dubResult?.hasEnglishDub && dubResult.dubEpisodes > 0 ? dubResult.dubEpisodes : 0;
-    const engFromLocal =
-      localFallback?.hasEnglishDub && localFallback.dubEpisodes > 0
-        ? localFallback.dubEpisodes
-        : 0;
-    const engFromLinks = linkEng > 0 ? (airedSubCount > 0 ? airedSubCount : linkEng) : 0;
-    const fallbackCountIfReleasing =
-      effectiveHasEng && airedSubCount > 0
-        ? anime.status === 'RELEASING' && airedSubCount > 100
-          ? Math.max(1, airedSubCount - 2)
-          : airedSubCount
-        : 0;
-
-    const eng = Math.max(engFromRemote, engFromLocal, engFromLinks, fallbackCountIfReleasing);
-    const hindiFromRemote =
-      dubResult?.hasHindiDub && dubResult.hindiEpisodes > 0 ? dubResult.hindiEpisodes : 0;
-    const hindiFromLocal =
-      localFallback?.hasHindiDub && localFallback.hindiEpisodes > 0
-        ? localFallback.hindiEpisodes
-        : 0;
-    const hindi = !effectiveHasHindi
-      ? 0
-      : hindiFromRemote > 0
-      ? airedSubCount > 100 && dubResult?.hindiEpisodes === 0
-        ? 0
-        : hindiFromRemote
-      : airedSubCount > 0 && airedSubCount <= 100
-      ? Math.max(hindiFromLocal, eng > 0 ? eng : airedSubCount)
+    // Strict verified episode counts only — never fabricate dub/Hindi episode numbers
+    const sub = airedSubCount > 0 ? airedSubCount : linkSub > 0 ? linkSub : 0;
+    const eng = hasEng ? Math.max(dubResult?.dubEpisodes ?? 0, localFallback?.dubEpisodes ?? 0) : 0;
+    const hindi = hasHindi
+      ? Math.max(dubResult?.hindiEpisodes ?? 0, localFallback?.hindiEpisodes ?? 0)
       : 0;
 
-    return {sub, eng, hasHindi: effectiveHasHindi, hindi};
+    return {sub, hasEng, eng, hasHindi, hindi};
   }, [
     enabled,
     isManga,

@@ -18,7 +18,7 @@ export interface ResolvedMusicTrack {
   playMode: 'in_app' | 'spotify_handoff';
   themeLabel?: string;
   animeTitle?: string;
-  source?: 'animethemes' | 'youtube' | 'piped' | 'audius' | 'radio' | 'metadata';
+  source?: 'animethemes' | 'youtube' | 'piped' | 'invidious' | 'audius' | 'itunes' | 'radio' | 'metadata';
 }
 
 export const PREFERRED_MUSIC_APP_STORAGE_KEY = 'ryuxy_preferred_music_app';
@@ -176,48 +176,9 @@ export async function openPreferredMusicApp(
   queryOrUrl: string,
   app: PreferredMusicApp = getStoredPreferredMusicApp()
 ): Promise<void> {
-  const {webUrl, appUri, androidIntentUrl} = buildMusicAppDeepLinks(queryOrUrl, app);
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const platform = Capacitor.getPlatform();
-  const isNativeAndroid = Capacitor.isNativePlatform() && platform === 'android';
-  const isNativeIos = Capacitor.isNativePlatform() && platform === 'ios';
-  const isMobileAndroidWeb = !Capacitor.isNativePlatform() && /Android/i.test(ua);
-  const isMobileIosWeb = !Capacitor.isNativePlatform() && /iPhone|iPad|iPod/i.test(ua);
-
-  if (isMobileAndroidWeb || isNativeAndroid) {
-    window.location.href = androidIntentUrl;
-    return;
-  }
-
-  if (isNativeIos || isMobileIosWeb) {
-    if (app === 'spotify') {
-      let appOpened = false;
-      const markBackgrounded = () => {
-        if (document.visibilityState === 'hidden') appOpened = true;
-      };
-      const onBlur = () => {
-        appOpened = true;
-      };
-      document.addEventListener('visibilitychange', markBackgrounded);
-      window.addEventListener('blur', onBlur);
-      try {
-        window.location.href = appUri;
-      } catch {
-        // fallback below
-      }
-      window.setTimeout(() => {
-        document.removeEventListener('visibilitychange', markBackgrounded);
-        window.removeEventListener('blur', onBlur);
-        if (!appOpened && document.visibilityState === 'visible') {
-          void openExternalReaderUrl(webUrl);
-        }
-      }, 900);
-      return;
-    }
-    await openExternalReaderUrl(webUrl);
-    return;
-  }
-
+  const {webUrl} = buildMusicAppDeepLinks(queryOrUrl, app);
+  // Universal HTTPS links trigger Android App Links cleanly in Chrome Custom Tabs / external browser
+  // without breaking WebView via unhandled spotify:/intent:// schemes.
   await openExternalReaderUrl(webUrl);
 }
 
@@ -226,37 +187,13 @@ export async function openSpotifySearch(queryOrUrl: string): Promise<void> {
 }
 
 /**
- * Triggers a silent Android background playback intent without navigating away from Ryuxy.
- * Used strictly as fallback when no direct in-app audio stream can be resolved/played.
+ * Legacy silent intent helper kept as a safe no-op to avoid WebView-blocked hidden intent:// iframes.
  */
 export function triggerSilentBackgroundMusicIntent(
-  queryOrUrl: string,
-  app: PreferredMusicApp = getStoredPreferredMusicApp()
+  _queryOrUrl: string,
+  _app: PreferredMusicApp = getStoredPreferredMusicApp()
 ): boolean {
-  if (typeof document === 'undefined' || typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const isAndroid =
-    (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') || /Android/i.test(ua);
-  if (!isAndroid) return false;
-
-  const {silentMediaIntentUrl} = buildMusicAppDeepLinks(queryOrUrl, app);
-  try {
-    const frame = document.createElement('iframe');
-    frame.style.display = 'none';
-    frame.setAttribute('aria-hidden', 'true');
-    frame.src = silentMediaIntentUrl;
-    document.body.appendChild(frame);
-    window.setTimeout(() => {
-      try {
-        frame.remove();
-      } catch {
-        // ignore cleanup error
-      }
-    }, 650);
-    return true;
-  } catch {
-    return false;
-  }
+  return false;
 }
 
 const CURATED_CHILL_STREAMS: ResolvedMusicTrack[] = [
@@ -490,11 +427,19 @@ interface BackendResolvedMatch {
   artworkUrl?: string;
   streamUrl: string;
   hasFullAudio: boolean;
-  source?: 'youtube' | 'piped' | 'audius';
+  source?: 'youtube' | 'piped' | 'invidious' | 'audius' | 'itunes';
 }
 
 const resolvedStreamCache = new Map<string, {ts: number; streamUrl: string; durationSec?: number}>();
-const PIPED_PUBLIC_APIS = ['https://api.piped.private.coffee'];
+const PIPED_PUBLIC_APIS = [
+  'https://pipedapi.kavin.rocks',
+  'https://api.piped.private.coffee',
+  'https://pipedapi.adminforge.de',
+];
+const INVIDIOUS_PUBLIC_APIS = [
+  'https://inv.nadeko.net',
+  'https://invidious.nerdvpn.de',
+];
 
 async function resolveYouTubeAudioOnDevice(
   videoId: string
@@ -508,12 +453,23 @@ async function resolveYouTubeAudioOnDevice(
   // Only attempt direct Innertube/Piped device calls inside native Android/iOS runtime (no browser CORS block)
   if (!Capacitor.isNativePlatform()) return null;
 
-  // 1) Try YouTube Innertube ANDROID_VR / IOS via native CapacitorHttp (uses phone IP directly)
-  const clients = [
+  // 1) Try YouTube Innertube ANDROID_VR / TVHTML5 / IOS via native CapacitorHttp (uses phone IP directly)
+  const clients: Array<{
+    clientName: string;
+    clientVersion: string;
+    ua: string;
+    thirdParty?: {embedUrl: string};
+  }> = [
     {
       clientName: 'ANDROID_VR',
       clientVersion: '1.60.19',
       ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
+    },
+    {
+      clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+      clientVersion: '2.0',
+      ua: 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version',
+      thirdParty: {embedUrl: 'https://www.youtube.com/'},
     },
     {
       clientName: 'IOS',
@@ -539,10 +495,11 @@ async function resolveYouTubeAudioOnDevice(
               hl: 'en',
               gl: 'US',
             },
+            ...(client.thirdParty ? {thirdParty: client.thirdParty} : {}),
           },
         },
-        connectTimeout: 5500,
-        readTimeout: 5500,
+        connectTimeout: 5000,
+        readTimeout: 5000,
       });
       const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
         streamingData?: {
@@ -578,13 +535,13 @@ async function resolveYouTubeAudioOnDevice(
     }
   }
 
-  // 2) Try Piped instance via native CapacitorHttp
+  // 2) Try Piped instances via native CapacitorHttp
   for (const api of PIPED_PUBLIC_APIS) {
     try {
       const resp = await CapacitorHttp.get({
         url: `${api}/streams/${videoId}`,
-        connectTimeout: 4500,
-        readTimeout: 4500,
+        connectTimeout: 4000,
+        readTimeout: 4000,
       });
       const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
         duration?: number;
@@ -611,7 +568,84 @@ async function resolveYouTubeAudioOnDevice(
     }
   }
 
+  // 3) Try Invidious instances via native CapacitorHttp
+  for (const api of INVIDIOUS_PUBLIC_APIS) {
+    try {
+      const resp = await CapacitorHttp.get({
+        url: `${api}/api/v1/videos/${videoId}?local=true`,
+        connectTimeout: 4000,
+        readTimeout: 4000,
+      });
+      const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
+        lengthSeconds?: number;
+        adaptiveFormats?: Array<{url?: string; type?: string; bitrate?: string | number}>;
+      };
+      const best = (json?.adaptiveFormats ?? [])
+        .filter((f) => Boolean(f.url) && f.type?.startsWith('audio/'))
+        .sort((a, b) => {
+          const aMp4 = a.type?.includes('audio/mp4') ? 1 : 0;
+          const bMp4 = b.type?.includes('audio/mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+        })[0];
+      if (best?.url) {
+        resolvedStreamCache.set(videoId, {
+          ts: Date.now(),
+          streamUrl: best.url,
+          durationSec: json.lengthSeconds,
+        });
+        return {streamUrl: best.url, durationSec: json.lengthSeconds};
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return null;
+}
+
+async function fetchItunesTracks(query: string): Promise<ResolvedMusicTrack[]> {
+  const preferredApp = getStoredPreferredMusicApp();
+  try {
+    const res = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=5`,
+      {signal: AbortSignal.timeout(4500)}
+    );
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      results?: Array<{
+        trackId?: number;
+        trackName?: string;
+        artistName?: string;
+        artworkUrl100?: string;
+        previewUrl?: string;
+      }>;
+    };
+    return (json.results ?? [])
+      .filter((r) => Boolean(r.trackName))
+      .map((r) => {
+        const title = (r.trackName || query).trim();
+        const artist = (r.artistName || 'Artist').trim();
+        const trackQuery = `${title} ${artist}`.trim();
+        const streamUrl = r.previewUrl && /^https?:\/\//i.test(r.previewUrl) ? r.previewUrl : '';
+        return {
+          id: `itunes-${r.trackId || Math.random().toString(36).slice(2)}`,
+          title,
+          artist,
+          artworkUrl: r.artworkUrl100?.replace('100x100bb', '300x300bb'),
+          streamUrl,
+          durationSec: streamUrl ? 30 : undefined,
+          spotifyUrl: buildMusicAppDeepLinks(trackQuery, preferredApp).webUrl,
+          spotifyQuery: trackQuery,
+          isLiveStream: false,
+          hasFullAudio: Boolean(streamUrl),
+          playMode: 'in_app' as const,
+          source: streamUrl ? ('itunes' as const) : ('metadata' as const),
+        };
+      });
+  } catch {
+    return [];
+  }
 }
 
 async function resolveTracksViaBackend(
@@ -623,7 +657,7 @@ async function resolveTracksViaBackend(
     if (query) params.set('q', query);
     if (videoId) params.set('videoId', videoId);
     const res = await fetch(apiUrl(`/api/music/resolve?${params.toString()}`), {
-      signal: AbortSignal.timeout(8500),
+      signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) return [];
     const json = (await res.json()) as {matches?: BackendResolvedMatch[]};
@@ -648,7 +682,7 @@ function toResolvedTrackFromBackend(m: BackendResolvedMatch): ResolvedMusicTrack
     streamUrl,
     videoId: m.videoId,
     durationSec: m.durationSec,
-    spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+    spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).webUrl,
     spotifyQuery: trackQuery,
     isLiveStream: false,
     hasFullAudio: Boolean(streamUrl),
@@ -658,13 +692,14 @@ function toResolvedTrackFromBackend(m: BackendResolvedMatch): ResolvedMusicTrack
 }
 
 export async function ensureTrackPlayableStream(
-  track: ResolvedMusicTrack
+  track: ResolvedMusicTrack,
+  forceAlternate = false
 ): Promise<ResolvedMusicTrack> {
-  if (track.streamUrl) {
-    return {...track, hasFullAudio: true, playMode: 'in_app'};
+  if (!forceAlternate && track.streamUrl && track.hasFullAudio) {
+    return track;
   }
 
-  if (track.videoId) {
+  if (!forceAlternate && track.videoId) {
     const deviceRes = await resolveYouTubeAudioOnDevice(track.videoId);
     if (deviceRes?.streamUrl) {
       return {
@@ -675,11 +710,31 @@ export async function ensureTrackPlayableStream(
         playMode: 'in_app',
       };
     }
+
+    const vidMatches = await resolveTracksViaBackend(
+      track.spotifyQuery || `${track.title} ${track.artist}`.trim(),
+      track.videoId
+    );
+    const vidPlayable = vidMatches.find((m) => Boolean(m.streamUrl));
+    if (vidPlayable?.streamUrl) {
+      return {
+        ...track,
+        streamUrl: vidPlayable.streamUrl.startsWith('/api/')
+          ? apiUrl(vidPlayable.streamUrl)
+          : vidPlayable.streamUrl,
+        durationSec: vidPlayable.durationSec ?? track.durationSec,
+        hasFullAudio: true,
+        playMode: 'in_app',
+      };
+    }
   }
 
+  // Search full query (YouTube / Piped / Invidious / Audius / backend iTunes fallback)
   const q = track.spotifyQuery || `${track.title} ${track.artist}`.trim();
-  const matches = await resolveTracksViaBackend(q, track.videoId);
-  const withStream = matches.find((m) => Boolean(m.streamUrl));
+  const matches = await resolveTracksViaBackend(q);
+  const withStream = matches.find(
+    (m) => Boolean(m.streamUrl) && (!forceAlternate || m.streamUrl !== track.streamUrl)
+  );
   if (withStream?.streamUrl) {
     const absStream = withStream.streamUrl.startsWith('/api/')
       ? apiUrl(withStream.streamUrl)
@@ -692,12 +747,13 @@ export async function ensureTrackPlayableStream(
       artworkUrl: track.artworkUrl || withStream.artworkUrl,
       hasFullAudio: true,
       playMode: 'in_app',
+      source: withStream.source || track.source,
     };
   }
 
-  // On native Android, try resolving the first backend YouTube videoId on-device
-  const ytCand = matches.find((m) => Boolean(m.videoId));
-  if (ytCand?.videoId) {
+  // On native Android, try resolving up to 2 backend YouTube videoIds on-device
+  for (const ytCand of matches.filter((m) => Boolean(m.videoId)).slice(0, 2)) {
+    if (!ytCand.videoId) continue;
     const deviceRes = await resolveYouTubeAudioOnDevice(ytCand.videoId);
     if (deviceRes?.streamUrl) {
       return {
@@ -710,6 +766,20 @@ export async function ensureTrackPlayableStream(
         playMode: 'in_app',
       };
     }
+  }
+
+  // Direct client-side iTunes M4A fallback so playback + duration never fail with 0:00 / --:--
+  const itunesFallback = (await fetchItunesTracks(q)).find((t) => Boolean(t.streamUrl));
+  if (itunesFallback?.streamUrl) {
+    return {
+      ...track,
+      streamUrl: itunesFallback.streamUrl,
+      durationSec: itunesFallback.durationSec ?? track.durationSec ?? 30,
+      artworkUrl: track.artworkUrl || itunesFallback.artworkUrl,
+      hasFullAudio: true,
+      playMode: 'in_app',
+      source: 'itunes',
+    };
   }
 
   return track;
@@ -768,7 +838,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
             artist: artists,
             artworkUrl,
             streamUrl: audioLink,
-            spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+            spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).webUrl,
             spotifyQuery: trackQuery,
             isLiveStream: false,
             hasFullAudio: Boolean(audioLink),
@@ -824,7 +894,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
                 artist,
                 artworkUrl,
                 streamUrl: '',
-                spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+                spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).webUrl,
                 spotifyQuery: trackQuery,
                 isLiveStream: false,
                 hasFullAudio: false,
@@ -845,7 +915,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
                 artist,
                 artworkUrl,
                 streamUrl: '',
-                spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).appUri,
+                spotifyUrl: buildMusicAppDeepLinks(trackQuery, getStoredPreferredMusicApp()).webUrl,
                 spotifyQuery: trackQuery,
                 isLiveStream: false,
                 hasFullAudio: false,
@@ -881,7 +951,7 @@ export async function resolveMusicFromPrompt(
     contextAnimeTitle
   );
   const preferredApp = getStoredPreferredMusicApp();
-  const baseAppUri = buildMusicAppDeepLinks(query, preferredApp).appUri;
+  const baseAppUri = buildMusicAppDeepLinks(query, preferredApp).webUrl;
 
   if (isChillPreset) {
     const stream = CURATED_CHILL_STREAMS[0];
@@ -942,48 +1012,10 @@ export async function resolveMusicFromPrompt(
     }
   }
 
-  // 2) Full-length YouTube/Piped/Audius resolution + crisp metadata enrichment (NEVER 30s iTunes previews!)
+  // 2) Full-length YouTube/Piped/Invidious/Audius resolution + iTunes artwork & guaranteed playable fallback
   const [backendMatches, itunesMeta] = await Promise.all([
     resolveTracksViaBackend(query),
-    (async () => {
-      try {
-        const res = await fetch(
-          `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&limit=5`,
-          {signal: AbortSignal.timeout(4000)}
-        );
-        if (!res.ok) return [] as ResolvedMusicTrack[];
-        const json = (await res.json()) as {
-          results?: Array<{
-            trackId?: number;
-            trackName?: string;
-            artistName?: string;
-            artworkUrl100?: string;
-          }>;
-        };
-        return (json.results ?? [])
-          .filter((r) => Boolean(r.trackName))
-          .map((r) => {
-            const title = (r.trackName || query).trim();
-            const artist = (r.artistName || 'Artist').trim();
-            const trackQuery = `${title} ${artist}`.trim();
-            return {
-              id: `meta-${r.trackId || Math.random().toString(36).slice(2)}`,
-              title,
-              artist,
-              artworkUrl: r.artworkUrl100?.replace('100x100bb', '300x300bb'),
-              streamUrl: '',
-              spotifyUrl: buildMusicAppDeepLinks(trackQuery, preferredApp).appUri,
-              spotifyQuery: trackQuery,
-              isLiveStream: false,
-              hasFullAudio: false,
-              playMode: 'in_app' as const,
-              source: 'metadata' as const,
-            };
-          });
-      } catch {
-        return [] as ResolvedMusicTrack[];
-      }
-    })(),
+    fetchItunesTracks(query),
   ]);
 
   const resolvedTracks = backendMatches.map(toResolvedTrackFromBackend);

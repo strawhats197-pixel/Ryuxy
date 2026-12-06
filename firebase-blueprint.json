@@ -1251,6 +1251,7 @@
         "monthlyActivity": { "type": "object" },
         "hiddenStreamSites": { "type": "object" },
         "preferredMusicApp": { "type": "string", "enum": ["spotify", "ytmusic", "metrolist"] },
+        "preferredVideoPlayer": { "type": "string", "enum": ["mx_player", "vlc", "system", "browser"] },
         "onboardingDone": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

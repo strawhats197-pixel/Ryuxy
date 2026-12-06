@@ -430,8 +430,8 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           ? ` (${musicRes.primary.themeLabel})`
           : '';
         const assistantText = usesFullInApp
-          ? `Now playing full-length audio inside Ryuxy: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Control playback below, switch tracks, or tap Open in ${activeMusicAppLabel}.`
-          : `Queued "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist} in the Ryuxy player. Triggering background audio or tap Open in ${activeMusicAppLabel} anytime.`;
+          ? `Now playing inside Ryuxy: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Control playback below, switch tracks, or tap Open in ${activeMusicAppLabel}.`
+          : `Queued "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Press Play below or tap Open in ${activeMusicAppLabel} anytime.`;
 
         const assistantMsg: RaphaelChatMessage = {
           id: `asst-${Date.now()}`,
@@ -667,15 +667,28 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     const isCurrentFallback =
       isCurrentActive && backgroundFallbackTrackId === displayedTrack.id;
 
-    const isLive =
-      Boolean(displayedTrack.isLiveStream) ||
-      !Number.isFinite(musicDuration) ||
-      musicDuration <= 0;
+    const curIdx = queue.findIndex((t) => t.id === displayedTrack.id);
+    const prevTrackInCard =
+      queue.length > 1
+        ? queue[(curIdx - 1 + queue.length) % queue.length]
+        : displayedTrack;
+    const nextTrackInCard =
+      queue.length > 1
+        ? queue[(curIdx + 1) % queue.length]
+        : displayedTrack;
+
+    const rawDuration = isCurrentActive
+      ? musicDuration > 0
+        ? musicDuration
+        : displayedTrack.durationSec || 0
+      : displayedTrack.durationSec || 0;
+    const effectiveDuration = Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0;
+    const isLive = Boolean(displayedTrack.isLiveStream) || effectiveDuration <= 0;
     const effectiveTime = isCurrentActive ? musicCurrentTime : 0;
-    const sliderMax = !isLive && musicDuration > 0 ? musicDuration : 100;
+    const sliderMax = !isLive && effectiveDuration > 0 ? effectiveDuration : 100;
     const sliderVal =
-      isCurrentActive && !isLive && musicDuration > 0
-        ? Math.min(effectiveTime, musicDuration)
+      isCurrentActive && !isLive && effectiveDuration > 0
+        ? Math.min(effectiveTime, effectiveDuration)
         : 0;
 
     return (
@@ -706,7 +719,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               <span className="truncate">{displayedTrack.artist}</span>
               {isCurrentFallback && (
                 <span className="text-[10px] font-semibold text-amber-300 shrink-0">
-                  · Background {activeMusicAppLabel} fallback active
+                  · Open in {activeMusicAppLabel}
                 </span>
               )}
             </div>
@@ -732,7 +745,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               ? displayedTrack.isLiveStream
                 ? 'LIVE'
                 : '--:--'
-              : formatMusicDuration(musicDuration)}
+              : formatMusicDuration(effectiveDuration)}
           </span>
         </div>
 
@@ -741,7 +754,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           <button
             type="button"
             disabled={queue.length <= 1}
-            onClick={() => onPrevTrack?.()}
+            onClick={() => {
+              if (isCurrentActive && onPrevTrack) {
+                onPrevTrack();
+              } else {
+                triggerInAppTrack(prevTrackInCard, queue);
+              }
+            }}
             aria-label="Previous track"
             className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
           >
@@ -774,7 +793,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           <button
             type="button"
             disabled={queue.length <= 1}
-            onClick={() => onNextTrack?.()}
+            onClick={() => {
+              if (isCurrentActive && onNextTrack) {
+                onNextTrack();
+              } else {
+                triggerInAppTrack(nextTrackInCard, queue);
+              }
+            }}
             aria-label="Next track"
             className="min-h-10 w-10 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-200 flex items-center justify-center transition disabled:opacity-35"
           >

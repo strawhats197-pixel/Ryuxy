@@ -72,6 +72,7 @@ interface GroupedAudioBadge {
 
 function buildGroupedAudioPills(counts: {
   sub: number;
+  hasEng?: boolean;
   eng: number;
   hasHindi: boolean;
   hindi: number;
@@ -89,6 +90,9 @@ function buildGroupedAudioPills(counts: {
     } else {
       groups.push({count: entry.count, tracks: [entry.kind]});
     }
+  }
+  if (counts.hasEng && counts.eng <= 0) {
+    groups.push({count: null, tracks: ['eng']});
   }
   if (counts.hasHindi && counts.hindi <= 0) {
     groups.push({count: null, tracks: ['hindi']});

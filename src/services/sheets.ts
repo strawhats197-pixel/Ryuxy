@@ -14,6 +14,24 @@ export const AUDIO_TRACK_OPTIONS: {value: AudioTrackOption; label: string; longL
   {value: 'hindi_dub', label: 'Hindi', longLabel: 'Hindi Dub'},
 ];
 
+export function getAudioTrackOptions(
+  isCinema: boolean
+): {value: AudioTrackOption; label: string; longLabel: string}[] {
+  return [
+    {value: 'sub', label: 'Sub', longLabel: 'Sub'},
+    {
+      value: 'eng_dub',
+      label: isCinema ? 'Eng' : 'Dub',
+      longLabel: isCinema ? 'English' : 'English Dub',
+    },
+    {
+      value: 'hindi_dub',
+      label: 'Hindi',
+      longLabel: isCinema ? 'Hindi' : 'Hindi Dub',
+    },
+  ];
+}
+
 export const AUDIO_TRACK_ORDER: AudioTrackOption[] = ['sub', 'eng_dub', 'hindi_dub'];
 
 export const LANGUAGE_CATEGORY_ORDER: LanguageCategory[] = [
@@ -29,6 +47,16 @@ export const LANGUAGE_CATEGORY_LABEL: Record<LanguageCategory, string> = {
   sub: 'Sub',
   multi: 'Sub · Dub',
 };
+
+export function getWatchGroupAudioLabel(cat: LanguageCategory, isCinema: boolean): string {
+  if (isCinema) {
+    if (cat === 'hindi_dub') return 'Hindi';
+    if (cat === 'eng_dub') return 'English';
+    if (cat === 'multi') return 'Sub · English';
+    return 'Sub';
+  }
+  return LANGUAGE_CATEGORY_LABEL[cat] || 'Sub';
+}
 
 export const DEFAULT_SEARCH_TEMPLATES: SearchSiteTemplate[] = [
   {
@@ -248,8 +276,11 @@ export function tracksToLegacyLanguageCategory(tracks: readonly AudioTrackOption
   return 'multi';
 }
 
-export function formatAudioTrackShortLabel(track: AudioTrackOption): string {
-  if (track === 'eng_dub') return 'Dub';
+export function formatAudioTrackShortLabel(
+  track: AudioTrackOption,
+  isCinema = false
+): string {
+  if (track === 'eng_dub') return isCinema ? 'Eng' : 'Dub';
   if (track === 'hindi_dub') return 'Hindi';
   return 'Sub';
 }

@@ -122,19 +122,23 @@ import {
   MUSIC_APP_OPTIONS,
   normalizePreferredMusicApp,
 } from '../services/musicPlayer';
+import {
+  normalizePreferredVideoPlayer,
+  VIDEO_PLAYER_OPTIONS,
+} from '../services/videoLauncher';
 import {requestAiringNotificationPermission} from '../services/notifications';
 import {
   generateRankShareCardBlob,
   shareOrDownloadCardBlob,
 } from '../services/shareCard';
 import {
-  AUDIO_TRACK_OPTIONS,
   AUDIO_TRACK_ORDER,
   CINEMA_SEARCH_TEMPLATES,
   DEFAULT_SEARCH_TEMPLATES,
   deriveLinkAudioTracks,
   deriveTemplateAudioTracks,
   formatAudioTrackShortLabel,
+  getAudioTrackOptions,
   LANGUAGE_CATEGORY_LABEL,
   LANGUAGE_CATEGORY_ORDER,
   tracksToLegacyLanguageCategory,
@@ -3366,6 +3370,38 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
+            <div className="pt-4 border-t border-white/8 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <Film className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                <h3 className="font-display text-sm sm:text-base font-semibold text-white">
+                  Preferred Video Player
+                </h3>
+              </div>
+              <p className="text-xs text-slate-400">
+                Choose how Anime & Cinema episodes launch when tapping Play Episode (MX Player default on Android).
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                {VIDEO_PLAYER_OPTIONS.map((opt) => {
+                  const active =
+                    normalizePreferredVideoPlayer(preferences.preferredVideoPlayer) === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updatePreferences({preferredVideoPlayer: opt.id})}
+                      className={`min-h-[44px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'rx-pill-cta text-white'
+                          : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/25'
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="pt-4 border-t border-white/8 space-y-3">
               {/* Spoiler Protection Toggle */}
               <div className="flex items-center justify-between gap-4 rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3.5">
@@ -4518,7 +4554,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           [
                             {value: 'all', label: 'All'},
                             {value: 'sub', label: 'Sub'},
-                            {value: 'eng_dub', label: 'Dub'},
+                            {value: 'eng_dub', label: linkMediaTab === 'CINEMA' ? 'Eng' : 'Dub'},
                             {value: 'hindi_dub', label: 'Hindi'},
                           ] as {value: 'all' | AudioTrackOption; label: string}[]
                         ).map((pill) => {
@@ -4605,7 +4641,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                               : 'bg-emerald-500/20 text-emerald-200'
                                           }`}
                                         >
-                                          {formatAudioTrackShortLabel(t)}
+                                          {formatAudioTrackShortLabel(
+                                            t,
+                                            linkMediaTab === 'CINEMA'
+                                          )}
                                         </span>
                                       ))}
                                     </div>
@@ -4639,7 +4678,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                               {isTg ? 'Telegram' : 'Website'}
                                             </span>
                                             <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-medium text-slate-200 shrink-0">
-                                              {tracks.map(formatAudioTrackShortLabel).join(' · ')}
+                                              {tracks
+                                                .map((t) =>
+                                                  formatAudioTrackShortLabel(
+                                                    t,
+                                                    linkMediaTab === 'CINEMA'
+                                                  )
+                                                )
+                                                .join(' · ')}
                                             </span>
                                             {link.qualityTag && (
                                               <span className="px-1.5 py-0.5 rounded bg-white/8 text-[10px] font-mono text-[var(--rx-accent-text)] shrink-0">
@@ -4830,7 +4876,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                             <div className="flex flex-wrap items-center gap-2">
                               <div className="inline-flex items-center gap-1">
-                                {AUDIO_TRACK_OPTIONS.map((opt) => {
+                                {getAudioTrackOptions(linkMediaTab === 'CINEMA').map((opt) => {
                                   const selected = siteTracks.includes(opt.value);
                                   return (
                                     <button
@@ -4917,7 +4963,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="inline-flex items-center gap-1">
-                          {AUDIO_TRACK_OPTIONS.map((opt) => {
+                          {getAudioTrackOptions(linkMediaTab === 'CINEMA').map((opt) => {
                             const selected = newSiteTracks.includes(opt.value);
                             return (
                               <button

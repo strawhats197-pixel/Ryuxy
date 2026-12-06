@@ -202,6 +202,8 @@ const AppShell: React.FC = () => {
     }
   }, []);
 
+  const musicRecoveryAttemptedRef = useRef<string | null>(null);
+
   const triggerSilentFallback = useCallback(
     (track: ResolvedMusicTrack) => {
       clearAudioFallbackTimer();
@@ -214,12 +216,8 @@ const AppShell: React.FC = () => {
       setIsResolvingMusic(false);
       setIsMusicPlaying(false);
       setExternalFallbackTrackId(track.id);
-      triggerSilentBackgroundMusicIntent(
-        track.spotifyQuery || track.spotifyUrl,
-        preferredMusicApp
-      );
     },
-    [clearAudioFallbackTimer, preferredMusicApp]
+    [clearAudioFallbackTimer]
   );
 
   const handleLaunchPreferredMusicApp = useCallback(
@@ -230,18 +228,21 @@ const AppShell: React.FC = () => {
   );
 
   const startInAppTrack = useCallback(
-    async (track: ResolvedMusicTrack) => {
+    async (track: ResolvedMusicTrack, isRecoveryAttempt = false) => {
       const reqId = ++playReqIdRef.current;
       clearAudioFallbackTimer();
+      if (!isRecoveryAttempt) {
+        musicRecoveryAttemptedRef.current = null;
+      }
       setExternalFallbackTrackId(null);
       setMusicCurrentTime(0);
       setMusicDuration(track.durationSec && track.durationSec > 0 ? track.durationSec : 0);
 
       let playable = track;
-      if (!playable.streamUrl || !playable.hasFullAudio) {
+      if (isRecoveryAttempt || !playable.streamUrl || !playable.hasFullAudio) {
         setIsResolvingMusic(true);
         try {
-          playable = await ensureTrackPlayableStream(track);
+          playable = await ensureTrackPlayableStream(track, isRecoveryAttempt);
         } catch {
           playable = track;
         }
@@ -249,6 +250,10 @@ const AppShell: React.FC = () => {
 
       if (playReqIdRef.current !== reqId) return;
       setIsResolvingMusic(false);
+
+      if (playable.durationSec && playable.durationSec > 0) {
+        setMusicDuration((prev) => (prev > 0 ? prev : playable.durationSec!));
+      }
 
       setActiveMusicTrack(playable);
       setMusicQueue((prev) => {
@@ -287,9 +292,14 @@ const AppShell: React.FC = () => {
           !confirmedPlaying &&
           (audio.paused || audio.readyState < 2 || audio.error)
         ) {
-          triggerSilentFallback(playable);
+          if (!isRecoveryAttempt && musicRecoveryAttemptedRef.current !== playable.id && !playable.isLiveStream) {
+            musicRecoveryAttemptedRef.current = playable.id;
+            void startInAppTrack(playable, true);
+          } else {
+            triggerSilentFallback(playable);
+          }
         }
-      }, 4500);
+      }, 7000);
 
       try {
         await audio.play();
@@ -301,7 +311,12 @@ const AppShell: React.FC = () => {
         }
       } catch {
         if (playReqIdRef.current === reqId && activeTrackRef.current?.id === playable.id) {
-          triggerSilentFallback(playable);
+          if (!isRecoveryAttempt && musicRecoveryAttemptedRef.current !== playable.id && !playable.isLiveStream) {
+            musicRecoveryAttemptedRef.current = playable.id;
+            void startInAppTrack(playable, true);
+          } else {
+            triggerSilentFallback(playable);
+          }
         }
       }
     },
@@ -1463,7 +1478,7 @@ const AppShell: React.FC = () => {
       {/* Background Audio Element + Floating Mini Music Player */}
       <audio
         ref={musicAudioRef}
-        preload="none"
+        preload="metadata"
         onPlaying={() => {
           clearAudioFallbackTimer();
           setIsResolvingMusic(false);
@@ -1474,14 +1489,35 @@ const AppShell: React.FC = () => {
         onPause={() => setIsMusicPlaying(false)}
         onLoadedMetadata={(e) => {
           const d = e.currentTarget.duration;
-          setMusicDuration(Number.isFinite(d) ? d : 0);
+          if (Number.isFinite(d) && d > 0) {
+            setMusicDuration(d);
+          }
         }}
         onDurationChange={(e) => {
           const d = e.currentTarget.duration;
-          setMusicDuration(Number.isFinite(d) ? d : 0);
+          if (Number.isFinite(d) && d > 0) {
+            setMusicDuration(d);
+          }
         }}
         onTimeUpdate={(e) => {
-          setMusicCurrentTime(e.currentTarget.currentTime || 0);
+          const t = e.currentTarget.currentTime || 0;
+          setMusicCurrentTime(t);
+          if (
+            typeof navigator !== 'undefined' &&
+            'mediaSession' in navigator &&
+            Number.isFinite(e.currentTarget.duration) &&
+            e.currentTarget.duration > 0
+          ) {
+            try {
+              navigator.mediaSession.setPositionState({
+                duration: e.currentTarget.duration,
+                playbackRate: e.currentTarget.playbackRate || 1,
+                position: Math.min(t, e.currentTarget.duration),
+              });
+            } catch {
+              // ignore unsupported position state
+            }
+          }
         }}
         onEnded={() => {
           if (musicQueue.length > 1) {
@@ -1492,10 +1528,22 @@ const AppShell: React.FC = () => {
           }
         }}
         onError={() => {
+          const current = activeTrackRef.current;
           setIsMusicPlaying(false);
+          if (
+            current &&
+            current.streamUrl &&
+            !current.isLiveStream &&
+            current.source !== 'itunes' &&
+            musicRecoveryAttemptedRef.current !== current.id
+          ) {
+            musicRecoveryAttemptedRef.current = current.id;
+            void startInAppTrack(current, true);
+            return;
+          }
           setIsResolvingMusic(false);
-          if (activeTrackRef.current && activeTrackRef.current.streamUrl) {
-            triggerSilentFallback(activeTrackRef.current);
+          if (current && current.streamUrl) {
+            triggerSilentFallback(current);
           }
         }}
       />

@@ -59,9 +59,15 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
   if (!track) return null;
 
   const appLabel = getMusicAppLabel(preferredMusicApp);
-  const isLive = Boolean(track.isLiveStream) || !Number.isFinite(duration) || duration <= 0;
-  const maxDuration = !isLive && duration > 0 ? duration : 100;
-  const sliderVal = !isLive && duration > 0 ? Math.min(currentTime, duration) : 0;
+  const effectiveDuration =
+    Number.isFinite(duration) && duration > 0
+      ? duration
+      : track.durationSec && track.durationSec > 0
+      ? track.durationSec
+      : 0;
+  const isLive = Boolean(track.isLiveStream) || effectiveDuration <= 0;
+  const maxDuration = !isLive && effectiveDuration > 0 ? effectiveDuration : 100;
+  const sliderVal = !isLive && effectiveDuration > 0 ? Math.min(currentTime, effectiveDuration) : 0;
 
   return (
     <div
@@ -102,7 +108,7 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
             <span className="truncate">{track.artist}</span>
             {isBackgroundFallback && (
               <span className="text-[9px] font-semibold text-amber-300 shrink-0">
-                · {appLabel} intent
+                · Open in {appLabel}
               </span>
             )}
           </div>
@@ -196,7 +202,7 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
         />
         <span className="text-[10px] font-mono text-slate-300 tabular-nums shrink-0">
           {formatMusicDuration(currentTime)} /{' '}
-          {isLive ? (track.isLiveStream ? 'LIVE' : '--:--') : formatMusicDuration(duration)}
+          {isLive ? (track.isLiveStream ? 'LIVE' : '--:--') : formatMusicDuration(effectiveDuration)}
         </span>
       </div>
     </div>
