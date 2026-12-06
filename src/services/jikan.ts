@@ -1,12 +1,15 @@
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {AnimeThemeTrack, AnimeThemesResult, JikanEpisode, JikanThemes} from '../types/anime';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {SWR_DEFAULT_TTL_MS, readSwrSync, swrFetch, writeSwrCache} from './swrCache';
 
 const JIKAN_BASE = 'https://api.jikan.moe/v4';
 const ANIMETHEMES_BASE = 'https://api.animethemes.moe';
-const JIKAN_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours
-const ANIMETHEMES_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
+const JIKAN_TTL_MS = SWR_DEFAULT_TTL_MS; // 12 minutes
+const ANIMETHEMES_TTL_MS = SWR_DEFAULT_TTL_MS; // 12 minutes
 const SESSION_JIKAN_PREFIX = 'ryuxy_jikan_eps_v1_';
+const JIKAN_MIN_INTERVAL_MS = 500; // Max 2 requests/sec
+const JIKAN_TIMEOUT_MS = 6000; // 6-second timeout
 
 export interface JikanEpisodesResult {
   episodes: JikanEpisode[];
@@ -65,21 +68,80 @@ export function getCachedAnimeEpisodesSync(
   return readSessionJikanEpisodes(`eps_${Math.round(malId)}_p${Math.max(1, Math.round(page))}`);
 }
 
-// Polite serial queue so rapid clicks don't trigger Jikan 429 rate-limits (max 3 req/sec)
+// Strict serial queue limited to max 2 requests/sec (500ms spacing) across all Jikan calls
 let queueTail: Promise<unknown> = Promise.resolve();
 let lastRequestAt = 0;
 
-function enqueueJikan<T>(task: () => Promise<T>): Promise<T> {
+export function enqueueJikan<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
   const run = queueTail.then(async () => {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     const elapsed = Date.now() - lastRequestAt;
-    if (elapsed < 450) {
-      await new Promise((r) => setTimeout(r, 450 - elapsed));
+    if (elapsed < JIKAN_MIN_INTERVAL_MS) {
+      await new Promise((r) => setTimeout(r, JIKAN_MIN_INTERVAL_MS - elapsed));
+    }
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
     }
     lastRequestAt = Date.now();
     return task();
   });
   queueTail = run.catch(() => undefined);
   return run;
+}
+
+function buildTimedSignal(externalSignal?: AbortSignal): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(JIKAN_TIMEOUT_MS);
+  if (!externalSignal) return timeoutSig;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([externalSignal, timeoutSig]);
+  }
+  return externalSignal;
+}
+
+/**
+ * Unified Jikan JSON fetcher:
+ * - Enqueued via single global 2 req/s serial queue (500ms min spacing)
+ * - 6-second timeout + AbortSignal cancellation
+ * - Fails fast on 429/5xx with ZERO retry loops
+ * - Optional 12-min SWR cache when cacheKey is supplied
+ */
+export async function jikanFetchJson<T>(
+  pathOrUrl: string,
+  opts?: {signal?: AbortSignal; cacheKey?: string}
+): Promise<T | null> {
+  const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${JIKAN_BASE}${pathOrUrl}`;
+  const swrKey = opts?.cacheKey ? `jikan:${opts.cacheKey}` : null;
+
+  const exec = async (sig?: AbortSignal): Promise<T | null> =>
+    enqueueJikan(async () => {
+      try {
+        const res = await fetch(url, {
+          headers: {Accept: 'application/json'},
+          signal: buildTimedSignal(sig),
+        });
+        if (!res.ok) {
+          // No slow retry loops on 429 or 5xx
+          return null;
+        }
+        return (await res.json()) as T;
+      } catch {
+        return null;
+      }
+    }, sig);
+
+  if (swrKey) {
+    return swrFetch<T | null>(swrKey, (sig) => exec(sig), {
+      signal: opts?.signal,
+      ttlMs: JIKAN_TTL_MS,
+    });
+  }
+
+  return exec(opts?.signal);
 }
 
 function isGenericEpisodeTitle(title: string | null | undefined, epNum: number): boolean {
@@ -202,82 +264,76 @@ export async function fetchAnimeEpisodes(malId: number, page = 1): Promise<Jikan
 
   const task = enqueueJikan(async () => {
     const url = `${JIKAN_BASE}/anime/${safeMalId}/episodes?page=${safePage}`;
-    let attempt = 0;
-    while (attempt < 3) {
-      attempt += 1;
-      interface JikanEpisodesApiPayload {
-        data?: JikanEpisode[];
-        pagination?: {has_next_page?: boolean; last_visible_page?: number};
-      }
-      let status = 0;
-      let json: JikanEpisodesApiPayload | null = null;
+    interface JikanEpisodesApiPayload {
+      data?: JikanEpisode[];
+      pagination?: {has_next_page?: boolean; last_visible_page?: number};
+    }
+    let status = 0;
+    let json: JikanEpisodesApiPayload | null = null;
 
-      if (Capacitor.isNativePlatform()) {
-        try {
-          const nativeRes = await CapacitorHttp.get({
-            url,
-            headers: {Accept: 'application/json'},
-            connectTimeout: 8000,
-            readTimeout: 8000,
-          });
-          status = nativeRes.status;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const nativeRes = await CapacitorHttp.get({
+          url,
+          headers: {Accept: 'application/json'},
+          connectTimeout: JIKAN_TIMEOUT_MS,
+          readTimeout: JIKAN_TIMEOUT_MS,
+        });
+        status = nativeRes.status;
+        if (status >= 200 && status < 300) {
           json =
             typeof nativeRes.data === 'string'
               ? (JSON.parse(nativeRes.data) as JikanEpisodesApiPayload)
               : (nativeRes.data as JikanEpisodesApiPayload);
-        } catch {
-          status = 0;
-          json = null;
         }
+      } catch {
+        status = 0;
+        json = null;
       }
-
-      if (!status || status >= 500 || (status >= 200 && status < 300 && !json)) {
-        const res = await fetch(url, {
-          headers: {Accept: 'application/json'},
-          signal: AbortSignal.timeout(8000),
-        });
-        status = res.status;
-        if (res.ok) {
-          json = (await res.json()) as JikanEpisodesApiPayload;
-        }
-      }
-
-      if (status === 429) {
-        await new Promise((r) => setTimeout(r, 900 * attempt));
-        continue;
-      }
-      if (status < 200 || status >= 300 || !json) {
-        throw new Error(`Jikan API returned ${status || 'network'}`);
-      }
-
-      const normalized = (json.data ?? []).map((ep) => {
-        const cleanTitle = (ep.title || '').trim();
-        const cleanRomaji = (ep.title_romanji || '').trim();
-        const resolved =
-          cleanTitle && !isGenericEpisodeTitle(cleanTitle, ep.mal_id)
-            ? cleanTitle
-            : cleanRomaji && !isGenericEpisodeTitle(cleanRomaji, ep.mal_id)
-            ? cleanRomaji
-            : cleanTitle || cleanRomaji || `Episode ${ep.mal_id}`;
-        return {
-          ...ep,
-          title: resolved,
-          filler: Boolean(ep.filler),
-          recap: Boolean(ep.recap),
-        };
-      });
-      const result: JikanEpisodesResult = {
-        episodes: normalized,
-        hasNextPage: Boolean(json.pagination?.has_next_page),
-        lastVisiblePage: json.pagination?.last_visible_page ?? 1,
-      };
-      if (normalized.length > 0) {
-        writeSessionJikanEpisodes(cacheKey, result);
-        void idbCacheSet('jikan', cacheKey, result, {maxBytes: 400_000});
-      }
-      return result;
     }
-    throw new Error('Jikan API rate limit exceeded. Please retry in a moment.');
+
+    if (!status && !json) {
+      const res = await fetch(url, {
+        headers: {Accept: 'application/json'},
+        signal: AbortSignal.timeout(JIKAN_TIMEOUT_MS),
+      });
+      status = res.status;
+      if (res.ok) {
+        json = (await res.json()) as JikanEpisodesApiPayload;
+      }
+    }
+
+    // Fail fast on 429 / 5xx — no slow retry loops
+    if (status < 200 || status >= 300 || !json) {
+      throw new Error(`Jikan API returned ${status || 'network'}`);
+    }
+
+    const normalized = (json.data ?? []).map((ep) => {
+      const cleanTitle = (ep.title || '').trim();
+      const cleanRomaji = (ep.title_romanji || '').trim();
+      const resolved =
+        cleanTitle && !isGenericEpisodeTitle(cleanTitle, ep.mal_id)
+          ? cleanTitle
+          : cleanRomaji && !isGenericEpisodeTitle(cleanRomaji, ep.mal_id)
+          ? cleanRomaji
+          : cleanTitle || cleanRomaji || `Episode ${ep.mal_id}`;
+      return {
+        ...ep,
+        title: resolved,
+        filler: Boolean(ep.filler),
+        recap: Boolean(ep.recap),
+      };
+    });
+    const result: JikanEpisodesResult = {
+      episodes: normalized,
+      hasNextPage: Boolean(json.pagination?.has_next_page),
+      lastVisiblePage: json.pagination?.last_visible_page ?? 1,
+    };
+    if (normalized.length > 0) {
+      writeSessionJikanEpisodes(cacheKey, result);
+      void idbCacheSet('jikan', cacheKey, result, {maxBytes: 400_000});
+    }
+    return result;
   }).finally(() => {
     jikanEpisodeInFlight.delete(cacheKey);
   });
@@ -290,33 +346,34 @@ export async function resolveMalIdByTitle(title: string): Promise<number | null>
   const clean = title.trim();
   if (!clean) return null;
   const cacheKey = `mal_lookup_${clean.toLowerCase()}`;
+  const swrHit = readSwrSync<{malId: number | null}>(`jikan:${cacheKey}`, {
+    ttlMs: JIKAN_TTL_MS,
+    allowStale: false,
+  });
+  if (swrHit) {
+    return typeof swrHit.data.malId === 'number' && swrHit.data.malId > 0
+      ? swrHit.data.malId
+      : null;
+  }
+
   const cached = await idbCacheGet<{malId: number | null}>('jikan', cacheKey, {
     ttlMs: ANIMETHEMES_TTL_MS,
     allowExpired: !navigator.onLine,
   });
   if (cached !== null) {
+    writeSwrCache(`jikan:${cacheKey}`, cached);
     return typeof cached.malId === 'number' && cached.malId > 0 ? cached.malId : null;
   }
 
   try {
-    return await enqueueJikan(async () => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      try {
-        const res = await fetch(
-          `${JIKAN_BASE}/anime?q=${encodeURIComponent(clean)}&limit=1`,
-          {signal: controller.signal}
-        );
-        if (!res.ok) return null;
-        const json = (await res.json()) as {data?: Array<{mal_id?: number}>};
-        const found = json.data?.[0]?.mal_id;
-        const malId = typeof found === 'number' && Number.isFinite(found) && found > 0 ? found : null;
-        void idbCacheSet('jikan', cacheKey, {malId}, {maxBytes: 1024});
-        return malId;
-      } finally {
-        clearTimeout(timer);
-      }
-    });
+    const json = await jikanFetchJson<{data?: Array<{mal_id?: number}>}>(
+      `/anime?q=${encodeURIComponent(clean)}&limit=1`
+    );
+    const found = json?.data?.[0]?.mal_id;
+    const malId = typeof found === 'number' && Number.isFinite(found) && found > 0 ? found : null;
+    writeSwrCache(`jikan:${cacheKey}`, {malId});
+    void idbCacheSet('jikan', cacheKey, {malId}, {maxBytes: 1024});
+    return malId;
   } catch {
     return null;
   }
@@ -324,37 +381,34 @@ export async function resolveMalIdByTitle(title: string): Promise<number | null>
 
 export async function fetchAnimeThemes(malId: number): Promise<JikanThemes> {
   const cacheKey = `themes_${malId}`;
+  const swrHit = readSwrSync<JikanThemes>(`jikan:${cacheKey}`, {
+    ttlMs: JIKAN_TTL_MS,
+    allowStale: false,
+  });
+  if (swrHit) return swrHit.data;
+
   const cached = await idbCacheGet<JikanThemes>('jikan', cacheKey, {
     ttlMs: JIKAN_TTL_MS,
     allowExpired: !navigator.onLine,
   });
   if (cached) {
+    writeSwrCache(`jikan:${cacheKey}`, cached);
     return cached;
   }
 
-  return enqueueJikan(async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    try {
-      const res = await fetch(`${JIKAN_BASE}/anime/${malId}/themes`, {
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`Jikan themes returned ${res.status}`);
-      }
-      const json = (await res.json()) as {
-        data?: {openings?: string[]; endings?: string[]};
-      };
-      const result: JikanThemes = {
-        openings: (json.data?.openings ?? []).filter(Boolean),
-        endings: (json.data?.endings ?? []).filter(Boolean),
-      };
-      void idbCacheSet('jikan', cacheKey, result, {maxBytes: 100_000});
-      return result;
-    } finally {
-      clearTimeout(timer);
-    }
-  });
+  const json = await jikanFetchJson<{data?: {openings?: string[]; endings?: string[]}}>(
+    `/anime/${malId}/themes`
+  );
+  if (!json) {
+    throw new Error('Jikan themes unavailable');
+  }
+  const result: JikanThemes = {
+    openings: (json.data?.openings ?? []).filter(Boolean),
+    endings: (json.data?.endings ?? []).filter(Boolean),
+  };
+  writeSwrCache(`jikan:${cacheKey}`, result);
+  void idbCacheSet('jikan', cacheKey, result, {maxBytes: 100_000});
+  return result;
 }
 
 interface RawAnimeThemeNode {
@@ -637,29 +691,38 @@ const MAL_SCORE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 export async function fetchMalScore(malId?: number | null): Promise<number | null> {
   if (!malId || !Number.isFinite(malId) || malId <= 0) return null;
   const cacheKey = `score_${malId}`;
+  const swrHit = readSwrSync<{score: number | null}>(`jikan:${cacheKey}`, {
+    ttlMs: JIKAN_TTL_MS,
+    allowStale: false,
+  });
+  if (swrHit) {
+    return typeof swrHit.data.score === 'number' && swrHit.data.score > 0
+      ? swrHit.data.score
+      : null;
+  }
+
   const cached = await idbCacheGet<{score: number | null}>('jikan', cacheKey, {
     ttlMs: MAL_SCORE_TTL_MS,
     allowExpired: !navigator.onLine,
   });
   if (cached !== null) {
+    writeSwrCache(`jikan:${cacheKey}`, cached);
     return typeof cached.score === 'number' && cached.score > 0 ? cached.score : null;
   }
 
   try {
-    return await enqueueJikan(async () => {
-      const res = await fetch(`${JIKAN_BASE}/anime/${Math.round(malId)}`, {
-        signal: AbortSignal.timeout(6500),
-      });
-      if (!res.ok) return null;
-      const json = (await res.json()) as {data?: {score?: number | null}};
-      const rawScore = json.data?.score;
-      const score =
-        typeof rawScore === 'number' && Number.isFinite(rawScore) && rawScore > 0
-          ? Math.round(rawScore * 10) / 10
-          : null;
-      void idbCacheSet('jikan', cacheKey, {score}, {maxBytes: 2048});
-      return score;
-    });
+    const json = await jikanFetchJson<{data?: {score?: number | null}}>(
+      `/anime/${Math.round(malId)}`
+    );
+    if (!json) return null;
+    const rawScore = json.data?.score;
+    const score =
+      typeof rawScore === 'number' && Number.isFinite(rawScore) && rawScore > 0
+        ? Math.round(rawScore * 10) / 10
+        : null;
+    writeSwrCache(`jikan:${cacheKey}`, {score});
+    void idbCacheSet('jikan', cacheKey, {score}, {maxBytes: 2048});
+    return score;
   } catch {
     return null;
   }

@@ -106,11 +106,19 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
           </div>
           <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
             <span className="truncate">{track.artist}</span>
-            {isBackgroundFallback && (
+            {track.source === 'spotify' && !track.spotifyNoActiveDevice ? (
+              <span className="text-[9px] font-semibold text-emerald-300 shrink-0">
+                · Spotify{track.spotifyDeviceName ? ` (${track.spotifyDeviceName})` : ' Background'}
+              </span>
+            ) : track.spotifyNoActiveDevice ? (
+              <span className="text-[9px] font-semibold text-amber-300 shrink-0">
+                · No active Spotify device
+              </span>
+            ) : isBackgroundFallback ? (
               <span className="text-[9px] font-semibold text-amber-300 shrink-0">
                 · Open in {appLabel}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -167,13 +175,17 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
             type="button"
             onClick={() => {
               if (onLaunchMusicApp) onLaunchMusicApp(track);
-              else void openPreferredMusicApp(track.spotifyQuery || track.spotifyUrl, preferredMusicApp);
+              else void openPreferredMusicApp(track.spotifyUrl || track.spotifyQuery || '', preferredMusicApp);
             }}
-            title={`Open in ${appLabel}`}
-            aria-label={`Open in ${appLabel}`}
-            className="h-7 px-2 rounded-lg border border-white/15 bg-white/8 hover:bg-white/15 text-slate-200 hover:text-white text-[10px] font-bold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+            title={track.spotifyNoActiveDevice ? 'Open Spotify to Wake' : `Open in ${appLabel}`}
+            aria-label={track.spotifyNoActiveDevice ? 'Open Spotify to Wake' : `Open in ${appLabel}`}
+            className={`h-7 px-2 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+              track.spotifyNoActiveDevice
+                ? 'border-emerald-400/45 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200'
+                : 'border-white/15 bg-white/8 hover:bg-white/15 text-slate-200 hover:text-white'
+            }`}
           >
-            <span>{appLabel}</span>
+            <span>{track.spotifyNoActiveDevice ? 'Open Spotify to Wake' : appLabel}</span>
             <ExternalLink className="w-2.5 h-2.5" />
           </button>
 

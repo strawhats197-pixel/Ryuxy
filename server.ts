@@ -3170,14 +3170,15 @@ async function startServer() {
 
       const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
       let resolvedKind: 'movie' | 'tv' = mediaKind;
+      const appendParts = 'external_ids,videos,credits,release_dates,content_ratings,recommendations,similar';
       let r = await fetchTmdbJson(
-        `/${resolvedKind}/${Math.round(rawId)}?append_to_response=external_ids,videos`,
+        `/${resolvedKind}/${Math.round(rawId)}?append_to_response=${appendParts}`,
         userTmdbKey
       );
       if (!r.ok && !r.missingKey && r.status === 404) {
         const altKind: 'movie' | 'tv' = resolvedKind === 'tv' ? 'movie' : 'tv';
         const altResp = await fetchTmdbJson(
-          `/${altKind}/${Math.round(rawId)}?append_to_response=external_ids,videos`,
+          `/${altKind}/${Math.round(rawId)}?append_to_response=${appendParts}`,
           userTmdbKey
         );
         if (altResp.ok) {
@@ -7678,6 +7679,39 @@ async function startServer() {
         res.status(502).send('Audio stream proxy error');
       }
     }
+  });
+
+  app.get(['/auth/spotify/callback', '/auth/spotify/callback/'], (req, res) => {
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const error = typeof req.query.error === 'string' ? req.query.error : '';
+    const payload = JSON.stringify({
+      type: 'SPOTIFY_OAUTH_CALLBACK',
+      code,
+      state,
+      error,
+    }).replace(/</g, '\\u003c');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>Connecting Spotify...</title></head>
+  <body style="background:#0a0b10;color:#fff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;">
+    <div style="text-align:center;padding:24px;">
+      <p style="font-size:14px;opacity:0.85;">Completing Spotify connection...</p>
+      <script>
+        (function() {
+          try {
+            var data = ${payload};
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage(data, window.location.origin);
+            }
+          } catch (e) {}
+          setTimeout(function() { window.close(); }, 180);
+        })();
+      </script>
+    </div>
+  </body>
+</html>`);
   });
 
   const httpServer = http.createServer(app);

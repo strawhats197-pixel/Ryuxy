@@ -423,13 +423,22 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         const musicRes = await resolveMusicFromPrompt(activePrompt, contextAnimeTitle);
         if (controller.signal.aborted) return;
         const queue = [musicRes.primary, ...musicRes.alternates];
+        const isSpotifyBackground =
+          musicRes.primary.source === 'spotify' && !musicRes.primary.spotifyNoActiveDevice;
+        const isSpotifyWakeNeeded = Boolean(musicRes.primary.spotifyNoActiveDevice);
         const usesFullInApp =
           musicRes.primary.hasFullAudio && Boolean(musicRes.primary.streamUrl);
 
         const themePrefix = musicRes.primary.themeLabel
           ? ` (${musicRes.primary.themeLabel})`
           : '';
-        const assistantText = usesFullInApp
+        const assistantText = isSpotifyBackground
+          ? `Playing on background Spotify${
+              musicRes.primary.spotifyDeviceName ? ` (${musicRes.primary.spotifyDeviceName})` : ''
+            }: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Use the mini-player below anytime.`
+          : isSpotifyWakeNeeded
+          ? `No active Spotify device awake — playing in-app preview for "${musicRes.primary.title}" by ${musicRes.primary.artist}. Tap Open Spotify to Wake for full Spotify playback.`
+          : usesFullInApp
           ? `Now playing inside Ryuxy: "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Control playback below, switch tracks, or tap Open in ${activeMusicAppLabel}.`
           : `Queued "${musicRes.primary.title}"${themePrefix} by ${musicRes.primary.artist}. Press Play below or tap Open in ${activeMusicAppLabel} anytime.`;
 
@@ -717,11 +726,19 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
             <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate mt-0.5">
               <span className="truncate">{displayedTrack.artist}</span>
-              {isCurrentFallback && (
+              {displayedTrack.source === 'spotify' && !displayedTrack.spotifyNoActiveDevice ? (
+                <span className="text-[10px] font-semibold text-emerald-300 shrink-0">
+                  · Spotify{displayedTrack.spotifyDeviceName ? ` (${displayedTrack.spotifyDeviceName})` : ' Active'}
+                </span>
+              ) : displayedTrack.spotifyNoActiveDevice ? (
+                <span className="text-[10px] font-semibold text-amber-300 shrink-0">
+                  · No active device
+                </span>
+              ) : isCurrentFallback ? (
                 <span className="text-[10px] font-semibold text-amber-300 shrink-0">
                   · Open in {activeMusicAppLabel}
                 </span>
-              )}
+              ) : null}
             </div>
           </div>
         </div>
@@ -822,9 +839,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           <button
             type="button"
             onClick={() => handleManualLaunchApp(displayedTrack)}
-            className="min-h-10 px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap"
+            className={`min-h-10 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition whitespace-nowrap ${
+              displayedTrack.spotifyNoActiveDevice
+                ? 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-400/45 text-emerald-200'
+                : 'bg-white/8 hover:bg-white/15 border-white/15 text-slate-200 hover:text-white'
+            }`}
           >
-            <span>Open in {activeMusicAppLabel}</span>
+            <span>
+              {displayedTrack.spotifyNoActiveDevice
+                ? 'Open Spotify to Wake'
+                : `Open in ${activeMusicAppLabel}`}
+            </span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
         </div>

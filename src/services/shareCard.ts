@@ -516,9 +516,88 @@ export async function generateCompletionShareCardBlob(params: {
   return canvasToBlob(canvas);
 }
 
+function getTierPalette(rankName: string): {
+  primary: string;
+  secondary: string;
+  glowA: string;
+  glowB: string;
+  label: string;
+} {
+  const key = rankName.trim().toLowerCase();
+  if (key === 'monarch' || key === 'transcendent') {
+    return {
+      primary: '#FACC15',
+      secondary: '#FB7185',
+      glowA: 'rgba(250, 204, 21, 0.36)',
+      glowB: 'rgba(244, 63, 94, 0.28)',
+      label: '#FEF08A',
+    };
+  }
+  if (key === 'celestial' || key === 'sovereign') {
+    return {
+      primary: '#38BDF8',
+      secondary: '#818CF8',
+      glowA: 'rgba(56, 189, 248, 0.36)',
+      glowB: 'rgba(99, 102, 241, 0.28)',
+      label: '#BAE6FD',
+    };
+  }
+  if (key === 'eclipse') {
+    return {
+      primary: '#A78BFA',
+      secondary: '#6366F1',
+      glowA: 'rgba(139, 92, 246, 0.4)',
+      glowB: 'rgba(67, 56, 202, 0.28)',
+      label: '#DDD6FE',
+    };
+  }
+  if (key === 'nova') {
+    return {
+      primary: '#FB7185',
+      secondary: '#F97316',
+      glowA: 'rgba(225, 29, 72, 0.38)',
+      glowB: 'rgba(249, 115, 22, 0.25)',
+      label: '#FECDD3',
+    };
+  }
+  if (key === 'flame' || key === 'vanguard') {
+    return {
+      primary: '#F97316',
+      secondary: '#FBBF24',
+      glowA: 'rgba(249, 115, 22, 0.36)',
+      glowB: 'rgba(251, 191, 36, 0.22)',
+      label: '#FED7AA',
+    };
+  }
+  if (key === 'ember' || key === 'awakened') {
+    return {
+      primary: '#FB923C',
+      secondary: '#F43F5E',
+      glowA: 'rgba(251, 146, 60, 0.34)',
+      glowB: 'rgba(244, 63, 94, 0.2)',
+      label: '#FFEDD5',
+    };
+  }
+  return {
+    primary: '#94A3B8',
+    secondary: '#38BDF8',
+    glowA: 'rgba(148, 163, 184, 0.26)',
+    glowB: 'rgba(56, 189, 248, 0.18)',
+    label: '#E2E8F0',
+  };
+}
+
 export async function generateRankShareCardBlob(params: {
   displayName: string;
+  username?: string;
+  avatarUrl?: string | null;
+  friendCode?: string;
+  userRole?: 'owner' | 'admin' | 'member';
   seasonalRank: string;
+  rankColor?: string;
+  rankProgressPct?: number;
+  nextRank?: string | null;
+  nextThreshold?: number | null;
   lifetimeLevel: number;
   lifetimeXP: number;
   seasonalXP: number;
@@ -528,6 +607,8 @@ export async function generateRankShareCardBlob(params: {
   moviesWatched: number;
   completedCount: number;
 }): Promise<Blob> {
+  await ensureWrappedFontsReady();
+
   const w = 1080;
   const h = 1350;
   const canvas = document.createElement('canvas');
@@ -535,72 +616,342 @@ export async function generateRankShareCardBlob(params: {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
-  drawObsidianBackdrop(ctx, w, h);
+  const pal = getTierPalette(params.seasonalRank);
+  const avatarImg = await loadImageSafe(params.avatarUrl);
 
-  ctx.fillStyle = '#F43F5E';
-  ctx.font = '800 24px Montserrat, system-ui, sans-serif';
-  ctx.fillText('ASTRAL RANK DOSSIER', 76, 200);
+  // 1) Full-bleed atmospheric obsidian mesh backdrop tinted by Astral Tier
+  ctx.fillStyle = '#05060B';
+  ctx.fillRect(0, 0, w, h);
+
+  const auraTop = ctx.createRadialGradient(w * 0.72, 230, 30, w * 0.72, 230, 680);
+  auraTop.addColorStop(0, pal.glowA);
+  auraTop.addColorStop(0.55, pal.glowB);
+  auraTop.addColorStop(1, 'rgba(5, 6, 11, 0)');
+  ctx.fillStyle = auraTop;
+  ctx.fillRect(0, 0, w, h);
+
+  const auraBottom = ctx.createRadialGradient(w * 0.25, h * 0.85, 20, w * 0.25, h * 0.85, 640);
+  auraBottom.addColorStop(0, pal.glowB);
+  auraBottom.addColorStop(1, 'rgba(5, 6, 11, 0)');
+  ctx.fillStyle = auraBottom;
+  ctx.fillRect(0, 0, w, h);
+
+  // Constellation orbital geometry
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.56, 460, 560, 260, -0.26, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = `${pal.primary}22`;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.54, 490, 650, 340, 0.2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  drawFilmGrainOverlay(ctx, w, h);
+
+  // Chrome 4-point sparkles
+  drawFourPointSparkle(ctx, w - 110, 128, 18, pal.label, 0.92);
+  drawFourPointSparkle(ctx, 148, 660, 13, pal.primary, 0.82);
+  drawFourPointSparkle(ctx, w - 106, 980, 15, '#FFFFFF', 0.72);
+
+  // 2) Asymmetric iridescent left collector spine
+  const spineW = 64;
+  ctx.fillStyle = '#090B12';
+  ctx.fillRect(0, 0, spineW, h);
+
+  const spineBarGrad = ctx.createLinearGradient(0, 0, 0, h);
+  spineBarGrad.addColorStop(0, pal.primary);
+  spineBarGrad.addColorStop(0.45, pal.secondary);
+  spineBarGrad.addColorStop(0.75, '#C084FC');
+  spineBarGrad.addColorStop(1, pal.primary);
+  ctx.fillStyle = spineBarGrad;
+  ctx.fillRect(spineW - 3, 0, 3, h);
+
+  ctx.save();
+  ctx.translate(38, h - 90);
+  ctx.rotate(-Math.PI / 2);
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
+  const serialId = (params.friendCode || 'RYX-PASS').toUpperCase();
+  drawTrackedText(
+    ctx,
+    `RYUXY // COLLECTOR EDITION  •  ${serialId}  •  SEASON PASS`,
+    0,
+    0,
+    3.2,
+    'left'
+  );
+  ctx.restore();
+
+  // Content safe area: x = 114 .. w - 66 (width = 900)
+  const cx = 114;
+  const cw = w - cx - 66;
+
+  // 3) Header Identity Bar: Circular Framed Avatar + Name + Role / Streak
+  const avRadius = 64;
+  const avCx = cx + avRadius;
+  const avCy = 154;
+
+  // Glowing halo ring
+  const ringGrad = ctx.createLinearGradient(
+    avCx - avRadius,
+    avCy - avRadius,
+    avCx + avRadius,
+    avCy + avRadius
+  );
+  ringGrad.addColorStop(0, pal.primary);
+  ringGrad.addColorStop(0.5, '#FFFFFF');
+  ringGrad.addColorStop(1, pal.secondary);
+
+  ctx.save();
+  ctx.shadowColor = pal.primary;
+  ctx.shadowBlur = 24;
+  ctx.strokeStyle = ringGrad;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.arc(avCx, avCy, avRadius + 5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(avCx, avCy, avRadius, 0, Math.PI * 2);
+  ctx.clip();
+  if (avatarImg) {
+    drawCoverFitImage(ctx, avatarImg, avCx - avRadius, avCy - avRadius, avRadius * 2, avRadius * 2);
+  } else {
+    const fallbackGrad = ctx.createLinearGradient(
+      avCx - avRadius,
+      avCy - avRadius,
+      avCx + avRadius,
+      avCy + avRadius
+    );
+    fallbackGrad.addColorStop(0, '#161B2B');
+    fallbackGrad.addColorStop(1, '#0D101B');
+    ctx.fillStyle = fallbackGrad;
+    ctx.fillRect(avCx - avRadius, avCy - avRadius, avRadius * 2, avRadius * 2);
+    ctx.fillStyle = pal.label;
+    ctx.font = `800 54px ${SANS_FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((params.displayName || 'R').trim().charAt(0).toUpperCase(), avCx, avCy + 2);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+  }
+  ctx.restore();
+
+  const textLeft = avCx + avRadius + 28;
+  ctx.fillStyle = pal.label;
+  ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
+  const crestLabel =
+    params.userRole === 'owner'
+      ? '👑 MONARCH SOVEREIGN'
+      : params.userRole === 'admin'
+      ? '🛡️ SENTINEL GUARDIAN'
+      : '✦ ASTRAL COLLECTOR PASS';
+  drawTrackedText(ctx, crestLabel, textLeft, 118, 2.4, 'left');
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 58px Montserrat, system-ui, sans-serif';
-  drawWrappedText(ctx, params.displayName || 'Ryuxy Hunter', 76, 272, 920, 68, 2);
+  ctx.font = `800 44px ${SANS_FONT_FAMILY}`;
+  drawWrappedText(ctx, params.displayName || 'Ryuxy Hunter', textLeft, 168, cw - 200, 50, 1);
 
-  // Rank Banner
-  const cardGrad = ctx.createLinearGradient(76, 390, w - 76, 600);
-  cardGrad.addColorStop(0, 'rgba(229, 9, 20, 0.28)');
-  cardGrad.addColorStop(1, 'rgba(139, 92, 246, 0.22)');
-  ctx.fillStyle = cardGrad;
-  roundRectPath(ctx, 76, 390, w - 152, 220, 28);
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
+  ctx.font = `600 20px ${MONO_FONT_FAMILY}`;
+  const handleSub = params.username
+    ? `@${params.username}  •  LVL ${params.lifetimeLevel}  •  ${params.dailyStreak}D STREAK`
+    : `LVL ${params.lifetimeLevel}  •  ${params.dailyStreak}D STREAK`;
+  ctx.fillText(handleSub, textLeft, 206);
+
+  // 4) Monumental Hero Collector Rank Showcase Card
+  const heroX = cx;
+  const heroY = 266;
+  const heroW = cw;
+  const heroH = 354;
+
+  const heroBg = ctx.createLinearGradient(heroX, heroY, heroX + heroW, heroY + heroH);
+  heroBg.addColorStop(0, 'rgba(255, 255, 255, 0.085)');
+  heroBg.addColorStop(0.5, 'rgba(18, 22, 34, 0.72)');
+  heroBg.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
+  ctx.fillStyle = heroBg;
+  roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
-  ctx.lineWidth = 2;
+
+  const heroBorderGrad = ctx.createLinearGradient(heroX, heroY, heroX + heroW, heroY + heroH);
+  heroBorderGrad.addColorStop(0, `${pal.primary}CC`);
+  heroBorderGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.28)');
+  heroBorderGrad.addColorStop(1, `${pal.secondary}AA`);
+  ctx.strokeStyle = heroBorderGrad;
+  ctx.lineWidth = 2.2;
+  roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
   ctx.stroke();
 
-  ctx.fillStyle = '#FDA4AF';
-  ctx.font = '700 22px Montserrat, system-ui, sans-serif';
-  ctx.fillText('CURRENT SEASONAL TIER', 120, 452);
+  // Diagonal foil highlight inside hero card
+  ctx.save();
+  roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
+  ctx.clip();
+  const foilGrad = ctx.createLinearGradient(heroX + 120, heroY - 40, heroX + 460, heroY + heroH + 40);
+  foilGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  foilGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.065)');
+  foilGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = foilGrad;
+  ctx.fillRect(heroX, heroY, heroW, heroH);
+  ctx.restore();
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 62px Montserrat, system-ui, sans-serif';
-  ctx.fillText(params.seasonalRank.toUpperCase(), 120, 526);
+  // Decorative emblem diamond on right side of Rank card
+  const embX = heroX + heroW - 118;
+  const embY = heroY + 132;
+  ctx.save();
+  ctx.strokeStyle = `${pal.primary}66`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(embX, embY, 64, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = `${pal.primary}22`;
+  ctx.fill();
+  drawFourPointSparkle(ctx, embX, embY, 42, pal.label, 0.95);
+  ctx.restore();
+
+  ctx.fillStyle = pal.label;
+  ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'CURRENT ASTRAL TIER', heroX + 42, heroY + 66, 3.2, 'left');
+
+  const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 620, heroY + 186);
+  rankTextGrad.addColorStop(0, '#FFFFFF');
+  rankTextGrad.addColorStop(0.55, pal.label);
+  rankTextGrad.addColorStop(1, pal.primary);
+  ctx.fillStyle = rankTextGrad;
+  ctx.font = `800 94px ${DISPLAY_FONT_FAMILY}`;
+  ctx.fillText(params.seasonalRank.toUpperCase(), heroX + 42, heroY + 174);
 
   ctx.fillStyle = '#E2E8F0';
-  ctx.font = '700 26px Montserrat, system-ui, sans-serif';
+  ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
   ctx.fillText(
-    `Level ${params.lifetimeLevel}  •  ${params.lifetimeXP.toLocaleString()} Total XP  •  ${params.dailyStreak}d Streak`,
-    120,
-    576
+    `${params.seasonalXP.toLocaleString()} SEASONAL XP   •   ${params.lifetimeXP.toLocaleString()} LIFETIME XP`,
+    heroX + 42,
+    heroY + 224
   );
 
-  // 2x2 Stats Grid
+  // Glowing Season Progress Bar
+  const barX = heroX + 42;
+  const barY = heroY + 264;
+  const barW = heroW - 84;
+  const barH = 14;
+  const pct = Math.max(0, Math.min(100, params.rankProgressPct ?? 100));
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
+  roundRectPath(ctx, barX, barY, barW, barH, 7);
+  ctx.fill();
+
+  const fillW = Math.max(18, Math.round((barW * pct) / 100));
+  const progGrad = ctx.createLinearGradient(barX, barY, barX + fillW, barY);
+  progGrad.addColorStop(0, pal.secondary);
+  progGrad.addColorStop(1, pal.primary);
+  ctx.save();
+  ctx.shadowColor = pal.primary;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = progGrad;
+  roundRectPath(ctx, barX, barY, fillW, barH, 7);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+  ctx.font = `600 16px ${MONO_FONT_FAMILY}`;
+  const progLabel =
+    params.nextRank && params.nextThreshold
+      ? `${Math.max(0, params.nextThreshold - params.seasonalXP).toLocaleString()} XP TO ${params.nextRank.toUpperCase()}`
+      : 'APEX ASTRAL TIER ACHIEVED';
+  drawTrackedText(ctx, progLabel, barX, barY + 46, 1.8, 'left');
+  drawTrackedText(ctx, `${Math.round(pct)}%`, barX + barW, barY + 46, 1.4, 'right');
+
+  // 5) 2x2 Glassmorphic Stat Tiles
+  const gap = 24;
+  const tileW = (cw - gap) / 2;
+  const tileH = 228;
+  const tilesStartY = 666;
   const boxes = [
-    {label: 'EPISODES WATCHED', value: params.episodesWatched.toLocaleString(), color: '#F43F5E'},
-    {label: 'CHAPTERS READ', value: params.chaptersRead.toLocaleString(), color: '#A78BFA'},
-    {label: 'CINEMA LOGGED', value: params.moviesWatched.toLocaleString(), color: '#22D3EE'},
-    {label: 'COMPLETED TITLES', value: params.completedCount.toLocaleString(), color: '#34D399'},
+    {label: 'EPISODES WATCHED', value: params.episodesWatched.toLocaleString(), accent: '#FB7185', sub: 'ANIME & SERIES'},
+    {label: 'CHAPTERS READ', value: params.chaptersRead.toLocaleString(), accent: '#C084FC', sub: 'MANGA & MANHWA'},
+    {label: 'CINEMA LOGGED', value: params.moviesWatched.toLocaleString(), accent: '#38BDF8', sub: 'FEATURE FILMS'},
+    {label: 'COMPLETED TITLES', value: params.completedCount.toLocaleString(), accent: '#34D399', sub: 'ARCHIVE VAULT'},
   ];
 
   boxes.forEach((box, idx) => {
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    const bx = 76 + col * 474;
-    const by = 664 + row * 246;
-    ctx.fillStyle = 'rgba(255,255,255,0.04)';
-    roundRectPath(ctx, bx, by, 454, 218, 24);
+    const bx = cx + col * (tileW + gap);
+    const by = tilesStartY + row * (tileH + gap);
+
+    const tGrad = ctx.createLinearGradient(bx, by, bx + tileW, by + tileH);
+    tGrad.addColorStop(0, 'rgba(255, 255, 255, 0.065)');
+    tGrad.addColorStop(1, 'rgba(15, 19, 30, 0.55)');
+    ctx.fillStyle = tGrad;
+    roundRectPath(ctx, bx, by, tileW, tileH, 26);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1.5;
+    roundRectPath(ctx, bx, by, tileW, tileH, 26);
     ctx.stroke();
 
-    ctx.fillStyle = '#94A3B8';
-    ctx.font = '700 20px Montserrat, system-ui, sans-serif';
-    ctx.fillText(box.label, bx + 36, by + 64);
+    // Accent bar indicator
+    ctx.fillStyle = box.accent;
+    roundRectPath(ctx, bx + 32, by + 34, 34, 5, 2.5);
+    ctx.fill();
 
-    ctx.fillStyle = box.color;
-    ctx.font = '900 64px Montserrat, system-ui, sans-serif';
-    ctx.fillText(box.value, bx + 36, by + 158);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.92)';
+    ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, box.label, bx + 32, by + 72, 1.8, 'left');
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 84px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(box.value, bx + 32, by + 162);
+
+    ctx.fillStyle = box.accent;
+    ctx.font = `600 14px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, box.sub, bx + 32, by + 196, 1.8, 'left');
   });
+
+  // 6) Verified Bottom Foil Seal & Collector Footer
+  const footerY = h - 108;
+  const divGrad = ctx.createLinearGradient(cx, footerY - 38, cx + cw, footerY - 38);
+  divGrad.addColorStop(0, `${pal.primary}00`);
+  divGrad.addColorStop(0.5, `${pal.primary}66`);
+  divGrad.addColorStop(1, `${pal.secondary}00`);
+  ctx.fillStyle = divGrad;
+  ctx.fillRect(cx, footerY - 38, cw, 1.5);
+
+  // Foil Seal Crest
+  const sealX = cx + 28;
+  const sealY = footerY + 14;
+  ctx.save();
+  ctx.strokeStyle = pal.primary;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(sealX, sealY, 24, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = `${pal.primary}22`;
+  ctx.fill();
+  drawFourPointSparkle(ctx, sealX, sealY, 14, pal.label, 0.95);
+  ctx.restore();
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'RYUXY VERIFIED COLLECTOR PASS', cx + 70, footerY + 12, 2.2, 'left');
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
+  ctx.font = `600 14px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(
+    ctx,
+    `ISSUED ${new Date().getFullYear()}  •  RYUXY.APP`,
+    cx + 70,
+    footerY + 36,
+    1.8,
+    'left'
+  );
 
   return canvasToBlob(canvas);
 }

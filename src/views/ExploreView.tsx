@@ -19,11 +19,13 @@ import {
 } from 'lucide-react';
 import {AIRecommenderPanel} from '../components/AIRecommenderPanel';
 import {AnimeCard, CardBadgePrefs} from '../components/AnimeCard';
+import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   ANILIST_GENRES,
+  dedupeAnimeResults,
   fetchSeasonalAnime,
   getCurrentAndNextSeason,
   groupUnifiedFranchises,
@@ -31,6 +33,8 @@ import {
   searchAnime,
   searchManga,
 } from '../services/anilist';
+import {addRecentSearch} from '../services/searchHistory';
+import {SWR_DEFAULT_TTL_MS} from '../services/swrCache';
 import {TMDB_GENRES, isCinemaMedia, searchCinema} from '../services/tmdb';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
 
@@ -51,7 +55,7 @@ interface ExploreDisplayPrefs extends CardBadgePrefs {
 
 const EXPLORE_PREFS_KEY = 'ryuxy_explore_display_prefs_v1';
 const EXPLORE_SWR_KEY = 'ryuxy_explore_swr_v1';
-const EXPLORE_SWR_TTL_MS = 20 * 60 * 1000;
+const EXPLORE_SWR_TTL_MS = SWR_DEFAULT_TTL_MS; // 12 minutes
 
 interface ExploreSwrEntry {
   ts: number;
@@ -157,6 +161,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
 
   // Anime filters
   const [genre, setGenre] = useState('');
@@ -295,9 +300,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     const t = setTimeout(() => {
-      setDebouncedQuery(query);
+      const next = query;
+      setDebouncedQuery(next);
       setPage(1);
-    }, 320);
+      if (next.trim().length >= 2) {
+        addRecentSearch(next);
+      }
+    }, 350);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -337,10 +346,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const cachedPage1 = page === 1 ? loadExploreSwr(exploreCacheKey) : null;
     if (page === 1) {
       if (cachedPage1 && cachedPage1.length > 0) {
-        setResults(cachedPage1);
+        setResults(dedupeAnimeResults(cachedPage1));
         setLoading(false);
       } else {
         setLoading(true);
@@ -359,9 +369,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         genreId: cinemaGenreId,
         sort: cinemaSort,
         page,
+        signal: controller.signal,
+        onUpdate:
+          page === 1
+            ? (fresh) => {
+                if (!active || controller.signal.aborted || fresh.items.length === 0) return;
+                setResults(fresh.items);
+                saveExploreSwr(exploreCacheKey, fresh.items);
+              }
+            : undefined,
       })
         .then((res) => {
-          if (!active) return;
+          if (!active || controller.signal.aborted) return;
           if (res.error && !(cachedPage1 && cachedPage1.length > 0)) {
             setError(res.error);
           }
@@ -378,25 +397,34 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }
         })
         .catch((err) => {
-          if (!active) return;
+          if (!active || controller.signal.aborted) return;
           if (!(cachedPage1 && cachedPage1.length > 0)) {
             setError(err instanceof Error ? err.message : 'Unable to load Cinema.');
           }
         })
         .finally(() => {
-          if (active) {
+          if (active && !controller.signal.aborted) {
             setLoading(false);
             setLoadingMore(false);
           }
         });
     } else {
       const perPage = isSearching ? 50 : 24;
+      const handleFreshPage1 = (freshItems: AnimeMedia[]) => {
+        if (!active || controller.signal.aborted || page !== 1 || freshItems.length === 0) return;
+        const deduped = dedupeAnimeResults(freshItems);
+        setResults(deduped);
+        saveExploreSwr(exploreCacheKey, deduped);
+      };
+
       const loader = showSeasonal
         ? fetchSeasonalAnime(
             seasonMode === 'current' ? seasonInfo.current.season : seasonInfo.next.season,
             seasonMode === 'current' ? seasonInfo.current.year : seasonInfo.next.year,
             page,
-            24
+            24,
+            controller.signal,
+            page === 1 ? handleFreshPage1 : undefined
           )
         : searchAnime({
             search: debouncedQuery,
@@ -406,31 +434,31 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             sort: animeSort,
             page,
             perPage,
+            signal: controller.signal,
+            onUpdate: page === 1 ? handleFreshPage1 : undefined,
           });
 
       loader
-        .then((items) => {
-          if (!active) return;
+        .then((rawItems) => {
+          if (!active || controller.signal.aborted) return;
+          const items = dedupeAnimeResults(rawItems);
           if (page === 1) {
             if (items.length > 0 || !cachedPage1) {
               setResults(items);
               if (items.length > 0) saveExploreSwr(exploreCacheKey, items);
             }
           } else {
-            setResults((prev) => {
-              const existingIds = new Set(prev.map((m) => m.id));
-              return [...prev, ...items.filter((m) => !existingIds.has(m.id))];
-            });
+            setResults((prev) => dedupeAnimeResults([...prev, ...items]));
           }
         })
         .catch((err) => {
-          if (!active) return;
+          if (!active || controller.signal.aborted) return;
           if (!(cachedPage1 && cachedPage1.length > 0)) {
             setError(err instanceof Error ? err.message : 'Search failed.');
           }
         })
         .finally(() => {
-          if (active) {
+          if (active && !controller.signal.aborted) {
             setLoading(false);
             setLoadingMore(false);
           }
@@ -439,6 +467,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [
     exploreCacheKey,
@@ -498,9 +527,9 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   );
 
   return (
-    <div className="space-y-4 pt-1 pb-28 lg:pb-8">
-      {/* Sticky Top Mode Switcher: Anime | Cinema + Customize Popover */}
-      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-[64px] z-40 -mx-1 px-1 py-1.5 bg-[var(--rx-bg)] border-b border-[var(--rx-border)]/70 shadow-sm rounded-2xl flex flex-wrap items-center justify-between gap-2.5">
+    <div className="space-y-4 pb-28 lg:pb-8">
+      {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
+      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-2 pb-2 bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2.5">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
@@ -559,9 +588,18 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <input
             type="text"
             value={query}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             onChange={(e) => {
               setQuery(e.target.value);
               if (showSeasonal) setShowSeasonal(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && query.trim().length >= 2) {
+                addRecentSearch(query);
+                setDebouncedQuery(query);
+                setSearchFocused(false);
+              }
             }}
             placeholder={
               exploreMode === 'cinema'
@@ -573,13 +611,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           {query && (
             <button
               type="button"
-              onClick={() => setQuery('')}
+              onClick={() => {
+                setQuery('');
+                setDebouncedQuery('');
+              }}
               aria-label="Clear search"
               className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
             >
               <X className="w-4 h-4" />
             </button>
           )}
+          <RecentSearchesDropdown
+            query={query}
+            focused={searchFocused}
+            onSelect={(term) => {
+              setQuery(term);
+              setDebouncedQuery(term);
+              setPage(1);
+              addRecentSearch(term);
+              setSearchFocused(false);
+            }}
+          />
         </div>
 
         <div className="flex items-center gap-2 shrink-0">

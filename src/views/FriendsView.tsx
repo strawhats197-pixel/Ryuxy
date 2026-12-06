@@ -507,38 +507,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     }
   };
 
-  if (!user) {
-    if (!authReady) {
-      return (
-        <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-3 my-6">
-          <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto animate-pulse">
-            <Users className="w-7 h-7" />
-          </div>
-          <h2 className="font-display text-lg font-bold text-white">Restoring your session...</h2>
-        </div>
-      );
-    }
-    return (
-      <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-4 my-6">
-        <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
-          <Users className="w-7 h-7" />
-        </div>
-        <h2 className="font-display text-xl font-bold text-white">Join the Ryuxy Community</h2>
-        <p className="text-sm text-slate-300 leading-relaxed">
-          Sign in to react to friend updates, compare Taste Match %, collaborate on Shared Watchlists, vote on Polls, and chat in real time.
-        </p>
-        <button
-          onClick={() =>
-            requestSignIn('Sign in to access the Community Hub, shared lists, polls, and live chat.')
-          }
-          className="rx-pill-cta min-h-[48px] px-6 rounded-xl text-white font-semibold text-sm inline-flex items-center justify-center transition-colors"
-        >
-          Sign In
-        </button>
-      </div>
-    );
-  }
-
   const pendingReqCount = requests.filter((r) => r.status === 'Pending').length;
 
   const bannedUidSet = useMemo(
@@ -716,6 +684,38 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     xpStats.dailyStreak,
     watchlistArray,
   ]);
+
+  if (!user) {
+    if (!authReady) {
+      return (
+        <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-3 my-6">
+          <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto animate-pulse">
+            <Users className="w-7 h-7" />
+          </div>
+          <h2 className="font-display text-lg font-bold text-white">Restoring your session...</h2>
+        </div>
+      );
+    }
+    return (
+      <div className="rx-glass-card rounded-3xl p-8 sm:p-10 text-center max-w-xl mx-auto space-y-4 my-6">
+        <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
+          <Users className="w-7 h-7" />
+        </div>
+        <h2 className="font-display text-xl font-bold text-white">Join the Ryuxy Community</h2>
+        <p className="text-sm text-slate-300 leading-relaxed">
+          Sign in to react to friend updates, compare Taste Match %, collaborate on Shared Watchlists, vote on Polls, and chat in real time.
+        </p>
+        <button
+          onClick={() =>
+            requestSignIn('Sign in to access the Community Hub, shared lists, polls, and live chat.')
+          }
+          className="rx-pill-cta min-h-[48px] px-6 rounded-xl text-white font-semibold text-sm inline-flex items-center justify-center transition-colors"
+        >
+          Sign In
+        </button>
+      </div>
+    );
+  }
 
   const handleCopyFriendCode = async () => {
     const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');

@@ -7,6 +7,8 @@ import {
   BellRing,
   Bookmark,
   BookOpen,
+  Building2,
+  Calendar,
   Captions,
   Check,
   CheckCircle2,
@@ -16,6 +18,7 @@ import {
   ChevronUp,
   Clock,
   Copy,
+  DollarSign,
   Download,
   ExternalLink,
   Eye,
@@ -39,10 +42,13 @@ import {
   Search,
   Send,
   Share2,
+  Shield,
   Star,
   Tag,
   Trash2,
   Tv,
+  User,
+  Video,
   X,
 } from 'lucide-react';
 import {DirectLinkModal} from './DirectLinkModal';
@@ -280,6 +286,42 @@ function formatAudioSeconds(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+function formatCinemaRuntime(minutes?: number | null): string | null {
+  if (!minutes || !Number.isFinite(minutes) || minutes <= 0) return null;
+  const hrs = Math.floor(minutes / 60);
+  const mins = Math.round(minutes % 60);
+  if (hrs <= 0) return `${mins}m`;
+  if (mins === 0) return `${hrs}h`;
+  return `${hrs}h ${mins}m`;
+}
+
+function formatCinemaDate(dateStr?: string | null): string | null {
+  if (!dateStr || !dateStr.trim()) return null;
+  const parsed = new Date(`${dateStr.trim()}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function formatCompactUsd(amount?: number | null): string | null {
+  if (!amount || !Number.isFinite(amount) || amount <= 0) return null;
+  if (amount >= 1_000_000_000) {
+    const val = (amount / 1_000_000_000).toFixed(2).replace(/\.00$/, '');
+    return `$${val}B`;
+  }
+  if (amount >= 1_000_000) {
+    const val = (amount / 1_000_000).toFixed(1).replace(/\.0$/, '');
+    return `$${val}M`;
+  }
+  if (amount >= 1_000) {
+    return `$${Math.round(amount / 1_000)}K`;
+  }
+  return `$${Math.round(amount)}`;
+}
+
 export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   animeId,
   initialMedia,
@@ -324,6 +366,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [expandSynopsis, setExpandSynopsis] = useState(false);
   const [revealSpoiler, setRevealSpoiler] = useState(false);
   const [showTrailer, setShowTrailer] = useState(false);
+  const [activeTrailerVideo, setActiveTrailerVideo] = useState<{key: string; name: string} | null>(
+    null
+  );
   const [airingBellOn, setAiringBellOn] = useState(false);
   const [sharingCard, setSharingCard] = useState(false);
 
@@ -426,7 +471,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const lastAutoScrollKeyRef = useRef<string>('');
 
   useEffect(() => {
-    if (!animeId || initialScrollTarget !== 'launcher' || !detail || isMangaMedia(detail)) {
+    if (!animeId || initialScrollTarget !== 'launcher' || !detail) {
       if (!animeId) lastAutoScrollKeyRef.current = '';
       return;
     }
@@ -479,6 +524,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setThemeDuration(0);
     setThemeAudioError('');
     setShowTrailer(false);
+    setActiveTrailerVideo(null);
     setExpandSynopsis(false);
     setRevealSpoiler(false);
     setRequestOpen(false);
@@ -2496,72 +2542,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             )}
           </div>
 
-          {/* Horizontal Poster Card Carousel for Cinema Franchise & Sequels */}
-          {detail && isCinema && cinemaCollectionParts.length > 1 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Franchise &amp; Sequels
-                  </h2>
-                </div>
-                <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums">
-                  {cinemaCollectionParts.length} Titles
-                </span>
-              </div>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                {cinemaCollectionParts.map((part, idx) => {
-                  const isCurrent = part.id === detail.id;
-                  const partTitle = getPreferredTitle(part.title);
-                  const partCover = part.coverImage?.extraLarge || part.coverImage?.large || '';
-                  const partYear = part.startDate?.year || part.seasonYear || null;
-                  return (
-                    <button
-                      key={part.id}
-                      type="button"
-                      onClick={() => {
-                        if (!isCurrent) onNavigateAnime(part.id);
-                      }}
-                      className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
-                        isCurrent
-                          ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
-                          : 'bg-[var(--rx-surface)]/80 border-white/8 hover:border-[var(--rx-accent)]/60'
-                      }`}
-                    >
-                      <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
-                        {partCover ? (
-                          <img
-                            src={partCover}
-                            alt={partTitle}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <Film className="w-6 h-6 text-slate-600" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-2.5 space-y-1">
-                        <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
-                          Part {idx + 1}
-                        </div>
-                        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
-                          {partTitle}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate tabular-nums">
-                          {partYear || 'Movie'}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
           {/* Compact Progress Tracking Section */}
           {detail && (
             <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-3">
@@ -3037,7 +3017,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Watch (Anime grouped by Audio Language) OR Read Inside App + Extensions (Manga) */}
           {detail && isManga ? (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-5">
+            <section
+              ref={launcherSectionRef}
+              className="scroll-mt-24 rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-5"
+            >
               {/* Built-in Chapter Reader Section */}
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3923,6 +3906,398 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             </section>
           )}
 
+          {/* Cinema Enrichment Sections directly below Synopsis */}
+          {detail && isCinema && (() => {
+            const runtimeStr = formatCinemaRuntime(detail.runtimeMinutes);
+            const releaseStr = formatCinemaDate(detail.releaseDateFull);
+            const directorStr = detail.cinemaCredits?.directorOrCreator || null;
+            const studioStr =
+              detail.productionStudios && detail.productionStudios.length > 0
+                ? detail.productionStudios.slice(0, 2).join(', ')
+                : null;
+            const certStr = detail.certification || null;
+            const budgetStr = formatCompactUsd(detail.budget);
+            const revenueStr = formatCompactUsd(detail.revenue);
+            const boxOfficeStr =
+              budgetStr && revenueStr
+                ? `${budgetStr} / ${revenueStr}`
+                : revenueStr
+                ? `${revenueStr} Box Office`
+                : budgetStr
+                ? `${budgetStr} Budget`
+                : null;
+
+            const infoCards: {
+              key: string;
+              label: string;
+              value: string;
+              icon: React.ReactNode;
+            }[] = [
+              runtimeStr
+                ? {
+                    key: 'runtime',
+                    label: detail.format === 'MOVIE' ? 'Runtime' : 'Ep Runtime',
+                    value: runtimeStr,
+                    icon: <Clock className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />,
+                  }
+                : null,
+              releaseStr
+                ? {
+                    key: 'release',
+                    label: detail.format === 'MOVIE' ? 'Release Date' : 'First Aired',
+                    value: releaseStr,
+                    icon: <Calendar className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />,
+                  }
+                : null,
+              directorStr
+                ? {
+                    key: 'director',
+                    label: detail.format === 'MOVIE' ? 'Director' : 'Creator',
+                    value: directorStr,
+                    icon: <User className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />,
+                  }
+                : null,
+              studioStr
+                ? {
+                    key: 'studio',
+                    label: detail.format === 'MOVIE' ? 'Studio' : 'Network / Studio',
+                    value: studioStr,
+                    icon: <Building2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />,
+                  }
+                : null,
+              certStr
+                ? {
+                    key: 'cert',
+                    label: 'Age Rating',
+                    value: certStr,
+                    icon: <Shield className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />,
+                  }
+                : null,
+              boxOfficeStr
+                ? {
+                    key: 'boxoffice',
+                    label: budgetStr && revenueStr ? 'Budget / Box Office' : 'Box Office',
+                    value: boxOfficeStr,
+                    icon: <DollarSign className="w-3.5 h-3.5 text-emerald-400" />,
+                  }
+                : null,
+            ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+            const trailerItems =
+              detail.cinemaTrailers && detail.cinemaTrailers.length > 0
+                ? detail.cinemaTrailers
+                : detail.trailer?.site === 'youtube' && detail.trailer.id
+                ? [
+                    {
+                      key: detail.trailer.id,
+                      name: 'Official Trailer',
+                      type: 'Trailer',
+                      thumbnailUrl: `https://i.ytimg.com/vi/${detail.trailer.id}/hqdefault.jpg`,
+                    },
+                  ]
+                : [];
+
+            const castList = detail.cinemaCredits?.cast ?? [];
+
+            const mergedSimilarMap = new Map<number, AnimeMedia>();
+            for (const item of [...(detail.cinemaSimilar ?? []), ...cinemaRelated]) {
+              if (!item || item.id === detail.id) continue;
+              if (!mergedSimilarMap.has(item.id)) {
+                mergedSimilarMap.set(item.id, item);
+              }
+            }
+            const moreLikeThis = Array.from(mergedSimilarMap.values()).slice(0, 16);
+
+            return (
+              <div className="space-y-6">
+                {/* 1. Movie / Show Info Grid */}
+                {infoCards.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h2 className="font-display text-base font-semibold text-white">
+                      {detail.format === 'MOVIE' ? 'Movie Info' : 'Series Info'}
+                    </h2>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {infoCards.map((card) => (
+                        <div
+                          key={card.key}
+                          className="rounded-xl bg-[#121216] border border-white/10 p-3 space-y-1 min-w-0"
+                        >
+                          <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                            {card.icon}
+                            <span className="truncate">{card.label}</span>
+                          </div>
+                          <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                            {card.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* 2. Trailers & Teasers */}
+                {trailerItems.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Video className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+                        <h2 className="font-display text-base font-semibold text-white">
+                          Trailers &amp; Teasers
+                        </h2>
+                      </div>
+                      {activeTrailerVideo && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTrailerVideo(null)}
+                          className="min-h-[28px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Close Player</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {activeTrailerVideo && (
+                      <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/12">
+                        <iframe
+                          src={`https://www.youtube.com/embed/${activeTrailerVideo.key}?autoplay=1&rel=0`}
+                          title={activeTrailerVideo.name}
+                          className="w-full h-full"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {trailerItems.map((vid) => {
+                        const isPlayingThis = activeTrailerVideo?.key === vid.key;
+                        return (
+                          <button
+                            key={vid.key}
+                            type="button"
+                            onClick={() =>
+                              setActiveTrailerVideo(
+                                isPlayingThis ? null : {key: vid.key, name: vid.name}
+                              )
+                            }
+                            className={`w-56 sm:w-64 shrink-0 text-left group rounded-xl overflow-hidden border transition-colors ${
+                              isPlayingThis
+                                ? 'bg-[var(--rx-accent-soft)]/25 border-[var(--rx-accent)]'
+                                : 'bg-[#121216] border-white/10 hover:border-[var(--rx-accent)]/60'
+                            }`}
+                          >
+                            <div className="relative aspect-video w-full bg-black overflow-hidden">
+                              <img
+                                src={vid.thumbnailUrl}
+                                alt={vid.name}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex items-center justify-center">
+                                <div className="w-10 h-10 rounded-full bg-black/70 border border-white/25 flex items-center justify-center text-white group-hover:scale-110 transition-transform">
+                                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                                </div>
+                              </div>
+                              <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/75 border border-white/15 text-[10px] font-semibold text-slate-100">
+                                {vid.type || 'Trailer'}
+                              </span>
+                            </div>
+                            <div className="p-2.5">
+                              <div className="text-xs font-semibold text-white line-clamp-1">
+                                {vid.name}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* 3. Top Cast & Crew */}
+                {castList.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                        <h2 className="font-display text-base font-semibold text-white">
+                          Top Cast &amp; Crew
+                        </h2>
+                      </div>
+                      {directorStr && (
+                        <span className="text-[11px] text-slate-400 truncate max-w-[180px]">
+                          {detail.format === 'MOVIE' ? 'Dir.' : 'Creator'} {directorStr}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {castList.map((member) => (
+                        <div
+                          key={`${member.id}-${member.character}`}
+                          className="w-28 sm:w-32 shrink-0 rounded-xl bg-[#121216] border border-white/10 overflow-hidden"
+                        >
+                          <div className="aspect-[3/4] w-full bg-[var(--rx-bg)] overflow-hidden">
+                            {member.profileUrl ? (
+                              <img
+                                src={member.profileUrl}
+                                alt={member.name}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover object-top"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center">
+                                <User className="w-7 h-7 text-slate-600" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="p-2 space-y-0.5">
+                            <div className="text-xs font-semibold text-white line-clamp-1">
+                              {member.name}
+                            </div>
+                            {member.character && (
+                              <div className="text-[11px] text-slate-400 line-clamp-2 leading-snug">
+                                {member.character}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* 4a. Franchise Collection */}
+                {cinemaCollectionParts.length > 1 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                        <h2 className="font-display text-base font-semibold text-white truncate">
+                          {detail.cinemaCollection?.name || 'Franchise Collection'}
+                        </h2>
+                      </div>
+                      <span className="text-xs font-mono text-[var(--rx-accent-text)] tabular-nums shrink-0">
+                        {cinemaCollectionParts.length} Titles
+                      </span>
+                    </div>
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {cinemaCollectionParts.map((part, idx) => {
+                        const isCurrent = part.id === detail.id;
+                        const partTitle = getPreferredTitle(part.title);
+                        const partCover = part.coverImage?.extraLarge || part.coverImage?.large || '';
+                        const partYear = part.startDate?.year || part.seasonYear || null;
+                        return (
+                          <button
+                            key={part.id}
+                            type="button"
+                            onClick={() => {
+                              if (!isCurrent) onNavigateAnime(part.id);
+                            }}
+                            className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
+                              isCurrent
+                                ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
+                                : 'bg-[#121216] border-white/10 hover:border-[var(--rx-accent)]/60'
+                            }`}
+                          >
+                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                              {partCover ? (
+                                <img
+                                  src={partCover}
+                                  alt={partTitle}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                  <Film className="w-6 h-6 text-slate-600" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="p-2.5 space-y-1">
+                              <div className="text-[11px] font-semibold text-[var(--rx-secondary)] truncate">
+                                Part {idx + 1}
+                              </div>
+                              <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                                {partTitle}
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                {partYear || 'Movie'}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* 4b. More Like This */}
+                {moreLikeThis.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                      <h2 className="font-display text-base font-semibold text-white">
+                        More Like This
+                      </h2>
+                    </div>
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {moreLikeThis.map((item) => {
+                        const relTitle = getPreferredTitle(item.title);
+                        const relCover =
+                          item.coverImage?.extraLarge || item.coverImage?.large || '';
+                        const relYear = item.startDate?.year || item.seasonYear || null;
+                        const relType = item.format === 'MOVIE' ? 'Movie' : 'TV Series';
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => onNavigateAnime(item.id)}
+                            className="w-36 shrink-0 text-left group rounded-xl bg-[#121216] border border-white/10 hover:border-[var(--rx-accent)]/60 overflow-hidden transition-colors"
+                          >
+                            <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
+                              {relCover ? (
+                                <img
+                                  src={relCover}
+                                  alt={relTitle}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                  <Film className="w-6 h-6 text-slate-600" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="p-2.5 space-y-1">
+                              <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
+                                {relType}
+                              </div>
+                              <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+                                {relTitle}
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                {relYear || relType}
+                                {item.tmdbRating && item.tmdbRating > 0
+                                  ? ` · ★ ${item.tmdbRating.toFixed(1)}`
+                                  : ''}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Opening & Ending Themes (Anime only, directly below Synopsis) */}
           {detail &&
             !isManga &&
@@ -4184,64 +4559,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </section>
               );
             })()}
-
-          {/* Related Movies & Series (Cinema) */}
-          {isCinema && cinemaRelated.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <h2 className="font-display text-base font-semibold text-white">
-                  Related Movies &amp; Series
-                </h2>
-              </div>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                {cinemaRelated.map((item) => {
-                  const relTitle = getPreferredTitle(item.title);
-                  const relCover = item.coverImage?.extraLarge || item.coverImage?.large || '';
-                  const relYear = item.startDate?.year || item.seasonYear || null;
-                  const relType = item.format === 'MOVIE' ? 'Movie' : 'TV Series';
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onNavigateAnime(item.id)}
-                      className="w-36 shrink-0 text-left group rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-[var(--rx-accent)]/60 overflow-hidden transition-colors"
-                    >
-                      <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
-                        {relCover ? (
-                          <img
-                            src={relCover}
-                            alt={relTitle}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center">
-                            <Film className="w-6 h-6 text-slate-600" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="p-2.5 space-y-1">
-                        <div className="text-[11px] font-medium text-[var(--rx-secondary)] truncate">
-                          {relType}
-                        </div>
-                        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
-                          {relTitle}
-                        </div>
-                        <div className="text-[11px] text-slate-400 truncate tabular-nums">
-                          {relYear || relType}
-                          {item.tmdbRating && item.tmdbRating > 0
-                            ? ` · ★ ${item.tmdbRating.toFixed(1)}`
-                            : ''}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
 
           {/* Related Source Material & Adaptations (Anime / Manga) */}
           {connectedRelations.length > 0 && (

@@ -7,7 +7,6 @@ import {
   ChevronDown,
   Clapperboard,
   Film,
-  Loader2,
   Mic,
   Plus,
   Trash2,
@@ -107,7 +106,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 }) => {
   const {watchlist, preferences, directLinks, upsertWatchlist, removeFromWatchlist} = useVault();
   const [imgError, setImgError] = useState(false);
-  const [quickBusy, setQuickBusy] = useState(false);
   const [optimisticAdded, setOptimisticAdded] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -188,61 +186,42 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     e.stopPropagation();
   };
 
-  const handleQuickAdd = async (e: React.MouseEvent | React.PointerEvent) => {
+  const handleQuickAdd = (e: React.MouseEvent | React.PointerEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (quickBusy) return;
     if (tracked || optimisticAdded) {
       setStatusMenuOpen((v) => !v);
       return;
     }
+    // Immediate 0ms optimistic update; VaultContext syncs in background & rolls back on error
     setOptimisticAdded(true);
-    setQuickBusy(true);
-    try {
-      const ok = await upsertWatchlist(anime, {status: 'watch_later'}, true);
-      if (!ok) {
+    void upsertWatchlist(anime, {status: 'watch_later'}, true)
+      .then((ok) => {
+        if (!ok) setOptimisticAdded(false);
+      })
+      .catch(() => {
         setOptimisticAdded(false);
-      }
-    } catch {
-      setOptimisticAdded(false);
-    } finally {
-      setQuickBusy(false);
-    }
+      });
   };
 
   const isReleasing = anime.status === 'RELEASING' || tracked?.mediaStatus === 'RELEASING';
   const groupedAudioPills = buildGroupedAudioPills(audioCounts);
 
-  const handleSelectShelf = async (e: React.MouseEvent, nextStatus: WatchStatus) => {
+  const handleSelectShelf = (e: React.MouseEvent, nextStatus: WatchStatus) => {
     e.preventDefault();
     e.stopPropagation();
     if (nextStatus === 'completed' && isReleasing) return;
     setStatusMenuOpen(false);
-    if (quickBusy) return;
-    setQuickBusy(true);
-    try {
-      await upsertWatchlist(anime, {status: nextStatus}, !tracked);
-    } catch {
-      // handled cleanly by VaultContext toast
-    } finally {
-      setQuickBusy(false);
-    }
+    void upsertWatchlist(anime, {status: nextStatus}, !tracked).catch(() => undefined);
   };
 
-  const handleRemoveFromShelf = async (e: React.MouseEvent) => {
+  const handleRemoveFromShelf = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setStatusMenuOpen(false);
-    if (quickBusy || !tracked) return;
-    setQuickBusy(true);
-    try {
-      await removeFromWatchlist(anime.id);
-      setOptimisticAdded(false);
-    } catch {
-      // handled cleanly by VaultContext toast
-    } finally {
-      setQuickBusy(false);
-    }
+    if (!tracked) return;
+    setOptimisticAdded(false);
+    void removeFromWatchlist(anime.id).catch(() => undefined);
   };
 
   const formatText = isManga
@@ -364,38 +343,35 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               {tracked ? (
                 <button
                   type="button"
-                  disabled={quickBusy}
                   onPointerDown={stopBubble}
                   onTouchStart={(e) => e.stopPropagation()}
-                  onClick={(e) => void handleQuickAdd(e)}
+                  onClick={(e) => handleQuickAdd(e)}
                   onKeyDown={(e) => e.stopPropagation()}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold backdrop-blur-md disabled:opacity-75 ${STATUS_PILL_STYLE[tracked.status]}`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold backdrop-blur-md ${STATUS_PILL_STYLE[tracked.status]}`}
                 >
-                  {quickBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <BookmarkCheck className="w-3 h-3" />}
+                  <BookmarkCheck className="w-3 h-3" />
                   <span>{statusText}</span>
                   <ChevronDown className="w-2.5 h-2.5 opacity-85" />
                 </button>
               ) : optimisticAdded ? (
                 <button
                   type="button"
-                  disabled={quickBusy}
                   onPointerDown={stopBubble}
                   onTouchStart={(e) => e.stopPropagation()}
                   onClick={stopBubble}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/80 border border-emerald-300/60 text-[10px] font-bold text-white transition"
                 >
-                  {quickBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-                  <span>Added</span>
+                  <Check className="w-3 h-3" />
+                  <span>{isManga ? 'Read Later' : 'Watch Later'}</span>
                 </button>
               ) : (
                 <button
                   type="button"
-                  disabled={quickBusy}
                   onPointerDown={stopBubble}
                   onTouchStart={(e) => e.stopPropagation()}
-                  onClick={(e) => void handleQuickAdd(e)}
+                  onClick={(e) => handleQuickAdd(e)}
                   onKeyDown={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-[var(--rx-accent)] border border-white/20 text-[10px] font-semibold text-white transition disabled:opacity-75"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/10 hover:bg-[var(--rx-accent)] border border-white/20 text-[10px] font-semibold text-white transition"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Add</span>
@@ -575,10 +551,9 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
         >
           <button
             type="button"
-            disabled={quickBusy}
             onPointerDown={stopBubble}
             onTouchStart={(e) => e.stopPropagation()}
-            onClick={(e) => void handleQuickAdd(e)}
+            onClick={(e) => handleQuickAdd(e)}
             onKeyDown={(e) => e.stopPropagation()}
             aria-label={
               tracked
@@ -588,28 +563,23 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 : `Quick add ${title}`
             }
             title={tracked ? `Change shelf (${statusText})` : 'Quick add to Watch Later'}
-            className={`px-2 py-1 rounded-lg backdrop-blur-md border flex items-center gap-1 shadow-md text-[10px] font-bold leading-none transition touch-manipulation disabled:opacity-80 ${
+            className={`px-2 py-1 rounded-lg backdrop-blur-md border flex items-center gap-1 shadow-md text-[10px] font-bold leading-none transition touch-manipulation ${
               tracked
                 ? STATUS_PILL_STYLE[tracked.status]
                 : optimisticAdded
-                ? 'bg-emerald-500/85 border-emerald-300/60 text-white'
+                ? 'bg-amber-500/85 border-amber-300/60 text-black'
                 : 'bg-black/65 hover:bg-[var(--rx-accent)] border-white/25 text-white'
             }`}
           >
             {tracked ? (
               <>
-                {quickBusy && <Loader2 className="w-2.5 h-2.5 shrink-0 animate-spin" />}
                 <span className="max-w-[74px] truncate">{statusText}</span>
                 <ChevronDown className="w-2.5 h-2.5 shrink-0 opacity-90" />
               </>
             ) : optimisticAdded ? (
               <>
-                {quickBusy ? (
-                  <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
-                ) : (
-                  <Check className="w-3 h-3 shrink-0" />
-                )}
-                <span>Added</span>
+                <Check className="w-3 h-3 shrink-0" />
+                <span>{isManga ? 'Read Later' : 'Watch Later'}</span>
               </>
             ) : (
               <>

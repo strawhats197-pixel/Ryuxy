@@ -1,0 +1,793 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {
+  Camera,
+  Check,
+  Crop,
+  Link2,
+  Loader2,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import {getPreferredTitle, searchAnime} from '../services/anilist';
+import {AnimeMedia, FavoriteSlot} from '../types/anime';
+
+export interface EditProfilePayload {
+  displayName: string;
+  username: string;
+  photoURL: string;
+  mood: string;
+  favoriteCharacter: string;
+  topFavorites: FavoriteSlot[];
+}
+
+interface EditProfileModalProps {
+  open: boolean;
+  initialProfile: EditProfilePayload;
+  onClose: () => void;
+  onSave: (payload: EditProfilePayload) => Promise<void>;
+  checkUsernameAvailable: (
+    username: string
+  ) => Promise<{available: boolean; reason?: string}>;
+}
+
+const CROP_VIEW_SIZE = 240;
+const EXPORT_AVATAR_SIZE = 256;
+
+function clampPan(
+  pan: {x: number; y: number},
+  imgSize: {w: number; h: number},
+  zoom: number
+): {x: number; y: number} {
+  if (!imgSize.w || !imgSize.h) return {x: 0, y: 0};
+  const baseScale = Math.max(CROP_VIEW_SIZE / imgSize.w, CROP_VIEW_SIZE / imgSize.h);
+  const renderedW = imgSize.w * baseScale * zoom;
+  const renderedH = imgSize.h * baseScale * zoom;
+  const maxX = Math.max(0, (renderedW - CROP_VIEW_SIZE) / 2);
+  const maxY = Math.max(0, (renderedH - CROP_VIEW_SIZE) / 2);
+  return {
+    x: Math.max(-maxX, Math.min(maxX, pan.x)),
+    y: Math.max(-maxY, Math.min(maxY, pan.y)),
+  };
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Invalid image file.'));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderCroppedAvatarDataUrl(
+  img: HTMLImageElement,
+  pan: {x: number; y: number},
+  zoom: number
+): string {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) {
+    throw new Error('Image dimensions could not be read.');
+  }
+  const baseScale = Math.max(CROP_VIEW_SIZE / natW, CROP_VIEW_SIZE / natH);
+  const totalScale = baseScale * zoom;
+  const outScale = EXPORT_AVATAR_SIZE / CROP_VIEW_SIZE;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = EXPORT_AVATAR_SIZE;
+  canvas.height = EXPORT_AVATAR_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable in this browser.');
+
+  ctx.fillStyle = '#0B0F19';
+  ctx.fillRect(0, 0, EXPORT_AVATAR_SIZE, EXPORT_AVATAR_SIZE);
+
+  const drawW = natW * totalScale * outScale;
+  const drawH = natH * totalScale * outScale;
+  const centerX = EXPORT_AVATAR_SIZE / 2 + pan.x * outScale;
+  const centerY = EXPORT_AVATAR_SIZE / 2 + pan.y * outScale;
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, centerX - drawW / 2, centerY - drawH / 2, drawW, drawH);
+
+  let quality = 0.85;
+  let dataUrl = canvas.toDataURL('image/jpeg', quality);
+  while (dataUrl.length > 29000 && quality > 0.45) {
+    quality -= 0.1;
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+  }
+  return dataUrl;
+}
+
+export const EditProfileModal: React.FC<EditProfileModalProps> = ({
+  open,
+  initialProfile,
+  onClose,
+  onSave,
+  checkUsernameAvailable,
+}) => {
+  const [nameDraft, setNameDraft] = useState(initialProfile.displayName);
+  const [usernameDraft, setUsernameDraft] = useState(initialProfile.username);
+  const [avatarDraft, setAvatarDraft] = useState(initialProfile.photoURL);
+  const [moodDraft, setMoodDraft] = useState(initialProfile.mood);
+  const [favCharDraft, setFavCharDraft] = useState(initialProfile.favoriteCharacter);
+  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(initialProfile.topFavorites);
+
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [externalUrlDraft, setExternalUrlDraft] = useState('');
+
+  const [cropSource, setCropSource] = useState<string | null>(null);
+  const [cropImgNat, setCropImgNat] = useState<{w: number; h: number}>({w: 0, h: 0});
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropPan, setCropPan] = useState<{x: number; y: number}>({x: 0, y: 0});
+  const cropImgRef = useRef<HTMLImageElement | null>(null);
+  const dragStateRef = useRef<{
+    dragging: boolean;
+    startX: number;
+    startY: number;
+    origPanX: number;
+    origPanY: number;
+  }>({dragging: false, startX: 0, startY: 0, origPanX: 0, origPanY: 0});
+
+  const [favSearch, setFavSearch] = useState('');
+  const [favMatches, setFavMatches] = useState<AnimeMedia[]>([]);
+  const [usernameStatus, setUsernameStatus] = useState<{
+    checking?: boolean;
+    available?: boolean;
+    message?: string;
+  }>({});
+  const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setNameDraft(initialProfile.displayName);
+    setUsernameDraft(initialProfile.username);
+    setAvatarDraft(initialProfile.photoURL);
+    setMoodDraft(initialProfile.mood);
+    setFavCharDraft(initialProfile.favoriteCharacter);
+    setTopFavsDraft(
+      Array.isArray(initialProfile.topFavorites) ? initialProfile.topFavorites : []
+    );
+    setExternalUrlDraft(
+      /^https?:\/\//i.test(initialProfile.photoURL || '') ? initialProfile.photoURL : ''
+    );
+    setShowUrlInput(false);
+    setCropSource(null);
+    setFavSearch('');
+    setFavMatches([]);
+    setUsernameStatus({});
+    setErrorMsg(null);
+  }, [open, initialProfile]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) {
+        if (cropSource) setCropSource(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, saving, cropSource, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const clean = usernameDraft.trim().toLowerCase().replace(/^@+/, '');
+    if (!clean || clean === initialProfile.username) {
+      setUsernameStatus({});
+      return;
+    }
+    setUsernameStatus({checking: true});
+    const timer = setTimeout(() => {
+      void checkUsernameAvailable(clean).then((res) => {
+        setUsernameStatus({
+          checking: false,
+          available: res.available,
+          message: res.available ? `@${clean} is available` : res.reason,
+        });
+      });
+    }, 360);
+    return () => clearTimeout(timer);
+  }, [open, usernameDraft, initialProfile.username, checkUsernameAvailable]);
+
+  useEffect(() => {
+    if (!open) return;
+    const q = favSearch.trim();
+    if (q.length < 2) {
+      setFavMatches([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
+        .then(setFavMatches)
+        .catch(() => setFavMatches([]));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [open, favSearch]);
+
+  if (!open) return null;
+
+  const openCropperWithSrc = (src: string) => {
+    setErrorMsg(null);
+    setCropZoom(1);
+    setCropPan({x: 0, y: 0});
+    setCropImgNat({w: 0, h: 0});
+    setCropSource(src);
+  };
+
+  const handleFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      openCropperWithSrc(dataUrl);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to read photo.');
+    }
+  };
+
+  const handleApplyCrop = () => {
+    const imgEl = cropImgRef.current;
+    if (!imgEl || !cropImgNat.w || !cropImgNat.h) {
+      setErrorMsg('Wait for the photo to finish loading before applying crop.');
+      return;
+    }
+    try {
+      const compressedDataUrl = renderCroppedAvatarDataUrl(imgEl, cropPan, cropZoom);
+      setAvatarDraft(compressedDataUrl);
+      setExternalUrlDraft('');
+      setShowUrlInput(false);
+      setCropSource(null);
+      setErrorMsg(null);
+    } catch {
+      setErrorMsg(
+        'This external image blocks canvas cropping. Upload a photo from your device or paste a direct image URL.'
+      );
+    }
+  };
+
+  const handleApplyExternalUrl = () => {
+    const trimmed = externalUrlDraft.trim();
+    if (!trimmed) {
+      setAvatarDraft('');
+      setShowUrlInput(false);
+      return;
+    }
+    if (!/^https?:\/\/\S+/i.test(trimmed)) {
+      setErrorMsg('Enter a valid https:// or http:// image URL.');
+      return;
+    }
+    setErrorMsg(null);
+    setAvatarDraft(trimmed);
+    setShowUrlInput(false);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nameDraft.trim()) {
+      setErrorMsg('Display name cannot be empty.');
+      return;
+    }
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      await onSave({
+        displayName: nameDraft.trim(),
+        username: usernameDraft.trim(),
+        photoURL: avatarDraft,
+        mood: moodDraft.trim(),
+        favoriteCharacter: favCharDraft.trim(),
+        topFavorites: topFavsDraft,
+      });
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not update profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cropBaseScale =
+    cropImgNat.w > 0 && cropImgNat.h > 0
+      ? Math.max(CROP_VIEW_SIZE / cropImgNat.w, CROP_VIEW_SIZE / cropImgNat.h)
+      : 1;
+  const previewLetter = (nameDraft.trim() || 'R').charAt(0).toUpperCase();
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Edit Profile"
+      className="fixed inset-0 z-[95] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <div className="rx-glass-panel rx-modal-enter w-full sm:max-w-xl max-h-[88dvh] rounded-t-3xl sm:rounded-3xl border border-white/15 flex flex-col overflow-hidden shadow-2xl">
+        {/* Sticky Header */}
+        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
+          <div>
+            <h2 className="font-display text-base sm:text-lg font-bold text-white">
+              {cropSource ? 'Crop & Adjust Avatar' : 'Edit Profile'}
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              {cropSource
+                ? 'Drag to reposition inside the circle and adjust zoom'
+                : 'Customize your Avatar Studio, identity, and 3×3 showcase'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              if (cropSource) setCropSource(null);
+              else onClose();
+            }}
+            aria-label="Close modal"
+            className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Interactive Circular Avatar Cropper Stage */}
+        {cropSource ? (
+          <div className="p-5 overflow-y-auto flex-1 flex flex-col items-center gap-4">
+            <div
+              style={{width: CROP_VIEW_SIZE, height: CROP_VIEW_SIZE}}
+              className="relative rounded-2xl overflow-hidden bg-black border border-white/15 touch-none select-none cursor-grab active:cursor-grabbing shadow-inner"
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                dragStateRef.current = {
+                  dragging: true,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  origPanX: cropPan.x,
+                  origPanY: cropPan.y,
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!dragStateRef.current.dragging) return;
+                const dx = e.clientX - dragStateRef.current.startX;
+                const dy = e.clientY - dragStateRef.current.startY;
+                setCropPan(
+                  clampPan(
+                    {
+                      x: dragStateRef.current.origPanX + dx,
+                      y: dragStateRef.current.origPanY + dy,
+                    },
+                    cropImgNat,
+                    cropZoom
+                  )
+                );
+              }}
+              onPointerUp={(e) => {
+                dragStateRef.current.dragging = false;
+                try {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
+              }}
+              onPointerCancel={() => {
+                dragStateRef.current.dragging = false;
+              }}
+            >
+              <img
+                ref={cropImgRef}
+                src={cropSource}
+                alt="Avatar crop preview"
+                crossOrigin={/^https?:\/\//i.test(cropSource) ? 'anonymous' : undefined}
+                draggable={false}
+                onLoad={(e) => {
+                  const natW = e.currentTarget.naturalWidth;
+                  const natH = e.currentTarget.naturalHeight;
+                  setCropImgNat({w: natW, h: natH});
+                  setCropPan({x: 0, y: 0});
+                }}
+                style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: '50%',
+                  width: cropImgNat.w ? cropImgNat.w * cropBaseScale * cropZoom : '100%',
+                  height: cropImgNat.h ? cropImgNat.h * cropBaseScale * cropZoom : '100%',
+                  maxWidth: 'none',
+                  maxHeight: 'none',
+                  transform: `translate(calc(-50% + ${cropPan.x}px), calc(-50% + ${cropPan.y}px))`,
+                }}
+              />
+              {/* Circular Cutout Overlay */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/85"
+                style={{boxShadow: '0 0 0 9999px rgba(6, 8, 14, 0.72)'}}
+              />
+            </div>
+
+            <div className="w-full max-w-xs space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-300">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <ZoomIn className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  Zoom
+                </span>
+                <span className="font-mono text-slate-400">{cropZoom.toFixed(2)}×</span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={3}
+                step={0.05}
+                value={cropZoom}
+                onChange={(e) => {
+                  const nextZoom = Number(e.target.value);
+                  setCropZoom(nextZoom);
+                  setCropPan((prev) => clampPan(prev, cropImgNat, nextZoom));
+                }}
+                aria-label="Zoom avatar"
+                className="w-full accent-[var(--rx-accent-bright)] cursor-pointer"
+              />
+              <div className="flex items-center justify-between pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCropZoom(1);
+                    setCropPan({x: 0, y: 0});
+                  }}
+                  className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCropSource(null)}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white/8 text-xs font-semibold text-slate-300 hover:text-white"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyCrop}
+                    className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Apply Crop</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col flex-1 min-h-0">
+            {/* Scrollable Body */}
+            <div className="p-5 overflow-y-auto space-y-5 flex-1">
+              {/* Avatar Studio */}
+              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row items-center gap-4">
+                  <div className="relative w-24 h-24 rounded-full overflow-hidden border-2 border-[var(--rx-accent)]/55 bg-[var(--rx-accent-soft)] flex items-center justify-center shrink-0 shadow-lg">
+                    {avatarDraft ? (
+                      <img
+                        src={avatarDraft}
+                        alt={nameDraft || 'Profile avatar'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-display text-3xl font-extrabold text-[var(--rx-accent-bright)]">
+                        {previewLetter}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 w-full space-y-2 text-center sm:text-left">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Avatar Studio
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Upload a photo and crop inside the circle, paste an image link, or reset to your initial badge.
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/30 border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                        <span>Upload Photo</span>
+                      </button>
+                      {avatarDraft && (
+                        <button
+                          type="button"
+                          onClick={() => openCropperWithSrc(avatarDraft)}
+                          className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 transition"
+                        >
+                          <Crop className="w-3.5 h-3.5 text-cyan-300" />
+                          <span>Crop / Adjust</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowUrlInput((v) => !v)}
+                        className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 transition"
+                      >
+                        <Link2 className="w-3.5 h-3.5 text-slate-300" />
+                        <span>Paste URL</span>
+                      </button>
+                      {avatarDraft && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAvatarDraft('');
+                            setExternalUrlDraft('');
+                          }}
+                          className="min-h-[36px] px-3 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-xs font-semibold text-rose-200 inline-flex items-center gap-1.5 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove Photo</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => void handleFilePicked(e)}
+                  className="hidden"
+                />
+
+                {showUrlInput && (
+                  <div className="flex items-center gap-2 pt-2 border-t border-white/8">
+                    <input
+                      type="url"
+                      value={externalUrlDraft}
+                      onChange={(e) => setExternalUrlDraft(e.target.value)}
+                      placeholder="https://example.com/avatar.jpg"
+                      className="flex-1 min-h-[38px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyExternalUrl}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Identity Fields */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Display Name</label>
+                  <input
+                    type="text"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    maxLength={80}
+                    required
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 px-3 text-sm text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">
+                    Unique Username (@handle)
+                  </label>
+                  <input
+                    type="text"
+                    value={usernameDraft}
+                    onChange={(e) => setUsernameDraft(e.target.value.toLowerCase())}
+                    placeholder="ryuxy_fan"
+                    maxLength={24}
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 px-3 text-sm font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                  {usernameStatus.checking ? (
+                    <p className="text-[11px] text-slate-400">Checking availability...</p>
+                  ) : usernameStatus.message ? (
+                    <p
+                      className={`text-[11px] ${
+                        usernameStatus.available ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {usernameStatus.message}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">Mood / Bio</label>
+                  <input
+                    type="text"
+                    value={moodDraft}
+                    onChange={(e) => setMoodDraft(e.target.value)}
+                    placeholder="e.g., Binging Solo Leveling S2"
+                    maxLength={120}
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">
+                    Favorite Character
+                  </label>
+                  <input
+                    type="text"
+                    value={favCharDraft}
+                    onChange={(e) => setFavCharDraft(e.target.value)}
+                    placeholder="e.g., Gojo Satoru"
+                    maxLength={80}
+                    className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 px-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                </div>
+              </div>
+
+              {/* Top 3x3 Favorites Picker */}
+              <div className="space-y-2.5 pt-2 border-t border-white/8">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-slate-300">
+                    Top 3×3 Favorites Grid ({topFavsDraft.length}/9)
+                  </label>
+                  {topFavsDraft.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTopFavsDraft([])}
+                      className="text-[11px] text-slate-400 hover:text-white"
+                    >
+                      Clear grid
+                    </button>
+                  )}
+                </div>
+
+                {topFavsDraft.length < 9 && (
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={favSearch}
+                      onChange={(e) => setFavSearch(e.target.value)}
+                      placeholder="Search anime to pin to your 3×3..."
+                      className="w-full min-h-[40px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 pl-9 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                  </div>
+                )}
+
+                {favMatches.length > 0 && (
+                  <div className="rounded-xl bg-[var(--rx-surface)] border border-white/10 divide-y divide-white/8 max-h-44 overflow-y-auto">
+                    {favMatches.map((m) => (
+                      <button
+                        type="button"
+                        key={m.id}
+                        onClick={() => {
+                          if (
+                            topFavsDraft.length < 9 &&
+                            !topFavsDraft.some((f) => f.anilistId === m.id)
+                          ) {
+                            setTopFavsDraft((prev) => [
+                              ...prev,
+                              {
+                                anilistId: m.id,
+                                title: getPreferredTitle(m.title),
+                                coverImage:
+                                  m.coverImage?.large || m.coverImage?.extraLarge || undefined,
+                                mediaType: m.type || 'ANIME',
+                              },
+                            ]);
+                          }
+                          setFavSearch('');
+                          setFavMatches([]);
+                        }}
+                        className="w-full px-3 py-2 flex items-center gap-2.5 text-left hover:bg-white/5"
+                      >
+                        {m.coverImage?.large && (
+                          <img
+                            src={m.coverImage.large}
+                            alt={getPreferredTitle(m.title)}
+                            referrerPolicy="no-referrer"
+                            className="w-7 h-10 rounded object-cover shrink-0"
+                          />
+                        )}
+                        <span className="text-xs text-white truncate flex-1">
+                          {getPreferredTitle(m.title)}
+                        </span>
+                        <Plus className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {topFavsDraft.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-9 gap-2 pt-1">
+                    {topFavsDraft.map((slot) => (
+                      <div
+                        key={slot.anilistId}
+                        className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/10"
+                      >
+                        {slot.coverImage && (
+                          <img
+                            src={slot.coverImage}
+                            alt={slot.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTopFavsDraft((prev) =>
+                              prev.filter((f) => f.anilistId !== slot.anilistId)
+                            )
+                          }
+                          aria-label={`Remove ${slot.title}`}
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-rose-600"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {errorMsg && (
+                <p className="text-xs text-rose-300 bg-rose-500/12 border border-rose-400/30 rounded-xl px-3 py-2">
+                  {errorMsg}
+                </p>
+              )}
+            </div>
+
+            {/* Sticky Pinned Footer */}
+            <div className="px-5 py-3.5 border-t border-white/10 bg-[var(--rx-surface)]/80 backdrop-blur-md flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={onClose}
+                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 text-xs font-semibold text-slate-300 hover:text-white transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || usernameStatus.available === false}
+                className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save Profile</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+};

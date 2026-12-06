@@ -143,20 +143,35 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {SEASONAL_RANK_TIERS.map((tier) => {
                 const isCurrent = seasonal.rank === tier.name;
+                const tierKey = tier.name.toLowerCase();
+                const tierEffect =
+                  tierKey === 'transcendent'
+                    ? 'rx-rank-card rx-rank-transcendent rx-foil-sheen'
+                    : tierKey === 'celestial'
+                    ? 'rx-rank-card rx-rank-celestial rx-foil-sheen'
+                    : tierKey === 'eclipse'
+                    ? 'rx-rank-card rx-rank-eclipse'
+                    : tierKey === 'nova'
+                    ? 'rx-rank-card rx-rank-nova'
+                    : tierKey === 'flame'
+                    ? 'rx-rank-card rx-rank-flame'
+                    : tierKey === 'ember'
+                    ? 'rx-rank-card rx-rank-ember'
+                    : 'rx-rank-card';
                 return (
                   <div
                     key={tier.name}
-                    className={`rounded-xl p-2.5 border ${
+                    className={`rounded-xl p-2.5 border transition ${tierEffect} ${
                       isCurrent
-                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/60'
+                        ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/70'
                         : 'bg-[var(--rx-bg)]/65 border-white/10'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5 text-xs font-extrabold" style={{color: tier.color}}>
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold relative z-10" style={{color: tier.color}}>
                       <AstralRankBadge rank={tier.name} color={tier.color} size="xs" variant="icon" />
                       <span>{tier.name}</span>
                     </div>
-                    <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                    <div className="text-[11px] font-mono text-slate-400 mt-0.5 relative z-10">
                       {tier.minXp.toLocaleString()} XP
                     </div>
                   </div>

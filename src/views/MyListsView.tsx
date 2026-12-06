@@ -15,6 +15,7 @@ import {
   Lock,
   Minus,
   MoreVertical,
+  Play,
   Plus,
   RotateCcw,
   Search,
@@ -26,16 +27,18 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
+import {addRecentSearch} from '../services/searchHistory';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, WatchStatus, WatchlistEntry} from '../types/anime';
 
 interface MyListsViewProps {
-  onSelectAnimeId: (id: number) => void;
+  onSelectAnimeId: (id: number, options?: {scrollTo?: 'launcher'}) => void;
   onGoExplore: () => void;
 }
 
@@ -156,6 +159,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'rating'>('recent');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string>('');
   const [selectedCustomListId, setSelectedCustomListId] = useState<string>('');
   const [editingTagEntryId, setEditingTagEntryId] = useState<number | null>(null);
@@ -496,7 +500,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   };
 
   return (
-    <div className="space-y-4 pb-28 lg:pb-8">
+    <div className="space-y-2.5 pb-28 lg:pb-8">
       {authReady && !user && (
         <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -560,7 +564,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       </div>
 
       {/* Compact Row 2: Single Horizontal Scrollable Shelf + Custom Lists Strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         {listTabs.map((tab) => {
           const isActive = !selectedCustomList && activeTab === tab.value;
           return (
@@ -571,7 +575,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 setSelectedCustomListId('');
                 setActiveTab(tab.value);
               }}
-              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+              className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
                 isActive
                   ? 'rx-pill-cta text-white'
                   : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
@@ -600,7 +604,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               <button
                 type="button"
                 onClick={() => setSelectedCustomListId(isSelected ? '' : list.id)}
-                className="min-h-[36px] pl-3 pr-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="min-h-[34px] pl-3 pr-2 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <span>{list.emoji}</span>
                 <span>{list.name}</span>
@@ -613,7 +617,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   void deleteCustomList(list.id);
                 }}
                 aria-label={`Delete custom list ${list.name}`}
-                className="min-h-[36px] px-2 text-[var(--rx-text-muted)] hover:text-rose-400 border-l border-[var(--rx-border)]"
+                className="min-h-[34px] px-2 text-[var(--rx-text-muted)] hover:text-rose-400 border-l border-[var(--rx-border)]"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
@@ -624,7 +628,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         <button
           type="button"
           onClick={() => setShowCreateList(true)}
-          className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-dashed border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
+          className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-dashed border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>New List</span>
@@ -638,9 +642,22 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           <input
             type="text"
             value={searchQuery}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => {
+              if (searchQuery.trim().length >= 2) {
+                addRecentSearch(searchQuery);
+              }
+              setTimeout(() => setSearchFocused(false), 120);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchQuery.trim().length >= 2) {
+                addRecentSearch(searchQuery);
+                setSearchFocused(false);
+              }
+            }}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter inside your lists..."
-            className="w-full min-h-[42px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-9 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+            className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-9 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
           />
           {searchQuery && (
             <button
@@ -652,12 +669,21 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               <X className="w-4 h-4" />
             </button>
           )}
+          <RecentSearchesDropdown
+            query={searchQuery}
+            focused={searchFocused}
+            onSelect={(term) => {
+              setSearchQuery(term);
+              addRecentSearch(term);
+              setSearchFocused(false);
+            }}
+          />
         </div>
         <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value as 'recent' | 'az' | 'rating')}
           aria-label="Sort my list"
-          className="min-h-[42px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 text-xs font-semibold text-[var(--rx-text)] focus:outline-none shrink-0"
+          className="min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 text-xs font-semibold text-[var(--rx-text)] focus:outline-none shrink-0"
         >
           <option value="recent" className="bg-[var(--rx-surface)]">Recent</option>
           <option value="az" className="bg-[var(--rx-surface)]">A–Z</option>
@@ -807,13 +833,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             return (
               <div
                 key={entry.anilistId}
-                className="rx-glass-card rounded-2xl p-3.5 transition-colors hover:border-[var(--rx-accent)]/40"
+                className="rx-glass-card rounded-2xl p-2.5 sm:p-3 transition-colors hover:border-[var(--rx-accent)]/40"
               >
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => onSelectAnimeId(entry.anilistId)}
-                    className="w-16 h-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
+                    className="w-14 h-[84px] sm:w-16 sm:h-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
                   >
                     {entry.coverImage ? (
                       <img
@@ -836,7 +862,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     )}
                   </button>
 
-                  <div className="flex-1 min-w-0 min-h-24 flex flex-col justify-between gap-1.5">
+                  <div className="flex-1 min-w-0 min-h-[84px] sm:min-h-24 flex flex-col justify-between gap-1">
                     {/* Row 1: Title + Top-Right Rating Pill */}
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -996,27 +1022,40 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                       )}
                     </div>
 
-                    {/* Row 3: Sleek Progress Bar + Percentage / Remaining Label */}
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-1.5 flex-1 rounded-full bg-[var(--rx-bg)] overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-200"
-                          style={{
-                            width: `${pct}%`,
-                            background:
-                              'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
-                          }}
-                        />
+                    {/* Row 3: Sleek Progress Bar OR Clean Ongoing Badge */}
+                    {!isMovie && (!total || total <= 0) ? (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[10px] font-semibold font-mono text-[var(--rx-accent-text)]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          <span>
+                            {isManga
+                              ? `Ch ${watchedCount} · Ongoing`
+                              : `Ep ${watchedCount} · Ongoing`}
+                          </span>
+                        </span>
                       </div>
-                      <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
-                        {progressLabel}
-                      </span>
-                    </div>
+                    ) : (
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-1.5 flex-1 rounded-full bg-[var(--rx-bg)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-200"
+                            style={{
+                              width: `${pct}%`,
+                              background:
+                                'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                            }}
+                          />
+                        </div>
+                        <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
+                          {progressLabel}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Compact Bottom Action Bar: Tags left + Progress/Actions right */}
-                <div className="pt-2 mt-2 border-t border-[var(--rx-border)] space-y-2">
+                {/* Compact Bottom Action Bar: Tags left + Quick-Launch / Progress / Actions right */}
+                <div className="pt-1.5 mt-1.5 border-t border-[var(--rx-border)] space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                       {selectedCustomList && (
@@ -1071,6 +1110,30 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectAnimeId(entry.anilistId, {scrollTo: 'launcher'})
+                        }
+                        title={
+                          isManga
+                            ? `Open reader for ${entry.title}`
+                            : `Watch ${entry.title}`
+                        }
+                        aria-label={
+                          isManga
+                            ? `Open reader for ${entry.title}`
+                            : `Watch ${entry.title}`
+                        }
+                        className="h-8 w-8 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-accent-bright)] hover:border-[var(--rx-accent)]/50 flex items-center justify-center transition-colors"
+                      >
+                        {isManga ? (
+                          <BookOpen className="w-3.5 h-3.5" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                        )}
+                      </button>
+
                       {isManga && (
                         <button
                           type="button"

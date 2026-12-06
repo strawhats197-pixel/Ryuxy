@@ -1,7 +1,13 @@
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {PreferredMusicApp} from '../types/anime';
+import {jikanFetchJson} from './jikan';
 import {apiUrl} from './appMeta';
 import {openExternalReaderUrl} from './mangaReader';
+import {
+  isSpotifyConnected,
+  searchAndPlaySpotifyInBackground,
+  type SpotifyTrackMatch,
+} from './spotifyAuth';
 
 export interface ResolvedMusicTrack {
   id: string;
@@ -13,12 +19,25 @@ export interface ResolvedMusicTrack {
   durationSec?: number;
   spotifyUrl: string;
   spotifyQuery?: string;
+  spotifyUri?: string;
+  spotifyDeviceName?: string;
+  spotifyNoActiveDevice?: boolean;
+  spotifyPreviewUrl?: string;
   isLiveStream?: boolean;
   hasFullAudio: boolean;
   playMode: 'in_app' | 'spotify_handoff';
   themeLabel?: string;
   animeTitle?: string;
-  source?: 'animethemes' | 'youtube' | 'piped' | 'invidious' | 'audius' | 'itunes' | 'radio' | 'metadata';
+  source?:
+    | 'animethemes'
+    | 'youtube'
+    | 'piped'
+    | 'invidious'
+    | 'audius'
+    | 'itunes'
+    | 'radio'
+    | 'metadata'
+    | 'spotify';
 }
 
 export const PREFERRED_MUSIC_APP_STORAGE_KEY = 'ryuxy_preferred_music_app';
@@ -176,6 +195,10 @@ export async function openPreferredMusicApp(
   queryOrUrl: string,
   app: PreferredMusicApp = getStoredPreferredMusicApp()
 ): Promise<void> {
+  if (app === 'spotify' && /^https:\/\/open\.spotify\.com\/(track|album|playlist|artist)\//i.test(queryOrUrl.trim())) {
+    await openExternalReaderUrl(queryOrUrl.trim());
+    return;
+  }
   const {webUrl} = buildMusicAppDeepLinks(queryOrUrl, app);
   // Universal HTTPS links trigger Android App Links cleanly in Chrome Custom Tabs / external browser
   // without breaking WebView via unhandled spotify:/intent:// schemes.
@@ -856,33 +879,28 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
 
   if (tracks.length === 0) {
     try {
-      const searchRes = await fetch(
-        `https://api.jikan.moe/v4/anime?q=${encodeURIComponent(animeQuery)}&limit=1`,
-        {signal: AbortSignal.timeout(5000)}
-      );
-      if (searchRes.ok) {
-        const searchJson = (await searchRes.json()) as {
-          data?: Array<{
-            mal_id?: number;
-            title?: string;
-            title_english?: string;
-            images?: {jpg?: {image_url?: string; large_image_url?: string}};
-          }>;
-        };
-        const hit = searchJson.data?.[0];
-        if (hit?.mal_id) {
-          const animeName = (hit.title_english || hit.title || animeQuery).trim();
-          const artworkUrl = hit.images?.jpg?.large_image_url || hit.images?.jpg?.image_url;
-          const themesRes = await fetch(
-            `https://api.jikan.moe/v4/anime/${hit.mal_id}/themes`,
-            {signal: AbortSignal.timeout(5000)}
-          );
-          if (themesRes.ok) {
-            const themesJson = (await themesRes.json()) as {
-              data?: {openings?: string[]; endings?: string[]};
-            };
-            const ops = themesJson.data?.openings ?? [];
-            const eds = themesJson.data?.endings ?? [];
+      const searchJson = await jikanFetchJson<{
+        data?: Array<{
+          mal_id?: number;
+          title?: string;
+          title_english?: string;
+          images?: {jpg?: {image_url?: string; large_image_url?: string}};
+        }>;
+      }>(`/anime?q=${encodeURIComponent(animeQuery)}&limit=1`, {
+        cacheKey: `music_search_${animeQuery.toLowerCase()}`,
+      });
+      const hit = searchJson?.data?.[0];
+      if (hit?.mal_id) {
+        const animeName = (hit.title_english || hit.title || animeQuery).trim();
+        const artworkUrl = hit.images?.jpg?.large_image_url || hit.images?.jpg?.image_url;
+        const themesJson = await jikanFetchJson<{
+          data?: {openings?: string[]; endings?: string[]};
+        }>(`/anime/${hit.mal_id}/themes`, {
+          cacheKey: `themes_${hit.mal_id}`,
+        });
+        if (themesJson) {
+          const ops = themesJson.data?.openings ?? [];
+          const eds = themesJson.data?.endings ?? [];
 
             ops.forEach((raw, idx) => {
               const {title, artist} = cleanJikanThemeString(raw);
@@ -924,8 +942,7 @@ async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusic
                 animeTitle: animeName,
                 source: 'metadata',
               });
-            });
-          }
+          });
         }
       }
     } catch {
@@ -970,6 +987,83 @@ export async function resolveMusicFromPrompt(
       cleanQuery: query,
       isThemeQuery: false,
     };
+  }
+
+  // 0) Spotify Web API Background Playback when user connected Spotify in Profile -> Themes & Playback
+  if (isSpotifyConnected() && preferredApp === 'spotify') {
+    const spRes = await searchAndPlaySpotifyInBackground(query);
+    const toSpotifyResolved = (
+      m: SpotifyTrackMatch,
+      opts?: {deviceName?: string; noActiveDevice?: boolean; fallbackStreamUrl?: string; fallbackDuration?: number}
+    ): ResolvedMusicTrack => ({
+      id: `spotify-${m.id}`,
+      title: m.title,
+      artist: m.artist,
+      artworkUrl: m.artworkUrl,
+      streamUrl: opts?.fallbackStreamUrl || m.previewUrl || '',
+      durationSec: opts?.fallbackDuration ?? m.durationSec,
+      spotifyUrl: m.spotifyUrl,
+      spotifyQuery: `${m.title} ${m.artist}`,
+      spotifyUri: m.uri,
+      spotifyDeviceName: opts?.deviceName,
+      spotifyNoActiveDevice: opts?.noActiveDevice,
+      spotifyPreviewUrl: m.previewUrl,
+      isLiveStream: false,
+      hasFullAudio: Boolean(!opts?.noActiveDevice || opts?.fallbackStreamUrl || m.previewUrl),
+      playMode: 'in_app',
+      source: 'spotify',
+    });
+
+    if (spRes.status === 'playing_background' && spRes.track) {
+      const primary = toSpotifyResolved(spRes.track, {deviceName: spRes.deviceName});
+      const alternates = (spRes.queueTracks || [])
+        .slice(1, 6)
+        .map((m) => toSpotifyResolved(m));
+      return {
+        primary,
+        alternates,
+        preferSpotify: true,
+        cleanQuery: query,
+        isThemeQuery: Boolean(themeKind),
+      };
+    }
+
+    if (spRes.status === 'no_active_device' && spRes.track) {
+      // No active Spotify device awake -> do NOT launch Spotify automatically;
+      // play in-app preview / resolved stream and expose "Open Spotify to Wake" action.
+      let fallbackStreamUrl = spRes.track.previewUrl || '';
+      let fallbackDuration = spRes.track.previewUrl ? 30 : spRes.track.durationSec;
+      if (!fallbackStreamUrl) {
+        const backendMatches = await resolveTracksViaBackend(
+          `${spRes.track.title} ${spRes.track.artist}`
+        ).catch(() => []);
+        if (backendMatches.length > 0) {
+          const candidate = await ensureTrackPlayableStream(
+            toResolvedTrackFromBackend(backendMatches[0])
+          ).catch(() => null);
+          if (candidate?.streamUrl) {
+            fallbackStreamUrl = candidate.streamUrl;
+            fallbackDuration = candidate.durationSec || spRes.track.durationSec;
+          }
+        }
+      }
+
+      const primary = toSpotifyResolved(spRes.track, {
+        noActiveDevice: true,
+        fallbackStreamUrl,
+        fallbackDuration,
+      });
+      const alternates = (spRes.queueTracks || [])
+        .slice(1, 6)
+        .map((m) => toSpotifyResolved(m, {noActiveDevice: true}));
+      return {
+        primary,
+        alternates,
+        preferSpotify: true,
+        cleanQuery: query,
+        isThemeQuery: Boolean(themeKind),
+      };
+    }
   }
 
   // 1) Anime OP / ED smart resolution via AnimeThemes.moe + Jikan + Full Stream fallback

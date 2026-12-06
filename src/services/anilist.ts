@@ -12,9 +12,11 @@ import {
 } from '../types/anime';
 import {TMDB_MOVIE_OFFSET, fetchCinemaDetail} from './tmdb';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {jikanFetchJson} from './jikan';
+import {SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
-const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const CACHE_TTL_MS = SWR_DEFAULT_TTL_MS; // 12 minutes
 const MAX_MEMORY_CACHE_ENTRIES = 120;
 
 interface CacheEntry<T> {
@@ -37,39 +39,21 @@ function setMemoryCache<T>(key: string, entry: CacheEntry<T>): void {
   }
 }
 
-async function readCache<T>(key: string): Promise<T | null> {
-  const mem = memoryCache.get(key) as CacheEntry<T> | undefined;
-  if (mem && (!navigator.onLine || Date.now() - mem.timestamp < CACHE_TTL_MS)) {
-    return mem.data;
+function buildTimedSignal(externalSignal?: AbortSignal, timeoutMs = 6500): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  if (!externalSignal) return timeoutSig;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([externalSignal, timeoutSig]);
   }
-  const stored = await idbCacheGet<T>('anilist', key, {
-    ttlMs: CACHE_TTL_MS,
-    allowExpired: !navigator.onLine,
-  });
-  if (stored !== null) {
-    setMemoryCache(key, {timestamp: Date.now(), data: stored});
-    return stored;
-  }
-  return null;
+  return externalSignal;
 }
 
-function writeCache<T>(key: string, data: T): void {
-  const entry: CacheEntry<T> = {timestamp: Date.now(), data};
-  setMemoryCache(key, entry);
-  void idbCacheSet('anilist', key, data, {
-    maxBytes: 350_000,
-    maxEntries: 220,
-  });
-}
-
-async function queryAniList<T>(
+async function fetchAniListNetwork<T>(
   query: string,
   variables: Record<string, unknown>,
-  cacheKey: string
+  cacheKey: string,
+  signal?: AbortSignal
 ): Promise<T> {
-  const cached = await readCache<T>(cacheKey);
-  if (cached) return cached;
-
   try {
     const response = await fetch(ANILIST_ENDPOINT, {
       method: 'POST',
@@ -78,7 +62,7 @@ async function queryAniList<T>(
         Accept: 'application/json',
       },
       body: JSON.stringify({query, variables}),
-      signal: AbortSignal.timeout(6500),
+      signal: buildTimedSignal(signal, 6500),
     });
 
     if (!response.ok) {
@@ -94,15 +78,44 @@ async function queryAniList<T>(
       throw new Error(json.errors?.[0]?.message || 'Invalid AniList response');
     }
 
-    writeCache(cacheKey, json.data);
+    setMemoryCache(cacheKey, {timestamp: Date.now(), data: json.data});
+    void idbCacheSet('anilist', cacheKey, json.data, {
+      maxBytes: 350_000,
+      maxEntries: 220,
+    });
     return json.data;
   } catch (err) {
+    if ((err as {name?: string})?.name === 'AbortError' && signal?.aborted) {
+      throw err;
+    }
     const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
     if (stale !== null) {
       return stale;
     }
     throw err;
   }
+}
+
+async function queryAniList<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  cacheKey: string,
+  opts?: {signal?: AbortSignal; onUpdate?: (fresh: T) => void}
+): Promise<T> {
+  const mem = memoryCache.get(cacheKey) as CacheEntry<T> | undefined;
+  if (mem && Date.now() - mem.timestamp < CACHE_TTL_MS) {
+    return mem.data;
+  }
+
+  return swrFetch<T>(
+    `anilist:${cacheKey}`,
+    (sig) => fetchAniListNetwork<T>(query, variables, cacheKey, sig),
+    {
+      signal: opts?.signal,
+      ttlMs: CACHE_TTL_MS,
+      onUpdate: opts?.onUpdate,
+    }
+  );
 }
 
 const MEDIA_CARD_FRAGMENT = `
@@ -468,7 +481,9 @@ export async function fetchSeasonalAnime(
   season: MediaSeason,
   seasonYear: number,
   page = 1,
-  perPage = 24
+  perPage = 24,
+  signal?: AbortSignal,
+  onUpdate?: (items: AnimeMedia[]) => void
 ): Promise<AnimeMedia[]> {
   const query = `
     query ($season: MediaSeason, $seasonYear: Int, $page: Int, $perPage: Int) {
@@ -488,7 +503,11 @@ export async function fetchSeasonalAnime(
   const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(
     query,
     {season, seasonYear, page, perPage},
-    `seasonal_${season}_${seasonYear}_${page}_${perPage}`
+    `seasonal_${season}_${seasonYear}_${page}_${perPage}`,
+    {
+      signal,
+      onUpdate: onUpdate ? (fresh) => onUpdate(fresh.Page.media ?? []) : undefined,
+    }
   );
   return data.Page.media;
 }
@@ -501,6 +520,8 @@ export interface SearchAnimeParams {
   sort?: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
   page?: number;
   perPage?: number;
+  signal?: AbortSignal;
+  onUpdate?: (items: AnimeMedia[]) => void;
 }
 
 function mapExternalAnimeFormat(raw?: string | null): MediaFormat {
@@ -516,17 +537,60 @@ function mapExternalAnimeFormat(raw?: string | null): MediaFormat {
 
 function normalizeSearchKey(raw: string): string {
   return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
+/**
+ * Deduplicates mixed AniList + Jikan/Kitsu results by `id`, `idMal`, and normalized English/Romaji title.
+ * Always prioritizes native AniList entries (id < 40_000_000) over synthetic Jikan/Kitsu entries.
+ */
+export function dedupeAnimeResults(items: AnimeMedia[]): AnimeMedia[] {
+  // Sort native AniList items ahead of synthetic Jikan (>=40M) / Kitsu (>=45M) items without distorting intra-source order
+  const indexed = items.map((item, idx) => ({
+    item,
+    idx,
+    isSynthetic: item.id >= 40_000_000 && item.id < 100_000_000 ? 1 : 0,
+  }));
+  indexed.sort((a, b) => a.isSynthetic - b.isSynthetic || a.idx - b.idx);
+
+  const seenIds = new Set<number>();
+  const seenMalIds = new Set<number>();
+  const seenTitles = new Set<string>();
+  const out: AnimeMedia[] = [];
+
+  for (const {item} of indexed) {
+    if (seenIds.has(item.id)) continue;
+    if (typeof item.idMal === 'number' && item.idMal > 0 && seenMalIds.has(item.idMal)) {
+      continue;
+    }
+    const candidateKeys = [item.title?.english, item.title?.romaji]
+      .filter((t): t is string => Boolean(t && t.trim()))
+      .map(normalizeSearchKey)
+      .filter(Boolean);
+    if (candidateKeys.some((k) => seenTitles.has(k))) {
+      continue;
+    }
+    seenIds.add(item.id);
+    if (typeof item.idMal === 'number' && item.idMal > 0) {
+      seenMalIds.add(item.idMal);
+    }
+    candidateKeys.forEach((k) => seenTitles.add(k));
+    out.push(item);
+  }
+  return out;
+}
+
 async function fetchJikanAndKitsuAnimeFallback(
   queryStr: string,
-  existingItems: AnimeMedia[]
+  existingItems: AnimeMedia[],
+  signal?: AbortSignal
 ): Promise<AnimeMedia[]> {
   const clean = queryStr.trim();
-  if (!clean) return [];
+  if (!clean || signal?.aborted) return [];
 
   interface JikanSearchRow {
     mal_id?: number;
@@ -560,12 +624,13 @@ async function fetchJikanAndKitsuAnimeFallback(
   }
 
   const [jikanSettled, kitsuSettled] = await Promise.allSettled([
-    fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(clean)}&limit=20&sfw=true`, {
-      signal: AbortSignal.timeout(5500),
-    }).then((r) => (r.ok ? (r.json() as Promise<{data?: JikanSearchRow[]}>) : {data: []})),
+    jikanFetchJson<{data?: JikanSearchRow[]}>(
+      `/anime?q=${encodeURIComponent(clean)}&limit=20&sfw=true`,
+      {signal, cacheKey: `search_${clean.toLowerCase()}`}
+    ),
     fetch(`https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(clean)}&page[limit]=20`, {
       headers: {Accept: 'application/vnd.api+json'},
-      signal: AbortSignal.timeout(5500),
+      signal: buildTimedSignal(signal, 5500),
     }).then((r) => (r.ok ? (r.json() as Promise<{data?: KitsuSearchRow[]}>) : {data: []})),
   ]);
 
@@ -613,7 +678,7 @@ async function fetchJikanAndKitsuAnimeFallback(
         method: 'POST',
         headers: {'Content-Type': 'application/json', Accept: 'application/json'},
         body: JSON.stringify({query: hydrateQuery, variables: {malIds: candidateMalIds}}),
-        signal: AbortSignal.timeout(5000),
+        signal: buildTimedSignal(signal, 5000),
       });
       if (resp.ok) {
         const json = (await resp.json()) as {data?: {Page?: {media?: AnimeMedia[]}}};
@@ -755,7 +820,17 @@ async function fetchJikanAndKitsuAnimeFallback(
 }
 
 export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia[]> {
-  const {search, genre, format, status, sort = 'POPULARITY_DESC', page = 1, perPage} = params;
+  const {
+    search,
+    genre,
+    format,
+    status,
+    sort = 'POPULARITY_DESC',
+    page = 1,
+    perPage,
+    signal,
+    onUpdate,
+  } = params;
   const trimmedSearch = search?.trim() || '';
   const hasSearch = Boolean(trimmedSearch);
   const effectivePerPage = perPage ?? (hasSearch ? 50 : 24);
@@ -809,20 +884,32 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
   let primaryResults: AnimeMedia[] = [];
   let anilistFailed = false;
   try {
-    const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key);
-    primaryResults = data.Page.media ?? [];
+    const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
+      signal,
+      onUpdate: onUpdate
+        ? (fresh) => onUpdate(dedupeAnimeResults(fresh.Page.media ?? []))
+        : undefined,
+    });
+    primaryResults = dedupeAnimeResults(data.Page.media ?? []);
   } catch (err) {
+    if ((err as {name?: string})?.name === 'AbortError' && signal?.aborted) {
+      throw err;
+    }
     if (!hasSearch || page > 1) {
       throw err;
     }
     anilistFailed = true;
   }
 
-  // Trigger Jikan + Kitsu typo & universal catalog fallback whenever text search yields < 5 results
-  if (hasSearch && page === 1 && primaryResults.length < 5) {
+  // Trigger Jikan + Kitsu fallback ONLY when text search on page 1 yields < 5 AniList results
+  if (hasSearch && page === 1 && primaryResults.length < 5 && !signal?.aborted) {
     try {
-      const fallbackExtras = await fetchJikanAndKitsuAnimeFallback(trimmedSearch, primaryResults);
-      const merged = [...primaryResults, ...fallbackExtras];
+      const fallbackExtras = await fetchJikanAndKitsuAnimeFallback(
+        trimmedSearch,
+        primaryResults,
+        signal
+      );
+      const merged = dedupeAnimeResults([...primaryResults, ...fallbackExtras]);
       if (merged.length > 0) {
         return merged;
       }
@@ -846,6 +933,8 @@ export interface SearchMangaParams {
   sort?: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
   page?: number;
   perPage?: number;
+  signal?: AbortSignal;
+  onUpdate?: (items: AnimeMedia[]) => void;
 }
 
 export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia[]> {
@@ -859,6 +948,8 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
     sort = 'TRENDING_DESC',
     page = 1,
     perPage = 24,
+    signal,
+    onUpdate,
   } = params;
 
   const variables: Record<string, unknown> = {
@@ -904,7 +995,10 @@ export async function searchManga(params: SearchMangaParams): Promise<AnimeMedia
   `;
 
   const key = `search_manga_${JSON.stringify(variables)}`;
-  const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key);
+  const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
+    signal,
+    onUpdate: onUpdate ? (fresh) => onUpdate(fresh.Page.media ?? []) : undefined,
+  });
   return data.Page.media;
 }
 
@@ -1203,16 +1297,16 @@ export async function fetchFullFranchiseTree(
   // Fallback: Jikan MAL relations if AniList returned only the root node and we have idMal
   if (nodes.size <= 1 && rootAnime.idMal && !signal?.aborted) {
     try {
-      const jResp = await fetch(`https://api.jikan.moe/v4/anime/${rootAnime.idMal}/relations`, {
-        signal: signal ?? AbortSignal.timeout(5500),
+      const jJson = await jikanFetchJson<{
+        data?: {
+          relation?: string;
+          entry?: {mal_id?: number; type?: string; name?: string}[];
+        }[];
+      }>(`/anime/${rootAnime.idMal}/relations`, {
+        signal,
+        cacheKey: `relations_${rootAnime.idMal}`,
       });
-      if (jResp.ok) {
-        const jJson = (await jResp.json()) as {
-          data?: {
-            relation?: string;
-            entry?: {mal_id?: number; type?: string; name?: string}[];
-          }[];
-        };
+      if (jJson) {
         const malTargets: {malId: number; relType: string}[] = [];
         for (const group of jJson.data ?? []) {
           const relUpper = (group.relation || '').toUpperCase().replace(/[^A-Z]+/g, '_');
@@ -1296,9 +1390,13 @@ export async function fetchFullFranchiseTree(
   return list;
 }
 
-export async function fetchMediaDetail(id: number, typeHint?: MediaType): Promise<AnimeMedia> {
+export async function fetchMediaDetail(
+  id: number,
+  typeHint?: MediaType,
+  opts?: {signal?: AbortSignal; onUpdate?: (fresh: AnimeMedia) => void}
+): Promise<AnimeMedia> {
   if (typeHint === 'CINEMA' || id >= TMDB_MOVIE_OFFSET) {
-    return fetchCinemaDetail(id);
+    return fetchCinemaDetail(id, undefined, opts);
   }
   const query = `
     query ($id: Int, $type: MediaType) {
@@ -1334,7 +1432,11 @@ export async function fetchMediaDetail(id: number, typeHint?: MediaType): Promis
   const data = await queryAniList<{Media: AnimeMedia}>(
     query,
     variables,
-    `detail_v2_${typeHint || 'ANY'}_${id}`
+    `detail_v2_${typeHint || 'ANY'}_${id}`,
+    {
+      signal: opts?.signal,
+      onUpdate: opts?.onUpdate ? (fresh) => opts.onUpdate?.(fresh.Media) : undefined,
+    }
   );
   return data.Media;
 }

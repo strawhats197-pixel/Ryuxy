@@ -24,7 +24,9 @@ import {
 } from 'lucide-react';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {MangaReaderOverlay} from '../components/MangaReaderOverlay';
+import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {useVault} from '../context/VaultContext';
+import {addRecentSearch} from '../services/searchHistory';
 import {
   ANILIST_GENRES,
   getOriginLabel,
@@ -598,6 +600,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   >('POPULARITY_DESC');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [page, setPage] = useState(1);
 
   const [results, setResults] = useState<AnimeMedia[]>([]);
@@ -639,9 +642,13 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   useEffect(() => {
     const t = setTimeout(() => {
-      setDebouncedQuery(query);
+      const next = query;
+      setDebouncedQuery(next);
       setPage(1);
-    }, 320);
+      if (next.trim().length >= 2) {
+        addRecentSearch(next);
+      }
+    }, 350);
     return () => clearTimeout(t);
   }, [query]);
 
@@ -652,6 +659,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   useEffect(() => {
     if (mainSection === 'downloads') return;
     let active = true;
+    const controller = new AbortController();
     if (page === 1) {
       setLoading(true);
     } else {
@@ -672,9 +680,17 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       sort,
       page,
       perPage: 24,
+      signal: controller.signal,
+      onUpdate:
+        page === 1
+          ? (fresh) => {
+              if (!active || controller.signal.aborted || fresh.length === 0) return;
+              setResults(fresh);
+            }
+          : undefined,
     })
       .then((items) => {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         if (page === 1) {
           setResults(items);
         } else {
@@ -685,11 +701,11 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         }
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         setError(err instanceof Error ? err.message : 'Unable to load manga directory.');
       })
       .finally(() => {
-        if (active) {
+        if (active && !controller.signal.aborted) {
           setLoading(false);
           setLoadingMore(false);
         }
@@ -697,6 +713,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [debouncedQuery, categoryKey, genre, status, sort, page]);
 
@@ -896,29 +913,24 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       if (nextStatus === 'completed' && media.status === 'RELEASING') {
         return;
       }
-      setCardBusy(media.id, true);
-      try {
-        if (tracked?.status === nextStatus) {
-          await removeFromWatchlist(media.id);
-        } else {
-          const fillChapters =
-            nextStatus === 'completed' && (media.chapters || tracked?.totalEpisodes)
-              ? media.chapters || tracked?.totalEpisodes || undefined
-              : undefined;
-          await upsertWatchlist(
-            media,
-            {
-              status: nextStatus,
-              ...(fillChapters ? {episodesWatched: fillChapters} : {}),
-            },
-            !tracked
-          );
-        }
-      } finally {
-        setCardBusy(media.id, false);
+      if (tracked?.status === nextStatus) {
+        void removeFromWatchlist(media.id);
+      } else {
+        const fillChapters =
+          nextStatus === 'completed' && (media.chapters || tracked?.totalEpisodes)
+            ? media.chapters || tracked?.totalEpisodes || undefined
+            : undefined;
+        void upsertWatchlist(
+          media,
+          {
+            status: nextStatus,
+            ...(fillChapters ? {episodesWatched: fillChapters} : {}),
+          },
+          !tracked
+        );
       }
     },
-    [user, requestSignIn, setCardBusy, removeFromWatchlist, upsertWatchlist]
+    [user, requestSignIn, removeFromWatchlist, upsertWatchlist]
   );
 
   const shelfCounts = useMemo(() => {
@@ -1308,7 +1320,16 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         <input
           type="text"
           value={query}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && query.trim().length >= 2) {
+              addRecentSearch(query);
+              setDebouncedQuery(query);
+              setSearchFocused(false);
+            }
+          }}
           placeholder={
             isExploreMode
               ? 'Search manga, manhwa, manhua...'
@@ -1321,13 +1342,27 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         {query && (
           <button
             type="button"
-            onClick={() => setQuery('')}
+            onClick={() => {
+              setQuery('');
+              setDebouncedQuery('');
+            }}
             aria-label="Clear manga search"
             className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
           >
             <X className="w-4 h-4" />
           </button>
         )}
+        <RecentSearchesDropdown
+          query={query}
+          focused={searchFocused}
+          onSelect={(term) => {
+            setQuery(term);
+            setDebouncedQuery(term);
+            setPage(1);
+            addRecentSearch(term);
+            setSearchFocused(false);
+          }}
+        />
       </div>
 
       {/* Row 3: Sort | Filters | Reset */}

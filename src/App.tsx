@@ -45,6 +45,13 @@ import {
   openPreferredMusicApp,
   triggerSilentBackgroundMusicIntent,
 } from './services/musicPlayer';
+import {
+  getSpotifyPlaybackState,
+  playSpotifyTrackUriInBackground,
+  seekSpotifyPosition,
+  skipSpotifyTrack,
+  toggleSpotifyPlayPause,
+} from './services/spotifyAuth';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
 import {ExploreView} from './views/ExploreView';
 import {FriendsView} from './views/FriendsView';
@@ -221,9 +228,16 @@ const AppShell: React.FC = () => {
     [clearAudioFallbackTimer]
   );
 
+  const isSpotifyBackgroundTrack = (track: ResolvedMusicTrack | null | undefined) =>
+    Boolean(track && track.source === 'spotify' && track.spotifyUri && !track.spotifyNoActiveDevice);
+
   const handleLaunchPreferredMusicApp = useCallback(
     (track: ResolvedMusicTrack) => {
-      void openPreferredMusicApp(track.spotifyQuery || track.spotifyUrl, preferredMusicApp);
+      const target =
+        track.spotifyNoActiveDevice && track.spotifyUrl
+          ? track.spotifyUrl
+          : track.spotifyQuery || track.spotifyUrl;
+      void openPreferredMusicApp(target, track.spotifyNoActiveDevice ? 'spotify' : preferredMusicApp);
     },
     [preferredMusicApp]
   );
@@ -239,8 +253,50 @@ const AppShell: React.FC = () => {
       setMusicCurrentTime(0);
       setMusicDuration(track.durationSec && track.durationSec > 0 ? track.durationSec : 0);
 
+      // Spotify Web API background session mode (no foreground app redirect)
+      if (isSpotifyBackgroundTrack(track) && track.spotifyUri) {
+        const audio = musicAudioRef.current;
+        if (audio) {
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+        }
+        setIsResolvingMusic(true);
+        const playRes = await playSpotifyTrackUriInBackground(track.spotifyUri);
+        if (playReqIdRef.current !== reqId) return;
+        setIsResolvingMusic(false);
+
+        if (playRes.ok) {
+          const updatedTrack: ResolvedMusicTrack = {
+            ...track,
+            spotifyDeviceName: playRes.deviceName || track.spotifyDeviceName,
+            spotifyNoActiveDevice: false,
+            hasFullAudio: true,
+          };
+          setActiveMusicTrack(updatedTrack);
+          setMusicQueue((prev) =>
+            prev.some((t) => t.id === updatedTrack.id)
+              ? prev.map((t) => (t.id === updatedTrack.id ? updatedTrack : t))
+              : [updatedTrack, ...prev]
+          );
+          setMusicDuration(updatedTrack.durationSec || 0);
+          setIsMusicPlaying(true);
+          return;
+        }
+
+        // Device went asleep -> fall back to in-app preview / audio stream without switching apps
+        track = {
+          ...track,
+          spotifyNoActiveDevice: true,
+          streamUrl: track.spotifyPreviewUrl || track.streamUrl || '',
+        };
+      }
+
       let playable = track;
-      if (isRecoveryAttempt || !playable.streamUrl || !playable.hasFullAudio) {
+      if (
+        (isRecoveryAttempt || !playable.streamUrl || !playable.hasFullAudio) &&
+        !playable.spotifyPreviewUrl
+      ) {
         setIsResolvingMusic(true);
         try {
           playable = await ensureTrackPlayableStream(track, isRecoveryAttempt);
@@ -357,6 +413,15 @@ const AppShell: React.FC = () => {
       const currentStream = activeTrackRef.current?.streamUrl || track.streamUrl;
       setActiveMusicTrack((prev) => (prev?.id === track.id ? prev : track));
 
+      if (isSameTrack && isSpotifyBackgroundTrack(activeTrackRef.current)) {
+        const nextPlaying = !isMusicPlaying;
+        setIsMusicPlaying(nextPlaying);
+        void toggleSpotifyPlayPause(isMusicPlaying).then((ok) => {
+          if (!ok) setIsMusicPlaying(isMusicPlaying);
+        });
+        return;
+      }
+
       if (
         isSameTrack &&
         audio &&
@@ -388,6 +453,7 @@ const AppShell: React.FC = () => {
       clearAudioFallbackTimer,
       externalFallbackTrackId,
       isMusicMuted,
+      isMusicPlaying,
       isResolvingMusic,
       startInAppTrack,
       triggerSilentFallback,
@@ -397,6 +463,14 @@ const AppShell: React.FC = () => {
   const handleToggleMiniMusicPlay = useCallback(() => {
     const track = activeTrackRef.current;
     if (!track) return;
+    if (isSpotifyBackgroundTrack(track)) {
+      const nextState = !isMusicPlaying;
+      setIsMusicPlaying(nextState);
+      void toggleSpotifyPlayPause(isMusicPlaying).then((ok) => {
+        if (!ok) setIsMusicPlaying(isMusicPlaying);
+      });
+      return;
+    }
     const audio = musicAudioRef.current;
     if (!track.streamUrl || !track.hasFullAudio || externalFallbackTrackId === track.id) {
       void startInAppTrack(track);
@@ -418,12 +492,17 @@ const AppShell: React.FC = () => {
     } else {
       void startInAppTrack(track);
     }
-  }, [externalFallbackTrackId, isMusicMuted, startInAppTrack]);
+  }, [externalFallbackTrackId, isMusicMuted, isMusicPlaying, startInAppTrack]);
 
   const handleSeekMusic = useCallback((nextTime: number) => {
-    const audio = musicAudioRef.current;
+    const track = activeTrackRef.current;
     const clamped = Math.max(0, nextTime);
     setMusicCurrentTime(clamped);
+    if (isSpotifyBackgroundTrack(track)) {
+      void seekSpotifyPosition(clamped);
+      return;
+    }
+    const audio = musicAudioRef.current;
     if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
       audio.currentTime = Math.min(clamped, audio.duration);
     }
@@ -441,6 +520,42 @@ const AppShell: React.FC = () => {
 
   const handleSkipMusic = useCallback(
     (direction: -1 | 1) => {
+      const current = activeTrackRef.current;
+      if (isSpotifyBackgroundTrack(current)) {
+        if (musicQueue.length > 1 && current) {
+          const curIdx = musicQueue.findIndex((t) => t.id === current.id);
+          const nextTrack =
+            musicQueue[((curIdx >= 0 ? curIdx : 0) + direction + musicQueue.length) % musicQueue.length];
+          if (nextTrack) {
+            setActiveMusicTrack(nextTrack);
+            void startInAppTrack(nextTrack);
+            return;
+          }
+        }
+        void skipSpotifyTrack(direction).then(async (ok) => {
+          if (ok) {
+            const st = await getSpotifyPlaybackState();
+            if (st?.title) {
+              setActiveMusicTrack((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      title: st.title || prev.title,
+                      artist: st.artist || prev.artist,
+                      artworkUrl: st.artworkUrl || prev.artworkUrl,
+                      durationSec: st.durationSec || prev.durationSec,
+                      spotifyUrl: st.spotifyUrl || prev.spotifyUrl,
+                    }
+                  : prev
+              );
+              setMusicDuration(st.durationSec || 0);
+              setMusicCurrentTime(st.progressSec || 0);
+              setIsMusicPlaying(st.isPlaying);
+            }
+          }
+        });
+        return;
+      }
       if (musicQueue.length <= 1) return;
       const curIdx = activeTrackRef.current
         ? musicQueue.findIndex((t) => t.id === activeTrackRef.current?.id)
@@ -454,6 +569,41 @@ const AppShell: React.FC = () => {
     },
     [musicQueue, startInAppTrack]
   );
+
+  // Keep Spotify background playback state & progress bar synced with /v1/me/player
+  useEffect(() => {
+    if (!isSpotifyBackgroundTrack(activeMusicTrack)) return;
+    let cancelled = false;
+    const syncOnce = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const st = await getSpotifyPlaybackState();
+      if (cancelled || !st) return;
+      setIsMusicPlaying(st.isPlaying);
+      setMusicCurrentTime(st.progressSec);
+      if (st.durationSec > 0) setMusicDuration(st.durationSec);
+      if (st.title) {
+        setActiveMusicTrack((prev) =>
+          prev && isSpotifyBackgroundTrack(prev)
+            ? {
+                ...prev,
+                title: st.title || prev.title,
+                artist: st.artist || prev.artist,
+                artworkUrl: st.artworkUrl || prev.artworkUrl,
+                deviceName: st.deviceName || prev.deviceName,
+                spotifyUrl: st.spotifyUrl || prev.spotifyUrl,
+              }
+            : prev
+        );
+      }
+    };
+    const timer = window.setInterval(() => {
+      void syncOnce();
+    }, isMusicPlaying ? 1500 : 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeMusicTrack?.id, activeMusicTrack?.source, activeMusicTrack?.spotifyNoActiveDevice, isMusicPlaying]);
 
   useEffect(() => () => handleCloseMusicPlayer(), [handleCloseMusicPlayer]);
 
@@ -1146,11 +1296,11 @@ const AppShell: React.FC = () => {
       {/* Fixed Safe-Area Status Bar Shield prevents scrolled cards bleeding into Android status bar */}
       <div
         aria-hidden="true"
-        className="lg:hidden fixed top-0 inset-x-0 h-9 h-[max(env(safe-area-inset-top,2.25rem),2.25rem)] bg-[var(--rx-bg)]/95 backdrop-blur-md z-50 pointer-events-none"
+        className="lg:hidden fixed top-0 inset-x-0 h-9 h-[max(env(safe-area-inset-top,2.25rem),2.25rem)] bg-[var(--rx-bg)] z-50 pointer-events-none"
       />
 
-      {/* Mobile Compact App Header with Safe Area Inset + Conditional Search + Raphael Rank Pill */}
-      <header className="lg:hidden sticky top-0 z-30 pt-9 pt-[max(env(safe-area-inset-top,2.25rem),2.25rem)] rx-glass-panel border-b border-[var(--rx-border)]">
+      {/* Mobile Compact App Header (100% opaque to stop scroll bleed-through on Explore & Profile) */}
+      <header className="lg:hidden sticky top-0 z-40 pt-9 pt-[max(env(safe-area-inset-top,2.25rem),2.25rem)] bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm">
         <div className="h-12 px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('explore')}
@@ -1238,31 +1388,35 @@ const AppShell: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Workspace */}
+      {/* Main Workspace (primary tabs stay mounted so state & scroll position survive tab switches) */}
       <main className="relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 pb-28 lg:pb-8">
-        {activeTab === 'anime' && (
+        <div className={activeTab === 'anime' ? 'block' : 'hidden'}>
           <HomeView
             onSelectAnime={openMedia}
             onSelectAnimeId={openMediaById}
             onOpenExploreUpcoming={handleOpenExploreUpcoming}
             onOpenWallpapers={handleOpenWallpapers}
           />
-        )}
-        {activeTab === 'manga' && <MangaView onSelectMedia={openMedia} />}
-        {activeTab === 'explore' && (
+        </div>
+        <div className={activeTab === 'manga' ? 'block' : 'hidden'}>
+          <MangaView onSelectMedia={openMedia} />
+        </div>
+        <div className={activeTab === 'explore' ? 'block' : 'hidden'}>
           <ExploreView
             onSelectAnime={openMedia}
             initialStatusFilter={exploreStatusFilter}
             initialPanel={exploreAiPanel}
           />
-        )}
-        {activeTab === 'lists' && (
+        </div>
+        <div className={activeTab === 'lists' ? 'block' : 'hidden'}>
           <MyListsView
             onSelectAnimeId={openMediaById}
             onGoExplore={() => handleSelectTab('explore')}
           />
-        )}
-        {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
+        </div>
+        <div className={activeTab === 'friends' ? 'block' : 'hidden'}>
+          <FriendsView onSelectAnimeId={openMediaById} />
+        </div>
         {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
       </main>
 

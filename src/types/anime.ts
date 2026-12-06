@@ -254,6 +254,27 @@ export interface AnimeMedia {
     posterPath?: string | null;
     backdropPath?: string | null;
   } | null;
+  releaseDateFull?: string | null;
+  certification?: string | null;
+  budget?: number | null;
+  revenue?: number | null;
+  productionStudios?: string[];
+  cinemaTrailers?: {
+    key: string;
+    name: string;
+    type: string;
+    thumbnailUrl: string;
+  }[];
+  cinemaCredits?: {
+    directorOrCreator?: string | null;
+    cast: {
+      id: number;
+      name: string;
+      character: string;
+      profileUrl: string | null;
+    }[];
+  } | null;
+  cinemaSimilar?: AnimeMedia[];
 }
 
 export type RatingSource = 'imdb' | 'tmdb' | 'mal';

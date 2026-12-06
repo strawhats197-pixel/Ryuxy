@@ -8,6 +8,7 @@ import {
 } from '../types/anime';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {fetchAnimeEpisodes, fetchKitsuEpisodeTitleMap} from './jikan';
+import {SWR_DEFAULT_TTL_MS, readSwrSync, writeSwrCache} from './swrCache';
 
 const AFL_BASE = 'https://www.animefillerlist.com/shows';
 const AFL_CACHE_NS = 'afl_v2';
@@ -372,11 +373,20 @@ export async function fetchAnimeFillerListFromSite(params: {
   totalEpisodes?: number | null;
 }): Promise<AnimeEpisodeInfo[]> {
   const cacheKey = `afl_${params.anilistId}`;
+  const swrHit = readSwrSync<AnimeEpisodeInfo[]>(`afl:${cacheKey}`, {
+    ttlMs: SWR_DEFAULT_TTL_MS,
+    allowStale: false,
+  });
+  if (swrHit && Array.isArray(swrHit.data) && swrHit.data.length > 0) {
+    return swrHit.data;
+  }
+
   const cached = await idbCacheGet<AnimeEpisodeInfo[]>(AFL_CACHE_NS, cacheKey, {
     ttlMs: AFL_TTL_MS,
     allowExpired: !navigator.onLine,
   });
   if (Array.isArray(cached) && cached.length > 0) {
+    writeSwrCache(`afl:${cacheKey}`, cached);
     return cached;
   }
 
@@ -412,6 +422,7 @@ export async function fetchAnimeFillerListFromSite(params: {
       continue;
     }
 
+    writeSwrCache(`afl:${cacheKey}`, episodes);
     void idbCacheSet(AFL_CACHE_NS, cacheKey, episodes, {maxBytes: 420_000});
     return episodes;
   }
@@ -507,6 +518,14 @@ export async function resolveCompleteAnimeEpisodes(params: {
   totalEpisodes?: number | null;
 }): Promise<{episodes: AnimeEpisodeInfo[]; arcs: StoryArc[]}> {
   const cacheKey = `merged_${params.anilistId}_${params.malId || 0}`;
+  const swrHit = readSwrSync<{episodes: AnimeEpisodeInfo[]; arcs: StoryArc[]}>(`afl:${cacheKey}`, {
+    ttlMs: SWR_DEFAULT_TTL_MS,
+    allowStale: false,
+  });
+  if (swrHit && Array.isArray(swrHit.data.episodes) && swrHit.data.episodes.length > 0) {
+    return swrHit.data;
+  }
+
   const mem = memCache.get(cacheKey);
   if (mem && Date.now() - mem.ts < AFL_TTL_MS) {
     return {episodes: mem.episodes, arcs: mem.arcs};
@@ -526,6 +545,7 @@ export async function resolveCompleteAnimeEpisodes(params: {
     });
     if (idbCached && Array.isArray(idbCached.episodes) && idbCached.episodes.length > 0) {
       memCache.set(cacheKey, idbCached);
+      writeSwrCache(`afl:${cacheKey}`, {episodes: idbCached.episodes, arcs: idbCached.arcs ?? []});
       return {episodes: idbCached.episodes, arcs: idbCached.arcs ?? []};
     }
 
@@ -662,6 +682,7 @@ export async function resolveCompleteAnimeEpisodes(params: {
 
     if (merged.length > 0 && (aflList.length > 0 || jikanEpisodes.length > 0)) {
       memCache.set(cacheKey, result);
+      writeSwrCache(`afl:${cacheKey}`, {episodes: merged, arcs});
       void idbCacheSet(AFL_CACHE_NS, cacheKey, result, {maxBytes: 440_000});
     }
 
