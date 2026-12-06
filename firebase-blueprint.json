@@ -1285,6 +1285,17 @@
       },
       "required": ["sentinels", "updatedBy", "updatedAt"]
     },
+    "SystemStreamResolverConfig": {
+      "title": "SystemStreamResolverConfig",
+      "description": "Staff-configured Stream Resolver Base URL under /systemConfig/streamResolver.",
+      "type": "object",
+      "properties": {
+        "baseUrl": { "type": "string", "minLength": 8, "maxLength": 300, "pattern": "^https?://.*$" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["baseUrl", "updatedBy", "updatedAt"]
+    },
     "ProfileReport": {
       "title": "ProfileReport",
       "description": "Reported user display name or bio queued for Sentinel and Monarch moderation.",
@@ -1456,6 +1467,10 @@
     "/systemConfig/roles": {
       "schema": { "$ref": "#/entities/SystemRolesConfig" },
       "description": "Monarch-only Sentinel Admin role registry (max 2 Sentinels)."
+    },
+    "/systemConfig/streamResolver": {
+      "schema": { "$ref": "#/entities/SystemStreamResolverConfig" },
+      "description": "Staff-managed Stream Resolver (Consumet) base URL used for direct external player episode resolution."
     },
     "/system/deleted_users": {
       "schema": { "$ref": "#/entities/DeletedUsersRegistry" },

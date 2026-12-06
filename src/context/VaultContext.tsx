@@ -86,6 +86,13 @@ import {
   syncSavedExtensionsOnBoot,
   uninstallSuwayomiExtension,
 } from '../services/suwayomi';
+import {
+  getStoredStreamResolverUrl,
+  isValidStreamResolverInput,
+  normalizeStreamResolverUrl,
+  saveStoredStreamResolverUrl,
+  wakeStreamResolver,
+} from '../services/streamResolver';
 import {computeTopGenresByMedium} from '../components/ContentMixDonut';
 import {
   CINEMA_SEARCH_TEMPLATES,
@@ -331,6 +338,7 @@ interface VaultContextValue {
   monthlyWrappedStats: MonthlyWrappedStats;
   yearlyWrappedStats: MonthlyWrappedStats;
   spotlightOverride: HeroSpotlightOverride | null;
+  streamResolverUrl: string;
   onboardingDone: boolean;
   publicProfileUid: string | null;
   openPublicProfile: (uid: string) => void;
@@ -466,6 +474,7 @@ interface VaultContextValue {
     customTagline?: string;
   }) => Promise<void>;
   clearHeroSpotlight: () => Promise<void>;
+  saveStreamResolverUrl: (url: string) => Promise<string>;
   fetchMonarchTelemetry: () => Promise<MonarchTelemetry>;
   createCustomList: (input: {
     name: string;
@@ -1056,6 +1065,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [communityLinks, setCommunityLinks] = useState<CommunityLinks>(DEFAULT_COMMUNITY_LINKS);
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
+  const [streamResolverUrl, setStreamResolverUrl] = useState<string>(() => getStoredStreamResolverUrl());
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>([]);
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
@@ -1365,7 +1375,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setPublicProfileUid(null);
   }, []);
 
-  // Silent Render wake-up ping & server AI key check on mount
+  // Silent Render wake-up pings (API, Manga Suwayomi & Stream Resolver) & server AI key check on mount
   useEffect(() => {
     fetch(apiUrl('/api/health'))
       .then((r) => (r.ok ? r.json() : null))
@@ -1375,6 +1385,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       })
       .catch(() => undefined);
+
+    // Warm Render Manga (Suwayomi) & Stream Resolver (Consumet) containers in background on launch
+    void fetch(apiUrl('/api/suwayomi/ping')).catch(() => undefined);
+    if (Capacitor.isNativePlatform()) {
+      void fetch('https://ryuxy-suwayomi.onrender.com/api/graphql', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({query: '{ __typename }'}),
+      }).catch(() => undefined);
+    }
+    void wakeStreamResolver(getStoredStreamResolverUrl());
   }, []);
 
   const updatePreferences = useCallback(
@@ -2738,9 +2759,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       },
       () => undefined
     );
+    const unsubStreamResolver = onSnapshot(
+      doc(db, 'systemConfig', 'streamResolver'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() as {baseUrl?: string};
+          if (d?.baseUrl && typeof d.baseUrl === 'string') {
+            const normalized = saveStoredStreamResolverUrl(d.baseUrl);
+            setStreamResolverUrl(normalized);
+            void wakeStreamResolver(normalized);
+            return;
+          }
+        }
+        setStreamResolverUrl(getStoredStreamResolverUrl());
+      },
+      () => undefined
+    );
     return () => {
       unsub();
       unsubSpotlight();
+      unsubStreamResolver();
     };
   }, []);
 
@@ -7546,6 +7584,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     void writeStaffLog('Cleared Featured Hero Spotlight');
   }, [user, isOwner, writeStaffLog]);
 
+  const saveStreamResolverUrl = useCallback(
+    async (rawUrl: string): Promise<string> => {
+      if (!isValidStreamResolverInput(rawUrl)) {
+        throw new Error('Enter a valid http:// or https:// Stream Resolver Base URL.');
+      }
+      const normalized = normalizeStreamResolverUrl(rawUrl);
+      saveStoredStreamResolverUrl(normalized);
+      setStreamResolverUrl(normalized);
+
+      if (user && isStaff && !isBanned) {
+        await setDoc(doc(db, 'systemConfig', 'streamResolver'), {
+          baseUrl: normalized,
+          updatedBy: user.uid,
+          updatedAt: serverTimestamp(),
+        });
+        void writeStaffLog('Updated Stream Resolver URL', normalized);
+      }
+      void wakeStreamResolver(normalized);
+      return normalized;
+    },
+    [user, isStaff, isBanned, writeStaffLog]
+  );
+
   const fetchMonarchTelemetry = useCallback(async (): Promise<MonarchTelemetry> => {
     const pendingBrokenLinks = brokenLinkReports.filter((r) => r.status === 'Open').length;
     if (!user || !isOwner) {
@@ -8365,6 +8426,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     monthlyWrappedStats,
     yearlyWrappedStats,
     spotlightOverride,
+    streamResolverUrl,
     onboardingDone: userSettings.onboardingDone,
     publicProfileUid,
     openPublicProfile,
@@ -8448,6 +8510,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     resolveProfileReport,
     pinHeroSpotlight,
     clearHeroSpotlight,
+    saveStreamResolverUrl,
     fetchMonarchTelemetry,
     createCustomList,
     toggleItemInCustomList,

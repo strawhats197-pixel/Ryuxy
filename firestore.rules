@@ -698,6 +698,18 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: SystemStreamResolverConfig
+    function isValidSystemStreamResolverConfig(data) {
+      return data.keys().hasAll(['baseUrl', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['baseUrl', 'updatedBy', 'updatedAt'])
+        && data.baseUrl is string
+        && data.baseUrl.size() >= 8
+        && data.baseUrl.size() <= 300
+        && data.baseUrl.matches('^https?://.*$')
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
     // Validation blueprint: DeletedUsersRegistry
     function isValidDeletedUsersRegistry(data) {
       return data.keys().hasAll(['deletedUids', 'updatedBy', 'updatedAt'])
@@ -1244,21 +1256,26 @@ service cloud.firestore {
       allow delete: if isValidId(reportId) && isSentinelOrMonarch();
     }
 
-    // /systemConfig/{configId} - Monarch-only hero spotlight override and Sentinel role registry
+    // /systemConfig/{configId} - Monarch-only hero spotlight/role registry and staff-managed stream resolver URL
     match /systemConfig/{configId} {
       allow get: if isValidId(configId) && (
         configId == 'spotlight' ||
+        configId == 'streamResolver' ||
         (configId == 'roles' && isSignedIn())
       );
       allow list: if false;
-      allow create, update: if isValidId(configId) && isMonarch()
+      allow create, update: if isValidId(configId)
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          (configId == 'spotlight' && isValidSystemConfig(incoming())) ||
-          (configId == 'roles' && isValidSystemRolesConfig(incoming()))
+          (configId == 'spotlight' && isMonarch() && isValidSystemConfig(incoming())) ||
+          (configId == 'roles' && isMonarch() && isValidSystemRolesConfig(incoming())) ||
+          (configId == 'streamResolver' && isStaff() && isValidSystemStreamResolverConfig(incoming()))
         );
-      allow delete: if isValidId(configId) && configId in ['spotlight', 'roles'] && isMonarch();
+      allow delete: if isValidId(configId) && (
+        (configId in ['spotlight', 'roles'] && isMonarch()) ||
+        (configId == 'streamResolver' && isStaff())
+      );
     }
 
     // /system/{docId} - Monarch-controlled tombstones for permanently deleted accounts

@@ -2446,11 +2446,15 @@ export interface AdminServerHealth {
   render: {online: boolean; uptimeSeconds: number; version: string};
   anilist: {online: boolean; latencyMs: number};
   suwayomi: {online: boolean; status: number; latencyMs: number; wakingUp?: boolean};
+  streamResolver?: {online: boolean; status: number; latencyMs: number; wakingUp?: boolean};
 }
 
-export async function fetchAdminServerHealth(): Promise<AdminServerHealth> {
+export async function fetchAdminServerHealth(streamResolverUrl?: string): Promise<AdminServerHealth> {
   const token = await getFirebaseIdToken();
-  const res = await fetch(apiUrl('/api/admin/health'), {
+  const qs = streamResolverUrl?.trim()
+    ? `?streamResolverUrl=${encodeURIComponent(streamResolverUrl.trim())}`
+    : '';
+  const res = await fetch(apiUrl(`/api/admin/health${qs}`), {
     headers: token ? {Authorization: `Bearer ${token}`} : undefined,
     signal: AbortSignal.timeout(9000),
   });
@@ -2462,14 +2466,21 @@ export async function fetchAdminServerHealth(): Promise<AdminServerHealth> {
     render: json.render,
     anilist: json.anilist,
     suwayomi: json.suwayomi,
+    ...(json.streamResolver ? {streamResolver: json.streamResolver} : {}),
   };
 }
 
-export async function wakeAdminServers(): Promise<AdminServerHealth> {
+export async function wakeAdminServers(streamResolverUrl?: string): Promise<AdminServerHealth> {
   const token = await getFirebaseIdToken();
   const res = await fetch(apiUrl('/api/admin/wake'), {
     method: 'POST',
-    headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+    headers: {
+      ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(
+      streamResolverUrl?.trim() ? {streamResolverUrl: streamResolverUrl.trim()} : {}
+    ),
     signal: AbortSignal.timeout(15000),
   });
   const json = (await res.json()) as AdminServerHealth & {ok?: boolean; error?: string};
@@ -2480,6 +2491,7 @@ export async function wakeAdminServers(): Promise<AdminServerHealth> {
     render: json.render,
     anilist: json.anilist,
     suwayomi: json.suwayomi,
+    ...(json.streamResolver ? {streamResolver: json.streamResolver} : {}),
   };
 }
 

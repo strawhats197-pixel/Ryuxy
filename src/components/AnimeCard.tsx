@@ -91,9 +91,6 @@ function buildGroupedAudioPills(counts: {
       groups.push({count: entry.count, tracks: [entry.kind]});
     }
   }
-  if (counts.hasEng && counts.eng <= 0) {
-    groups.push({count: null, tracks: ['eng']});
-  }
   if (counts.hasHindi && counts.hindi <= 0) {
     groups.push({count: null, tracks: ['hindi']});
   }

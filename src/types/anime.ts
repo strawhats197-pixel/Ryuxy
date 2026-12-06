@@ -647,6 +647,12 @@ export interface SystemRolesConfig {
   updatedAt?: unknown;
 }
 
+export interface SystemStreamResolverConfig {
+  baseUrl: string;
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+
 export interface AdminRecord {
   uid: string;
   role?: 'admin' | 'sentinel';

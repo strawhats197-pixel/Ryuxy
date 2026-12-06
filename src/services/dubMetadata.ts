@@ -1,8 +1,10 @@
 import {useEffect, useMemo, useState} from 'react';
-import {apiUrl} from './appMeta';
+import {Capacitor, CapacitorHttp} from '@capacitor/core';
+import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {getPreferredTitle, isMangaMedia} from './anilist';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {deriveLinkAudioTracks} from './sheets';
+import {getStoredStreamResolverUrl} from './streamResolver';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
 
@@ -16,7 +18,7 @@ export interface DubLookupResult {
 
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 const NEGATIVE_CACHE_TTL_MS = 5 * 60 * 1000;
-const CACHE_KEY_PREFIX = 'v6_true';
+const CACHE_KEY_PREFIX = 'v7_true';
 const MAX_MEM_CACHE = 400;
 const memCache = new Map<string, DubLookupResult>();
 const inFlight = new Map<string, Promise<DubLookupResult | null>>();
@@ -165,6 +167,103 @@ function mergeDubResults(base: DubLookupResult, local: DubLookupResult): DubLook
   };
 }
 
+async function fetchDirectJson(url: string, timeoutMs = 6500): Promise<Record<string, unknown> | null> {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const res = await CapacitorHttp.get({
+        url,
+        headers: {Accept: 'application/json'},
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+      });
+      if (res.status < 200 || res.status >= 300) return null;
+      const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    }
+    const resp = await fetch(url, {
+      headers: {Accept: 'application/json'},
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeDubMatch(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+async function verifyNativeConsumetDubCount(
+  anime: AnimeMedia,
+  airedEps: number,
+  resolverUrl: string
+): Promise<number> {
+  const cleanTitle = getPreferredTitle(anime.title).trim();
+  const base = resolverUrl.replace(/\/+$/, '');
+  if (!base) return 0;
+
+  const capCount = (rawCount: number): number => {
+    if (!Number.isFinite(rawCount) || rawCount <= 0) return 0;
+    const rounded = Math.round(rawCount);
+    if (airedEps > 0) {
+      if (rounded > airedEps + 2) return 0;
+      return Math.min(rounded, airedEps);
+    }
+    return rounded;
+  };
+
+  const [hiSearch, metaDub] = await Promise.all([
+    cleanTitle
+      ? fetchDirectJson(`${base}/anime/hianime/${encodeURIComponent(cleanTitle)}`)
+      : Promise.resolve(null),
+    fetchDirectJson(`${base}/meta/anilist/info/${anime.id}?provider=gogoanime&dub=true`),
+  ]);
+
+  let bestDub = 0;
+
+  const hiResults = Array.isArray(hiSearch?.results) ? hiSearch.results : [];
+  const normQueries = [
+    anime.title.english,
+    anime.title.romaji,
+    cleanTitle,
+  ]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .map(normalizeDubMatch);
+
+  for (const item of hiResults.slice(0, 5)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const cand = normalizeDubMatch(String(rec.title || rec.name || ''));
+    const matched = normQueries.some(
+      (q) => cand === q || (q.length >= 4 && (cand.includes(q) || q.includes(cand)))
+    );
+    if (!matched) continue;
+    const rawDub =
+      typeof rec.dub === 'number'
+        ? rec.dub
+        : typeof rec.episodes === 'object' && rec.episodes
+        ? Number((rec.episodes as Record<string, unknown>).dub) || 0
+        : 0;
+    const capped = capCount(rawDub);
+    if (capped > bestDub) bestDub = capped;
+  }
+
+  if (bestDub === 0 && metaDub) {
+    const epsArr = Array.isArray(metaDub.episodes) ? metaDub.episodes : [];
+    const capped = capCount(epsArr.length > 0 ? epsArr.length : Number(metaDub.totalEpisodes) || 0);
+    if (capped > bestDub) bestDub = capped;
+  }
+
+  return bestDub;
+}
+
 export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupResult | null> {
   if (isMangaMedia(anime) || isCinemaMedia(anime) || anime.status === 'NOT_YET_RELEASED') {
     return null;
@@ -180,42 +279,59 @@ export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupRes
 
   const promise = (async (): Promise<DubLookupResult | null> => {
     await acquireSlot();
+    const resolverUrl = getStoredStreamResolverUrl();
     try {
-      const preferredTitle = getPreferredTitle(anime.title);
-      const params = new URLSearchParams({
-        anilistId: String(anime.id),
-        ...(anime.idMal ? {malId: String(anime.idMal)} : {}),
-        airedEps: String(airedEps),
-        ...(anime.status ? {status: anime.status} : {}),
-        ...(preferredTitle ? {title: preferredTitle} : {}),
-        ...(anime.format ? {format: anime.format} : {}),
-      });
-      const resp = await fetch(apiUrl(`/api/anime/dub-info?${params.toString()}`), {
-        signal: AbortSignal.timeout(7000),
-      });
-      if (!resp.ok) {
-        return local.hasEnglishDub || local.hasHindiDub ? local : null;
+      if (hasConfiguredCloudBackend()) {
+        const preferredTitle = getPreferredTitle(anime.title);
+        const params = new URLSearchParams({
+          anilistId: String(anime.id),
+          ...(anime.idMal ? {malId: String(anime.idMal)} : {}),
+          airedEps: String(airedEps),
+          ...(anime.status ? {status: anime.status} : {}),
+          ...(preferredTitle ? {title: preferredTitle} : {}),
+          ...(anime.format ? {format: anime.format} : {}),
+          ...(resolverUrl ? {resolverUrl} : {}),
+        });
+        const resp = await fetch(apiUrl(`/api/anime/dub-info?${params.toString()}`), {
+          signal: AbortSignal.timeout(7000),
+        });
+        if (resp.ok) {
+          const json = (await resp.json()) as {
+            ok?: boolean;
+            hasEnglishDub?: boolean;
+            dubEpisodes?: number;
+            hasHindiDub?: boolean;
+            hindiEpisodes?: number;
+          };
+          if (json.ok) {
+            const serverRes: DubLookupResult = {
+              hasEnglishDub: Boolean(json.hasEnglishDub),
+              dubEpisodes: Math.max(0, Math.round(Number(json.dubEpisodes) || 0)),
+              hasHindiDub: Boolean(json.hasHindiDub),
+              hindiEpisodes: Math.max(0, Math.round(Number(json.hindiEpisodes) || 0)),
+              cachedAt: Date.now(),
+            };
+            const merged = mergeDubResults(serverRes, local);
+            writeDubCache(key, merged);
+            return merged;
+          }
+        }
       }
-      const json = (await resp.json()) as {
-        ok?: boolean;
-        hasEnglishDub?: boolean;
-        dubEpisodes?: number;
-        hasHindiDub?: boolean;
-        hindiEpisodes?: number;
-      };
-      if (!json.ok) {
-        return local.hasEnglishDub || local.hasHindiDub ? local : null;
+
+      // Direct Consumet fallback for standalone native APK builds (or if backend proxy timed out)
+      const directDubCount = await verifyNativeConsumetDubCount(anime, airedEps, resolverUrl);
+      if (directDubCount > 0 || local.hasEnglishDub || local.hasHindiDub) {
+        const directRes: DubLookupResult = {
+          hasEnglishDub: directDubCount > 0 || local.hasEnglishDub,
+          dubEpisodes: directDubCount,
+          hasHindiDub: local.hasHindiDub,
+          hindiEpisodes: local.hindiEpisodes,
+          cachedAt: Date.now(),
+        };
+        writeDubCache(key, directRes);
+        return directRes;
       }
-      const serverRes: DubLookupResult = {
-        hasEnglishDub: Boolean(json.hasEnglishDub),
-        dubEpisodes: Math.max(0, Math.round(Number(json.dubEpisodes) || 0)),
-        hasHindiDub: Boolean(json.hasHindiDub),
-        hindiEpisodes: Math.max(0, Math.round(Number(json.hindiEpisodes) || 0)),
-        cachedAt: Date.now(),
-      };
-      const merged = mergeDubResults(serverRes, local);
-      writeDubCache(key, merged);
-      return merged;
+      return null;
     } catch {
       return local.hasEnglishDub || local.hasHindiDub ? local : null;
     } finally {

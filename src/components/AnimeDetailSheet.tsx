@@ -135,6 +135,7 @@ import {
   resolveBestEpisodeLaunchUrl,
   saveStoredPreferredVideoPlayer,
 } from '../services/videoLauncher';
+import {resolveEpisodeDirectStream} from '../services/streamResolver';
 import {
   AnimeEpisodeInfo,
   AnimeMedia,
@@ -319,6 +320,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     addDirectLink,
     updateDirectLink,
     deleteDirectLink,
+    streamResolverUrl,
   } = useVault();
 
   const [detail, setDetail] = useState<AnimeMedia | null>(initialMedia ?? null);
@@ -337,6 +339,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [epAudioFilter, setEpAudioFilter] = useState<AudioTrackOption>('sub');
   const [watchMirrorTab, setWatchMirrorTab] = useState<AudioTrackOption>('sub');
   const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
+  const [playerMenuShiftX, setPlayerMenuShiftX] = useState(0);
+  const playerMenuWrapperRef = useRef<HTMLDivElement | null>(null);
+  const [resolvingEpisodeNum, setResolvingEpisodeNum] = useState<number | null>(null);
+  const [streamResolveStatus, setStreamResolveStatus] = useState('');
   const [pendingWatchedPrompt, setPendingWatchedPrompt] = useState<{
     animeId: number;
     episodeNumber: number;
@@ -1845,6 +1851,59 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const preferredVideoPlayer = normalizePreferredVideoPlayer(preferences.preferredVideoPlayer);
 
+  useEffect(() => {
+    if (!playerMenuOpen) return;
+    const updateClamp = () => {
+      const rect = playerMenuWrapperRef.current?.getBoundingClientRect();
+      if (!rect || typeof window === 'undefined') {
+        setPlayerMenuShiftX(0);
+        return;
+      }
+      const viewportW = window.innerWidth || 390;
+      const menuW = Math.min(256, Math.max(200, viewportW - 32));
+      const minLeft = 16;
+      const maxLeft = Math.max(minLeft, viewportW - 16 - menuW);
+      const clampedLeft = Math.max(minLeft, Math.min(rect.left, maxLeft));
+      setPlayerMenuShiftX(Math.round(clampedLeft - rect.left));
+    };
+    updateClamp();
+    const handleOutside = (e: PointerEvent) => {
+      if (
+        playerMenuWrapperRef.current &&
+        e.target instanceof Node &&
+        !playerMenuWrapperRef.current.contains(e.target)
+      ) {
+        setPlayerMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', updateClamp);
+    document.addEventListener('pointerdown', handleOutside);
+    return () => {
+      window.removeEventListener('resize', updateClamp);
+      document.removeEventListener('pointerdown', handleOutside);
+    };
+  }, [playerMenuOpen]);
+
+  const handleTogglePlayerMenu = () => {
+    setPlayerMenuOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined') {
+        const rect = playerMenuWrapperRef.current?.getBoundingClientRect();
+        if (rect) {
+          const viewportW = window.innerWidth || 390;
+          const menuW = Math.min(256, Math.max(200, viewportW - 32));
+          const minLeft = 16;
+          const maxLeft = Math.max(minLeft, viewportW - 16 - menuW);
+          const clampedLeft = Math.max(minLeft, Math.min(rect.left, maxLeft));
+          setPlayerMenuShiftX(Math.round(clampedLeft - rect.left));
+        } else {
+          setPlayerMenuShiftX(0);
+        }
+      }
+      return next;
+    });
+  };
+
   const handleSelectVideoPlayer = (player: PreferredVideoPlayer) => {
     saveStoredPreferredVideoPlayer(player);
     updatePreferences({preferredVideoPlayer: player});
@@ -1854,37 +1913,100 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const handlePlayEpisodeInExternalPlayer = async (episodeNumber: number) => {
     if (!detail) return;
-    const resolved = resolveBestEpisodeLaunchUrl({
-      title,
-      mediaType: detail.type,
-      episodeNumber,
-      audioTrack: epAudioFilter,
-      directLinks,
-      siteTemplates: candidateGlobalSites,
-      hiddenStreamSites,
-      lastUsedSiteUrl: entry?.lastUsedSiteUrl,
-      lastUsedSiteName: entry?.lastUsedSiteName,
-    });
 
-    void recordLastUsedSite(detail, resolved.sourceName, resolved.url);
-    pendingLaunchRef.current = {
-      animeId: detail.id,
-      episodeNumber,
-      title,
-      launchedAt: Date.now(),
-    };
-    leftAppAtRef.current = Date.now();
-    showToast(
-      `Launching Ep ${episodeNumber} via ${resolved.sourceName} in ${getVideoPlayerLabel(preferredVideoPlayer)}`,
-      'info'
-    );
+    if (preferredVideoPlayer === 'browser') {
+      const resolved = resolveBestEpisodeLaunchUrl({
+        title,
+        mediaType: detail.type,
+        episodeNumber,
+        audioTrack: epAudioFilter,
+        directLinks,
+        siteTemplates: candidateGlobalSites,
+        hiddenStreamSites,
+        lastUsedSiteUrl: entry?.lastUsedSiteUrl,
+        lastUsedSiteName: entry?.lastUsedSiteName,
+      });
 
-    await launchEpisodeInVideoPlayer({
-      url: resolved.url,
-      player: preferredVideoPlayer,
-      title,
-      episodeNumber,
-    });
+      void recordLastUsedSite(detail, resolved.sourceName, resolved.url);
+      pendingLaunchRef.current = {
+        animeId: detail.id,
+        episodeNumber,
+        title,
+        launchedAt: Date.now(),
+      };
+      leftAppAtRef.current = Date.now();
+      showToast(
+        `Opening Ep ${episodeNumber} via ${resolved.sourceName} in ${getVideoPlayerLabel(preferredVideoPlayer)}`,
+        'info'
+      );
+
+      await launchEpisodeInVideoPlayer({
+        url: resolved.url,
+        player: preferredVideoPlayer,
+        title,
+        episodeNumber,
+      });
+      return;
+    }
+
+    if (resolvingEpisodeNum !== null) return;
+    setResolvingEpisodeNum(episodeNumber);
+    setStreamResolveStatus('Resolving direct stream...');
+
+    try {
+      const altTitles = [
+        detail.title.romaji,
+        detail.title.english,
+        detail.title.native,
+        ...(detail.synonyms || []),
+      ].filter((v): v is string => Boolean(v && v.trim()));
+
+      const stream = await resolveEpisodeDirectStream({
+        baseUrl: streamResolverUrl,
+        title,
+        altTitles,
+        malId: detail.idMal,
+        anilistId: detail.id,
+        episodeNumber,
+        audioTrack: epAudioFilter,
+        onStatus: (statusMsg) => {
+          setStreamResolveStatus(statusMsg);
+        },
+      });
+
+      pendingLaunchRef.current = {
+        animeId: detail.id,
+        episodeNumber,
+        title,
+        launchedAt: Date.now(),
+      };
+      leftAppAtRef.current = Date.now();
+      void recordLastUsedSite(detail, `Consumet · ${stream.provider}`, stream.url);
+
+      await launchEpisodeInVideoPlayer({
+        url: stream.url,
+        player: preferredVideoPlayer,
+        title,
+        episodeNumber,
+        referer: stream.referer,
+        userAgent: stream.userAgent,
+      });
+
+      showToast(
+        `Launching Ep ${episodeNumber} in ${getVideoPlayerLabel(preferredVideoPlayer)}`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Could not find a direct video stream for this episode.',
+        'error'
+      );
+    } finally {
+      setResolvingEpisodeNum(null);
+      setStreamResolveStatus('');
+    }
   };
 
   const handleConfirmWatchedPrompt = async () => {
@@ -2249,10 +2371,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       </div>
 
       <div className="max-w-5xl mx-auto pb-24">
-        {/* Hero Banner (Adaptive atmospheric backdrop across Dark/AMOLED/Light) */}
+        {/* Hero Banner (Compact atmospheric backdrop so Episodes sit above the fold on mobile) */}
         <div
           className={`relative ${
-            preferences.dataSaver ? 'h-28 sm:h-36' : 'h-52 sm:h-72'
+            preferences.dataSaver ? 'h-20 sm:h-28' : 'h-32 sm:h-48'
           } w-full overflow-hidden bg-[var(--rx-surface)]`}
         >
           {(bannerSrc || coverSrc) && !preferences.dataSaver ? (
@@ -2292,69 +2414,58 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
         <div
           className={`px-4 sm:px-6 ${
-            preferences.dataSaver ? '-mt-16 sm:-mt-20' : '-mt-20 sm:-mt-28'
-          } relative z-10 space-y-8`}
+            preferences.dataSaver ? '-mt-10 sm:-mt-16' : '-mt-14 sm:-mt-20'
+          } relative z-10 space-y-4 sm:space-y-6`}
         >
           {/* Poster + Title + Metadata */}
-          <div className="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start">
-            <div className="w-full sm:w-auto flex items-end justify-between gap-4 shrink-0">
-              <div className="w-28 sm:w-40 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
-                {coverSrc ? (
-                  <img
-                    src={coverSrc}
-                    alt={title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    {isManga ? (
-                      <BookOpen className="w-8 h-8 text-[var(--rx-accent)]" />
-                    ) : (
-                      <Film className="w-8 h-8 text-[var(--rx-accent)]" />
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
-                <button
-                  type="button"
-                  onClick={() => setWatchOrderOpen(true)}
-                  className="sm:hidden mb-1 min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg whitespace-nowrap"
-                >
-                  <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                  <span>Watch Order · {seasonPills.length}</span>
-                </button>
+          <div className="flex flex-row gap-3.5 sm:gap-5 items-start">
+            <div className="w-24 sm:w-36 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
+              {coverSrc ? (
+                <img
+                  src={coverSrc}
+                  alt={title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center">
+                  {isManga ? (
+                    <BookOpen className="w-8 h-8 text-[var(--rx-accent)]" />
+                  ) : (
+                    <Film className="w-8 h-8 text-[var(--rx-accent)]" />
+                  )}
+                </div>
               )}
             </div>
 
-            <div className="flex-1 min-w-0 space-y-3 pt-1 sm:pt-10">
+            <div className="flex-1 min-w-0 space-y-1.5 pt-2 sm:pt-5">
               {loadingDetail && !detail ? (
-                <div className="space-y-3 animate-pulse">
-                  <div className="h-7 w-64 bg-white/10 rounded-lg" />
-                  <div className="h-4 w-48 bg-white/10 rounded-lg" />
+                <div className="space-y-2.5 animate-pulse">
+                  <div className="h-6 w-48 sm:w-64 bg-white/10 rounded-lg" />
+                  <div className="h-4 w-36 sm:w-48 bg-white/10 rounded-lg" />
                 </div>
               ) : (
                 <>
-                  {!isManga && !isCinema && seasonPills.length >= 2 && (
-                    <div className="hidden sm:flex justify-end -mt-3 mb-1">
-                      <button
-                        type="button"
-                        onClick={() => setWatchOrderOpen(true)}
-                        className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-xs font-semibold text-white inline-flex items-center gap-1.5 shadow-lg whitespace-nowrap transition-colors"
-                      >
-                        <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                        <span>Watch Order · {seasonPills.length}</span>
-                      </button>
+                  <div className="space-y-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h1 className="font-display text-lg sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
+                        {title}
+                      </h1>
+                      {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setWatchOrderOpen(true)}
+                          className="hidden sm:inline-flex min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-surface)]/95 hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-xs font-semibold text-white items-center gap-1.5 shadow-lg whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <ListOrdered className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                          <span>Watch Order · {seasonPills.length}</span>
+                        </button>
+                      )}
                     </div>
-                  )}
-                  <div className="space-y-1">
-                    <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--rx-text)] leading-tight [text-wrap:balance]">
-                      {title}
-                    </h1>
                     {detail?.title.romaji && detail.title.romaji !== title && (
-                      <p className="text-sm text-[var(--rx-text-muted)] truncate">{detail.title.romaji}</p>
+                      <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] truncate">
+                        {detail.title.romaji}
+                      </p>
                     )}
                   </div>
 
@@ -2499,16 +2610,19 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     )}
                   </div>
 
-                  {/* Audio Availability Badges (Strict True-Data-Only) */}
-                  {(audioAvailability.hasSub || audioAvailability.hasEng || audioAvailability.hasHindi) && (
+                  {/* Audio Availability Badges + Compact Mobile Watch Order */}
+                  {(audioAvailability.hasSub ||
+                    audioAvailability.hasEng ||
+                    audioAvailability.hasHindi ||
+                    (detail && !isManga && !isCinema && seasonPills.length >= 2)) && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {audioAvailability.hasSub && (
-                        <span className="px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
+                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)]">
                           {isCinema ? 'Sub' : 'CC Sub'}
                         </span>
                       )}
                       {audioAvailability.hasEng && (
-                        <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)]">
+                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)]">
                           {isCinema
                             ? 'English'
                             : dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0
@@ -2517,7 +2631,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         </span>
                       )}
                       {audioAvailability.hasHindi && (
-                        <span className="px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-[var(--rx-secondary-text)]">
+                        <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-[var(--rx-secondary-text)]">
                           {isCinema
                             ? 'Hindi'
                             : dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0
@@ -2525,10 +2639,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             : 'Hindi Dub'}
                         </span>
                       )}
+                      {detail && !isManga && !isCinema && seasonPills.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setWatchOrderOpen(true)}
+                          className="sm:hidden px-2 py-0.5 rounded-md bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[10px] font-semibold text-white inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <ListOrdered className="w-3 h-3 text-[var(--rx-accent-bright)]" />
+                          <span>Watch Order · {seasonPills.length}</span>
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--rx-text-muted)]">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[var(--rx-text-muted)]">
                     <span>
                       Status:{' '}
                       <strong className="text-[var(--rx-text)] font-medium">
@@ -2556,11 +2680,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </div>
 
                   {detail?.nextAiringEpisode && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <div className="inline-flex items-center gap-2 text-xs font-mono tabular-nums text-[var(--rx-secondary)]">
-                        <Clock className="w-3.5 h-3.5" />
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-mono tabular-nums text-[var(--rx-secondary)]">
+                        <Clock className="w-3 h-3" />
                         <span>
-                          Episode {detail.nextAiringEpisode.episode} airs in{' '}
+                          Ep {detail.nextAiringEpisode.episode} in{' '}
                           {formatCountdown(detail.nextAiringEpisode.airingAt)}
                         </span>
                       </div>
@@ -2585,16 +2709,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             void cancelTitleAiringNotification(detail.id);
                           }
                         }}
-                        className={`min-h-[30px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 transition ${
+                        className={`min-h-[26px] px-2 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 transition ${
                           airingBellOn
                             ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
                             : 'bg-[var(--rx-surface)] border-white/15 text-[var(--rx-text-muted)] hover:text-white'
                         }`}
                       >
                         {airingBellOn ? (
-                          <BellRing className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                          <BellRing className="w-3 h-3 text-[var(--rx-accent-bright)]" />
                         ) : (
-                          <Bell className="w-3.5 h-3.5" />
+                          <Bell className="w-3 h-3" />
                         )}
                         <span>{airingBellOn ? 'Alert Active' : 'Notify Ep'}</span>
                       </button>
@@ -2603,13 +2727,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                   {/* Quick Action: Manga/Anime Chapter Bridge */}
                   {detail && adaptationBridgeEdge && (
-                    <div className="flex flex-wrap items-center gap-2 pt-2">
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <button
                         type="button"
                         onClick={() => onNavigateAnime(adaptationBridgeEdge.node.id)}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
+                        className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
                       >
-                        <BookOpen className="w-3.5 h-3.5" />
+                        <BookOpen className="w-3 h-3" />
                         <span>
                           {isManga ? 'Watch Anime Adaptation' : 'Continue in Manga Reader'}
                         </span>
@@ -2709,18 +2833,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Compact Progress Tracking Section */}
           {detail && (
-            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-4 sm:p-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-base font-semibold text-white">
+            <section className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 sm:p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
                   {isManga ? 'Your Reading Progress' : 'Your Watch Progress'}
                 </h2>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1">
                   {detail.format !== 'MOVIE' && currentProgress > 0 && (
                     <button
                       type="button"
                       disabled={catchUpLoading}
                       onClick={() => void handleCatchMeUp()}
-                      className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
+                      className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
                     >
                       {catchUpLoading ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -2735,13 +2859,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setCustomListPickerOpen((v) => !v)}
-                        className="min-h-[32px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[28px] px-2 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
                       >
                         <Plus className="w-3 h-3 text-[var(--rx-accent-bright)]" />
                         <span>Custom List</span>
                       </button>
                       {customListPickerOpen && (
-                        <div className="absolute right-0 mt-1.5 w-60 rounded-2xl bg-[#12151E] border border-white/15 p-2 shadow-2xl z-30 space-y-1">
+                        <div className="absolute right-0 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#12151E] border border-white/15 p-2 shadow-2xl z-30 space-y-1">
                           {customLists.filter((l) => l.uid === user.uid).length === 0 ? (
                             <p className="text-[11px] text-slate-400 p-2">
                               Create a custom folder in My Lists first.
@@ -2803,7 +2927,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           .catch(() => undefined)
                           .finally(() => setSharingCard(false));
                       }}
-                      className="min-h-[32px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition"
+                      className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition"
                     >
                       {sharingCard ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -2817,7 +2941,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       type="button"
                       onClick={() => void removeFromWatchlist(detail.id)}
-                      className="min-h-[32px] px-2 flex items-center gap-1 text-[11px] text-slate-400 hover:text-[var(--rx-secondary)] transition-colors"
+                      className="min-h-[28px] px-1.5 flex items-center gap-1 text-[11px] text-slate-400 hover:text-[var(--rx-secondary)] transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">Remove</span>
@@ -2843,7 +2967,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           : undefined
                       }
                       onClick={() => void handleStatusChange(opt.value)}
-                      className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                      className={`min-h-[34px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap truncate ${
                         active
                           ? 'bg-[var(--rx-accent)] text-white shadow-sm'
                           : lockedReleasing
@@ -2858,7 +2982,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
 
               {detail.status === 'RELEASING' && (
-                <p className="text-[11px] text-amber-300/90">
+                <p className="text-[10px] text-amber-300/90 leading-tight">
                   Ongoing title — stays in {isManga ? 'Reading' : 'Watching'} until it finishes.
                 </p>
               )}
@@ -2961,12 +3085,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     disabled={currentProgress <= 0}
                     onClick={() => void handleProgressDelta(-1)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-base flex items-center justify-center disabled:opacity-40"
+                    className="min-h-[34px] min-w-[34px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-sm flex items-center justify-center disabled:opacity-40"
                     aria-label="Decrease progress"
                   >
                     -
@@ -2980,7 +3104,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         ? `All ${availableCap} available ${unitLabel} tracked`
                         : undefined
                     }
-                    className="rx-pill-cta min-h-[38px] px-3 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="rx-pill-cta min-h-[34px] px-2.5 rounded-xl text-white font-semibold text-xs flex items-center gap-1 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <span>
                       {isManga
@@ -3030,30 +3154,29 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               )}
 
-              {/* Collapsible Rating, Must Watch, Note & Tags */}
-              <div className="pt-3 border-t border-[var(--rx-border)] space-y-3">
+              {/* Compact Collapsible Rating, Must Watch, Note & Tags Pill */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <button
                   type="button"
                   onClick={() => setShowReviewPanel((v) => !v)}
-                  className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[var(--rx-text)] hover:text-[var(--rx-accent-text)]"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--rx-bg)]/80 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] transition-colors"
                 >
-                  <span className="inline-flex items-center gap-1.5">
-                    <Star className="w-3.5 h-3.5 text-amber-400" />
-                    <span>
-                      {entry?.rating || entry?.notes || (entry?.customTags?.length ?? 0) > 0
-                        ? `Rating, Note & Tags (${entry?.rating ? `${entry.rating}/10` : 'Edited'})`
-                        : '+ Add Rating, Note & Tags'}
-                    </span>
+                  <Star className="w-3 h-3 text-amber-400" />
+                  <span>
+                    {entry?.rating || entry?.notes || (entry?.customTags?.length ?? 0) > 0
+                      ? `Rating, Note & Tags (${entry?.rating ? `${entry.rating}/10` : 'Edited'})`
+                      : '+ Add Rating, Note & Tags'}
                   </span>
                   {showReviewPanel ? (
-                    <ChevronUp className="w-4 h-4 text-[var(--rx-text-muted)]" />
+                    <ChevronUp className="w-3.5 h-3.5 text-[var(--rx-text-muted)]" />
                   ) : (
-                    <ChevronDown className="w-4 h-4 text-[var(--rx-text-muted)]" />
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--rx-text-muted)]" />
                   )}
                 </button>
+              </div>
 
-                {showReviewPanel && (
-                  <div className="space-y-3 pt-1">
+              {showReviewPanel && (
+                <div className="space-y-3 pt-2 border-t border-[var(--rx-border)]">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         <Star className="w-4 h-4 text-amber-400" />
@@ -3178,7 +3301,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   </div>
                 )}
-              </div>
             </section>
           )}
 
@@ -3618,10 +3740,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         )}
                       </div>
 
-                      <div className="relative shrink-0">
+                      <div ref={playerMenuWrapperRef} className="relative shrink-0">
                         <button
                           type="button"
-                          onClick={() => setPlayerMenuOpen((v) => !v)}
+                          onClick={handleTogglePlayerMenu}
                           className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/45 hover:border-[var(--rx-accent)] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
                         >
                           <Play className="w-3 h-3 text-[var(--rx-accent-bright)] fill-current" />
@@ -3629,7 +3751,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
                         </button>
                         {playerMenuOpen && (
-                          <div className="absolute right-0 mt-1.5 w-64 rounded-2xl bg-[#0E111A] border border-white/15 p-1.5 shadow-2xl z-30 space-y-1">
+                          <div
+                            style={
+                              playerMenuShiftX !== 0
+                                ? {transform: `translateX(${playerMenuShiftX}px)`}
+                                : undefined
+                            }
+                            className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-2xl bg-[#0E111A] border border-white/15 p-1.5 shadow-2xl z-30 space-y-1"
+                          >
                             <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                               Preferred Video Player
                             </div>
@@ -3665,23 +3794,44 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                     {/* Primary Launch CTA */}
                     {detail.status !== 'NOT_YET_RELEASED' && (
-                      <button
-                        type="button"
-                        onClick={() => void handlePlayEpisodeInExternalPlayer(nextEpisodeNum)}
-                        className="w-full min-h-[48px] px-4 rounded-xl rx-pill-cta text-white font-semibold text-sm flex items-center justify-between gap-3 shadow-lg hover:opacity-95 active:scale-[0.99] transition"
-                      >
-                        <span className="inline-flex items-center gap-2.5 min-w-0">
-                          <Play className="w-4 h-4 fill-current shrink-0" />
-                          <span className="truncate">
-                            {detail.format === 'MOVIE'
-                              ? `Play Movie · ${activeAudioShort}`
-                              : `Play Episode ${nextEpisodeNum} · ${activeAudioShort}`}
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          disabled={resolvingEpisodeNum !== null}
+                          onClick={() => void handlePlayEpisodeInExternalPlayer(nextEpisodeNum)}
+                          className="w-full min-h-[46px] px-4 rounded-xl rx-pill-cta text-white font-semibold text-sm flex items-center justify-between gap-3 shadow-lg hover:opacity-95 active:scale-[0.99] transition disabled:opacity-75"
+                        >
+                          <span className="inline-flex items-center gap-2.5 min-w-0">
+                            {resolvingEpisodeNum === nextEpisodeNum ? (
+                              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                            ) : (
+                              <Play className="w-4 h-4 fill-current shrink-0" />
+                            )}
+                            <span className="truncate">
+                              {resolvingEpisodeNum === nextEpisodeNum && streamResolveStatus
+                                ? streamResolveStatus
+                                : detail.format === 'MOVIE'
+                                ? `Play Movie · ${activeAudioShort}`
+                                : `Play Episode ${nextEpisodeNum} · ${activeAudioShort}`}
+                            </span>
                           </span>
-                        </span>
-                        <span className="text-[11px] font-mono text-white/85 truncate max-w-[44%] shrink-0">
-                          {nextSourcePreview.sourceName} · {getVideoPlayerLabel(preferredVideoPlayer)}
-                        </span>
-                      </button>
+                          <span className="text-[11px] font-mono text-white/85 truncate max-w-[44%] shrink-0">
+                            {preferredVideoPlayer === 'browser'
+                              ? `${nextSourcePreview.sourceName} · ${getVideoPlayerLabel(preferredVideoPlayer)}`
+                              : `Direct · ${getVideoPlayerLabel(preferredVideoPlayer)}`}
+                          </span>
+                        </button>
+                        {resolvingEpisodeNum !== null &&
+                          resolvingEpisodeNum !== nextEpisodeNum &&
+                          streamResolveStatus && (
+                            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-[11px] text-slate-200">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                              <span className="truncate">
+                                Ep {resolvingEpisodeNum}: {streamResolveStatus}
+                              </span>
+                            </div>
+                          )}
+                      </div>
                     )}
 
                     {/* Verified Audio Filter Pills */}
@@ -3848,7 +3998,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   <button
                                     key={ep.mal_id}
                                     type="button"
-                                    disabled={lockedUnaired}
+                                    disabled={
+                                      lockedUnaired ||
+                                      (epGridTapMode === 'play' && resolvingEpisodeNum !== null)
+                                    }
                                     onClick={() => {
                                       if (epGridTapMode === 'play') {
                                         void handlePlayEpisodeInExternalPlayer(ep.mal_id);
@@ -3861,7 +4014,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                         ? `Ep ${ep.mal_id} has not aired yet`
                                         : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
                                     }
-                                    className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition disabled:opacity-35 disabled:cursor-not-allowed ${
+                                    className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed ${
                                       checked
                                         ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
                                         : ep.kind === 'filler'
@@ -3871,7 +4024,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                         : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
                                     }`}
                                   >
-                                    {ep.mal_id}
+                                    {epGridTapMode === 'play' && resolvingEpisodeNum === ep.mal_id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      ep.mal_id
+                                    )}
                                   </button>
                                 );
                               })}
@@ -3994,13 +4151,22 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                                   {!lockedUnaired && (
                                                     <button
                                                       type="button"
+                                                      disabled={resolvingEpisodeNum !== null}
                                                       onClick={() =>
                                                         void handlePlayEpisodeInExternalPlayer(ep.mal_id)
                                                       }
-                                                      className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1"
+                                                      className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60"
                                                     >
-                                                      <Play className="w-3 h-3 fill-current" />
-                                                      <span>Play</span>
+                                                      {resolvingEpisodeNum === ep.mal_id ? (
+                                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                                      ) : (
+                                                        <Play className="w-3 h-3 fill-current" />
+                                                      )}
+                                                      <span>
+                                                        {resolvingEpisodeNum === ep.mal_id
+                                                          ? 'Loading'
+                                                          : 'Play'}
+                                                      </span>
                                                     </button>
                                                   )}
                                                 </div>
@@ -4091,13 +4257,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     {!lockedUnaired && (
                                       <button
                                         type="button"
+                                        disabled={resolvingEpisodeNum !== null}
                                         onClick={() =>
                                           void handlePlayEpisodeInExternalPlayer(ep.mal_id)
                                         }
-                                        className="min-h-[32px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                                        className="min-h-[32px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 transition-colors disabled:opacity-60"
                                       >
-                                        <Play className="w-3.5 h-3.5 fill-current" />
-                                        <span>Play</span>
+                                        {resolvingEpisodeNum === ep.mal_id ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <Play className="w-3.5 h-3.5 fill-current" />
+                                        )}
+                                        <span>
+                                          {resolvingEpisodeNum === ep.mal_id ? 'Loading' : 'Play'}
+                                        </span>
                                       </button>
                                     )}
                                   </div>

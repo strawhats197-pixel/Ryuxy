@@ -1,4 +1,4 @@
-import {Capacitor} from '@capacitor/core';
+import {Capacitor, registerPlugin} from '@capacitor/core';
 import {openExternalReaderUrl} from './mangaReader';
 import {buildSearchUrl, deriveTemplateAudioTracks, sanitizeAudioTracks} from './sheets';
 import {
@@ -8,6 +8,20 @@ import {
   PreferredVideoPlayer,
   SearchSiteTemplate,
 } from '../types/anime';
+
+interface RyuxyUpdaterPluginInterface {
+  launchVideoIntent: (options: {
+    url: string;
+    mimeType?: string;
+    packageName?: string;
+    fallbackPackageName?: string;
+    title?: string;
+    referer?: string;
+    userAgent?: string;
+  }) => Promise<{launched: boolean; packageUsed?: string}>;
+}
+
+const RyuxyUpdater = registerPlugin<RyuxyUpdaterPluginInterface>('RyuxyUpdater');
 
 export const PREFERRED_VIDEO_PLAYER_STORAGE_KEY = 'ryuxy_preferred_video_player_v1';
 
@@ -23,26 +37,26 @@ export const VIDEO_PLAYER_OPTIONS: {
     label: 'MX Player',
     shortLabel: 'MX Player',
     packageName: 'com.mxtech.videoplayer.ad',
-    subtitle: 'Launch stream in MX Player (Android) with automatic fallback',
+    subtitle: 'Launch direct stream in MX Player with HTTP headers',
   },
   {
     id: 'vlc',
     label: 'VLC Media Player',
     shortLabel: 'VLC',
     packageName: 'org.videolan.vlc',
-    subtitle: 'Open video stream directly in VLC for Android',
+    subtitle: 'Open direct video stream in VLC for Android',
   },
   {
     id: 'system',
     label: 'System Default',
     shortLabel: 'System',
-    subtitle: 'Let Android or OS choose your default video player',
+    subtitle: 'Let Android choose your default external video player',
   },
   {
     id: 'browser',
     label: 'In-App / Browser',
     shortLabel: 'Browser',
-    subtitle: 'Open episode directly inside Ryuxy Browser / Chrome Custom Tabs',
+    subtitle: 'Open episode web mirror inside Ryuxy Browser / Custom Tabs',
   },
 ];
 
@@ -79,8 +93,10 @@ export function getVideoPlayerLabel(player?: PreferredVideoPlayer | null): strin
 }
 
 export function isDirectMediaStreamUrl(url: string): boolean {
-  return /\.(mp4|m3u8|mkv|webm|mov|avi|ts)(\?.*)?$/i.test(url.trim()) ||
-    /\/videoplayback|mime=video/i.test(url);
+  return (
+    /\.(mp4|m3u8|mkv|webm|mov|avi|ts)(\?.*)?$/i.test(url.trim()) ||
+    /\/videoplayback|mime=video/i.test(url)
+  );
 }
 
 export function isTelegramUrl(url: string): boolean {
@@ -120,7 +136,6 @@ export function resolveBestEpisodeLaunchUrl(params: {
   const webMirrors = directLinks.filter((l) => l.platformType !== 'telegram' && Boolean(l.url));
   const telegramDrops = directLinks.filter((l) => l.platformType === 'telegram' && Boolean(l.url));
 
-  // 1) Exact audio-matched approved web mirror
   const exactWebMirror = webMirrors.find((l) => {
     const tracks = sanitizeAudioTracks(l.audioTracks, ['sub']);
     return tracks.includes(audioTrack);
@@ -134,7 +149,6 @@ export function resolveBestEpisodeLaunchUrl(params: {
     };
   }
 
-  // 2) Any approved web mirror if direct media stream or matched site
   if (webMirrors[0]) {
     return {
       url: webMirrors[0].url,
@@ -144,7 +158,6 @@ export function resolveBestEpisodeLaunchUrl(params: {
     };
   }
 
-  // 3) User's previously used site if still visible & not Telegram
   if (lastUsedSiteUrl && /^https?:\/\//i.test(lastUsedSiteUrl) && !isTelegramUrl(lastUsedSiteUrl)) {
     return {
       url: lastUsedSiteUrl,
@@ -154,7 +167,6 @@ export function resolveBestEpisodeLaunchUrl(params: {
     };
   }
 
-  // 4) Enabled global streaming template matching selected audio track
   const visibleTemplates = siteTemplates.filter(
     (t) => !hiddenSet.has(t.id.toLowerCase()) && !hiddenSet.has(t.name.toLowerCase())
   );
@@ -162,8 +174,7 @@ export function resolveBestEpisodeLaunchUrl(params: {
     visibleTemplates.find((t) => deriveTemplateAudioTracks(t).includes(audioTrack)) ||
     visibleTemplates[0];
   if (trackTemplate) {
-    const searchQuery =
-      episodeNumber > 1 ? `${title} Episode ${episodeNumber}` : title;
+    const searchQuery = episodeNumber > 1 ? `${title} Episode ${episodeNumber}` : title;
     const formatted = buildSearchUrl(trackTemplate.urlTemplate, searchQuery);
     return {
       url: formatted,
@@ -173,7 +184,6 @@ export function resolveBestEpisodeLaunchUrl(params: {
     };
   }
 
-  // 5) Fall back to approved Telegram drop if only Telegram is available
   const exactTg =
     telegramDrops.find((l) => sanitizeAudioTracks(l.audioTracks, ['sub']).includes(audioTrack)) ||
     telegramDrops[0];
@@ -186,7 +196,6 @@ export function resolveBestEpisodeLaunchUrl(params: {
     };
   }
 
-  // 6) Final safe web fallback search
   const fallbackQuery = encodeURIComponent(`${title} Episode ${episodeNumber}`);
   return {
     url: `https://hianime.to/search?keyword=${fallbackQuery}`,
@@ -196,78 +205,90 @@ export function resolveBestEpisodeLaunchUrl(params: {
   };
 }
 
+function resolveStreamMimeType(url: string): string {
+  const lower = url.toLowerCase();
+  if (lower.includes('.m3u8')) return 'application/x-mpegURL';
+  if (lower.includes('.mp4')) return 'video/mp4';
+  if (lower.includes('.mkv')) return 'video/x-matroska';
+  return 'video/*';
+}
+
 export async function launchEpisodeInVideoPlayer(params: {
   url: string;
   player: PreferredVideoPlayer;
   title: string;
   episodeNumber?: number;
-}): Promise<{launchedExternally: boolean; usedFallbackBrowser: boolean}> {
-  const {url, player, title, episodeNumber} = params;
+  referer?: string;
+  userAgent?: string;
+}): Promise<{launchedExternally: boolean; usedFallbackBrowser: boolean; packageUsed?: string}> {
+  const {url, player, title, episodeNumber, referer, userAgent} = params;
   const cleanUrl = url.trim();
   if (!cleanUrl) {
     return {launchedExternally: false, usedFallbackBrowser: false};
   }
 
-  // Telegram links always open cleanly via external handler so Android opens Telegram directly
+  // Explicitly triggered Telegram links open directly in Telegram
   if (isTelegramUrl(cleanUrl)) {
     await openExternalReaderUrl(cleanUrl);
     return {launchedExternally: true, usedFallbackBrowser: false};
   }
 
+  // Only open web pages when the user explicitly chose 'In-App / Browser'
+  if (player === 'browser') {
+    await openExternalReaderUrl(cleanUrl);
+    return {launchedExternally: true, usedFallbackBrowser: true};
+  }
+
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  const isAndroid =
-    (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') ||
-    /Android/i.test(ua);
-
+  const isNativeAndroid =
+    Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  const isAndroidBrowser = !Capacitor.isNativePlatform() && /Android/i.test(ua);
   const epLabel = episodeNumber ? `${title} · Episode ${episodeNumber}` : title;
-  const directStream = isDirectMediaStreamUrl(cleanUrl);
+  const mimeType = resolveStreamMimeType(cleanUrl);
 
-  // If Browser mode OR running on desktop / non-Android web, open seamlessly in Custom Tabs / tab
-  if (player === 'browser' || !isAndroid) {
-    await openExternalReaderUrl(cleanUrl);
-    return {launchedExternally: true, usedFallbackBrowser: player !== 'browser'};
+  // Native Android Capacitor APK: fire direct Android ACTION_VIEW intent with title + HTTP headers
+  if (isNativeAndroid) {
+    const packageName =
+      player === 'mx_player'
+        ? 'com.mxtech.videoplayer.ad'
+        : player === 'vlc'
+        ? 'org.videolan.vlc'
+        : '';
+    const fallbackPackageName = player === 'mx_player' ? 'com.mxtech.videoplayer.pro' : '';
+
+    const res = await RyuxyUpdater.launchVideoIntent({
+      url: cleanUrl,
+      mimeType,
+      packageName,
+      fallbackPackageName,
+      title: epLabel,
+      referer: referer || '',
+      userAgent: userAgent || '',
+    });
+    return {
+      launchedExternally: Boolean(res?.launched),
+      usedFallbackBrowser: false,
+      packageUsed: res?.packageUsed,
+    };
   }
 
-  // On Android native/web: if it's a direct media stream (mp4/m3u8/mkv) we can hand off to MX Player / VLC;
-  // for web mirror pages inside Capacitor WebView, openExternalReaderUrl (Custom Tabs) avoids WebView intent:// blocks
-  if (Capacitor.isNativePlatform()) {
-    if (directStream && player === 'vlc') {
-      const stripped = cleanUrl.replace(/^https?:\/\//i, '');
-      try {
-        const a = document.createElement('a');
-        a.href = `vlc://${stripped}`;
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        return {launchedExternally: true, usedFallbackBrowser: false};
-      } catch {
-        // fallback to Custom Tabs below
-      }
-    }
-    await openExternalReaderUrl(cleanUrl);
-    return {launchedExternally: true, usedFallbackBrowser: !directStream};
-  }
-
-  // Mobile Android Chrome / PWA: build Android Intent URI with browser_fallback_url
-  const pkg =
-    player === 'mx_player'
-      ? 'com.mxtech.videoplayer.ad'
-      : player === 'vlc'
-      ? 'org.videolan.vlc'
-      : '';
-  const intentParts = [
-    `intent:${cleanUrl}#Intent`,
-    'action=android.intent.action.VIEW',
-    ...(directStream ? ['type=video/*'] : []),
-    ...(pkg ? [`package=${pkg}`] : []),
-    `S.title=${encodeURIComponent(epLabel)}`,
-    `S.browser_fallback_url=${encodeURIComponent(cleanUrl)}`,
-    'end',
-  ];
-  const intentUri = intentParts.join(';');
-
-  try {
+  // Mobile Android Web / PWA: trigger Android ACTION_VIEW Intent URI directly into MX Player / VLC / System
+  if (isAndroidBrowser) {
+    const pkg =
+      player === 'mx_player'
+        ? 'com.mxtech.videoplayer.ad'
+        : player === 'vlc'
+        ? 'org.videolan.vlc'
+        : '';
+    const intentParts = [
+      `intent:${cleanUrl}#Intent`,
+      'action=android.intent.action.VIEW',
+      `type=${mimeType}`,
+      ...(pkg ? [`package=${pkg}`] : []),
+      `S.title=${encodeURIComponent(epLabel)}`,
+      'end',
+    ];
+    const intentUri = intentParts.join(';');
     const a = document.createElement('a');
     a.href = intentUri;
     a.style.display = 'none';
@@ -275,8 +296,9 @@ export async function launchEpisodeInVideoPlayer(params: {
     a.click();
     document.body.removeChild(a);
     return {launchedExternally: true, usedFallbackBrowser: false};
-  } catch {
-    await openExternalReaderUrl(cleanUrl);
-    return {launchedExternally: true, usedFallbackBrowser: true};
   }
+
+  // Desktop / non-Android Web: hand the direct stream URL directly to the OS/browser media handler
+  await openExternalReaderUrl(cleanUrl);
+  return {launchedExternally: true, usedFallbackBrowser: false};
 }

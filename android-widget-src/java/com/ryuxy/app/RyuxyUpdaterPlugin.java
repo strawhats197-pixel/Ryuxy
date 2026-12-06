@@ -1,5 +1,6 @@
 package com.ryuxy.app;
 
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -18,6 +19,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -296,5 +299,111 @@ public class RyuxyUpdaterPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Unable to launch package installer: " + e.getMessage());
         }
+    }
+
+    private Intent buildVideoIntent(
+            Uri streamUri,
+            String mimeType,
+            String targetPackage,
+            String title,
+            String referer,
+            String userAgent
+    ) {
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(streamUri, mimeType);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (title != null && !title.trim().isEmpty()) {
+            intent.putExtra("title", title.trim());
+        }
+        ArrayList<String> headersList = new ArrayList<>();
+        if (referer != null && !referer.trim().isEmpty()) {
+            headersList.add("Referer");
+            headersList.add(referer.trim());
+        }
+        if (userAgent != null && !userAgent.trim().isEmpty()) {
+            headersList.add("User-Agent");
+            headersList.add(userAgent.trim());
+        }
+        if (!headersList.isEmpty()) {
+            intent.putExtra("headers", headersList.toArray(new String[0]));
+        }
+        if (targetPackage != null && !targetPackage.trim().isEmpty()) {
+            intent.setPackage(targetPackage.trim());
+        }
+        return intent;
+    }
+
+    @PluginMethod
+    public void launchVideoIntent(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            call.reject("Missing video stream URL.");
+            return;
+        }
+        String cleanUrl = rawUrl.trim();
+        Uri streamUri;
+        try {
+            streamUri = Uri.parse(cleanUrl);
+            String scheme = streamUri.getScheme() != null ? streamUri.getScheme().toLowerCase(Locale.US) : "";
+            if (!"http".equals(scheme) && !"https".equals(scheme)) {
+                call.reject("Only HTTP/HTTPS video stream URLs are supported.");
+                return;
+            }
+        } catch (Exception e) {
+            call.reject("Invalid video stream URL.");
+            return;
+        }
+
+        String requestedMime = call.getString("mimeType", "");
+        String resolvedMime = requestedMime != null ? requestedMime.trim() : "";
+        if (resolvedMime.isEmpty()) {
+            String lower = cleanUrl.toLowerCase(Locale.US);
+            if (lower.contains(".m3u8")) {
+                resolvedMime = "application/x-mpegURL";
+            } else if (lower.contains(".mp4")) {
+                resolvedMime = "video/mp4";
+            } else if (lower.contains(".mkv")) {
+                resolvedMime = "video/x-matroska";
+            } else {
+                resolvedMime = "video/*";
+            }
+        }
+
+        String packageName = call.getString("packageName", "");
+        String fallbackPackageName = call.getString("fallbackPackageName", "");
+        String title = call.getString("title", "");
+        String referer = call.getString("referer", "");
+        String userAgent = call.getString("userAgent", "");
+
+        ArrayList<String> candidates = new ArrayList<>();
+        if (packageName != null && !packageName.trim().isEmpty()) {
+            candidates.add(packageName.trim());
+        }
+        if (fallbackPackageName != null
+                && !fallbackPackageName.trim().isEmpty()
+                && !candidates.contains(fallbackPackageName.trim())) {
+            candidates.add(fallbackPackageName.trim());
+        }
+        // Final fallback: system video chooser (empty package -> ACTION_VIEW without specific package, never a web browser)
+        candidates.add("");
+
+        for (String pkg : candidates) {
+            try {
+                Intent intent = buildVideoIntent(streamUri, resolvedMime, pkg, title, referer, userAgent);
+                getContext().startActivity(intent);
+                JSObject ret = new JSObject();
+                ret.put("launched", true);
+                ret.put("packageUsed", pkg.isEmpty() ? "system" : pkg);
+                call.resolve(ret);
+                return;
+            } catch (ActivityNotFoundException ignored) {
+                // Try next player package or system video chooser
+            } catch (Exception e) {
+                call.reject("Unable to open video player: " + e.getMessage());
+                return;
+            }
+        }
+
+        call.reject("No compatible external video player app found on this device.");
     }
 }

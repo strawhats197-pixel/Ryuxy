@@ -126,6 +126,12 @@ import {
   normalizePreferredVideoPlayer,
   VIDEO_PLAYER_OPTIONS,
 } from '../services/videoLauncher';
+import {
+  DEFAULT_STREAM_RESOLVER_URL,
+  isValidStreamResolverInput,
+  testStreamResolverConnection,
+} from '../services/streamResolver';
+import {pingSuwayomiServer} from '../services/suwayomi';
 import {requestAiringNotificationPermission} from '../services/notifications';
 import {
   generateRankShareCardBlob,
@@ -317,6 +323,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     pinHeroSpotlight,
     clearHeroSpotlight,
     fetchMonarchTelemetry,
+    streamResolverUrl,
+    saveStreamResolverUrl,
   } = useVault();
 
   const {isInstalled} = usePWAInstall();
@@ -438,6 +446,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [loadingTelemetry, setLoadingTelemetry] = useState(false);
   const [wakingServers, setWakingServers] = useState(false);
   const [wakeStatusMsg, setWakeStatusMsg] = useState('');
+  const [streamResolverDraft, setStreamResolverDraft] = useState(
+    streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL
+  );
+  const [savingStreamResolver, setSavingStreamResolver] = useState(false);
+  const [testingStreamResolver, setTestingStreamResolver] = useState(false);
+  const [streamResolverStatusMsg, setStreamResolverStatusMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const [spotlightSearch, setSpotlightSearch] = useState('');
   const [spotlightMatches, setSpotlightMatches] = useState<AnimeMedia[]>([]);
   const [spotlightIdDraft, setSpotlightIdDraft] = useState(
@@ -590,12 +607,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [spotlightSearch]);
 
   useEffect(() => {
+    setStreamResolverDraft(streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL);
+  }, [streamResolverUrl]);
+
+  useEffect(() => {
     if (section !== 'admin' || !isStaff) return;
     let active = true;
     setLoadingTelemetry(true);
+    const activeResolver = streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL;
     Promise.all([
       isOwner ? fetchMonarchTelemetry().catch(() => null) : Promise.resolve(null),
-      fetchAdminServerHealth().catch(() => null),
+      fetchAdminServerHealth(activeResolver).catch(() => null),
     ])
       .then(([tele, health]) => {
         if (!active) return;
@@ -608,7 +630,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     return () => {
       active = false;
     };
-  }, [section, isStaff, isOwner, fetchMonarchTelemetry]);
+  }, [section, isStaff, isOwner, fetchMonarchTelemetry, streamResolverUrl]);
 
   useEffect(() => {
     setLinksGroupBatchSize(20);
@@ -956,13 +978,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const handleRefreshTelemetry = async () => {
     if (!isStaff) return;
     setLoadingTelemetry(true);
+    const activeResolver = streamResolverDraft.trim() || streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL;
     try {
       const [tele, health] = await Promise.all([
         isOwner ? fetchMonarchTelemetry().catch(() => null) : Promise.resolve(null),
-        fetchAdminServerHealth().catch(() => null),
+        fetchAdminServerHealth(activeResolver).catch(() => null),
       ]);
       if (tele) setMonarchTelemetry(tele);
-      if (health) setServerHealth(health);
+      if (health) {
+        setServerHealth(health);
+      } else {
+        const [resolverCheck, suwayomiOk] = await Promise.all([
+          testStreamResolverConnection(activeResolver).catch(() => null),
+          pingSuwayomiServer().catch(() => false),
+        ]);
+        if (resolverCheck) {
+          setServerHealth({
+            render: {online: false, uptimeSeconds: 0, version: 'local'},
+            anilist: {online: true, latencyMs: 0},
+            suwayomi: {online: suwayomiOk, status: suwayomiOk ? 200 : 0, latencyMs: 0},
+            streamResolver: {
+              online: resolverCheck.online,
+              status: resolverCheck.status,
+              latencyMs: resolverCheck.latencyMs,
+            },
+          });
+        }
+      }
     } finally {
       setLoadingTelemetry(false);
     }
@@ -971,28 +1013,126 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const handleWakeServers = async () => {
     if (!isStaff) return;
     setWakingServers(true);
-    setWakeStatusMsg('Waking cloud server... (0s)');
+    setWakeStatusMsg('Waking cloud servers... (0s)');
+    const activeResolver = streamResolverDraft.trim() || streamResolverUrl || DEFAULT_STREAM_RESOLVER_URL;
     try {
-      const wakeRes = await wakeServerProgressive({
-        maxDurationMs: 45_000,
-        intervalMs: 3_000,
-        onProgress: (_, msg) => {
-          setWakeStatusMsg(msg);
-        },
-      });
+      const [wakeRes, resolverRes, suwayomiDirectOk] = await Promise.all([
+        wakeServerProgressive({
+          maxDurationMs: 45_000,
+          intervalMs: 3_000,
+          onProgress: (_, msg) => {
+            setWakeStatusMsg(msg);
+          },
+        }),
+        testStreamResolverConnection(activeResolver).catch(() => null),
+        pingSuwayomiServer().catch(() => false),
+      ]);
       if (wakeRes.online) {
-        const health = await wakeAdminServers().catch(() => null);
+        const health = await wakeAdminServers(activeResolver).catch(() => null);
         if (health) setServerHealth(health);
         if (isOwner) {
           const tele = await fetchMonarchTelemetry().catch(() => null);
           if (tele) setMonarchTelemetry(tele);
         }
-        setWakeStatusMsg('Cloud server is online and synced.');
+        setWakeStatusMsg(
+          health?.streamResolver?.online
+            ? 'Cloud & Stream Resolver servers are online and synced.'
+            : 'Cloud server is online. Stream Resolver may still be warming up.'
+        );
       } else {
-        setWakeStatusMsg(wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE);
+        setServerHealth({
+          render: {online: false, uptimeSeconds: 0, version: 'local'},
+          anilist: {online: true, latencyMs: 0},
+          suwayomi: {online: suwayomiDirectOk, status: suwayomiDirectOk ? 200 : 0, latencyMs: 0},
+          ...(resolverRes
+            ? {
+                streamResolver: {
+                  online: resolverRes.online,
+                  status: resolverRes.status,
+                  latencyMs: resolverRes.latencyMs,
+                },
+              }
+            : {}),
+        });
+        setWakeStatusMsg(
+          resolverRes?.online
+            ? `${wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE} · Stream Resolver online (${resolverRes.latencyMs}ms).`
+            : wakeRes.statusText || LOCAL_DEVICE_MODE_MESSAGE
+        );
       }
     } finally {
       setWakingServers(false);
+    }
+  };
+
+  const handleSaveStreamResolver = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isStaff) return;
+    const raw = streamResolverDraft.trim() || DEFAULT_STREAM_RESOLVER_URL;
+    if (!isValidStreamResolverInput(raw)) {
+      setStreamResolverStatusMsg({
+        ok: false,
+        text: 'Enter a valid http:// or https:// Stream Resolver URL.',
+      });
+      return;
+    }
+    setSavingStreamResolver(true);
+    setStreamResolverStatusMsg(null);
+    try {
+      const saved = await saveStreamResolverUrl(raw);
+      setStreamResolverDraft(saved);
+      setStreamResolverStatusMsg({
+        ok: true,
+        text: `Saved Stream Resolver URL (${saved}).`,
+      });
+    } catch (err) {
+      setStreamResolverStatusMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Could not save Stream Resolver URL.',
+      });
+    } finally {
+      setSavingStreamResolver(false);
+    }
+  };
+
+  const handleTestStreamResolver = async () => {
+    if (!isStaff) return;
+    const raw = streamResolverDraft.trim() || DEFAULT_STREAM_RESOLVER_URL;
+    if (!isValidStreamResolverInput(raw)) {
+      setStreamResolverStatusMsg({
+        ok: false,
+        text: 'Enter a valid http:// or https:// URL before testing.',
+      });
+      return;
+    }
+    setTestingStreamResolver(true);
+    setStreamResolverStatusMsg(null);
+    try {
+      const result = await testStreamResolverConnection(raw);
+      setServerHealth((prev) =>
+        prev
+          ? {
+              ...prev,
+              streamResolver: {
+                online: result.online,
+                status: result.status,
+                latencyMs: result.latencyMs,
+              },
+            }
+          : {
+              render: {online: false, uptimeSeconds: 0, version: 'local'},
+              anilist: {online: true, latencyMs: 0},
+              suwayomi: {online: false, status: 0, latencyMs: 0},
+              streamResolver: {
+                online: result.online,
+                status: result.status,
+                latencyMs: result.latencyMs,
+              },
+            }
+      );
+      setStreamResolverStatusMsg({ok: result.online, text: result.message});
+    } finally {
+      setTestingStreamResolver(false);
     }
   };
 
@@ -4133,6 +4273,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <span className="inline-flex items-center gap-1.5 text-slate-200">
                     <span
                       className={`w-2 h-2 rounded-full ${
+                        serverHealth?.streamResolver?.online
+                          ? 'bg-emerald-400'
+                          : serverHealth?.streamResolver
+                          ? 'bg-amber-400'
+                          : 'bg-slate-500'
+                      }`}
+                    />
+                    <span>Streams</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-slate-200">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
                         serverHealth?.anilist.online
                           ? 'bg-emerald-400'
                           : serverHealth
@@ -4144,6 +4296,74 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </span>
                 </div>
               </div>
+
+              {/* Stream Resolver Base URL Configuration & Connection Test */}
+              <form
+                onSubmit={(e) => void handleSaveStreamResolver(e)}
+                className="rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 p-3 space-y-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="stream-resolver-base-url"
+                    className="text-[11px] font-semibold text-slate-300"
+                  >
+                    Stream Resolver Base URL
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setStreamResolverDraft(DEFAULT_STREAM_RESOLVER_URL)}
+                    className="text-[10px] font-medium text-slate-400 hover:text-[var(--rx-accent-text)] transition-colors"
+                  >
+                    Reset Default
+                  </button>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="stream-resolver-base-url"
+                    type="url"
+                    value={streamResolverDraft}
+                    onChange={(e) => setStreamResolverDraft(e.target.value)}
+                    placeholder={DEFAULT_STREAM_RESOLVER_URL}
+                    className="flex-1 min-w-0 min-h-[36px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={testingStreamResolver}
+                      onClick={() => void handleTestStreamResolver()}
+                      className="min-h-[36px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {testingStreamResolver ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3 h-3" />
+                      )}
+                      <span>Test Connection</span>
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingStreamResolver}
+                      className="rx-pill-cta min-h-[36px] px-3.5 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {savingStreamResolver ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Check className="w-3 h-3" />
+                      )}
+                      <span>Save</span>
+                    </button>
+                  </div>
+                </div>
+                {streamResolverStatusMsg && (
+                  <p
+                    className={`text-[11px] ${
+                      streamResolverStatusMsg.ok ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {streamResolverStatusMsg.text}
+                  </p>
+                )}
+              </form>
             </div>
 
             {/* Live Broadcast Mini-Strip (Active Banner + Hero Spotlight) */}
