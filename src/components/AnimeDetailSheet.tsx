@@ -76,6 +76,7 @@ import {
   fetchAnimeEpisodes,
   fetchKitsuEpisodeTitleMap,
   fetchUnifiedAnimeThemes,
+  getCachedAnimeEpisodesSync,
   resolveMalIdByTitle,
 } from '../services/jikan';
 import {
@@ -823,6 +824,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         return;
       }
 
+      const syncCached = getCachedAnimeEpisodesSync(effectiveMalId, epPage);
+      if (syncCached && syncCached.episodes.length > 0) {
+        if (signalActive()) {
+          setEpisodes(syncCached.episodes);
+          setEpTotalPages(syncCached.lastVisiblePage);
+          setEpUsingFallback(false);
+          setLoadingEps(false);
+        }
+        return;
+      }
+
       const instantRows = buildFallbackEpisodes(fallbackEpisodeTotal, epPage, fillerRanges);
       const instantPages = Math.max(1, Math.ceil(fallbackEpisodeTotal / 100));
       if (signalActive()) {
@@ -1558,12 +1570,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     for (const r of richEpisodes) richMap.set(r.number, r);
     return episodes.map((ep) => {
       const rich = richMap.get(ep.mal_id);
-      const isFiller = Boolean(rich?.kind === 'filler' || (!rich?.kind && (ep.filler || rich?.filler)));
-      const isMixed = Boolean(!isFiller && rich?.kind === 'mixed');
-      const isRecap = Boolean(!isFiller && !isMixed && (ep.recap || rich?.recap));
+      const jikanFiller = Boolean(ep.filler);
+      const jikanRecap = Boolean(ep.recap);
+      const isFiller = jikanFiller || Boolean(rich?.filler || rich?.kind === 'filler');
+      const isRecap = !isFiller && (jikanRecap || Boolean(rich?.recap));
+      const isMixed = !isFiller && !isRecap && rich?.kind === 'mixed';
       const kind: 'canon' | 'mixed' | 'filler' = isFiller
         ? 'filler'
-        : isMixed || isRecap
+        : isRecap || isMixed
         ? 'mixed'
         : 'canon';
 
@@ -1598,7 +1612,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
   const fillerEpisodeCount = useMemo(() => {
     if (richEpisodes.length > 0) {
-      return richEpisodes.filter((r) => r.kind === 'filler' || r.filler).length;
+      const richFillers = richEpisodes.filter((r) => r.kind === 'filler' || r.filler).length;
+      if (richFillers > 0) return richFillers;
     }
     if (mergedEpisodes.length > 0) {
       const mergedFillers = mergedEpisodes.filter((ep) => ep.filler || ep.kind === 'filler').length;
@@ -1960,7 +1975,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   };
 
   const filteredEpisodes = hideFillers
-    ? mergedEpisodes.filter((ep) => !ep.filler)
+    ? mergedEpisodes.filter((ep) => !ep.filler && !ep.recap)
     : mergedEpisodes;
 
   const blurSynopsis =
@@ -4353,7 +4368,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     {hideFillers ? 'Canon Only' : 'Hide Fillers'}
                   </button>
 
-                  {epUsingFallback && detail.idMal && (
+                  {epUsingFallback && effectiveMalId && (
                     <button
                       type="button"
                       disabled={loadingEps}
@@ -4417,7 +4432,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Mixed
+                        <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Recap
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-400">
@@ -4552,15 +4567,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                         </span>
                                       </div>
                                       <span
-                                        className={`text-[10px] font-semibold shrink-0 ${
-                                          ep.kind === 'filler'
-                                            ? 'text-amber-400'
-                                            : ep.recap || ep.kind === 'mixed'
-                                            ? 'text-sky-400'
-                                            : 'text-emerald-400'
+                                        className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${
+                                          ep.filler
+                                            ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                                            : ep.recap
+                                            ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                            : ep.kind === 'mixed'
+                                            ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                            : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
                                         }`}
                                       >
-                                        {ep.kind === 'filler'
+                                        {ep.filler
                                           ? 'Filler'
                                           : ep.recap
                                           ? 'Recap'
@@ -4611,7 +4628,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             >
                               <Check className="w-3.5 h-3.5" />
                             </div>
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 text-sm">
                                 <span className="font-mono text-xs text-slate-400 tabular-nums shrink-0">
                                   Ep {String(ep.mal_id).padStart(2, '0')}
@@ -4624,21 +4641,20 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   {ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5">
+                              <div className="flex items-center gap-2 text-xs text-slate-400 mt-1">
                                 {airDateText && <span>{airDateText}</span>}
-                                {airDateText && <span aria-hidden="true">·</span>}
                                 <span
-                                  className={
-                                    ep.kind === 'filler'
-                                      ? 'text-amber-400 font-medium'
+                                  className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
+                                    ep.filler
+                                      ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
                                       : ep.recap
-                                      ? 'text-sky-400 font-medium'
+                                      ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
                                       : ep.kind === 'mixed'
-                                      ? 'text-sky-400 font-medium'
-                                      : 'text-emerald-400 font-medium'
-                                  }
+                                      ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                      : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                                  }`}
                                 >
-                                  {ep.kind === 'filler'
+                                  {ep.filler
                                     ? 'Filler'
                                     : ep.recap
                                     ? 'Recap'

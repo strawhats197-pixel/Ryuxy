@@ -27,7 +27,7 @@ import {
   WatchStatus,
 } from '../types/anime';
 
-export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy';
+export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy-Releases';
 const RAW_APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v2.1.0').trim();
 const CLEAN_APP_VERSION = RAW_APP_VERSION.replace(/^v/i, '');
 export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v2.1.0';
@@ -1247,23 +1247,22 @@ export function computeMinimumEarnedXpFromWatchlist(entries: WatchlistEntry[]): 
   return Math.min(100_000_000, Math.max(0, Math.round(total)));
 }
 
-const ANIME_RELEASE_CODENAMES = [
-  'Gear Fifth Awakening',
-  'Shadow Monarch Ascension',
-  'Domain Expansion',
-  'Bankai Release',
-  'Ultra Instinct',
-  'Grand Line Horizon',
-  'Astral Sovereign',
-  'Crimson Requiem',
-  'Conqueror’s Haki',
-  'Celestial Gate',
-  'Sun Breathing',
-  'Hollow Purple Surge',
-  'Phantom Eclipse',
-  'Final Getsuga',
-  'Infinite Tsukuyomi',
-  'Astral Resonance',
+const CODENAME_PREFIXES = [
+  'Astral', 'Eclipse', 'Phantom', 'Zenith', 'Obsidian', 'Valkyrie',
+  'Sovereign', 'Aether', 'Tempest', 'Void', 'Requiem', 'Luminous',
+  'Domain', 'Nova', 'Solaris', 'Mirage', 'Titan', 'Crimson',
+  'Celestial', 'Shadow', 'Monarch', 'Chrono', 'Vortex', 'Seraph',
+  'Hollow', 'Abyssal', 'Kagura', 'Infinite', 'Azure', 'Arcane',
+  'Ragnarok', 'Apex',
+];
+
+const CODENAME_SUFFIXES = [
+  'Gate', 'Awakening', 'Ascension', 'Resonance', 'Overdrive', 'Sanctuary',
+  'Synthesis', 'Vanguard', 'Nexus', 'Paradox', 'Singularity', 'Catalyst',
+  'Dominion', 'Archive', 'Odyssey', 'Spire', 'Horizon', 'Pulse',
+  'Chronicle', 'Bastion', 'Surge', 'Crest', 'Reverie', 'Convergence',
+  'Covenant', 'Frontier', 'Genesis', 'Cataclysm', 'Aegis', 'Protocol',
+  'Expanse', 'Oath',
 ];
 
 export function getAnimeReleaseCodename(tagName?: string): string {
@@ -1271,12 +1270,15 @@ export function getAnimeReleaseCodename(tagName?: string): string {
   const parts = clean
     .split(/[.\-_]/)
     .map((n) => parseInt(n, 10))
-    .filter((n) => Number.isFinite(n));
-  const seed =
+    .filter((n) => Number.isFinite(n) && n >= 0);
+  const runIdx =
     parts.length > 0
-      ? parts.reduce((acc, v, idx) => acc + v * (idx * 7 + 13), 0)
+      ? parts[parts.length - 1]
       : clean.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  return ANIME_RELEASE_CODENAMES[Math.abs(seed) % ANIME_RELEASE_CODENAMES.length];
+  const prefix = CODENAME_PREFIXES[(runIdx * 7) % CODENAME_PREFIXES.length];
+  const suffix =
+    CODENAME_SUFFIXES[(runIdx * 13 + Math.floor(runIdx / CODENAME_PREFIXES.length)) % CODENAME_SUFFIXES.length];
+  return `${prefix} ${suffix}`;
 }
 
 export interface StructuredReleaseNotes {
@@ -1705,7 +1707,7 @@ export async function fetchLatestGithubRelease(
     }
   }
 
-  if (!status || (status >= 500 && !payload)) {
+  if (!status || status >= 500 || (status >= 200 && status < 300 && !payload)) {
     const res = await fetch(url, {
       cache: 'no-store',
       headers: {Accept: 'application/vnd.github+json'},

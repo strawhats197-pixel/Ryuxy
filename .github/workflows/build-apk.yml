@@ -508,36 +508,42 @@ jobs:
         id: relnotes
         env:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          RUN_NUMBER: ${{ github.run_number }}
           CUSTOM_RELEASE_NOTES: ${{ inputs.release_notes }}
         run: |
           python3 - << 'PYEOF'
           import os, re, subprocess
           from pathlib import Path
 
-          CODENAMES = [
-              "Gear Fifth Awakening",
-              "Shadow Monarch Ascension",
-              "Domain Expansion",
-              "Bankai Release",
-              "Ultra Instinct",
-              "Grand Line Horizon",
-              "Astral Sovereign",
-              "Crimson Requiem",
-              "Conqueror’s Haki",
-              "Celestial Gate",
-              "Sun Breathing",
-              "Hollow Purple Surge",
-              "Phantom Eclipse",
-              "Final Getsuga",
-              "Infinite Tsukuyomi",
-              "Astral Resonance",
+          PREFIXES = [
+              "Astral", "Eclipse", "Phantom", "Zenith", "Obsidian", "Valkyrie",
+              "Sovereign", "Aether", "Tempest", "Void", "Requiem", "Luminous",
+              "Domain", "Nova", "Solaris", "Mirage", "Titan", "Crimson",
+              "Celestial", "Shadow", "Monarch", "Chrono", "Vortex", "Seraph",
+              "Hollow", "Abyssal", "Kagura", "Infinite", "Azure", "Arcane",
+              "Ragnarok", "Apex",
+          ]
+          SUFFIXES = [
+              "Gate", "Awakening", "Ascension", "Resonance", "Overdrive", "Sanctuary",
+              "Synthesis", "Vanguard", "Nexus", "Paradox", "Singularity", "Catalyst",
+              "Dominion", "Archive", "Odyssey", "Spire", "Horizon", "Pulse",
+              "Chronicle", "Bastion", "Surge", "Crest", "Reverie", "Convergence",
+              "Covenant", "Frontier", "Genesis", "Cataclysm", "Aegis", "Protocol",
+              "Expanse", "Oath",
           ]
 
           tag = os.environ.get("RELEASE_TAG", "").strip()
-          clean = re.sub(r"^v", "", tag, flags=re.I)
-          parts = [int(p) for p in re.split(r"[.\-_]", clean) if p.isdigit()]
-          seed = sum(v * (idx * 7 + 13) for idx, v in enumerate(parts)) if parts else sum(ord(c) for c in clean)
-          codename = CODENAMES[abs(seed) % len(CODENAMES)]
+          run_raw = (os.environ.get("RUN_NUMBER") or "").strip()
+          if run_raw.isdigit():
+              run_idx = int(run_raw)
+          else:
+              clean = re.sub(r"^v", "", tag, flags=re.I)
+              parts = [int(p) for p in re.split(r"[.\-_]", clean) if p.isdigit()]
+              run_idx = parts[-1] if parts else sum(ord(c) for c in clean)
+
+          prefix = PREFIXES[(run_idx * 7) % len(PREFIXES)]
+          suffix = SUFFIXES[(run_idx * 13 + (run_idx // len(PREFIXES))) % len(SUFFIXES)]
+          codename = f"{prefix} {suffix}"
 
           gh_out = os.environ.get("GITHUB_OUTPUT")
           if gh_out:
@@ -611,6 +617,8 @@ jobs:
       - name: Auto-Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
+          repository: strawhats197-pixel/Ryuxy-Releases
+          token: ${{ secrets.RELEASE_TOKEN }}
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Ryuxy ${{ steps.ver.outputs.tag }} — ${{ steps.relnotes.outputs.codename }}
           body_path: release-notes.md
