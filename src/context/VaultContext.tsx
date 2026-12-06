@@ -2763,9 +2763,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       doc(db, 'systemConfig', 'streamResolver'),
       (snap) => {
         if (snap.exists()) {
-          const d = snap.data() as {baseUrl?: string};
-          if (d?.baseUrl && typeof d.baseUrl === 'string') {
-            const normalized = saveStoredStreamResolverUrl(d.baseUrl);
+          const d = snap.data() as {baseUrl?: string; streamResolverBaseUrl?: string};
+          const rawUrl =
+            typeof d?.baseUrl === 'string' && d.baseUrl.trim()
+              ? d.baseUrl
+              : typeof d?.streamResolverBaseUrl === 'string'
+              ? d.streamResolverBaseUrl
+              : '';
+          if (rawUrl) {
+            const normalized = saveStoredStreamResolverUrl(rawUrl);
             setStreamResolverUrl(normalized);
             void wakeStreamResolver(normalized);
             return;
@@ -7594,11 +7600,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       setStreamResolverUrl(normalized);
 
       if (user && isStaff && !isBanned) {
-        await setDoc(doc(db, 'systemConfig', 'streamResolver'), {
-          baseUrl: normalized,
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(
+          doc(db, 'systemConfig', 'streamResolver'),
+          {
+            baseUrl: normalized,
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          },
+          {merge: true}
+        );
         void writeStaffLog('Updated Stream Resolver URL', normalized);
       }
       void wakeStreamResolver(normalized);

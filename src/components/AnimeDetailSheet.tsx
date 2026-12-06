@@ -1747,6 +1747,39 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     return 0;
   }, [richEpisodes, mergedEpisodes, fillerRanges]);
 
+  useEffect(() => {
+    if (!playerMenuOpen) return;
+    const updateClamp = () => {
+      const rect = playerMenuWrapperRef.current?.getBoundingClientRect();
+      if (!rect || typeof window === 'undefined') {
+        setPlayerMenuShiftX(0);
+        return;
+      }
+      const viewportW = window.innerWidth || 390;
+      const menuW = Math.min(256, Math.max(200, viewportW - 32));
+      const minLeft = 16;
+      const maxLeft = Math.max(minLeft, viewportW - 16 - menuW);
+      const clampedLeft = Math.max(minLeft, Math.min(rect.left, maxLeft));
+      setPlayerMenuShiftX(Math.round(clampedLeft - rect.left));
+    };
+    updateClamp();
+    const handleOutside = (e: PointerEvent) => {
+      if (
+        playerMenuWrapperRef.current &&
+        e.target instanceof Node &&
+        !playerMenuWrapperRef.current.contains(e.target)
+      ) {
+        setPlayerMenuOpen(false);
+      }
+    };
+    window.addEventListener('resize', updateClamp);
+    document.addEventListener('pointerdown', handleOutside);
+    return () => {
+      window.removeEventListener('resize', updateClamp);
+      document.removeEventListener('pointerdown', handleOutside);
+    };
+  }, [playerMenuOpen]);
+
   if (!animeId) return null;
 
   const copyText = async (text: string, key: string) => {
@@ -1850,39 +1883,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   };
 
   const preferredVideoPlayer = normalizePreferredVideoPlayer(preferences.preferredVideoPlayer);
-
-  useEffect(() => {
-    if (!playerMenuOpen) return;
-    const updateClamp = () => {
-      const rect = playerMenuWrapperRef.current?.getBoundingClientRect();
-      if (!rect || typeof window === 'undefined') {
-        setPlayerMenuShiftX(0);
-        return;
-      }
-      const viewportW = window.innerWidth || 390;
-      const menuW = Math.min(256, Math.max(200, viewportW - 32));
-      const minLeft = 16;
-      const maxLeft = Math.max(minLeft, viewportW - 16 - menuW);
-      const clampedLeft = Math.max(minLeft, Math.min(rect.left, maxLeft));
-      setPlayerMenuShiftX(Math.round(clampedLeft - rect.left));
-    };
-    updateClamp();
-    const handleOutside = (e: PointerEvent) => {
-      if (
-        playerMenuWrapperRef.current &&
-        e.target instanceof Node &&
-        !playerMenuWrapperRef.current.contains(e.target)
-      ) {
-        setPlayerMenuOpen(false);
-      }
-    };
-    window.addEventListener('resize', updateClamp);
-    document.addEventListener('pointerdown', handleOutside);
-    return () => {
-      window.removeEventListener('resize', updateClamp);
-      document.removeEventListener('pointerdown', handleOutside);
-    };
-  }, [playerMenuOpen]);
 
   const handleTogglePlayerMenu = () => {
     setPlayerMenuOpen((prev) => {

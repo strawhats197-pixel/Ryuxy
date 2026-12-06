@@ -698,16 +698,12 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Validation blueprint: SystemStreamResolverConfig
+    // Validation blueprint: SystemStreamResolverConfig (allows merge writes without strict hasOnly)
     function isValidSystemStreamResolverConfig(data) {
-      return data.keys().hasAll(['baseUrl', 'updatedBy', 'updatedAt'])
-        && data.keys().hasOnly(['baseUrl', 'updatedBy', 'updatedAt'])
-        && data.baseUrl is string
-        && data.baseUrl.size() >= 8
-        && data.baseUrl.size() <= 300
-        && data.baseUrl.matches('^https?://.*$')
-        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
-        && data.updatedAt is timestamp;
+      return (!('baseUrl' in data) || (data.baseUrl is string && data.baseUrl.size() >= 8 && data.baseUrl.size() <= 500 && data.baseUrl.matches('^https?://.*$')))
+        && (!('streamResolverBaseUrl' in data) || (data.streamResolverBaseUrl is string && data.streamResolverBaseUrl.size() >= 8 && data.streamResolverBaseUrl.size() <= 500 && data.streamResolverBaseUrl.matches('^https?://.*$')))
+        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)))
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     // Validation blueprint: DeletedUsersRegistry
@@ -1256,25 +1252,26 @@ service cloud.firestore {
       allow delete: if isValidId(reportId) && isSentinelOrMonarch();
     }
 
-    // /systemConfig/{configId} - Monarch-only hero spotlight/role registry and staff-managed stream resolver URL
+    // /systemConfig/{configId} - Monarch-controlled app config & staff-managed stream resolver URL
     match /systemConfig/{configId} {
       allow get: if isValidId(configId) && (
-        configId == 'spotlight' ||
-        configId == 'streamResolver' ||
-        (configId == 'roles' && isSignedIn())
+        configId in ['spotlight', 'streamResolver', 'streaming', 'general'] ||
+        (configId == 'roles' && isSignedIn()) ||
+        isMonarch()
       );
-      allow list: if false;
-      allow create, update: if isValidId(configId)
-        && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (
-          (configId == 'spotlight' && isMonarch() && isValidSystemConfig(incoming())) ||
-          (configId == 'roles' && isMonarch() && isValidSystemRolesConfig(incoming())) ||
-          (configId == 'streamResolver' && isStaff() && isValidSystemStreamResolverConfig(incoming()))
-        );
+      allow list: if isMonarch();
+      allow create, update: if isValidId(configId) && (
+        (configId in ['streamResolver', 'streaming', 'general'] && (
+          isMonarch() ||
+          (isStaff() && isValidSystemStreamResolverConfig(incoming()))
+        )) ||
+        (isMonarch() && !(configId in ['spotlight', 'roles'])) ||
+        (configId == 'spotlight' && isMonarch() && isValidSystemConfig(incoming()) && incoming().updatedBy == request.auth.uid && incoming().updatedAt == request.time) ||
+        (configId == 'roles' && isMonarch() && isValidSystemRolesConfig(incoming()) && incoming().updatedBy == request.auth.uid && incoming().updatedAt == request.time)
+      );
       allow delete: if isValidId(configId) && (
-        (configId in ['spotlight', 'roles'] && isMonarch()) ||
-        (configId == 'streamResolver' && isStaff())
+        isMonarch() ||
+        (configId in ['streamResolver', 'streaming', 'general'] && isStaff())
       );
     }
 

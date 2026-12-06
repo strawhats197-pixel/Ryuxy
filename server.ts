@@ -598,14 +598,20 @@ async function startServer() {
     });
   });
 
-  const DEFAULT_STREAM_RESOLVER_BASE_URL = 'https://api-consumet-org-coe2.onrender.com';
+  const DEFAULT_STREAM_RESOLVER_BASE_URL = 'https://api-consumet-org-ccd2.onrender.com';
 
   function resolveValidatedStreamBaseUrl(rawUrl?: unknown): string {
-    const fallback = (
-      process.env.STREAM_RESOLVER_URL || DEFAULT_STREAM_RESOLVER_BASE_URL
-    ).replace(/\/+$/, '');
+    const rawEnv = (process.env.STREAM_RESOLVER_URL || DEFAULT_STREAM_RESOLVER_BASE_URL)
+      .trim()
+      .replace(/\/+$/, '');
+    const fallback =
+      rawEnv === 'https://api-consumet-org-coe2.onrender.com'
+        ? DEFAULT_STREAM_RESOLVER_BASE_URL
+        : rawEnv;
     if (typeof rawUrl !== 'string' || !rawUrl.trim()) return fallback;
-    const parsed = isPublicHttpUrl(rawUrl.trim().replace(/\/+$/, ''));
+    const cleaned = rawUrl.trim().replace(/\/+$/, '');
+    if (cleaned === 'https://api-consumet-org-coe2.onrender.com') return DEFAULT_STREAM_RESOLVER_BASE_URL;
+    const parsed = isPublicHttpUrl(cleaned);
     return parsed ? parsed.toString().replace(/\/+$/, '') : fallback;
   }
 

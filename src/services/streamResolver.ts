@@ -2,7 +2,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {AudioTrackOption} from '../types/anime';
 import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 
-export const DEFAULT_STREAM_RESOLVER_URL = 'https://api-consumet-org-coe2.onrender.com';
+export const DEFAULT_STREAM_RESOLVER_URL = 'https://api-consumet-org-ccd2.onrender.com';
 export const STREAM_RESOLVER_STORAGE_KEY = 'ryuxy_stream_resolver_base_url_v1';
 
 const STREAM_CACHE_TTL_MS = 20 * 60 * 1000;
@@ -26,7 +26,9 @@ export interface StreamResolverConnectionResult {
 
 export function normalizeStreamResolverUrl(raw?: string | null): string {
   const cleaned = typeof raw === 'string' ? raw.trim().replace(/\/+$/, '') : '';
-  if (!cleaned) return DEFAULT_STREAM_RESOLVER_URL;
+  if (!cleaned || cleaned === 'https://api-consumet-org-coe2.onrender.com') {
+    return DEFAULT_STREAM_RESOLVER_URL;
+  }
   try {
     const parsed = new URL(cleaned);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
