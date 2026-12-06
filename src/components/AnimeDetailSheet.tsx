@@ -127,6 +127,11 @@ import {
   matchLinksForAnime,
 } from '../services/sheets';
 import {
+  getEpisodeKindLabel,
+  isMangaCanonKind,
+  normalizeEpisodeKind,
+} from '../services/fillerList';
+import {
   AnimeEpisodeInfo,
   AnimeMedia,
   AnimeThemeTrack,
@@ -135,6 +140,8 @@ import {
   CatchMeUpResult,
   DirectLink,
   DirectLinkInput,
+  EpisodeChecklistFilter,
+  EpisodeKind,
   FillerRange,
   ImdbRating,
   JikanEpisode,
@@ -330,7 +337,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const [epTotalPages, setEpTotalPages] = useState(1);
   const [loadingEps, setLoadingEps] = useState(false);
   const [epUsingFallback, setEpUsingFallback] = useState(false);
-  const [hideFillers, setHideFillers] = useState(false);
+  const [epFilter, setEpFilter] = useState<EpisodeChecklistFilter>('all');
   const [fillerRanges, setFillerRanges] = useState<FillerRange[]>([]);
   const [cinemaCollectionParts, setCinemaCollectionParts] = useState<AnimeMedia[]>([]);
   const [cinemaRelated, setCinemaRelated] = useState<AnimeMedia[]>([]);
@@ -451,7 +458,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setEpPage(1);
     setEpTotalPages(1);
     setEpUsingFallback(false);
-    setHideFillers(false);
+    setEpFilter('all');
     setFillerRanges([]);
     setCinemaCollectionParts([]);
     setCinemaRelated([]);
@@ -822,12 +829,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   }, [detail, isManga, isCinema]);
 
   const fallbackEpisodeTotal = useMemo(() => {
-    if (resolvedTotalCount && resolvedTotalCount > 0) return resolvedTotalCount;
-    if (detail?.nextAiringEpisode?.episode && detail.nextAiringEpisode.episode > 1) {
-      return detail.nextAiringEpisode.episode - 1;
+    const richMax =
+      richEpisodes.length > 0 ? richEpisodes[richEpisodes.length - 1]?.number ?? 0 : 0;
+    if (resolvedTotalCount && resolvedTotalCount > 0) {
+      return Math.max(resolvedTotalCount, richMax);
     }
-    return Math.max(entry?.episodesWatched ?? 0, 12);
-  }, [resolvedTotalCount, detail?.nextAiringEpisode?.episode, entry?.episodesWatched]);
+    if (detail?.nextAiringEpisode?.episode && detail.nextAiringEpisode.episode > 1) {
+      return Math.max(detail.nextAiringEpisode.episode - 1, richMax);
+    }
+    return Math.max(entry?.episodesWatched ?? 0, richMax, 12);
+  }, [resolvedTotalCount, detail?.nextAiringEpisode?.episode, entry?.episodesWatched, richEpisodes]);
 
   const loadEpisodeChecklist = useCallback(
     async (signalActive: () => boolean) => {
@@ -1021,6 +1032,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       anilistId: detail.id,
       malId: effectiveMalId,
       title,
+      englishTitle: detail.title?.english,
+      romajiTitle: detail.title?.romaji,
+      synonyms: detail.synonyms,
       totalEpisodes: resolvedTotalCount,
     })
       .then((res) => {
@@ -1590,14 +1604,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       const rich = richMap.get(ep.mal_id);
       const jikanFiller = Boolean(ep.filler);
       const jikanRecap = Boolean(ep.recap);
-      const isFiller = jikanFiller || Boolean(rich?.filler || rich?.kind === 'filler');
+
+      let kind: EpisodeKind;
+      if (
+        rich?.source === 'animefillerlist' ||
+        rich?.source === 'merged' ||
+        (rich?.kind && rich.kind !== 'canon')
+      ) {
+        kind = normalizeEpisodeKind(rich?.rawType || rich?.kind, jikanFiller, jikanRecap);
+      } else if (rich?.kind === 'canon' && (jikanFiller || jikanRecap)) {
+        kind = jikanFiller ? 'filler' : 'mixed';
+      } else if (jikanFiller) {
+        kind = 'filler';
+      } else if (jikanRecap) {
+        kind = 'mixed';
+      } else {
+        kind = rich?.kind || 'canon';
+      }
+
+      const isFiller = kind === 'filler';
       const isRecap = !isFiller && (jikanRecap || Boolean(rich?.recap));
-      const isMixed = !isFiller && !isRecap && rich?.kind === 'mixed';
-      const kind: 'canon' | 'mixed' | 'filler' = isFiller
-        ? 'filler'
-        : isRecap || isMixed
-        ? 'mixed'
-        : 'canon';
 
       const jikanTitle = (ep.title || '').trim();
       const romajiTitle = (ep.title_romanji || '').trim();
@@ -1607,10 +1633,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
       const resolvedTitle = !isGenericEpTitle(jikanTitle, ep.mal_id)
         ? jikanTitle
-        : !isGenericEpTitle(romajiTitle, ep.mal_id)
-        ? romajiTitle
         : !isGenericEpTitle(richTitle, ep.mal_id)
         ? richTitle
+        : !isGenericEpTitle(romajiTitle, ep.mal_id)
+        ? romajiTitle
         : !isGenericEpTitle(kitsuTitle, ep.mal_id)
         ? kitsuTitle
         : !isGenericEpTitle(streamTitle, ep.mal_id)
@@ -1623,6 +1649,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         filler: isFiller,
         recap: isRecap,
         kind,
+        rawType: rich?.rawType || getEpisodeKindLabel(kind, isRecap),
         aired: ep.aired || rich?.aired || null,
       };
     });
@@ -1839,8 +1866,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     ? chapters.reduce((m, c) => Math.max(m, Math.round(c.numericChapter ?? 0)), 0)
     : 0;
   const fetchedEpisodeMax =
-    !isManga && !isCinema && episodes.length > 0
-      ? episodes.reduce((m, ep) => Math.max(m, ep.mal_id || 0), 0)
+    !isManga && !isCinema
+      ? Math.max(
+          episodes.length > 0
+            ? episodes.reduce((m, ep) => Math.max(m, ep.mal_id || 0), 0)
+            : 0,
+          richEpisodes.length > 0
+            ? richEpisodes.reduce((m, ep) => Math.max(m, ep.number || 0), 0)
+            : 0
+        )
       : 0;
   const totalCount = isManga
     ? resolvedTotalCount ?? (fetchedMaxChapter > 0 ? fetchedMaxChapter : null)
@@ -1849,7 +1883,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const availableCap = detail ? computeAvailableEpisodeCap(detail, totalCount) : null;
   const currentProgress = entry?.episodesWatched ?? 0;
   const canonRemaining = (() => {
-    if (richEpisodes.length > 0) {
+    if (richEpisodes.length > 0 && (totalCount === null || richEpisodes.length >= totalCount)) {
       return richEpisodes.filter((ep) => {
         if (ep.kind === 'filler' || ep.filler) return false;
         const isWatched =
@@ -1859,9 +1893,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       }).length;
     }
     if (totalCount === null) return null;
-    if (mergedEpisodes.length > 0) {
-      const fillerBeforeOrEqual = mergedEpisodes.filter(
-        (ep) => ep.filler && ep.mal_id <= currentProgress
+    const fillerSource =
+      richEpisodes.length > 0
+        ? richEpisodes.filter((r) => r.kind === 'filler' || r.filler).map((r) => r.number)
+        : mergedEpisodes.filter((ep) => ep.filler || ep.kind === 'filler').map((ep) => ep.mal_id);
+    if (fillerSource.length > 0) {
+      const fillerBeforeOrEqual = fillerSource.filter((num) =>
+        watchedSet.size > 0 ? watchedSet.has(num) : num <= currentProgress
       ).length;
       const fillersRemaining = Math.max(0, fillerEpisodeCount - fillerBeforeOrEqual);
       return Math.max(0, totalCount - currentProgress - fillersRemaining);
@@ -1992,9 +2030,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }
   };
 
-  const filteredEpisodes = hideFillers
-    ? mergedEpisodes.filter((ep) => !ep.filler && !ep.recap)
-    : mergedEpisodes;
+  const filteredEpisodes = mergedEpisodes.filter((ep) => {
+    if (epFilter === 'canon_only') return ep.kind !== 'filler' && !ep.filler;
+    if (epFilter === 'manga_canon') return isMangaCanonKind(ep.kind) && !ep.filler;
+    if (epFilter === 'filler') return ep.kind === 'filler' || ep.filler;
+    return true;
+  });
 
   const blurSynopsis =
     preferences.spoilerProtection && !revealSpoiler && entry?.status !== 'completed';
@@ -4379,17 +4420,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setHideFillers((v) => !v)}
-                    className={`min-h-[30px] px-2.5 rounded-xl text-[11px] font-semibold border transition ${
-                      hideFillers
-                        ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
-                        : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
-                    }`}
-                  >
-                    {hideFillers ? 'Canon Only' : 'Hide Fillers'}
-                  </button>
+                  <div className="inline-flex flex-wrap rounded-xl bg-[var(--rx-bg)] border border-white/10 p-0.5 gap-0.5">
+                    {(
+                      [
+                        {id: 'all', label: 'All'},
+                        {id: 'canon_only', label: 'Hide Fillers'},
+                        {id: 'manga_canon', label: 'Manga Canon'},
+                        {id: 'filler', label: 'Filler'},
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setEpFilter(opt.id)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          epFilter === opt.id
+                            ? opt.id === 'filler'
+                              ? 'bg-amber-500/25 text-amber-200'
+                              : opt.id === 'all'
+                              ? 'bg-white/15 text-white'
+                              : 'bg-emerald-500/25 text-emerald-200'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
 
                   {epUsingFallback && effectiveMalId && (
                     <button
@@ -4437,25 +4494,28 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400">
                   {detail.status === 'NOT_YET_RELEASED'
                     ? 'Episodes will appear here once broadcast begins.'
-                    : hideFillers && episodes.length > 0
-                    ? 'All episodes on this page are filler. Turn off "Hide Fillers" to view them.'
+                    : epFilter !== 'all' && episodes.length > 0
+                    ? 'No episodes on this page match the selected filter. Switch back to "All" to view them.'
                     : 'Use the +1 Ep counter above to track progress.'}
                 </div>
               ) : epViewMode === 'quick' ? (
                 <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-sm bg-[var(--rx-accent)]" /> Watched
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Canon
+                        <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/35 border border-emerald-400/50" /> Manga Canon
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-violet-500/35 border border-violet-400/50" /> Anime Canon
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-cyan-500/35 border border-cyan-400/50" /> Mixed
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/35 border border-amber-400/50" /> Filler
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-2.5 h-2.5 rounded-sm bg-sky-500/35 border border-sky-400/50" /> Recap
                       </span>
                     </div>
                     <span className="text-[10px] text-slate-400">
@@ -4468,6 +4528,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         watchedSet.has(ep.mal_id) ||
                         (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
                       const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
+                      const kindLabel = getEpisodeKindLabel(ep.kind, ep.recap);
                       return (
                         <button
                           key={ep.mal_id}
@@ -4477,15 +4538,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           title={
                             lockedUnaired
                               ? `Ep ${ep.mal_id} has not aired yet`
-                              : `Ep ${ep.mal_id}: ${ep.title || `Episode ${ep.mal_id}`}`
+                              : `Ep ${ep.mal_id} [${kindLabel}]: ${ep.title || `Episode ${ep.mal_id}`}`
                           }
                           className={`min-h-[36px] rounded-lg font-mono text-xs font-semibold border transition flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed ${
                             checked
                               ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
                               : ep.kind === 'filler'
                               ? 'bg-amber-500/15 border-amber-400/35 text-amber-300 hover:border-amber-400'
+                              : ep.kind === 'anime_canon'
+                              ? 'bg-violet-500/15 border-violet-400/35 text-violet-300 hover:border-violet-400'
                               : ep.kind === 'mixed'
-                              ? 'bg-sky-500/15 border-sky-400/35 text-sky-300 hover:border-sky-400'
+                              ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-300 hover:border-cyan-400'
                               : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200 hover:border-emerald-400'
                           }`}
                         >
@@ -4504,6 +4567,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         const arcEps = filteredEpisodes.filter(
                           (ep) => ep.mal_id >= arc.start && ep.mal_id <= arc.end
                         );
+                        if (epFilter !== 'all' && arcEps.length === 0) {
+                          return null;
+                        }
                         return (
                           <div
                             key={`${arc.name}-${arc.start}`}
@@ -4535,12 +4601,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${
                                     arc.type === 'filler'
                                       ? 'bg-amber-500/15 text-amber-300'
+                                      : arc.type === 'anime_canon'
+                                      ? 'bg-violet-500/15 text-violet-300'
                                       : arc.type === 'mixed'
-                                      ? 'bg-sky-500/15 text-sky-300'
+                                      ? 'bg-cyan-500/15 text-cyan-300'
                                       : 'bg-emerald-500/15 text-emerald-300'
                                   }`}
                                 >
-                                  {arc.type}
+                                  {getEpisodeKindLabel(arc.type)}
                                 </span>
                               </button>
                               <button
@@ -4591,22 +4659,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                       </div>
                                       <span
                                         className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${
-                                          ep.filler
+                                          ep.kind === 'filler'
                                             ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
-                                            : ep.recap
-                                            ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                            : ep.kind === 'anime_canon'
+                                            ? 'bg-violet-500/15 border-violet-400/35 text-violet-300'
                                             : ep.kind === 'mixed'
-                                            ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                            ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-300'
                                             : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
                                         }`}
                                       >
-                                        {ep.filler
-                                          ? 'Filler'
-                                          : ep.recap
-                                          ? 'Recap'
-                                          : ep.kind === 'mixed'
-                                          ? 'Mixed'
-                                          : 'Canon'}
+                                        {getEpisodeKindLabel(ep.kind, ep.recap)}
                                       </span>
                                     </button>
                                   );
@@ -4668,22 +4730,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                 {airDateText && <span>{airDateText}</span>}
                                 <span
                                   className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${
-                                    ep.filler
+                                    ep.kind === 'filler'
                                       ? 'bg-amber-500/15 border-amber-400/35 text-amber-300'
-                                      : ep.recap
-                                      ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                      : ep.kind === 'anime_canon'
+                                      ? 'bg-violet-500/15 border-violet-400/35 text-violet-300'
                                       : ep.kind === 'mixed'
-                                      ? 'bg-sky-500/15 border-sky-400/35 text-sky-300'
+                                      ? 'bg-cyan-500/15 border-cyan-400/35 text-cyan-300'
                                       : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
                                   }`}
                                 >
-                                  {ep.filler
-                                    ? 'Filler'
-                                    : ep.recap
-                                    ? 'Recap'
-                                    : ep.kind === 'mixed'
-                                    ? 'Mixed'
-                                    : 'Canon'}
+                                  {getEpisodeKindLabel(ep.kind, ep.recap)}
                                 </span>
                               </div>
                             </div>

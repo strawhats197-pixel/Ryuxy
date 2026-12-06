@@ -2,6 +2,7 @@ import {App as CapApp} from '@capacitor/app';
 import {Capacitor, CapacitorHttp, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {resolveCompleteAnimeEpisodes} from './fillerList';
 import {fetchMalScore} from './jikan';
 import {
   AIProviderId,
@@ -1664,6 +1665,99 @@ interface RawGithubRelease {
   assets?: RawGithubAsset[];
 }
 
+interface RawLatestManifest {
+  version?: string;
+  tag_name?: string;
+  name?: string;
+  notes?: string;
+  body?: string;
+  publishedAt?: string;
+  published_at?: string;
+  apkUrl?: string;
+  sizeBytes?: number;
+}
+
+async function fetchLatestManifestFromCdn(
+  cleanRepo: string,
+  installedVersion: string
+): Promise<GitHubReleaseInfo | null> {
+  const cdnUrl = `https://raw.githubusercontent.com/${cleanRepo}/main/latest.json?_=${Date.now()}`;
+  let manifestPayload: unknown = null;
+
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeRes = await CapacitorHttp.get({
+        url: cdnUrl,
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+        },
+        connectTimeout: 10000,
+        readTimeout: 10000,
+      });
+      if (nativeRes.status >= 200 && nativeRes.status < 300) {
+        if (typeof nativeRes.data === 'string') {
+          manifestPayload = JSON.parse(nativeRes.data);
+        } else {
+          manifestPayload = nativeRes.data;
+        }
+      }
+    } catch {
+      manifestPayload = null;
+    }
+  }
+
+  if (!manifestPayload || typeof manifestPayload !== 'object') {
+    try {
+      const res = await fetch(cdnUrl, {
+        cache: 'no-store',
+        headers: {Accept: 'application/json'},
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        manifestPayload = await res.json();
+      }
+    } catch {
+      manifestPayload = null;
+    }
+  }
+
+  if (!manifestPayload || typeof manifestPayload !== 'object' || Array.isArray(manifestPayload)) {
+    return null;
+  }
+
+  const raw = manifestPayload as RawLatestManifest;
+  const rawVer = (raw.version || raw.tag_name || '').trim();
+  if (!rawVer) return null;
+
+  const tagName = normalizeVersionLabel(rawVer);
+  const rawApkUrl = (raw.apkUrl || '').trim();
+  const apkAsset: GitHubReleaseAsset | null =
+    rawApkUrl.startsWith('https://') && !rawApkUrl.toLowerCase().endsWith('.zip')
+      ? {
+          name: rawApkUrl.split('/').pop()?.split('?')[0] || 'Ryuxy-debug.apk',
+          downloadUrl: rawApkUrl,
+          sizeBytes: typeof raw.sizeBytes === 'number' && raw.sizeBytes > 0 ? raw.sizeBytes : 0,
+          contentType: 'application/vnd.android.package-archive',
+        }
+      : null;
+
+  const cleanName = sanitizeUpdateErrorMessage(raw.name || tagName, tagName);
+  const cleanBody = sanitizeGithubReleaseNotes(raw.notes ?? raw.body);
+
+  return {
+    tagName,
+    name: cleanName,
+    htmlUrl: `https://github.com/${cleanRepo}/releases/tag/${encodeURIComponent(tagName)}`,
+    publishedAt: raw.publishedAt || raw.published_at || '',
+    body: cleanBody,
+    hasUpdate: compareSemver(tagName, installedVersion) > 0,
+    installedVersion,
+    apkAsset,
+    noPublishedRelease: false,
+  };
+}
+
 export async function fetchLatestGithubRelease(
   repo: string = GITHUB_RELEASE_REPO,
   installedVersionOverride?: string
@@ -1676,7 +1770,18 @@ export async function fetchLatestGithubRelease(
   const installedVersion =
     installedVersionOverride?.trim() || (await getInstalledAppInfo()).version;
 
+  // 1. Primary path: GitHub CDN raw latest.json (zero API rate-limit or 403 User-Agent blocks)
+  const cdnRelease = await fetchLatestManifestFromCdn(cleanRepo, installedVersion);
+  if (cdnRelease) {
+    return cdnRelease;
+  }
+
+  // 2. Fallback: GitHub REST API with explicit Accept + User-Agent headers
   const url = `https://api.github.com/repos/${cleanRepo}/releases?per_page=5&_=${Date.now()}`;
+  const githubApiHeaders = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'Ryuxy-Android-App',
+  };
   let status = 0;
   let payload: unknown = null;
 
@@ -1685,7 +1790,7 @@ export async function fetchLatestGithubRelease(
       const nativeRes = await CapacitorHttp.get({
         url,
         headers: {
-          Accept: 'application/vnd.github+json',
+          ...githubApiHeaders,
           'Cache-Control': 'no-cache',
         },
         connectTimeout: 12000,
@@ -1710,7 +1815,7 @@ export async function fetchLatestGithubRelease(
   if (!status || status >= 500 || (status >= 200 && status < 300 && !payload)) {
     const res = await fetch(url, {
       cache: 'no-store',
-      headers: {Accept: 'application/vnd.github+json'},
+      headers: githubApiHeaders,
       signal: AbortSignal.timeout(12000),
     });
     status = res.status;
@@ -1731,6 +1836,70 @@ export async function fetchLatestGithubRelease(
       apkAsset: null,
       noPublishedRelease: true,
     };
+  }
+  if (status === 403 || status === 429) {
+    // 3. Emergency fallback when latest.json isn't pushed yet & api.github.com is rate-limited:
+    // Read github.com/{repo}/releases.atom (exempt from REST API 60/hr limit)
+    const atomUrl = `https://github.com/${cleanRepo}/releases.atom?_=${Date.now()}`;
+    let atomXml = '';
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const atomNative = await CapacitorHttp.get({
+          url: atomUrl,
+          headers: {Accept: 'application/atom+xml,application/xml,text/xml'},
+          connectTimeout: 10000,
+          readTimeout: 10000,
+        });
+        if (atomNative.status >= 200 && atomNative.status < 300 && typeof atomNative.data === 'string') {
+          atomXml = atomNative.data;
+        }
+      } catch {
+        atomXml = '';
+      }
+    }
+    if (!atomXml) {
+      try {
+        const atomRes = await fetch(atomUrl, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(10000),
+        });
+        if (atomRes.ok) atomXml = await atomRes.text();
+      } catch {
+        atomXml = '';
+      }
+    }
+    if (atomXml && atomXml.includes('<entry>')) {
+      const entryMatch = atomXml.match(/<entry>([\s\S]*?)<\/entry>/i);
+      const entryXml = entryMatch ? entryMatch[1] : '';
+      const idMatch = entryXml.match(/<id>[^<]*\/([^/<]+)<\/id>/i);
+      const hrefMatch = entryXml.match(/<link[^>]+href=["']([^"']+)["']/i);
+      const titleMatch = entryXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const updatedMatch = entryXml.match(/<updated>([\s\S]*?)<\/updated>/i);
+      const tagRaw = (idMatch?.[1] || '').trim();
+      if (tagRaw) {
+        const tagName = normalizeVersionLabel(tagRaw);
+        const cleanTitle = (titleMatch?.[1] || tagName)
+          .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+          .replace(/<[^>]+>/g, '')
+          .trim();
+        return {
+          tagName,
+          name: sanitizeUpdateErrorMessage(cleanTitle || tagName, tagName),
+          htmlUrl: hrefMatch?.[1] || `https://github.com/${cleanRepo}/releases/tag/${encodeURIComponent(tagName)}`,
+          publishedAt: (updatedMatch?.[1] || '').trim(),
+          body: '',
+          hasUpdate: compareSemver(tagName, installedVersion) > 0,
+          installedVersion,
+          apkAsset: {
+            name: 'Ryuxy-debug.apk',
+            downloadUrl: `https://github.com/${cleanRepo}/releases/download/${encodeURIComponent(tagName)}/Ryuxy-debug.apk`,
+            sizeBytes: 0,
+            contentType: 'application/vnd.android.package-archive',
+          },
+          noPublishedRelease: false,
+        };
+      }
+    }
   }
   if (status < 200 || status >= 300) {
     throw new Error(`Update check failed (${status || 'network'}).`);
@@ -3820,16 +3989,26 @@ export async function fetchAnimeEpisodesAndArcs(params: {
   anilistId: number;
   malId?: number | null;
   title: string;
+  englishTitle?: string | null;
+  romajiTitle?: string | null;
+  synonyms?: string[] | null;
   totalEpisodes?: number | null;
 }): Promise<{episodes: AnimeEpisodeInfo[]; arcs: StoryArc[]}> {
-  const cacheKey = String(params.anilistId);
-  const cached = await idbCacheGet<{
-    ts: number;
-    episodes: AnimeEpisodeInfo[];
-    arcs: StoryArc[];
-  }>('anime_episodes', cacheKey, {ttlMs: 7 * 24 * 60 * 60 * 1000});
-  if (cached) {
-    return {episodes: cached.episodes ?? [], arcs: cached.arcs ?? []};
+  try {
+    const resolved = await resolveCompleteAnimeEpisodes({
+      anilistId: params.anilistId,
+      malId: params.malId,
+      title: params.title,
+      englishTitle: params.englishTitle,
+      romajiTitle: params.romajiTitle,
+      synonyms: params.synonyms,
+      totalEpisodes: params.totalEpisodes,
+    });
+    if (resolved.episodes.length > 0) {
+      return resolved;
+    }
+  } catch {
+    // Fall through to backend endpoint fallback
   }
 
   if (!params.malId) {
@@ -3850,15 +4029,7 @@ export async function fetchAnimeEpisodesAndArcs(params: {
       episodes?: AnimeEpisodeInfo[];
       arcs?: StoryArc[];
     };
-    const episodes = json.episodes ?? [];
-    const arcs = json.arcs ?? [];
-    void idbCacheSet(
-      'anime_episodes',
-      cacheKey,
-      {ts: Date.now(), episodes, arcs},
-      {maxBytes: 400_000}
-    );
-    return {episodes, arcs};
+    return {episodes: json.episodes ?? [], arcs: json.arcs ?? []};
   } catch {
     return {episodes: [], arcs: []};
   }

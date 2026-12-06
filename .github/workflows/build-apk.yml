@@ -624,3 +624,48 @@ jobs:
           body_path: release-notes.md
           generate_release_notes: false
           files: release-apk/Ryuxy-debug.apk
+
+      - name: Update latest.json CDN Manifest in Ryuxy-Releases
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          RELEASE_NAME: Ryuxy ${{ steps.ver.outputs.tag }} — ${{ steps.relnotes.outputs.codename }}
+        run: |
+          rm -rf /tmp/ryuxy-releases-repo
+          git clone --depth 1 "https://x-access-token:${RELEASE_TOKEN}@github.com/strawhats197-pixel/Ryuxy-Releases.git" /tmp/ryuxy-releases-repo
+          python3 - << 'PYEOF'
+          import datetime
+          import json
+          import os
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"].strip()
+          name = os.environ["RELEASE_NAME"].strip()
+          notes_path = Path("release-notes.md")
+          notes = notes_path.read_text(encoding="utf-8").strip() if notes_path.exists() else ""
+          apk_path = Path("release-apk/Ryuxy-debug.apk")
+          size_bytes = apk_path.stat().st_size if apk_path.exists() else 0
+          published_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          manifest = {
+              "version": tag,
+              "name": name,
+              "notes": notes,
+              "publishedAt": published_at,
+              "apkUrl": f"https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/download/{tag}/Ryuxy-debug.apk",
+              "sizeBytes": size_bytes,
+          }
+
+          out_file = Path("/tmp/ryuxy-releases-repo/latest.json")
+          out_file.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          PYEOF
+          git -C /tmp/ryuxy-releases-repo config user.name "github-actions[bot]"
+          git -C /tmp/ryuxy-releases-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C /tmp/ryuxy-releases-repo checkout -B main
+          git -C /tmp/ryuxy-releases-repo add latest.json
+          if ! git -C /tmp/ryuxy-releases-repo diff --cached --quiet; then
+            git -C /tmp/ryuxy-releases-repo commit -m "chore: publish latest.json for ${RELEASE_TAG}"
+            git -C /tmp/ryuxy-releases-repo push origin HEAD:main
+          fi
+          rm -rf /tmp/ryuxy-releases-repo
+

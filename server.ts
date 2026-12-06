@@ -5872,74 +5872,155 @@ async function startServer() {
   });
 
   // 7-Day Cached Anime Episode Titles & Story Arcs (via Jikan v4 + AnimeFillerList + Curated Long-Running Arcs)
+  type ServerEpisodeKind = 'manga_canon' | 'anime_canon' | 'mixed' | 'filler' | 'canon';
   type CachedEpisodeInfo = {
     number: number;
     title: string;
     filler: boolean;
     recap: boolean;
-    kind?: 'canon' | 'mixed' | 'filler';
+    kind?: ServerEpisodeKind;
+    rawType?: string;
     aired?: string | null;
   };
   type CachedStoryArc = {
     name: string;
     start: number;
     end: number;
-    type: 'canon' | 'filler' | 'mixed';
+    type: ServerEpisodeKind;
   };
   const CURATED_STORY_ARCS: Record<string, CachedStoryArc[]> = {
     'one piece': [
-      {name: 'Romance Dawn & East Blue', start: 1, end: 53, type: 'canon'},
+      {name: 'Romance Dawn & East Blue', start: 1, end: 53, type: 'manga_canon'},
       {name: 'Loguetown & Warship Island', start: 54, end: 61, type: 'mixed'},
-      {name: 'Arabasta Saga', start: 62, end: 135, type: 'canon'},
+      {name: 'Arabasta Saga', start: 62, end: 135, type: 'manga_canon'},
       {name: 'Skypiea & G-8', start: 136, end: 206, type: 'mixed'},
-      {name: 'Water 7 & Enies Lobby', start: 207, end: 325, type: 'canon'},
-      {name: 'Thriller Bark', start: 337, end: 381, type: 'canon'},
-      {name: 'Summit War & Marineford', start: 385, end: 516, type: 'canon'},
-      {name: 'Fish-Man Island & Punk Hazard', start: 517, end: 628, type: 'canon'},
-      {name: 'Dressrosa', start: 629, end: 746, type: 'canon'},
-      {name: 'Zou & Whole Cake Island', start: 751, end: 877, type: 'canon'},
-      {name: 'Wano Country', start: 890, end: 1085, type: 'canon'},
-      {name: 'Egghead Island', start: 1086, end: 1300, type: 'canon'},
+      {name: 'Water 7 & Enies Lobby', start: 207, end: 325, type: 'manga_canon'},
+      {name: 'Thriller Bark', start: 337, end: 381, type: 'manga_canon'},
+      {name: 'Summit War & Marineford', start: 385, end: 516, type: 'manga_canon'},
+      {name: 'Fish-Man Island & Punk Hazard', start: 517, end: 628, type: 'manga_canon'},
+      {name: 'Dressrosa', start: 629, end: 746, type: 'manga_canon'},
+      {name: 'Zou & Whole Cake Island', start: 751, end: 877, type: 'manga_canon'},
+      {name: 'Wano Country', start: 890, end: 1085, type: 'manga_canon'},
+      {name: 'Egghead Island', start: 1086, end: 1300, type: 'manga_canon'},
     ],
     'naruto': [
-      {name: 'Land of Waves', start: 1, end: 19, type: 'canon'},
-      {name: 'Chunin Exams', start: 20, end: 67, type: 'canon'},
-      {name: 'Konoha Crush', start: 68, end: 80, type: 'canon'},
-      {name: 'Search for Tsunade', start: 81, end: 100, type: 'canon'},
-      {name: 'Sasuke Recovery Mission', start: 107, end: 135, type: 'canon'},
+      {name: 'Land of Waves', start: 1, end: 19, type: 'manga_canon'},
+      {name: 'Chunin Exams', start: 20, end: 67, type: 'manga_canon'},
+      {name: 'Konoha Crush', start: 68, end: 80, type: 'manga_canon'},
+      {name: 'Search for Tsunade', start: 81, end: 100, type: 'manga_canon'},
+      {name: 'Sasuke Recovery Mission', start: 107, end: 135, type: 'manga_canon'},
       {name: 'Post-Valley Filler Saga', start: 136, end: 220, type: 'filler'},
     ],
     'naruto shippuden': [
-      {name: 'Kazekage Rescue & Tenchi Bridge', start: 1, end: 53, type: 'canon'},
-      {name: 'Akatsuki Suppression & Itachi Pursuit', start: 72, end: 143, type: 'canon'},
-      {name: 'Pain Assault', start: 152, end: 175, type: 'canon'},
-      {name: 'Five Kage Summit', start: 197, end: 222, type: 'canon'},
+      {name: 'Kazekage Rescue & Tenchi Bridge', start: 1, end: 53, type: 'manga_canon'},
+      {name: 'Akatsuki Suppression & Itachi Pursuit', start: 72, end: 143, type: 'manga_canon'},
+      {name: 'Pain Assault', start: 152, end: 175, type: 'manga_canon'},
+      {name: 'Five Kage Summit', start: 197, end: 222, type: 'manga_canon'},
       {name: 'Fourth Shinobi World War', start: 261, end: 375, type: 'mixed'},
-      {name: 'Kaguya & Final Valley', start: 414, end: 479, type: 'canon'},
+      {name: 'Kaguya & Final Valley', start: 414, end: 479, type: 'manga_canon'},
     ],
     'bleach': [
-      {name: 'Substitute Shinigami & Soul Society', start: 1, end: 63, type: 'canon'},
+      {name: 'Substitute Shinigami & Soul Society', start: 1, end: 63, type: 'manga_canon'},
       {name: 'Bount Arc (Filler)', start: 64, end: 109, type: 'filler'},
       {name: 'Arrancar & Hueco Mundo', start: 110, end: 229, type: 'mixed'},
-      {name: 'Fake Karakura Town', start: 266, end: 310, type: 'canon'},
-      {name: 'The Lost Agent (Fullbring)', start: 343, end: 366, type: 'canon'},
+      {name: 'Fake Karakura Town', start: 266, end: 310, type: 'manga_canon'},
+      {name: 'The Lost Agent (Fullbring)', start: 343, end: 366, type: 'manga_canon'},
     ],
   };
   const animeEpisodesCache = new Map<
     string,
     {ts: number; episodes: CachedEpisodeInfo[]; arcs: CachedStoryArc[]}
   >();
+  const aflSlugCache = new Map<string, {ts: number; episodes: CachedEpisodeInfo[]}>();
+
+  function classifyAflType(raw: string): {kind: ServerEpisodeKind; rawType: string} {
+    const s = raw.toLowerCase();
+    if (s.includes('mixed')) return {kind: 'mixed', rawType: 'Mixed'};
+    if (s.includes('anime_canon') || s.includes('anime canon')) {
+      return {kind: 'anime_canon', rawType: 'Anime Canon'};
+    }
+    if (s.includes('filler')) return {kind: 'filler', rawType: 'Filler'};
+    return {kind: 'manga_canon', rawType: 'Manga Canon'};
+  }
+
+  function parseServerAflHtml(html: string): CachedEpisodeInfo[] {
+    if (!html || !html.includes('EpisodeList')) return [];
+    const byNum = new Map<number, CachedEpisodeInfo>();
+    const tableMatch = html.match(/<table[^>]*class=["'][^"']*EpisodeList[^"']*["'][^>]*>([\s\S]*?)<\/table>/i);
+    const scope = tableMatch ? tableMatch[1] : html;
+    const trRegex = /<tr([^>]*)>([\s\S]*?)<\/tr>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = trRegex.exec(scope)) !== null) {
+      const trAttrs = m[1] || '';
+      const rowHtml = m[2] || '';
+      const numMatch = rowHtml.match(/<td[^>]*class=["'][^"']*Number[^"']*["'][^>]*>([\s\S]*?)<\/td>/i);
+      if (!numMatch) continue;
+      const epNum = parseInt(numMatch[1].replace(/<[^>]+>/g, '').trim(), 10);
+      if (!Number.isFinite(epNum) || epNum <= 0) continue;
+
+      const titleMatch = rowHtml.match(/<td[^>]*class=["'][^"']*Title[^"']*["'][^>]*>([\s\S]*?)<\/td>/i);
+      const rawTitle = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, ' ').trim()) : '';
+
+      const typeMatch = rowHtml.match(/<td[^>]*class=["'][^"']*Type[^"']*["'][^>]*>([\s\S]*?)<\/td>/i);
+      const typeHtml = typeMatch ? typeMatch[1] : '';
+      const typeText = decodeHtmlEntities(typeHtml.replace(/<[^>]+>/g, ' ').trim());
+      const clsMatch = trAttrs.match(/class=["']([^"']+)["']/i);
+      const {kind, rawType} = classifyAflType(`${typeText} ${typeHtml} ${clsMatch?.[1] || ''}`);
+
+      const dateMatch = rowHtml.match(/<td[^>]*class=["'][^"']*Date[^"']*["'][^>]*>([\s\S]*?)<\/td>/i);
+      const airedText = dateMatch ? decodeHtmlEntities(dateMatch[1].replace(/<[^>]+>/g, '').trim()) : null;
+
+      byNum.set(epNum, {
+        number: epNum,
+        title: rawTitle || `Episode ${epNum}`,
+        filler: kind === 'filler',
+        recap: false,
+        kind,
+        rawType,
+        aired: airedText || null,
+      });
+    }
+    return Array.from(byNum.values()).sort((a, b) => a.number - b.number);
+  }
+
+  async function fetchAflBySlug(slug: string): Promise<CachedEpisodeInfo[]> {
+    const cleanSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (!cleanSlug) return [];
+    const hit = aflSlugCache.get(cleanSlug);
+    if (hit && Date.now() - hit.ts < 7 * 24 * 60 * 60 * 1000) {
+      return hit.episodes;
+    }
+    try {
+      const resp = await fetch(`https://www.animefillerlist.com/shows/${encodeURIComponent(cleanSlug)}`, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!resp.ok) return [];
+      const html = await resp.text();
+      const parsed = parseServerAflHtml(html);
+      if (parsed.length > 0) {
+        aflSlugCache.set(cleanSlug, {ts: Date.now(), episodes: parsed});
+      }
+      return parsed;
+    } catch {
+      return [];
+    }
+  }
 
   async function fetchAnimeFillerListTypes(
     titleHint: string
-  ): Promise<Map<number, {kind: 'canon' | 'mixed' | 'filler'; title?: string}>> {
-    const result = new Map<number, {kind: 'canon' | 'mixed' | 'filler'; title?: string}>();
+  ): Promise<Map<number, {kind: ServerEpisodeKind; rawType: string; title?: string; aired?: string | null}>> {
+    const result = new Map<number, {kind: ServerEpisodeKind; rawType: string; title?: string; aired?: string | null}>();
     if (!titleHint) return result;
     const baseSlug = titleHint
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\u00d7/g, ' x ')
+      .replace(/['’`]/g, '')
       .toLowerCase()
-      .replace(/[:!?,.'’"]/g, '')
       .replace(/&/g, ' and ')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
@@ -5948,44 +6029,55 @@ async function startServer() {
     const slugCandidates = Array.from(
       new Set([
         baseSlug,
-        baseSlug.replace(/-season-\d+$/, ''),
+        baseSlug.replace(/shippuuden/g, 'shippuden'),
+        baseSlug.replace(/-(?:19|20)\d{2}$/, ''),
         baseSlug.replace(/-the-animation$/, ''),
       ])
     ).filter(Boolean);
 
-    for (const slug of slugCandidates.slice(0, 2)) {
-      try {
-        const resp = await fetch(`https://www.animefillerlist.com/shows/${encodeURIComponent(slug)}`, {
-          headers: {
-            'User-Agent': BROWSER_UA,
-            Accept: 'text/html,application/xhtml+xml',
-          },
-          signal: AbortSignal.timeout(4000),
-        });
-        if (!resp.ok) continue;
-        const html = await resp.text();
-        const rowRegex =
-          /<tr\s+class=["']([^"']+)["'][^>]*>[\s\S]*?<td[^>]*class=["']Number["'][^>]*>\s*(\d+)\s*<\/td>[\s\S]*?(?:<td[^>]*class=["']Title["'][^>]*>([\s\S]*?)<\/td>)?/gi;
-        let m: RegExpExecArray | null;
-        while ((m = rowRegex.exec(html)) !== null) {
-          const cls = m[1].toLowerCase();
-          const epNum = Number(m[2]);
-          if (!Number.isFinite(epNum) || epNum <= 0) continue;
-          const kind: 'canon' | 'mixed' | 'filler' = cls.includes('mixed')
-            ? 'mixed'
-            : cls.includes('filler')
-            ? 'filler'
-            : 'canon';
-          const epTitle = m[3] ? decodeHtmlEntities(m[3].replace(/<[^>]+>/g, ' ').trim()) : '';
-          result.set(epNum, {kind, title: epTitle || undefined});
+    for (const slug of slugCandidates.slice(0, 4)) {
+      const parsed = await fetchAflBySlug(slug);
+      if (parsed.length > 0) {
+        for (const row of parsed) {
+          result.set(row.number, {
+            kind: row.kind ?? 'manga_canon',
+            rawType: row.rawType ?? 'Manga Canon',
+            title: row.title,
+            aired: row.aired ?? null,
+          });
         }
-        if (result.size > 0) return result;
-      } catch {
-        // ignore AnimeFillerList failure
+        return result;
       }
     }
     return result;
   }
+
+  app.get('/api/anime/filler-list', async (req, res) => {
+    const slugParam = typeof req.query.slug === 'string' ? req.query.slug.trim() : '';
+    const titleParam = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+    if (!slugParam && !titleParam) {
+      res.status(400).json({ok: false, error: 'slug or title query parameter is required.'});
+      return;
+    }
+    if (slugParam) {
+      const episodes = await fetchAflBySlug(slugParam);
+      res.json({ok: true, slug: slugParam, episodes});
+      return;
+    }
+    const map = await fetchAnimeFillerListTypes(titleParam);
+    const episodes: CachedEpisodeInfo[] = Array.from(map.entries())
+      .map(([num, info]) => ({
+        number: num,
+        title: info.title || `Episode ${num}`,
+        filler: info.kind === 'filler',
+        recap: false,
+        kind: info.kind,
+        rawType: info.rawType,
+        aired: info.aired ?? null,
+      }))
+      .sort((a, b) => a.number - b.number);
+    res.json({ok: true, episodes});
+  });
 
   app.get('/api/anime/:malId/episodes', async (req, res) => {
     const malId = Math.round(Number(req.params.malId));
@@ -6054,6 +6146,7 @@ async function startServer() {
               filler: isFiller,
               recap: isRecap,
               kind: isFiller ? 'filler' : isRecap ? 'mixed' : 'canon',
+              rawType: isFiller ? 'Filler' : isRecap ? 'Recap' : 'Canon',
               aired: row.aired || null,
             });
           }
@@ -6137,22 +6230,24 @@ async function startServer() {
 
       const genericCount = jikanEps.filter((e) => isGenericEp(e.title, e.number)).length;
       const kitsuMap =
-        jikanEps.length === 0 || genericCount > Math.floor(jikanEps.length * 0.25)
+        aflMap.size === 0 && (jikanEps.length === 0 || genericCount > Math.floor(jikanEps.length * 0.25))
           ? await fetchKitsuTitles()
           : new Map<number, string>();
 
       const mergedByNum = new Map<number, CachedEpisodeInfo>();
       for (const ep of jikanEps) {
         const afl = aflMap.get(ep.number);
-        const kind = afl?.kind ?? (ep.filler ? 'filler' : ep.recap ? 'mixed' : 'canon');
+        const kind: ServerEpisodeKind = afl?.kind ?? (ep.filler ? 'filler' : ep.recap ? 'mixed' : 'canon');
         const resolvedTitle = !isGenericEp(ep.title, ep.number)
           ? ep.title
-          : afl?.title || kitsuMap.get(ep.number) || ep.title;
+          : (afl?.title && !isGenericEp(afl.title, ep.number) ? afl.title : kitsuMap.get(ep.number)) || ep.title;
         mergedByNum.set(ep.number, {
           ...ep,
           kind,
+          rawType: afl?.rawType ?? ep.rawType,
           filler: kind === 'filler',
           title: resolvedTitle,
+          aired: ep.aired || afl?.aired || null,
         });
       }
 
@@ -6166,14 +6261,15 @@ async function startServer() {
       for (let num = 1; num <= maxEp; num += 1) {
         if (!mergedByNum.has(num)) {
           const afl = aflMap.get(num);
-          const kind = afl?.kind ?? 'canon';
+          const kind: ServerEpisodeKind = afl?.kind ?? 'canon';
           mergedByNum.set(num, {
             number: num,
-            title: afl?.title || kitsuMap.get(num) || `Episode ${num}`,
+            title: (afl?.title && !isGenericEp(afl.title, num) ? afl.title : kitsuMap.get(num)) || `Episode ${num}`,
             filler: kind === 'filler',
             recap: false,
             kind,
-            aired: null,
+            rawType: afl?.rawType ?? 'Canon',
+            aired: afl?.aired || null,
           });
         }
       }
@@ -6196,10 +6292,16 @@ async function startServer() {
           const slice = episodes.filter((e) => e.number >= start && e.number <= end);
           const fillerCount = slice.filter((e) => e.kind === 'filler' || e.filler).length;
           const mixedCount = slice.filter((e) => e.kind === 'mixed').length;
-          const arcType: 'canon' | 'filler' | 'mixed' =
+          const animeCanonCount = slice.filter((e) => e.kind === 'anime_canon').length;
+          const mangaCanonCount = slice.filter((e) => e.kind === 'manga_canon' || e.kind === 'canon').length;
+          const arcType: ServerEpisodeKind =
             slice.length > 0 && fillerCount === slice.length
               ? 'filler'
-              : fillerCount > 0 || mixedCount > 0
+              : slice.length > 0 && animeCanonCount === slice.length
+              ? 'anime_canon'
+              : slice.length > 0 && mangaCanonCount === slice.length
+              ? 'manga_canon'
+              : fillerCount > 0 || mixedCount > 0 || (animeCanonCount > 0 && mangaCanonCount > 0)
               ? 'mixed'
               : 'canon';
           arcs.push({

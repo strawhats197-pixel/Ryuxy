@@ -313,10 +313,13 @@ export interface AnimeThemesResult {
   endings: AnimeThemeTrack[];
 }
 
+export type EpisodeKind = 'manga_canon' | 'anime_canon' | 'mixed' | 'filler' | 'canon';
+export type EpisodeChecklistFilter = 'all' | 'canon_only' | 'manga_canon' | 'filler';
+
 export interface FillerRange {
   start: number;
   end: number;
-  type: 'canon' | 'filler' | 'mixed';
+  type: EpisodeKind;
 }
 
 export interface CatchMeUpResult {
@@ -951,15 +954,17 @@ export interface AnimeEpisodeInfo {
   title: string;
   filler: boolean;
   recap: boolean;
-  kind?: 'canon' | 'mixed' | 'filler';
+  kind?: EpisodeKind;
+  rawType?: string;
   aired?: string | null;
+  source?: 'animefillerlist' | 'jikan' | 'merged';
 }
 
 export interface StoryArc {
   name: string;
   start: number;
   end: number;
-  type: 'canon' | 'filler' | 'mixed';
+  type: EpisodeKind;
 }
 
 export type MangaReadingMode = 'longstrip' | 'vertical_paged' | 'rtl' | 'ltr';
