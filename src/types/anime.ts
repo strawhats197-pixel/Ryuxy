@@ -791,6 +791,8 @@ export interface CommunityMessage {
     title: string;
     coverImage?: string;
     mediaType?: MediaType;
+    format?: MediaFormat | null;
+    averageScore?: number | null;
   };
   visibility: 'friends';
   createdAt?: unknown;
@@ -875,6 +877,7 @@ export interface UserPreferences {
   githubRepo: string;
   customAvatarUrl?: string;
   airingAlertsEnabled?: boolean;
+  launchCrestEnabled?: boolean;
   appCoatEnabled?: boolean;
   coatMode?: 'rank' | 'role';
 }
@@ -1106,6 +1109,10 @@ export interface BookCatalogItem {
   format: 'EPUB' | 'PDF' | 'BOOK';
   openLibraryKey?: string;
   gutenbergId?: number;
+  googleBookId?: string;
+  iaId?: string;
+  isbn?: string;
+  previewUrl?: string;
 }
 
 export interface OfflineBookRecord {

@@ -2,9 +2,12 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {doc, onSnapshot} from 'firebase/firestore';
 import {
+  BookOpen,
   Check,
+  CheckCircle2,
   Clock,
   Copy,
+  Film,
   Flag,
   Flame,
   Heart,
@@ -12,6 +15,7 @@ import {
   Send,
   Sparkles,
   Trophy,
+  Tv,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -21,8 +25,9 @@ import {useVault} from '../context/VaultContext';
 import {db} from '../lib/firebase';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
 import {
+  computeEffectiveSeasonalRank,
+  computeEffectiveXp,
   computeLifetimeLevel,
-  computeSeasonalRank,
   resolveSafeMemberAvatar,
 } from '../services/appMeta';
 import {computeGlobalTop5Badges} from '../services/part2Logic';
@@ -42,6 +47,7 @@ import {
   Top5GlobalBadgePill,
 } from './AstralRankBadge';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
+import {RankCrest, normalizeRankCrestKey} from './RankCrest';
 
 interface PublicProfileModalProps {
   onSelectAnimeId?: (anilistId: number) => void;
@@ -433,33 +439,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const incomingReq = incomingFriendRequests.find((r) => r.fromUid === publicProfileUid) ?? null;
   const outgoingReq = outgoingFriendRequests.find((r) => r.toUid === publicProfileUid) ?? null;
 
-  const lifetimeXP =
-    userProfileDoc?.lifetimeXP ??
-    userProfileDoc?.xp ??
-    profile?.lifetimeXP ??
-    profile?.xp ??
-    0;
-  const seasonalXP = userProfileDoc?.seasonalXP ?? profile?.seasonalXP ?? 0;
-  const seasonalRank = computeSeasonalRank(seasonalXP);
-  const lifetimeInfo = computeLifetimeLevel(lifetimeXP);
-
-  const rankLabel =
-    seasonalXP > 0
-      ? seasonalRank.rank
-      : userProfileDoc?.rankTitle || profile?.rankTitle || seasonalRank.rank;
-  const levelNumber =
-    lifetimeXP > 0
-      ? lifetimeInfo.level
-      : userProfileDoc?.level || profile?.level || lifetimeInfo.level;
-  const streakCount =
-    userProfileDoc?.streak ??
-    userProfileDoc?.dailyStreak ??
-    profile?.streak ??
-    profile?.dailyStreak ??
-    0;
-
   const episodesCount =
-    userProfileDoc?.episodesWatched ?? profile?.episodesWatched ?? 0;
+    userProfileDoc?.episodesWatched ??
+    userProfileDoc?.episodesCount ??
+    profile?.episodesWatched ??
+    profile?.episodesCount ??
+    0;
   const fallbackChaptersFromEntries = isListPublic
     ? userEntries
         .filter(
@@ -473,12 +458,39 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     : 0;
   const chaptersCount =
     userProfileDoc?.chaptersRead ??
+    userProfileDoc?.chaptersCount ??
     profile?.chaptersRead ??
+    profile?.chaptersCount ??
     fallbackChaptersFromEntries;
   const moviesCount =
-    userProfileDoc?.moviesWatched ?? profile?.moviesWatched ?? 0;
+    userProfileDoc?.moviesWatched ??
+    userProfileDoc?.cinemaCount ??
+    profile?.moviesWatched ??
+    profile?.cinemaCount ??
+    0;
   const completedCount =
     userProfileDoc?.completedCount ?? profile?.completedCount ?? 0;
+
+  const xpInput = {
+    seasonalXP: userProfileDoc?.seasonalXP ?? profile?.seasonalXP ?? 0,
+    lifetimeXP: userProfileDoc?.lifetimeXP ?? userProfileDoc?.xp ?? profile?.lifetimeXP ?? profile?.xp ?? 0,
+    episodesWatched: episodesCount,
+    chaptersRead: chaptersCount,
+    moviesWatched: moviesCount,
+    completedCount,
+    arenaXp: userProfileDoc?.arenaXp ?? profile?.arenaXp ?? 0,
+  };
+  const effectiveXp = computeEffectiveXp(xpInput);
+  const seasonalRank = computeEffectiveSeasonalRank(xpInput);
+  const lifetimeInfo = computeLifetimeLevel(effectiveXp.lifetimeXp);
+
+  const levelNumber = lifetimeInfo.level;
+  const streakCount =
+    userProfileDoc?.streak ??
+    userProfileDoc?.dailyStreak ??
+    profile?.streak ??
+    profile?.dailyStreak ??
+    0;
 
   const trophies = Array.isArray(profile?.pastSeasonTrophies)
     ? profile!.pastSeasonTrophies.slice(-6)
@@ -563,6 +575,17 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     }
   };
 
+  const heroAccentColor = isMonarchProfile
+    ? '#FBBF24'
+    : resolvedRole === 'admin' || resolvedRole === 'sentinel'
+    ? '#38BDF8'
+    : seasonalRank.color;
+  const heroCrestKey = isMonarchProfile
+    ? 'monarch'
+    : resolvedRole === 'admin' || resolvedRole === 'sentinel'
+    ? 'sentinel'
+    : normalizeRankCrestKey(seasonalRank.rank);
+
   return createPortal(
     <div
       className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
@@ -574,116 +597,183 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         role="dialog"
         aria-modal="true"
         aria-label={`${displayName} profile`}
-        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[var(--rx-surface)] border border-white/15 shadow-2xl max-h-[84dvh] overflow-y-auto no-scrollbar"
+        className="w-full max-w-md sm:max-w-lg rounded-2xl bg-[#090d16] border border-white/15 shadow-2xl max-h-[86dvh] overflow-y-auto no-scrollbar"
       >
-        {/* Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3.5 bg-[var(--rx-surface)]/95 backdrop-blur-md border-b border-white/10">
-          <div className="flex items-center gap-2 min-w-0">
-            <AstralRankBadge rank={seasonalRank.rank} color={seasonalRank.color} size="sm" />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="font-display text-sm sm:text-base font-bold text-white truncate">
-                  {displayName}
-                </h2>
-                <StaffRoleBadge
-                  role={resolvedRole}
-                  isOwnerFlag={isMonarchProfile}
-                  size="xs"
-                />
+        {/* Cinematic Cover Banner + Overlapping Circular Avatar */}
+        <div className="relative">
+          <div className="relative h-28 sm:h-32 overflow-hidden rounded-t-2xl bg-[#060911]">
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: `radial-gradient(ellipse 90% 100% at 80% 15%, ${heroAccentColor}36 0%, transparent 62%), radial-gradient(ellipse 70% 90% at 15% 25%, rgba(225,29,72,0.16) 0%, transparent 60%)`,
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 opacity-30 pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(122deg, transparent 22%, rgba(255,255,255,0.09) 34%, transparent 48%, rgba(255,255,255,0.05) 64%, transparent 78%)',
+              }}
+            />
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 400 140"
+              className="absolute inset-0 w-full h-full opacity-25 pointer-events-none"
+            >
+              <circle cx="315" cy="48" r="68" fill="none" stroke={heroAccentColor} strokeWidth="0.8" strokeDasharray="3 7" />
+              <circle cx="315" cy="48" r="46" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
+              <line x1="230" y1="48" x2="395" y2="48" stroke="rgba(255,255,255,0.2)" strokeWidth="0.6" />
+            </svg>
+            <div
+              aria-hidden="true"
+              className="absolute right-4 top-2.5 opacity-25 pointer-events-none"
+            >
+              <RankCrest rank={heroCrestKey} className="w-14 h-14" animated={false} />
+            </div>
+            <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#090d16] via-[#090d16]/70 to-transparent" />
+
+            <button
+              type="button"
+              onClick={closePublicProfile}
+              aria-label="Close profile modal"
+              className="absolute top-3 right-3 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 border border-white/15 text-slate-200 flex items-center justify-center backdrop-blur-md"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Overlapping Avatar + Identity */}
+          <div className="px-4 sm:px-5 -mt-10 relative z-10 flex items-end justify-between gap-3">
+            <div className="flex items-end gap-3.5 min-w-0">
+              <div
+                className={`rx-avatar-halo ${getAvatarHaloClass(
+                  seasonalRank.rank,
+                  isMonarchProfile ? 'owner' : resolvedRole
+                )} shrink-0`}
+              >
+                {avatarPhoto ? (
+                  <img
+                    src={avatarPhoto}
+                    alt={displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-20 h-20 rounded-full object-cover border-2 border-[#090d16] bg-[var(--rx-bg)] shadow-xl"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-[var(--rx-accent-soft)] border-2 border-[#090d16] flex items-center justify-center text-2xl font-bold text-white shadow-xl">
+                    {displayName.charAt(0).toUpperCase()}
+                  </div>
+                )}
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                {usernameHandle && <span className="truncate">@{usernameHandle}</span>}
-                <button
-                  type="button"
-                  onClick={() => void handleCopyCode()}
-                  className="inline-flex items-center gap-1 font-mono text-[var(--rx-accent-text)] hover:underline"
-                >
-                  <span>{friendCodeLabel}</span>
-                  {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                </button>
+
+              <div className="min-w-0 pb-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h2 className="font-display text-lg font-bold text-white truncate">
+                    {displayName}
+                  </h2>
+                  <AstralRankBadge rank={seasonalRank.rank} color={seasonalRank.color} size="xs" />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                  {usernameHandle && (
+                    <span className="font-mono text-[var(--rx-accent-text)] truncate">
+                      @{usernameHandle}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCode()}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-300 hover:text-white"
+                  >
+                    <span>{friendCodeLabel}</span>
+                    {copiedCode ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closePublicProfile}
-            aria-label="Close profile modal"
-            className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
 
         <div className="p-4 sm:p-5 space-y-4">
-          {/* Identity & Actions */}
-          <div className="flex items-start gap-3.5">
-            <div
-              className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
-                seasonalRank.rank,
-                isMonarchProfile ? 'owner' : resolvedRole
-              )} shrink-0`}
-            >
-              {avatarPhoto ? (
-                <img
-                  src={avatarPhoto}
-                  alt={displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-2xl object-cover border border-white/15 bg-[var(--rx-bg)]"
+          {/* Prestige Crest & Global Badges Row */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StaffRoleBadge
+                role={resolvedRole}
+                isOwnerFlag={isMonarchProfile}
+                size="xs"
+              />
+              <AstralRankPill
+                rank={seasonalRank.rank}
+                color={seasonalRank.color}
+                suffix={`Lv.${levelNumber}`}
+                size="xs"
+              />
+              {publicTop5Badges.slice(0, 5).map((badge) => (
+                <Top5GlobalBadgePill
+                  key={`${badge.category}-${badge.rank}`}
+                  rank={badge.rank}
+                  label={badge.label}
+                  size="xs"
                 />
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-xl font-bold text-white">
-                  {displayName.charAt(0).toUpperCase()}
-                </div>
+              ))}
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
+                <Flame className="w-3 h-3" />
+                {streakCount}d streak
+              </span>
+              {tasteMatch !== null && tasteMatch > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-200">
+                  <Heart className="w-3 h-3" />
+                  {tasteMatch}% Match
+                </span>
               )}
             </div>
 
-            <div className="flex-1 min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <AstralRankPill
-                  rank={seasonalRank.rank}
-                  color={seasonalRank.color}
-                  suffix={`Lv.${levelNumber}`}
-                  size="xs"
-                />
-                {publicTop5Badges.slice(0, 3).map((badge) => (
-                  <Top5GlobalBadgePill
-                    key={`${badge.category}-${badge.rank}`}
-                    rank={badge.rank}
-                    label={badge.label}
-                    size="xs"
-                  />
-                ))}
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
-                  <Flame className="w-3 h-3" />
-                  {streakCount}d streak
-                </span>
-                {tasteMatch !== null && tasteMatch > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-200">
-                    <Heart className="w-3 h-3" />
-                    {tasteMatch}% Match
+            <div className="space-y-1">
+              <p
+                className={`text-xs leading-relaxed ${
+                  bioMood.trim()
+                    ? 'text-slate-200 italic'
+                    : 'text-slate-500 italic'
+                }`}
+              >
+                {bioMood.trim() ? `“${bioMood.trim()}”` : 'No bio added yet'}
+              </p>
+              {favCharacter && (
+                <p className="text-[11px] text-slate-400 truncate">
+                  Favorite Character:{' '}
+                  <span className="text-[var(--rx-accent-text)] font-semibold">
+                    {favCharacter}
                   </span>
-                )}
-              </div>
-
-              <div className="space-y-1">
-                <p
-                  className={`text-xs leading-relaxed ${
-                    bioMood.trim()
-                      ? 'text-slate-200 italic'
-                      : 'text-slate-500 italic'
-                  }`}
-                >
-                  {bioMood.trim() ? `“${bioMood.trim()}”` : 'No bio added yet'}
                 </p>
-                {favCharacter && (
-                  <p className="text-[11px] text-slate-400 truncate">
-                    Favorite Character:{' '}
-                    <span className="text-[var(--rx-accent-text)] font-semibold">
-                      {favCharacter}
-                    </span>
-                  </p>
-                )}
+              )}
+            </div>
+
+            {/* Glowing Level & XP Progress Bar */}
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-white">
+                  {effectiveXp.seasonalXp.toLocaleString()} XP · Level {levelNumber} · {seasonalRank.rank}
+                </span>
+                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                  {seasonalRank.nextThreshold
+                    ? `${seasonalRank.progressPct}%`
+                    : 'MAX'}
+                </span>
               </div>
+              <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.max(4, seasonalRank.progressPct)}%`,
+                    background: `linear-gradient(90deg, ${seasonalRank.color}, var(--rx-accent))`,
+                    boxShadow: `0 0 12px ${seasonalRank.color}88`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <div>
 
               {!isSelf && friendTarget && (
                 <div className="pt-1 space-y-2">
@@ -959,31 +1049,43 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           </div>
 
-          {/* Stats Grid (Always visible) */}
-          <div className="grid grid-cols-4 gap-2">
-            <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
-              <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                {episodesCount}
+          {/* 4 Elevated Collector Vault Stat Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Tv className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>Episodes</span>
               </div>
-              <div className="text-[10px] text-slate-400">Episodes</div>
+              <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+                {episodesCount.toLocaleString()}
+              </div>
             </div>
-            <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
-              <div className="font-mono text-sm sm:text-base font-bold text-[var(--rx-accent-text)] tabular-nums">
-                {chaptersCount}
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <BookOpen className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <span>Chapters</span>
               </div>
-              <div className="text-[10px] text-slate-400">Chapters</div>
+              <div className="font-mono text-base sm:text-lg font-bold text-[var(--rx-accent-text)] tabular-nums">
+                {chaptersCount.toLocaleString()}
+              </div>
             </div>
-            <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
-              <div className="font-mono text-sm sm:text-base font-bold text-white tabular-nums">
-                {moviesCount}
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <Film className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>Movies</span>
               </div>
-              <div className="text-[10px] text-slate-400">Movies</div>
+              <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+                {moviesCount.toLocaleString()}
+              </div>
             </div>
-            <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 p-2.5 text-center">
-              <div className="font-mono text-sm sm:text-base font-bold text-emerald-300 tabular-nums">
-                {completedCount}
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Completed</span>
               </div>
-              <div className="text-[10px] text-slate-400">Completed</div>
+              <div className="font-mono text-base sm:text-lg font-bold text-emerald-300 tabular-nums">
+                {completedCount.toLocaleString()}
+              </div>
             </div>
           </div>
 

@@ -67,13 +67,11 @@ import {
 import {isBookMedia, isCinemaMedia} from '../services/mediaUtils';
 import {getAllOfflineBooks, updateOfflineBookProgress} from '../services/offlineBooks';
 import {
-  CoatMode,
   GlobalPrestigeBadge,
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
   getSeasonalRankIndex,
   parseAndValidateVaultBackup,
-  resolveAppCoatingTokens,
   resolveInitialCelebratedRank,
   serializeFullVaultBackup,
   shouldTriggerRankCeremony,
@@ -83,6 +81,8 @@ import {
   FONT_OPTIONS,
   apiUrl,
   applyThemeToDocument,
+  computeEffectiveSeasonalRank,
+  computeEffectiveXp,
   computeLifetimeLevel,
   computeMinimumEarnedXpFromWatchlist,
   computeSeasonalRank,
@@ -802,8 +802,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   aiBaseUrl: '',
   githubRepo: '',
   customAvatarUrl: '',
-  appCoatEnabled: true,
-  coatMode: 'rank',
+  launchCrestEnabled: true,
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1141,14 +1140,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
           customAvatarUrl: '',
-          appCoatEnabled: parsed.appCoatEnabled !== false,
-          coatMode: parsed.coatMode === 'role' ? 'role' : 'rank',
+          launchCrestEnabled: parsed.launchCrestEnabled !== false,
         };
       }
     } catch {
       // ignore
     }
-    return DEFAULT_PREFERENCES;
+    return {
+      ...DEFAULT_PREFERENCES,
+    };
   });
 
   const [localAvatarUrl, setLocalAvatarUrl] = useState<string>(() => {
@@ -1722,14 +1722,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const xpStats: XpStats = useMemo(() => {
     const currentKey = getCurrentAndNextSeason().current.key;
+    const friendSeasonKey = myFriendDoc?.activeSeasonKey || '';
+    const localSeasonKey = localXpStats.activeSeasonKey || currentKey;
+    const mergedSeasonalXp =
+      friendSeasonKey === currentKey && localSeasonKey === currentKey
+        ? Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0)
+        : !friendSeasonKey || friendSeasonKey === localSeasonKey
+        ? Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0)
+        : friendSeasonKey === currentKey
+        ? myFriendDoc?.seasonalXP ?? localXpStats.seasonalXP ?? 0
+        : localXpStats.seasonalXP ?? 0;
+
     const base: XpStats = {
-      lifetimeXP: myFriendDoc?.lifetimeXP ?? localXpStats.lifetimeXP ?? 0,
-      seasonalXP: myFriendDoc?.seasonalXP ?? localXpStats.seasonalXP ?? 0,
-      activeSeasonKey: myFriendDoc?.activeSeasonKey || localXpStats.activeSeasonKey || currentKey,
+      lifetimeXP: Math.max(myFriendDoc?.lifetimeXP ?? 0, localXpStats.lifetimeXP ?? 0),
+      seasonalXP: mergedSeasonalXp,
+      activeSeasonKey: friendSeasonKey || localSeasonKey || currentKey,
       dailyStreak: myFriendDoc?.dailyStreak ?? localXpStats.dailyStreak ?? 0,
       lastActiveDate: myFriendDoc?.lastActiveDate || localXpStats.lastActiveDate || '',
       pastSeasonTrophies: toSafeArray<SeasonTrophy>(
-        Array.isArray(myFriendDoc?.pastSeasonTrophies)
+        Array.isArray(myFriendDoc?.pastSeasonTrophies) && myFriendDoc.pastSeasonTrophies.length > 0
           ? myFriendDoc.pastSeasonTrophies
           : localXpStats.pastSeasonTrophies
       ),
@@ -8660,8 +8671,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!cleanText) return false;
 
       const id = makeReverseChronoId('msg', user.uid);
-      const {level} = computeLifetimeLevel(xpStats.lifetimeXP);
-      const {rank} = computeSeasonalRank(xpStats.seasonalXP);
+      const effXp = computeEffectiveXp(xpStats);
+      const {level} = computeLifetimeLevel(effXp.lifetimeXp);
+      const {rank} = computeEffectiveSeasonalRank(xpStats);
       const photo = sanitizeAvatarString(currentUserProfile.photoURL);
 
       await setDoc(doc(db, 'community_chat', id), {
@@ -8688,6 +8700,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   : {}),
                 ...(input.attachedMedia.mediaType
                   ? {mediaType: input.attachedMedia.mediaType}
+                  : {}),
+                ...(input.attachedMedia.format
+                  ? {format: input.attachedMedia.format}
+                  : {}),
+                ...(typeof input.attachedMedia.averageScore === 'number'
+                  ? {averageScore: input.attachedMedia.averageScore}
                   : {}),
               },
             }
@@ -9121,24 +9139,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => clearTimeout(timer);
   }, [authReady, preferences.airingAlertsEnabled, watchlistArray]);
 
-  // Dynamic App Coating CSS tokens & automatic Rank-Up Ceremony observer
-  const seasonalRankName = computeSeasonalRank(xpStats.seasonalXP).rank;
+  // Clear any legacy Dynamic App Coating DOM attributes and observe Rank-Up Ceremonies
+  const seasonalRankName = computeEffectiveSeasonalRank(xpStats).rank;
 
   useEffect(() => {
     const root = document.documentElement;
-    const tokens = resolveAppCoatingTokens({
-      enabled: preferences.appCoatEnabled !== false,
-      coatMode: preferences.coatMode === 'role' ? 'role' : 'rank',
-      role: userRole,
-      seasonalRank: seasonalRankName,
-      isLightMode: preferences.bgMode === 'light',
-    });
-    root.dataset.appCoat = tokens.active ? tokens.source.toLowerCase() : 'off';
-    root.style.setProperty('--coat-primary', tokens.primary || 'var(--rx-accent)');
-    root.style.setProperty('--coat-secondary', tokens.secondary || 'var(--rx-secondary)');
-    root.style.setProperty('--coat-glow', tokens.glow || 'var(--rx-accent-glow)');
-    root.style.setProperty('--coat-surface-tint', tokens.surfaceTint || 'transparent');
-  }, [preferences.appCoatEnabled, preferences.coatMode, preferences.bgMode, userRole, seasonalRankName]);
+    delete root.dataset.appCoat;
+    root.style.removeProperty('--coat-primary');
+    root.style.removeProperty('--coat-accent');
+    root.style.removeProperty('--coat-secondary');
+    root.style.removeProperty('--coat-glow');
+    root.style.removeProperty('--coat-surface-tint');
+  }, []);
 
   useEffect(() => {
     if (!authReady || !userDocLoaded || !activeUid || !appSettingsLoaded) return;

@@ -2,7 +2,8 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowRight, Share2, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {RankGlyph, resolveRankColor} from './AstralRankBadge';
+import {resolveRankColor} from './AstralRankBadge';
+import {RankCrest} from './RankCrest';
 
 interface RankUpCeremonyModalProps {
   onShareRankCard?: () => void;
@@ -112,8 +113,8 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
 
       {/* Main Ceremony Stage */}
       <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center space-y-6">
-        {/* Phase 2: Multi-Piece Crest Assembly + Radial Sparks */}
-        <div className="relative flex items-center justify-center w-40 h-40">
+        {/* Phase 2: Multi-Piece Crest Assembly (outerRing + wings + coreSigil) & Radial Sparks */}
+        <div className="relative flex items-center justify-center w-44 h-44">
           {/* Outer Rotating Halo Bezel */}
           <div
             className={`absolute inset-0 rounded-full transition-all duration-500 ${
@@ -149,7 +150,7 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
                         : '#F472B6'
                       : accentColor,
                     boxShadow: `0 0 10px ${isTranscendent ? '#FEF08A' : accentColor}`,
-                    transform: `translate(-50%, -50%) rotate(${deg}deg) translateY(-76px)`,
+                    transform: `translate(-50%, -50%) rotate(${deg}deg) translateY(-82px)`,
                     opacity: 0.85,
                   }}
                 />
@@ -157,22 +158,25 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
             </div>
           )}
 
-          {/* Center Emblem Lock-In */}
+          {/* Staggered Multi-Part Crest Lock-In */}
           <div
-            className={`relative z-10 w-24 h-24 rounded-full flex items-center justify-center border border-white/25 ${
+            className={`relative z-10 w-32 h-32 rounded-full flex items-center justify-center border border-white/25 p-2 ${
               phase >= 2 ? (reducedMotion ? '' : 'rx-ceremony-crest-lock') : 'opacity-0'
             }`}
             style={{
               background: isTranscendent
                 ? 'linear-gradient(145deg, #0b1024 0%, #171333 100%)'
                 : 'linear-gradient(145deg, #090b13 0%, #131826 100%)',
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 32px -4px ${accentColor}`,
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 34px -4px ${accentColor}`,
             }}
           >
-            <RankGlyph
+            <RankCrest
               rank={newRank}
-              color={isTranscendent ? '#38BDF8' : accentColor}
-              className="w-12 h-12"
+              animated={!reducedMotion}
+              className="w-full h-full"
+              outerRingClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-ring' : ''}
+              wingsClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-wings' : ''}
+              coreSigilClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-core' : ''}
             />
           </div>
         </div>

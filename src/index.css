@@ -272,7 +272,7 @@
 
 /* 3D Tactile Glassmorphism Tiles */
 .rx-glass-card {
-  background: linear-gradient(155deg, var(--coat-surface-tint, rgba(255, 255, 255, 0.055)), rgba(255, 255, 255, 0.014));
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.014));
   background-color: var(--rx-surface);
   border: 1px solid var(--rx-border);
   border-top: 1px solid rgba(255, 255, 255, 0.18);
@@ -281,14 +281,6 @@
     0 14px 32px -12px rgba(0, 0, 0, 0.68),
     0 4px 10px -4px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-[data-app-coat="on"] .rx-glass-card {
-  border-top-color: color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 36%, rgba(255, 255, 255, 0.22));
-  box-shadow:
-    0 14px 32px -12px rgba(0, 0, 0, 0.68),
-    0 0 24px -14px var(--coat-glow, transparent),
-    inset 0 1px 0 color-mix(in srgb, var(--coat-secondary, #ffffff) 22%, rgba(255, 255, 255, 0.12));
 }
 
 [data-bg-mode="amoled"] .rx-glass-card {
@@ -326,33 +318,8 @@
     0 2px 8px -2px rgba(15, 23, 42, 0.06);
 }
 
-[data-app-coat="on"] .rx-sticky-topbar {
-  border-bottom-color: color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 42%, transparent);
-  background-image: radial-gradient(
-    ellipse 80% 100% at 50% 0%,
-    var(--coat-surface-tint, transparent),
-    transparent 75%
-  );
-  box-shadow: 0 10px 28px -18px var(--coat-glow, transparent);
-}
-
-[data-app-coat="on"] .rx-nav-active {
-  border-color: color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 55%, rgba(255, 255, 255, 0.18));
-  background-image: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 22%, transparent),
-    color-mix(in srgb, var(--coat-secondary, var(--rx-secondary)) 14%, transparent)
-  );
-  box-shadow: 0 8px 20px -10px var(--coat-glow, transparent);
-}
-
 [data-bg-mode="light"] .rx-sticky-topbar {
   background-color: var(--rx-bg, #F8FAFC);
-}
-
-[data-bg-mode="light"][data-app-coat="on"] .rx-glass-card {
-  background: linear-gradient(155deg, var(--coat-surface-tint, rgba(15, 23, 42, 0.03)), #FFFFFF 48%);
-  background-color: var(--rx-surface, #FFFFFF);
 }
 
 /* Light mode contrast harmonizers for surfaces originally written for dark */
@@ -363,7 +330,10 @@
 [data-bg-mode="light"] .rx-pill-cta .text-white,
 [data-bg-mode="light"] .bg-\[var\(--rx-accent\)\],
 [data-bg-mode="light"] .bg-\[var\(--rx-secondary\)\],
-[data-bg-mode="light"] .rx-keep-white {
+[data-bg-mode="light"] .rx-keep-white,
+[data-bg-mode="light"] .rx-keep-white .text-white,
+[data-bg-mode="light"] .rx-keep-white .text-slate-100,
+[data-bg-mode="light"] .rx-keep-white .text-slate-200 {
   color: #FFFFFF;
 }
 [data-bg-mode="light"] .text-slate-100,
@@ -404,17 +374,6 @@
     0 10px 24px -8px var(--rx-accent-glow, var(--rx-glow)),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
-}
-
-[data-app-coat="on"] .rx-pill-cta {
-  background: linear-gradient(
-    135deg,
-    var(--coat-primary, var(--rx-accent)),
-    color-mix(in srgb, var(--coat-secondary, var(--rx-secondary)) 55%, var(--coat-primary, var(--rx-accent)))
-  );
-  box-shadow:
-    0 10px 24px -8px var(--coat-glow, var(--rx-accent-glow)),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .rx-pill-cta:hover {
@@ -1427,6 +1386,166 @@
   animation: rx-ceremony-title-slam 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Bespoke SVG Crest Orbital & Layered Assembly Animations */
+@keyframes rx-crest-orbit-reverse-kf {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes rx-crest-core-breathe-kf {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.16)); }
+  50% { transform: scale(1.035); filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.36)); }
+}
+
+@keyframes rx-ceremony-outer-ring-in {
+  0% { transform: scale(1.65) rotate(-42deg); opacity: 0; }
+  65% { transform: scale(0.96) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes rx-ceremony-wings-in {
+  0% { transform: scaleX(1.55) scaleY(0.7); opacity: 0; filter: blur(4px); }
+  70% { transform: scaleX(0.97) scaleY(1.03); opacity: 1; filter: blur(0px); }
+  100% { transform: scaleX(1) scaleY(1); opacity: 1; filter: blur(0px); }
+}
+
+@keyframes rx-ceremony-core-in {
+  0% { transform: scale(0.32) rotate(20deg); opacity: 0; }
+  65% { transform: scale(1.12) rotate(-3deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.rx-crest-orbit-slow {
+  animation: rx-conic-spin 18s linear infinite;
+}
+
+.rx-crest-orbit-reverse {
+  animation: rx-crest-orbit-reverse-kf 13s linear infinite;
+}
+
+.rx-crest-core-pulse {
+  animation: rx-crest-core-breathe-kf 3.8s ease-in-out infinite;
+}
+
+.rx-ceremony-part-ring {
+  animation: rx-ceremony-outer-ring-in 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-part-wings {
+  animation: rx-ceremony-wings-in 600ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.rx-ceremony-part-core {
+  animation: rx-ceremony-core-in 620ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+}
+
+/* Guilloche engraved concentric micro-texture for Sovereign Collector Plaques */
+.rx-guilloche-texture {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.42;
+  background-image:
+    repeating-radial-gradient(
+      circle at 50% 34%,
+      rgba(255, 255, 255, 0.032) 0px,
+      rgba(255, 255, 255, 0.032) 1px,
+      transparent 1px,
+      transparent 9px
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.02) 0px,
+      rgba(255, 255, 255, 0.02) 1px,
+      transparent 1px,
+      transparent 7px
+    );
+}
+
+/* 1.1s Luxury Launch Crest Stinger animations */
+@keyframes rx-launch-shockwave-anim {
+  0% {
+    opacity: 0.9;
+    transform: scale(0.42);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.15);
+  }
+}
+
+@keyframes rx-launch-astrolabe-anim {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) rotate(-28deg);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0.45;
+    transform: scale(1.04) rotate(24deg);
+  }
+}
+
+@keyframes rx-launch-crest-in-anim {
+  0% {
+    opacity: 0;
+    transform: scale(0.74);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-launch-glint-anim {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(360%);
+  }
+}
+
+@keyframes rx-launch-title-in-anim {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+    letter-spacing: 0.32em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: 0.22em;
+  }
+}
+
+.rx-launch-shockwave {
+  animation: rx-launch-shockwave-anim 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-launch-astrolabe {
+  animation: rx-launch-astrolabe-anim 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-launch-crest-in {
+  animation: rx-launch-crest-in-anim 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-launch-glint {
+  animation: rx-launch-glint-anim 620ms ease-out 220ms forwards;
+}
+
+.rx-launch-title-in {
+  animation: rx-launch-title-in-anim 420ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
 [data-data-saver="true"] .rx-foil-sheen::after,
 [data-data-saver="true"] .rx-foil-aurora::after,
 [data-data-saver="true"] .rx-foil-gold::after,
@@ -1445,7 +1564,13 @@
 [data-data-saver="true"] .rx-ceremony-shockwave,
 [data-data-saver="true"] .rx-ceremony-streak,
 [data-data-saver="true"] .rx-ceremony-crest-lock,
-[data-data-saver="true"] .rx-ceremony-title-slam {
+[data-data-saver="true"] .rx-ceremony-title-slam,
+[data-data-saver="true"] .rx-crest-orbit-slow,
+[data-data-saver="true"] .rx-crest-orbit-reverse,
+[data-data-saver="true"] .rx-crest-core-pulse,
+[data-data-saver="true"] .rx-ceremony-part-ring,
+[data-data-saver="true"] .rx-ceremony-part-wings,
+[data-data-saver="true"] .rx-ceremony-part-core {
   animation: none !important;
 }
 
@@ -1474,7 +1599,13 @@
   .rx-ceremony-shockwave,
   .rx-ceremony-streak,
   .rx-ceremony-crest-lock,
-  .rx-ceremony-title-slam {
+  .rx-ceremony-title-slam,
+  .rx-crest-orbit-slow,
+  .rx-crest-orbit-reverse,
+  .rx-crest-core-pulse,
+  .rx-ceremony-part-ring,
+  .rx-ceremony-part-wings,
+  .rx-ceremony-part-core {
     animation: none !important;
   }
 }

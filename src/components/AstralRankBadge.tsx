@@ -1,6 +1,7 @@
 import React from 'react';
 import {SEASONAL_RANK_TIERS} from '../services/appMeta';
 import {StaffRole} from '../types/anime';
+import {RankCrest} from './RankCrest';
 
 export type AstralTierKey =
   | 'spark'
@@ -49,206 +50,15 @@ export function resolveRankColor(rank: string, color?: string): string {
 
 export function RankGlyph({
   rank,
-  color,
   className,
+  animated = false,
 }: {
   rank: string;
-  color: string;
+  color?: string;
   className: string;
+  animated?: boolean;
 }) {
-  const key = rank.trim().toLowerCase();
-
-  // Sentinel / Admin: Deep Astral Cobalt & Electric Violet-Cyan Guardian Shield
-  if (key === 'sentinel' || key === 'admin') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M12 2.2L19.5 5.4V11.4C19.5 16.5 16.2 20.3 12 22C7.8 20.3 4.5 16.5 4.5 11.4V5.4L12 2.2Z"
-          fill="#1e1b4b"
-          fillOpacity="0.65"
-          stroke={color || '#38BDF8'}
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12 6.4L15.8 10.6L12 17.4L8.2 10.6L12 6.4Z"
-          fill="#38BDF8"
-          fillOpacity="0.32"
-          stroke="#818CF8"
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-        <circle cx="12" cy="11.2" r="1.4" fill="#E0F2FE" />
-      </svg>
-    );
-  }
-
-  // Monarch / Owner: Imperial 5-Point Sovereign Crown (Rose-Gold & Ruby-Crimson)
-  if (key === 'monarch' || key === 'owner') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M3.2 17.6L4.8 7.2L9.2 11.3L12 4.6L14.8 11.3L19.2 7.2L20.8 17.6H3.2Z"
-          fill="#be123c"
-          fillOpacity="0.45"
-          stroke={color || '#F5C451'}
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-        />
-        <path d="M5 20.2H19" stroke="#F5C451" strokeWidth="1.9" strokeLinecap="round" />
-        <circle cx="12" cy="3.2" r="1.35" fill="#FEF08A" />
-        <circle cx="4.8" cy="6" r="1.1" fill="#FB7185" />
-        <circle cx="19.2" cy="6" r="1.1" fill="#FB7185" />
-      </svg>
-    );
-  }
-
-  // Spark: crisp 4-point astral star with micro satellite glint
-  if (key === 'spark') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M12 2.5L14.3 9.7L21.5 12L14.3 14.3L12 21.5L9.7 14.3L2.5 12L9.7 9.7L12 2.5Z"
-          fill={color}
-          fillOpacity="0.28"
-          stroke={color}
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-        />
-        <circle cx="18.5" cy="5.5" r="1.2" fill="#FDA4AF" />
-      </svg>
-    );
-  }
-
-  // Ember / Awakened: rising inner flame wisp
-  if (key === 'ember' || key === 'awakened') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M12.6 2.8C13.2 6.2 16.8 8.3 17.5 12.2C18.1 15.8 15.6 19.6 12 20.5C8.4 19.6 6.2 16.2 6.8 12.6C7.2 10.3 8.8 8.6 9.9 7.2C10.2 9.2 11.4 10.1 12.1 10.3C11.4 7.7 11.9 5.2 12.6 2.8Z"
-          fill={color}
-          fillOpacity="0.28"
-          stroke={color}
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12 13.2C13.1 14.2 13.7 15.3 13.4 16.6C13.1 17.5 12.5 18 12 18.2C11.4 18 10.8 17.4 10.6 16.5C10.4 15.4 11 14.2 12 13.2Z"
-          fill="#FDE68A"
-        />
-      </svg>
-    );
-  }
-
-  // Flame / Vanguard: cresting twin-flare shield aura
-  if (key === 'flame' || key === 'vanguard') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M12 2.5L19 5.6V11.2C19 16 16 19.7 12 21.4C8 19.7 5 16 5 11.2V5.6L12 2.5Z"
-          fill={color}
-          fillOpacity="0.22"
-          stroke={color}
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12.2 7.2C12.8 9.2 15 10.6 15 13C15 14.8 13.7 16.3 12 16.8C10.3 16.3 9 14.8 9 13C9 11.4 10 10.2 10.8 9.3C11 10.4 11.6 11 12 11.2C11.7 9.7 11.9 8.4 12.2 7.2Z"
-          fill="#FBBF24"
-        />
-      </svg>
-    );
-  }
-
-  // Nova: radiant 8-point starburst flare
-  if (key === 'nova') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M12 2L13.9 8.1L19.5 4.5L15.9 10.1L22 12L15.9 13.9L19.5 19.5L13.9 15.9L12 22L10.1 15.9L4.5 19.5L8.1 13.9L2 12L8.1 10.1L4.5 4.5L10.1 8.1L12 2Z"
-          fill={color}
-          fillOpacity="0.28"
-          stroke={color}
-          strokeWidth="1.65"
-          strokeLinejoin="round"
-        />
-        <circle cx="12" cy="12" r="2.2" fill="#F472B6" />
-      </svg>
-    );
-  }
-
-  // Eclipse: crescent ring & orbital corona
-  if (key === 'eclipse') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <circle cx="12" cy="12" r="8.5" stroke={color} strokeOpacity="0.55" strokeWidth="1.4" />
-        <path
-          d="M14.8 4.4A7.8 7.8 0 1 0 19.6 14.8A6.3 6.3 0 0 1 14.8 4.4Z"
-          fill={color}
-          fillOpacity="0.34"
-          stroke={color}
-          strokeWidth="1.7"
-          strokeLinejoin="round"
-        />
-        <circle cx="17.4" cy="6.6" r="1.4" fill="#C084FC" />
-      </svg>
-    );
-  }
-
-  // Celestial / Sovereign: astral diamond constellation emblem
-  if (key === 'celestial' || key === 'sovereign') {
-    return (
-      <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-        <path
-          d="M12 2.4L19.6 12L12 21.6L4.4 12L12 2.4Z"
-          fill={color}
-          fillOpacity="0.22"
-          stroke={color}
-          strokeWidth="1.75"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M12 6.8L13.6 10.4L17.2 12L13.6 13.6L12 17.2L10.4 13.6L6.8 12L10.4 10.4L12 6.8Z"
-          fill="#E0F2FE"
-        />
-      </svg>
-    );
-  }
-
-  // Transcendent: Bespoke 4-Point Astral Star / Ascension Halo Crest
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <circle
-        cx="12"
-        cy="12"
-        r="9.2"
-        stroke="#38BDF8"
-        strokeOpacity="0.65"
-        strokeWidth="1.3"
-        strokeDasharray="2.5 2.5"
-      />
-      <circle
-        cx="12"
-        cy="12"
-        r="6.2"
-        stroke="#F472B6"
-        strokeOpacity="0.55"
-        strokeWidth="1.2"
-      />
-      <path
-        d="M12 1.8L14.3 9.7L22.2 12L14.3 14.3L12 22.2L9.7 14.3L1.8 12L9.7 9.7L12 1.8Z"
-        fill="#F8FAFC"
-        fillOpacity="0.28"
-        stroke="#FEF08A"
-        strokeWidth="1.65"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="2.1" fill="#F8FAFC" />
-      <circle cx="18.6" cy="5.4" r="1" fill="#38BDF8" />
-      <circle cx="5.4" cy="18.6" r="1" fill="#F472B6" />
-    </svg>
-  );
+  return <RankCrest rank={rank} className={className} animated={animated} />;
 }
 
 export function getAstralRankTierKey(rank: string): AstralTierKey {

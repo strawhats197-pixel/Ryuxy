@@ -610,9 +610,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     }
 
     setLoadingDetail(true);
+    const snapTitleHint = snap
+      ? (snap.title?.english || snap.title?.romaji || snap.title?.native || '').trim()
+      : '';
     const detailLoader =
       isCinemaMedia({id: animeId, type: snap?.type})
-        ? fetchCinemaDetail(animeId)
+        ? fetchCinemaDetail(animeId, snapTitleHint || undefined)
         : fetchMediaDetail(animeId, snap?.type);
 
     detailLoader
@@ -624,11 +627,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         }
         const hasTitle = Boolean(res.title?.english || res.title?.romaji || res.title?.native);
         const hasCover = Boolean(res.coverImage?.extraLarge || res.coverImage?.large);
+        const mergedCast = res.cinemaCredits?.cast?.length
+          ? res.cinemaCredits.cast
+          : snap.cinemaCredits?.cast ?? [];
+        const mergedDirector =
+          res.cinemaCredits?.directorOrCreator || snap.cinemaCredits?.directorOrCreator || null;
         setDetail({
           ...snap,
           ...res,
           title: hasTitle ? res.title : snap.title,
           coverImage: hasCover ? res.coverImage : snap.coverImage,
+          description: res.description?.trim() ? res.description : snap.description,
           genres: res.genres?.length ? res.genres : snap.genres,
           imdbId: res.imdbId || snap.imdbId,
           imdbRating: res.imdbRating ?? snap.imdbRating,
@@ -636,6 +645,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           ratingSource: res.ratingSource ?? snap.ratingSource,
           seasonsCount: res.seasonsCount ?? snap.seasonsCount,
           runtimeMinutes: res.runtimeMinutes ?? snap.runtimeMinutes,
+          releaseDateFull: res.releaseDateFull || snap.releaseDateFull || null,
+          cinemaCredits:
+            mergedDirector || mergedCast.length > 0
+              ? {directorOrCreator: mergedDirector, cast: mergedCast}
+              : res.cinemaCredits ?? snap.cinemaCredits,
           cinemaSeasons: res.cinemaSeasons?.length ? res.cinemaSeasons : snap.cinemaSeasons,
         });
       })
@@ -4203,6 +4217,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     icon: <User className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />,
                   }
                 : null,
+              detail.imdbRating && detail.imdbRating > 0
+                ? {
+                    key: 'imdbScore',
+                    label: 'IMDb Score',
+                    value: `${detail.imdbRating.toFixed(1)} / 10`,
+                    icon: <Star className="w-3.5 h-3.5 text-amber-400" />,
+                  }
+                : null,
               studioStr
                 ? {
                     key: 'studio',
@@ -4362,59 +4384,88 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </section>
                 )}
 
-                {/* 3. Top Cast & Crew */}
-                {castList.length > 0 && (
-                  <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                        <h2 className="font-display text-base font-semibold text-white">
-                          Top Cast &amp; Crew
-                        </h2>
-                      </div>
-                      {directorStr && (
-                        <span className="text-[11px] text-slate-400 truncate max-w-[180px]">
-                          {detail.format === 'MOVIE' ? 'Dir.' : 'Creator'} {directorStr}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                      {castList.map((member) => (
-                        <div
-                          key={`${member.id}-${member.character}`}
-                          className="w-28 sm:w-32 shrink-0 rounded-xl bg-[#121216] border border-white/10 overflow-hidden"
-                        >
-                          <div className="aspect-[3/4] w-full bg-[var(--rx-bg)] overflow-hidden">
-                            {member.profileUrl ? (
-                              <img
-                                src={member.profileUrl}
-                                alt={member.name}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover object-top"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center">
-                                <User className="w-7 h-7 text-slate-600" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="p-2 space-y-0.5">
-                            <div className="text-xs font-semibold text-white line-clamp-1">
-                              {member.name}
-                            </div>
-                            {member.character && (
-                              <div className="text-[11px] text-slate-400 line-clamp-2 leading-snug">
-                                {member.character}
-                              </div>
-                            )}
-                          </div>
+                {/* 3. Director & Cast */}
+                {(castList.length > 0 || directorStr) && (() => {
+                  const hasPortraitPhotos = castList.some((m) => Boolean(m.profileUrl));
+                  return (
+                    <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                          <h2 className="font-display text-base font-semibold text-white">
+                            {hasPortraitPhotos ? 'Top Cast & Crew' : 'Director & Cast'}
+                          </h2>
                         </div>
-                      ))}
-                    </div>
-                  </section>
-                )}
+                        {directorStr && (
+                          <span className="text-[11px] text-slate-300 truncate max-w-[200px]">
+                            {detail.format === 'MOVIE' ? 'Dir.' : 'Creator'} {directorStr}
+                          </span>
+                        )}
+                      </div>
+
+                      {hasPortraitPhotos ? (
+                        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                          {castList.map((member) => (
+                            <div
+                              key={`${member.id}-${member.character}`}
+                              className="w-28 sm:w-32 shrink-0 rounded-xl bg-[#121216] border border-white/10 overflow-hidden"
+                            >
+                              <div className="aspect-[3/4] w-full bg-[var(--rx-bg)] overflow-hidden">
+                                {member.profileUrl ? (
+                                  <img
+                                    src={member.profileUrl}
+                                    alt={member.name}
+                                    loading="lazy"
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover object-top"
+                                  />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center">
+                                    <User className="w-7 h-7 text-slate-600" />
+                                  </div>
+                                )}
+                              </div>
+                              <div className="p-2 space-y-0.5">
+                                <div className="text-xs font-semibold text-white line-clamp-1">
+                                  {member.name}
+                                </div>
+                                {member.character && (
+                                  <div className="text-[11px] text-slate-400 line-clamp-2 leading-snug">
+                                    {member.character}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {directorStr && (
+                            <div className="px-3 py-2 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center gap-2">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--rx-accent-text)]">
+                                {detail.format === 'MOVIE' ? 'Director' : 'Creator'}
+                              </span>
+                              <span className="text-xs font-semibold text-white">
+                                {directorStr}
+                              </span>
+                            </div>
+                          )}
+                          {castList.map((member) => (
+                            <div
+                              key={`${member.id}-${member.name}`}
+                              className="px-3 py-2 rounded-xl bg-[#121216] border border-white/10 flex items-center gap-2"
+                            >
+                              <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="text-xs font-medium text-white">
+                                {member.name}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })()}
 
                 {/* 4a. Franchise Collection */}
                 {cinemaCollectionParts.length > 1 && (

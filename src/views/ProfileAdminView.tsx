@@ -7,6 +7,7 @@ import {
   Ban,
   Bell,
   BellRing,
+  BookOpen,
   BookOpenCheck,
   Camera,
   Check,
@@ -61,6 +62,7 @@ import {
   Tag,
   Trash2,
   Trophy,
+  Tv,
   Type,
   Upload,
   UserCircle2,
@@ -85,6 +87,7 @@ import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectL
 import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {PWAInstallButton} from '../components/PWAInstallButton';
+import {RankCrest, normalizeRankCrestKey} from '../components/RankCrest';
 const RanksXpGuideModal = React.lazy(() =>
   import('../components/RanksXpGuideModal').then((m) => ({default: m.RanksXpGuideModal}))
 );
@@ -107,6 +110,7 @@ import {
   changeAccountPhonePin,
   formatAuthErrorMessage,
   getAppLockConfig,
+  isOwnerAuthUser,
   linkEmailPasswordToCurrentUser,
   linkPhonePinToCurrentUser,
   reauthenticateWithEmailPassword,
@@ -119,8 +123,9 @@ import {
   AdminServerHealth,
   AI_PROVIDER_CONFIGS,
   BUILD_DATE,
+  computeEffectiveSeasonalRank,
+  computeEffectiveXp,
   computeLifetimeLevel,
-  computeSeasonalRank,
   detectAiProviderFromKey,
   fetchAdminServerHealth,
   FONT_OPTIONS,
@@ -758,14 +763,44 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     return {episodes, chapters, movies, completed};
   }, [watchlistArray]);
 
+  const effectiveXp = useMemo(
+    () =>
+      computeEffectiveXp({
+        seasonalXP: xpStats.seasonalXP,
+        lifetimeXP: xpStats.lifetimeXP,
+        episodesWatched: stats.episodes,
+        chaptersRead: stats.chapters,
+        moviesWatched: stats.movies,
+        completedCount: stats.completed,
+      }),
+    [xpStats.seasonalXP, xpStats.lifetimeXP, stats.episodes, stats.chapters, stats.movies, stats.completed]
+  );
+
   const lifetimeInfo = useMemo(
-    () => computeLifetimeLevel(xpStats.lifetimeXP),
-    [xpStats.lifetimeXP]
+    () => computeLifetimeLevel(effectiveXp.lifetimeXp),
+    [effectiveXp.lifetimeXp]
   );
+  const effectiveSeasonalXp = effectiveXp.seasonalXp;
   const seasonalInfo = useMemo(
-    () => computeSeasonalRank(xpStats.seasonalXP),
-    [xpStats.seasonalXP]
+    () =>
+      computeEffectiveSeasonalRank({
+        seasonalXP: xpStats.seasonalXP,
+        lifetimeXP: xpStats.lifetimeXP,
+        episodesWatched: stats.episodes,
+        chaptersRead: stats.chapters,
+        moviesWatched: stats.movies,
+        completedCount: stats.completed,
+      }),
+    [xpStats.seasonalXP, xpStats.lifetimeXP, stats.episodes, stats.chapters, stats.movies, stats.completed]
   );
+  const isMonarchAccount = useMemo(
+    () =>
+      isOwner ||
+      userRole === 'owner' ||
+      (user ? isOwnerAuthUser(user, null) : false),
+    [isOwner, userRole, user]
+  );
+  const isLaunchCrestEnabled = preferences.launchCrestEnabled !== false;
 
   const handleCopyUid = async () => {
     if (!user) return;
@@ -880,7 +915,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         nextThreshold: seasonalInfo.nextThreshold,
         lifetimeLevel: lifetimeInfo.level,
         lifetimeXP: xpStats.lifetimeXP,
-        seasonalXP: xpStats.seasonalXP,
+        seasonalXP: effectiveSeasonalXp,
         dailyStreak: xpStats.dailyStreak,
         episodesWatched: stats.episodes,
         chaptersRead: stats.chapters,
@@ -892,7 +927,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         blob,
         fileName: `ryuxy-rank-${seasonalInfo.rank.toLowerCase()}.png`,
         title: `${displayName} — ${seasonalInfo.rank} Rank on Ryuxy`,
-        text: `Lvl ${lifetimeInfo.level} · ${seasonalInfo.rank} Tier (${xpStats.seasonalXP} XP) on Ryuxy!`,
+        text: `Lvl ${lifetimeInfo.level} · ${seasonalInfo.rank} Tier (${effectiveSeasonalXp} XP) on Ryuxy!`,
       });
     } finally {
       setSharingRankCard(false);
@@ -1937,235 +1972,346 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 1: ACCOUNT, ASTRAL RANKS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div className="space-y-6">
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="flex items-start gap-4 min-w-0">
-                <div
-                  className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
-                    seasonalInfo.rank,
-                    userRole
-                  )} shrink-0`}
-                >
-                  {activeAvatarUrl ? (
-                    <img
-                      src={activeAvatarUrl}
-                      alt={displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-14 h-14 rounded-2xl object-cover border border-white/15 bg-[var(--rx-bg)]"
+          <section className="rx-glass-card rounded-2xl overflow-hidden">
+            {/* Cinematic Cover Banner */}
+            {(() => {
+              const isSentinelProfile =
+                !isMonarchAccount &&
+                (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
+              const bannerAccent = isMonarchAccount
+                ? '#FBBF24'
+                : isSentinelProfile
+                ? '#38BDF8'
+                : seasonalInfo.color;
+              const bannerCrestKey = isMonarchAccount
+                ? 'monarch'
+                : isSentinelProfile
+                ? 'sentinel'
+                : normalizeRankCrestKey(seasonalInfo.rank);
+              return (
+                <div className="relative">
+                  <div className="relative h-28 sm:h-36 overflow-hidden bg-[#060911]">
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background: `radial-gradient(ellipse 90% 100% at 82% 14%, ${bannerAccent}38 0%, transparent 64%), radial-gradient(ellipse 68% 95% at 14% 24%, rgba(225,29,72,0.18) 0%, transparent 60%)`,
+                      }}
                     />
-                  ) : (
-                    <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] font-display text-xl font-bold">
-                      {user ? displayName.charAt(0).toUpperCase() : 'G'}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 opacity-30 pointer-events-none"
+                      style={{
+                        background:
+                          'linear-gradient(122deg, transparent 22%, rgba(255,255,255,0.09) 35%, transparent 48%, rgba(255,255,255,0.05) 64%, transparent 78%)',
+                      }}
+                    />
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 600 160"
+                      className="absolute inset-0 w-full h-full opacity-25 pointer-events-none"
+                    >
+                      <circle cx="490" cy="58" r="82" fill="none" stroke={bannerAccent} strokeWidth="0.9" strokeDasharray="4 8" />
+                      <circle cx="490" cy="58" r="54" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
+                      <line x1="360" y1="58" x2="600" y2="58" stroke="rgba(255,255,255,0.22)" strokeWidth="0.6" />
+                    </svg>
+                    <div
+                      aria-hidden="true"
+                      className="absolute right-5 top-3.5 opacity-25 pointer-events-none"
+                    >
+                      <RankCrest rank={bannerCrestKey} className="w-[68px] h-[68px]" animated={false} />
                     </div>
-                  )}
-                </div>
-                <div className="min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-display text-lg font-bold text-white truncate">
-                      {user ? displayName : 'Guest Mode'}
-                    </h2>
-                    {currentUserProfile.username && (
-                      <span className="text-xs font-mono text-[var(--rx-accent-text)]">
-                        @{currentUserProfile.username}
-                      </span>
-                    )}
-                    <StaffRoleBadge role={userRole} size="sm" />
-                    <AstralRankPill
-                      rank={seasonalInfo.rank}
-                      color={seasonalInfo.color}
-                      suffix={`${xpStats.seasonalXP.toLocaleString()} XP`}
-                      size="sm"
-                      onClick={() => setRanksGuideOpen(true)}
-                    />
-                    {myGlobalTop5Badges.slice(0, 3).map((badge) => (
-                      <Top5GlobalBadgePill
-                        key={badge.category}
-                        rank={badge.rank}
-                        label={badge.label}
-                        size="xs"
-                      />
-                    ))}
-                  </div>
+                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/70 to-transparent" />
 
-                  {(currentUserProfile.mood || !user) && (
-                    <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
-                      {user
-                        ? currentUserProfile.mood
-                        : 'Sign in with Google, Email, or Mobile + PIN to sync watchlists & progress'}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                    {user && friendCode && (
+                    {!user && authReady ? (
                       <button
                         type="button"
-                        onClick={() => void handleCopyFriendId()}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
+                        onClick={() =>
+                          requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
+                        }
+                        className="absolute top-3.5 right-3.5 z-10 min-h-[38px] px-4 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-colors"
                       >
-                        <span>Friend ID: {friendCode}</span>
-                        {copiedFriendId ? (
-                          <Check className="w-3 h-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
+                        Sign In
                       </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setEditingProfile(true)}
+                        className="absolute top-3.5 right-3.5 z-10 min-h-[36px] px-3 rounded-xl bg-black/50 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 backdrop-blur-md transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Profile</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Overlapping Circular Avatar + Executive Identity */}
+                  <div className="px-4 sm:px-6 -mt-11 sm:-mt-12 relative z-10 flex flex-wrap items-end justify-between gap-3">
+                    <div className="flex items-end gap-3.5 min-w-0">
+                      <div
+                        className={`rx-avatar-halo ${getAvatarHaloClass(
+                          seasonalInfo.rank,
+                          userRole
+                        )} shrink-0`}
+                      >
+                        {activeAvatarUrl ? (
+                          <img
+                            src={activeAvatarUrl}
+                            alt={displayName}
+                            referrerPolicy="no-referrer"
+                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-[#090d16] bg-[var(--rx-bg)] shadow-2xl"
+                          />
+                        ) : (
+                          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[var(--rx-accent-soft)] border-2 border-[#090d16] flex items-center justify-center text-[var(--rx-accent-bright)] font-display text-2xl font-bold shadow-2xl">
+                            {user ? displayName.charAt(0).toUpperCase() : 'G'}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 pb-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate">
+                            {user ? displayName : 'Guest Mode'}
+                          </h2>
+                          {currentUserProfile.username && (
+                            <span className="text-xs font-mono text-[var(--rx-accent-text)]">
+                              @{currentUserProfile.username}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StaffRoleBadge role={userRole} size="sm" />
+                          <AstralRankPill
+                            rank={seasonalInfo.rank}
+                            color={seasonalInfo.color}
+                            suffix={`Lv.${lifetimeInfo.level}`}
+                            size="sm"
+                            onClick={() => setRanksGuideOpen(true)}
+                          />
+                          {myGlobalTop5Badges.slice(0, 5).map((badge) => (
+                            <Top5GlobalBadgePill
+                              key={badge.category}
+                              rank={badge.rank}
+                              label={badge.label}
+                              size="xs"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="p-4 sm:p-6 pt-3 space-y-4">
+              {/* Bio + Friend Code + Collapsible Account Details */}
+              <div className="space-y-2.5">
+                {(currentUserProfile.mood || !user) && (
+                  <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
+                    {user
+                      ? currentUserProfile.mood
+                      : 'Sign in with Google, Email, or Mobile + PIN to sync watchlists & progress'}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {user && friendCode && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyFriendId()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
+                    >
+                      <span>Friend ID: {friendCode}</span>
+                      {copiedFriendId ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                    </button>
+                  )}
+                  {user && (
+                    <button
+                      type="button"
+                      aria-expanded={accountMetaOpen}
+                      onClick={() => setAccountMetaOpen((prev) => !prev)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white"
+                    >
+                      <span>Account Details</span>
+                      {accountMetaOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {user && accountMetaOpen && (
+                  <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                    {primaryEmail && (
+                      <span className="text-slate-300 truncate">
+                        Email: <strong className="text-white font-medium">{primaryEmail}</strong>
+                      </span>
                     )}
                     <button
                       type="button"
-                      onClick={() => setEditingProfile(true)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-white"
+                      onClick={() => void handleCopyUid()}
+                      className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white"
                     >
-                      <Pencil className="w-3 h-3" />
-                      <span>Edit Profile</span>
-                    </button>
-                    {user && (
-                      <button
-                        type="button"
-                        aria-expanded={accountMetaOpen}
-                        onClick={() => setAccountMetaOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white"
-                      >
-                        <span>Account ID &amp; Email</span>
-                        {accountMetaOpen ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-
-                  {user && accountMetaOpen && (
-                    <div className="mt-2 rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                      {primaryEmail && (
-                        <span className="text-slate-300 truncate">
-                          Email: <strong className="text-white font-medium">{primaryEmail}</strong>
-                        </span>
+                      <span>UID: {user.uid.slice(0, 14)}...</span>
+                      {copiedUid ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyUid()}
-                        className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white"
-                      >
-                        <span>UID: {user.uid.slice(0, 14)}...</span>
-                        {copiedUid ? (
-                          <Check className="w-3 h-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3 h-3" />
-                        )}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                    </button>
+                  </div>
+                )}
               </div>
 
-              {!user && authReady && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
-                  }
-                  className="self-start sm:self-auto min-h-[40px] px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs font-semibold text-white shrink-0 transition-colors"
-                >
-                  Sign In
-                </button>
-              )}
-            </div>
-
-            {profileMsg && (
-              <p
-                className={`text-xs flex items-center gap-1.5 ${
-                  profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                }`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{profileMsg.text}</span>
-              </p>
-            )}
-
-            {/* Clean 2x2 Quick Launches + Direct AI Wallpaper Studio Trigger */}
-            <div className="space-y-2.5 pt-1">
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setImporterOpen(true)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
-                >
-                  <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                  <span className="truncate">Import Watchlist</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWrappedOpen(true)}
-                  className="rx-pill-cta min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4 shrink-0" />
-                  <span className="truncate">Ryuxy Wrapped</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRanksGuideOpen(true)}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
-                >
-                  <Award className="w-4 h-4 text-amber-400 shrink-0" />
-                  <span className="truncate">Ranks &amp; XP Guide</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={sharingRankCard}
-                  onClick={() => void handleShareRankCard()}
-                  className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  {sharingRankCard ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-                  ) : (
-                    <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                  )}
-                  <span className="truncate">
-                    {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
+              {/* Glowing Level & XP Progress Bar */}
+              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-white flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" style={{color: seasonalInfo.color}} />
+                    <span>
+                      {effectiveSeasonalXp.toLocaleString()} XP · Level {lifetimeInfo.level} · {seasonalInfo.rank}
+                    </span>
                   </span>
+                  <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                    {seasonalInfo.nextRank && seasonalInfo.nextThreshold
+                      ? `${Math.max(0, seasonalInfo.nextThreshold - effectiveSeasonalXp).toLocaleString()} XP to ${seasonalInfo.nextRank}`
+                      : 'Peak Astral Rank'}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.max(4, seasonalInfo.progressPct)}%`,
+                      background: `linear-gradient(90deg, ${seasonalInfo.color} 0%, var(--rx-accent) 100%)`,
+                      boxShadow: `0 0 14px ${seasonalInfo.color}88`,
+                    }}
+                  />
+                </div>
+              </div>
+
+              {profileMsg && (
+                <p
+                  className={`text-xs flex items-center gap-1.5 ${
+                    profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{profileMsg.text}</span>
+                </p>
+              )}
+
+              {/* 4 Elevated Collector Vault Stat Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="w-6 h-6 rounded-lg bg-rose-500/15 border border-rose-400/30 flex items-center justify-center text-rose-300 shrink-0">
+                      <Tv className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="truncate">Episodes</span>
+                  </div>
+                  <div className="font-mono text-xl font-bold text-white tabular-nums">
+                    {stats.episodes.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-400/30 flex items-center justify-center text-violet-300 shrink-0">
+                      <BookOpen className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="truncate">Chapters</span>
+                  </div>
+                  <div className="font-mono text-xl font-bold text-[var(--rx-accent-text)] tabular-nums">
+                    {stats.chapters.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
+                      <Film className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="truncate">Movies</span>
+                  </div>
+                  <div className="font-mono text-xl font-bold text-white tabular-nums">
+                    {stats.movies.toLocaleString()}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs text-slate-400">
+                    <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="truncate">Completed</span>
+                  </div>
+                  <div className="font-mono text-xl font-bold text-emerald-300 tabular-nums">
+                    {stats.completed.toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Balanced 2x2 Quick-Action Grid + AI Wallpaper Studio */}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setWrappedOpen(true)}
+                    className="rx-pill-cta min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Ryuxy Wrapped</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRanksGuideOpen(true)}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                  >
+                    <Award className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="truncate">Ranks &amp; XP Guide</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sharingRankCard}
+                    onClick={() => void handleShareRankCard()}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    {sharingRankCard ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                    ) : (
+                      <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImporterOpen(true)}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                  >
+                    <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span className="truncate">Import Watchlist</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))}
+                  className="w-full min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-[var(--rx-bg)] border border-white/12 hover:border-[var(--rx-accent)]/45 text-xs font-semibold text-white flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <ImageIcon className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span className="truncate">Open AI Wallpaper &amp; PFP Studio</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                 </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))}
-                className="w-full min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-[var(--rx-bg)] border border-white/12 hover:border-[var(--rx-accent)]/45 text-xs font-semibold text-white flex items-center justify-between gap-2 transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <ImageIcon className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                  <span className="truncate">Open AI Wallpaper &amp; PFP Studio</span>
-                </span>
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-white/8">
-              <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
-                <div className="text-xs text-slate-400">Episodes Watched</div>
-                <div className="font-mono text-xl font-bold text-white tabular-nums mt-1">
-                  {stats.episodes}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
-                <div className="text-xs text-slate-400">Chapters Read</div>
-                <div className="font-mono text-xl font-bold text-[var(--rx-accent-text)] tabular-nums mt-1">
-                  {stats.chapters}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
-                <div className="text-xs text-slate-400">Movies Watched</div>
-                <div className="font-mono text-xl font-bold text-white tabular-nums mt-1">
-                  {stats.movies}
-                </div>
-              </div>
-              <div className="rounded-xl bg-[var(--rx-bg)]/70 p-3.5">
-                <div className="text-xs text-slate-400">Completed Titles</div>
-                <div className="font-mono text-xl font-bold text-[var(--rx-secondary-text)] tabular-nums mt-1">
-                  {stats.completed}
-                </div>
-              </div>
-            </div>
 
             {/* Account Privacy: Public Watchlist Shelf Toggle */}
             <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 flex items-center justify-between gap-4">
@@ -2224,6 +2370,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   }`}
                 />
               </button>
+            </div>
             </div>
           </section>
 
@@ -2324,8 +2471,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     Seasonal Rank: {seasonalInfo.rank}
                   </span>
                   <span className="font-mono text-slate-400 tabular-nums">
-                    {xpStats.seasonalXP} XP
-                    {seasonalInfo.nextThreshold ? ` / ${seasonalInfo.nextThreshold}` : ' (MAX)'}
+                    {effectiveSeasonalXp.toLocaleString()} XP
+                    {seasonalInfo.nextThreshold ? ` / ${seasonalInfo.nextThreshold.toLocaleString()}` : ' (MAX)'}
                   </span>
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
@@ -2339,7 +2486,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
                 <p className="text-[11px] text-slate-400">
                   {seasonalInfo.nextRank
-                    ? `${Math.max(0, (seasonalInfo.nextThreshold ?? 0) - xpStats.seasonalXP)} XP until ${seasonalInfo.nextRank}`
+                    ? `${Math.max(0, (seasonalInfo.nextThreshold ?? 0) - effectiveSeasonalXp).toLocaleString()} XP until ${seasonalInfo.nextRank}`
                     : 'Peak Astral tier achieved this quarter!'}
                 </p>
               </div>
@@ -3597,70 +3744,37 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {/* Dynamic App Coating & Wallpaper Studio */}
+            {/* Launch Crest Stinger Animation & Wallpaper Studio */}
             <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-start gap-3 min-w-0">
                   <Sparkles className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-white">
-                      Dynamic App Coating
+                      Launch Crest Animation ({isLaunchCrestEnabled ? 'ON' : 'OFF'})
                     </div>
                     <p className="text-xs text-slate-400">
-                      Coat Ryuxy&apos;s ambient glow, active navigation accents, and surface tint with your seasonal rank or staff role palette.
+                      Show a quick 1.1s engraved prestige crest stinger on app launch without blocking your home screen.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-label="Toggle Dynamic App Coating"
-                  aria-checked={Boolean(preferences.appCoatEnabled)}
-                  onClick={() =>
-                    updatePreferences({appCoatEnabled: !preferences.appCoatEnabled})
-                  }
+                  aria-label="Toggle Launch Crest Animation"
+                  aria-checked={isLaunchCrestEnabled}
+                  onClick={() => updatePreferences({launchCrestEnabled: !isLaunchCrestEnabled})}
                   className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                    preferences.appCoatEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                    isLaunchCrestEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
                   }`}
                 >
                   <span
                     className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      preferences.appCoatEnabled ? 'translate-x-6' : 'translate-x-0'
+                      isLaunchCrestEnabled ? 'translate-x-6' : 'translate-x-0'
                     }`}
                   />
                 </button>
               </div>
-
-              {isStaff && preferences.appCoatEnabled && (
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
-                  <span className="text-xs font-medium text-slate-300">
-                    Staff Coating Palette
-                  </span>
-                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-white/10">
-                    {(['rank', 'role'] as CoatMode[]).map((mode) => {
-                      const active = (preferences.coatMode || 'rank') === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          onClick={() => updatePreferences({coatMode: mode})}
-                          className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
-                            active
-                              ? 'rx-pill-cta text-white'
-                              : 'text-slate-400 hover:text-white'
-                          }`}
-                        >
-                          {mode === 'role'
-                            ? isOwner
-                              ? 'Role Coat (Monarch)'
-                              : 'Role Coat (Sentinel)'
-                            : `Rank Coat (${seasonalInfo.rank})`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
 
               <div className="pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-slate-400">
@@ -5640,7 +5754,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 )
                               : undefined;
                             const assignedRank = assignedProfile
-                              ? computeSeasonalRank(assignedProfile.seasonalXP ?? 0)
+                              ? computeEffectiveSeasonalRank(assignedProfile)
                               : null;
                             const draftMatched = resolveMemberMatch(
                               sentinelSlotUids[slotIndex],

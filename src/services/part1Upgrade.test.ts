@@ -325,7 +325,11 @@ import {
   OFFLINE_HALL_OF_FAME_MILESTONES,
   resolveMilestoneBackdrop,
 } from './viralMilestones.ts';
-import {getCuratedSeedShelves} from './booksCatalog.ts';
+import {
+  getCuratedSeedShelves,
+  INSTANT_CLASSIC_SEEDS,
+  readTrendingClassicsSync,
+} from './booksCatalog.ts';
 
 test('normalizeJikanEpisodeRating10 converts 5-star Jikan ratings to 10-point scale', () => {
   assert.equal(normalizeJikanEpisodeRating10(4.4), 8.8);
@@ -428,5 +432,32 @@ test('getCuratedSeedShelves provides all requested bestsellers and light novels'
     'The Beginning After the End',
   ]) {
     assert.ok(lnTitles.includes(required), `Missing light novel: ${required}`);
+  }
+});
+
+test('INSTANT_CLASSIC_SEEDS & readTrendingClassicsSync provide 12 full-EPUB readable classics immediately', () => {
+  const syncList = readTrendingClassicsSync();
+  assert.ok(INSTANT_CLASSIC_SEEDS.length >= 12);
+  assert.ok(syncList.length >= 12);
+  for (const b of INSTANT_CLASSIC_SEEDS) {
+    assert.ok(b.epubUrl && isAllowlistedBookUrl(b.epubUrl), `Invalid EPUB URL for ${b.title}`);
+    assert.ok(b.coverUrl && b.coverUrl.startsWith('https://'), `Missing cover for ${b.title}`);
+  }
+  const titles = syncList.map((b) => b.title);
+  for (const expected of [
+    'The Adventures of Sherlock Holmes',
+    'Dracula',
+    'Frankenstein; Or, The Modern Prometheus',
+    'The Odyssey',
+    'The Time Machine',
+    'The War of the Worlds',
+    'Twenty Thousand Leagues under the Sea',
+    'The Count of Monte Cristo',
+    'Pride and Prejudice',
+    'The Picture of Dorian Gray',
+    "Alice's Adventures in Wonderland",
+    'The Art of War',
+  ]) {
+    assert.ok(titles.includes(expected), `Missing instant classic: ${expected}`);
   }
 });

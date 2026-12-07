@@ -28,11 +28,11 @@ import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {useVault} from '../context/VaultContext';
 import {
   bookToAnimeMedia,
-  CuratedBooksShelves,
-  fetchCuratedBooksShelves,
-  getCuratedSeedShelves,
+  fetchTrendingClassics,
+  INSTANT_CLASSIC_SEEDS,
   offlineBookToCatalogItem,
-  readCuratedBooksShelvesSync,
+  readTrendingClassicsSync,
+  resolveBookPreviewUrls,
   searchBooksCatalog,
 } from '../services/booksCatalog';
 import {
@@ -658,10 +658,9 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const [bookQuery, setBookQuery] = useState('');
   const [debouncedBookQuery, setDebouncedBookQuery] = useState('');
   const [bookCatalog, setBookCatalog] = useState<BookCatalogItem[]>([]);
-  const [curatedShelves, setCuratedShelves] = useState<CuratedBooksShelves>(() => {
-    const cached = readCuratedBooksShelvesSync();
-    if (cached) return cached;
-    return {...getCuratedSeedShelves(), instantClassics: []};
+  const [instantBooks, setInstantBooks] = useState<BookCatalogItem[]>(() => {
+    const seeded = readTrendingClassicsSync();
+    return seeded.length > 0 ? seeded : INSTANT_CLASSIC_SEEDS;
   });
   const [booksLoading, setBooksLoading] = useState(false);
   const [booksError, setBooksError] = useState('');
@@ -670,6 +669,11 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const [activeBookReader, setActiveBookReader] = useState<{
     book: BookCatalogItem;
     offline?: OfflineBookRecord | null;
+  } | null>(null);
+  const [activeBookPreview, setActiveBookPreview] = useState<{
+    book: BookCatalogItem;
+    embedUrl: string;
+    externalUrl: string;
   } | null>(null);
   const bookImportInputRef = React.useRef<HTMLInputElement | null>(null);
   const bookAttachInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -745,23 +749,18 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           }
         });
     } else {
-      setBooksLoading(curatedShelves.instantClassics.length === 0);
-      fetchCuratedBooksShelves(controller.signal, (fresh) => {
-        if (active && !controller.signal.aborted) {
-          setCuratedShelves(fresh);
+      setBooksLoading(false);
+      fetchTrendingClassics(controller.signal, (fresh) => {
+        if (active && !controller.signal.aborted && fresh.length > 0) {
+          setInstantBooks(fresh);
         }
       })
-        .then((shelves) => {
-          if (!active || controller.signal.aborted) return;
-          setCuratedShelves(shelves);
+        .then((books) => {
+          if (!active || controller.signal.aborted || books.length === 0) return;
+          setInstantBooks(books);
         })
         .catch(() => {
-          // Keep curated seeds visible even if offline
-        })
-        .finally(() => {
-          if (active && !controller.signal.aborted) {
-            setBooksLoading(false);
-          }
+          // Pre-seeded 12 full-EPUB classics stay visible offline
         });
     }
 
@@ -1437,28 +1436,42 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {canReadNow ? (
               <button
                 type="button"
                 onClick={() => setActiveBookReader({book, offline: localRec})}
-                className="rx-pill-cta flex-1 min-h-[34px] px-2.5 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                className="rx-pill-cta flex-1 min-h-[36px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
               >
                 <BookOpen className="w-3.5 h-3.5 shrink-0" />
                 <span>Read Now</span>
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  pendingAttachBookRef.current = book;
-                  bookAttachInputRef.current?.click();
-                }}
-                className="flex-1 min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
-              >
-                <Upload className="w-3.5 h-3.5 shrink-0" />
-                <span>Attach .epub / .pdf</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const urls = resolveBookPreviewUrls(book);
+                    setActiveBookPreview({book, ...urls});
+                  }}
+                  className="flex-1 min-h-[36px] px-2.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-100 text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-300" />
+                  <span>Read Preview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingAttachBookRef.current = book;
+                    bookAttachInputRef.current?.click();
+                  }}
+                  title="Attach local .epub or .pdf"
+                  className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 shrink-0" />
+                  <span>Attach</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -1477,7 +1490,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                   );
                 }
               }}
-              className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+              className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
                 tracked
                   ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
                   : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
@@ -1778,63 +1791,23 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </section>
           ) : (
             <div className="space-y-5">
-              {/* Shelf 1: Epic Sci-Fi & Fantasy */}
+              {/* Default Screen: ONLY Full, 1-Tap Readable Books */}
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
-                    Epic Sci-Fi &amp; Fantasy
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] flex items-center gap-1.5">
+                    <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>Read Instantly (Free Full Books)</span>
                   </h2>
-                  <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
-                    Bestsellers
+                  <span className="text-[11px] font-mono text-emerald-400 shrink-0">
+                    Full EPUB · 1-Tap Read
                   </span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {curatedShelves.sciFiFantasy.map((book) => renderBookCard(book))}
+                  {instantBooks
+                    .filter((book) => Boolean(book.epubUrl || book.pdfUrl))
+                    .slice(0, 24)
+                    .map((book) => renderBookCard(book))}
                 </div>
-              </section>
-
-              {/* Shelf 2: Top Light Novels & Web Novels */}
-              <section className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
-                    Top Light Novels &amp; Web Novels
-                  </h2>
-                  <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
-                    Popular Series
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {curatedShelves.lightNovels.map((book) => renderBookCard(book))}
-                </div>
-              </section>
-
-              {/* Shelf 3: Instant Free Classics (1-Tap Read) */}
-              <section className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
-                    Instant Free Classics (1-Tap Read)
-                  </h2>
-                  <span className="text-[11px] font-mono text-emerald-400">
-                    Open EPUB
-                  </span>
-                </div>
-                {booksLoading && curatedShelves.instantClassics.length === 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {Array.from({length: 6}).map((_, idx) => (
-                      <div key={idx} className="h-36 rounded-2xl bg-white/5 animate-pulse" />
-                    ))}
-                  </div>
-                ) : curatedShelves.instantClassics.length === 0 ? (
-                  <div className="rx-glass-card rounded-2xl p-6 text-center">
-                    <p className="text-xs text-[var(--rx-text-muted)]">
-                      Connect to internet for instant free public-domain EPUBs, or tap + Import Book above for local files.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {curatedShelves.instantClassics.slice(0, 12).map((book) => renderBookCard(book))}
-                  </div>
-                )}
               </section>
             </div>
           )}
@@ -2849,6 +2822,76 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           />
         </React.Suspense>
       )}
+      {/* In-App Book Preview Modal (Google Books / Internet Archive Sample Viewer) */}
+      {activeBookPreview &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Book preview: ${activeBookPreview.book.title}`}
+            className="fixed inset-0 z-[105] bg-black/85 backdrop-blur-md flex flex-col"
+          >
+            <header className="shrink-0 border-b border-white/10 bg-[#090d16]/95 px-4 py-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveBookPreview(null)}
+                  aria-label="Close Book Preview"
+                  className="min-h-[40px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                  <span>Close</span>
+                </button>
+                <div className="min-w-0">
+                  <h2 className="font-display text-sm font-bold text-white truncate">
+                    {activeBookPreview.book.title}
+                  </h2>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {activeBookPreview.book.authors.join(', ') || 'Book Sample Preview'}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    pendingAttachBookRef.current = activeBookPreview.book;
+                    setActiveBookPreview(null);
+                    bookAttachInputRef.current?.click();
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/30 border border-[var(--rx-accent)]/40 text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Attach .epub / .pdf</span>
+                </button>
+                <a
+                  href={activeBookPreview.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rx-pill-cta min-h-[40px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <span>Open in Browser</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </header>
+            <div className="flex-1 min-h-0 bg-white relative">
+              <iframe
+                title={`Preview of ${activeBookPreview.book.title}`}
+                src={activeBookPreview.embedUrl}
+                className="w-full h-full border-0"
+                sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <footer className="shrink-0 border-t border-white/10 bg-[#090d16] px-4 py-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span className="truncate">
+                If the publisher restricts embedded preview inside apps, tap &quot;Open in Browser&quot;.
+              </span>
+            </footer>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

@@ -66,6 +66,7 @@ export interface LeaderboardParticipantInput {
   episodesCount?: number;
   chaptersCount?: number;
   cinemaCount?: number;
+  completedCount?: number;
   arenaWins?: number;
   astralRank?: string;
   rankTitle?: string;
@@ -260,6 +261,34 @@ export function computeRankFromSeasonalXpPure(seasonalXP: number): SeasonalRankN
   return 'Spark';
 }
 
+const PURE_LIFETIME_THRESHOLDS = [
+  0, 150, 400, 750, 1200, 1750, 2400, 3150, 4000, 4950, 6000, 7150, 8400, 9750, 11250,
+] as const;
+
+export function computePureLifetimeLevel(lifetimeXP: number): number {
+  const xp = Math.max(0, Math.floor(lifetimeXP || 0));
+  if (xp < 11250) {
+    let level = 1;
+    for (let i = PURE_LIFETIME_THRESHOLDS.length - 1; i >= 0; i -= 1) {
+      if (xp >= PURE_LIFETIME_THRESHOLDS[i]) {
+        level = i + 1;
+        break;
+      }
+    }
+    return level;
+  }
+  let level = 15;
+  const cumulative = (lvl: number) => {
+    if (lvl <= 15) return PURE_LIFETIME_THRESHOLDS[lvl - 1];
+    const k = lvl - 15;
+    return 11250 + 1500 * k + 100 * k * (k + 1);
+  };
+  while (cumulative(level + 1) <= xp && level < 10000) {
+    level += 1;
+  }
+  return level;
+}
+
 export function resolveInitialCelebratedRank(
   persistedRank: string | null | undefined,
   currentRank: SeasonalRankName
@@ -393,10 +422,23 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   const cinemaXp = (entry.cinemaXp ?? 0) > 0 ? (entry.cinemaXp as number) : fallbackCinemaXp;
   const arenaXp = Math.max(0, entry.arenaXp ?? 0);
   const arenaWins = Math.max(0, entry.arenaWins ?? 0);
+  const completedCount = Math.max(0, entry.completedCount ?? 0);
 
-  const combinedCategories = animeXp + mangaXp + booksXp + cinemaXp + arenaXp;
-  const lifetimeXP = Math.max(0, entry.lifetimeXP ?? entry.xp ?? combinedCategories);
-  const seasonalXP = Math.max(0, entry.seasonalXP ?? entry.xp ?? 0);
+  const statsFallback =
+    episodesCount * 15 +
+    chaptersCount * 10 +
+    cinemaCount * 50 +
+    booksCount * 50 +
+    completedCount * 100 +
+    arenaXp;
+  const combinedCategories = Math.max(
+    animeXp + mangaXp + booksXp + cinemaXp + arenaXp,
+    statsFallback
+  );
+  const storedLifetime = Math.max(0, Math.floor(entry.lifetimeXP ?? entry.xp ?? 0));
+  const storedSeasonal = Math.max(0, Math.floor(entry.seasonalXP ?? 0));
+  const lifetimeXP = storedLifetime > 0 ? storedLifetime : combinedCategories;
+  const seasonalXP = storedSeasonal > 0 ? storedSeasonal : lifetimeXP;
 
   return {
     animeXp,
@@ -478,6 +520,12 @@ export function sortAndRankLeaderboard(
     .map((entry) => {
       const stats = deriveParticipantCategoryStats(entry);
       const score = getLeaderboardCategoryScore(entry, options.category, options.timeframe);
+      const hasExplicitSeasonalXp = (entry.seasonalXP ?? 0) > 0;
+      const computedLevel = computePureLifetimeLevel(stats.lifetimeXP);
+      const resolvedLevel =
+        (entry.lifetimeXP ?? entry.xp ?? 0) > 0 && (entry.level ?? 0) > 1
+          ? Math.max(1, entry.level ?? 1)
+          : computedLevel;
       return {
         uid: entry.uid,
         displayName: entry.displayName || 'Ryuxy Hunter',
@@ -498,9 +546,11 @@ export function sortAndRankLeaderboard(
         cinemaCount: stats.cinemaCount,
         arenaWins: stats.arenaWins,
         astralRank: normalizeSeasonalRankName(
-          entry.astralRank || entry.rankTitle || computeRankFromSeasonalXpPure(stats.seasonalXP)
+          hasExplicitSeasonalXp
+            ? entry.astralRank || entry.rankTitle || computeRankFromSeasonalXpPure(stats.seasonalXP)
+            : computeRankFromSeasonalXpPure(stats.seasonalXP)
         ),
-        level: Math.max(1, entry.level ?? 1),
+        level: resolvedLevel,
         dailyStreak: Math.max(0, entry.dailyStreak ?? entry.streak ?? 0),
         rank: 0,
       };

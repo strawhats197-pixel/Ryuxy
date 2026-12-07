@@ -33,6 +33,26 @@ function resolveAniListEndpoint(): string {
   return ANILIST_ENDPOINT;
 }
 
+function buildTimedSignal(
+  externalSignal?: AbortSignal,
+  timeoutMs = 6000
+): AbortSignal {
+  const timeoutSig = AbortSignal.timeout(timeoutMs);
+  if (!externalSignal) return timeoutSig;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([externalSignal, timeoutSig]);
+  }
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (externalSignal.aborted) {
+    ctrl.abort();
+  } else {
+    externalSignal.addEventListener('abort', onAbort, {once: true});
+    setTimeout(() => ctrl.abort(), timeoutMs);
+  }
+  return ctrl.signal;
+}
+
 async function fetchAniListWithTimeout(
   url: string,
   init: RequestInit,

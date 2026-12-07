@@ -26,6 +26,7 @@ import {
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
 import {AstralRankBadge, getAvatarHaloClass} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
+import {LaunchCrestOverlay} from './components/LaunchCrestOverlay';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
@@ -41,7 +42,7 @@ import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
 import {db, getAppLockConfig, verifyAppLockPin} from './lib/firebase';
-import {computeSeasonalRank} from './services/appMeta';
+import {computeEffectiveSeasonalRank} from './services/appMeta';
 import {
   ResolvedMusicTrack,
   ensureTrackPlayableStream,
@@ -161,6 +162,8 @@ const AppShell: React.FC = () => {
     user,
     authReady,
     isBanned,
+    isOwner,
+    isAdmin,
     userRole,
     currentUserProfile,
     activeAvatarUrl,
@@ -774,8 +777,8 @@ const AppShell: React.FC = () => {
   }, []);
 
   const seasonalRankInfo = useMemo(
-    () => computeSeasonalRank(xpStats.seasonalXP),
-    [xpStats.seasonalXP]
+    () => computeEffectiveSeasonalRank(xpStats),
+    [xpStats]
   );
 
   // Parse ?share= link on mount
@@ -1170,12 +1173,12 @@ const AppShell: React.FC = () => {
       <div
         aria-hidden="true"
         className="rx-ambient-orb fixed pointer-events-none z-0 -top-24 -left-20 w-72 h-72 opacity-25"
-        style={{backgroundColor: 'var(--coat-accent, var(--rx-accent))'}}
+        style={{backgroundColor: 'var(--rx-accent)'}}
       />
       <div
         aria-hidden="true"
         className="rx-ambient-orb fixed pointer-events-none z-0 bottom-12 -right-24 w-80 h-80 opacity-20"
-        style={{backgroundColor: 'var(--coat-secondary, var(--rx-secondary))'}}
+        style={{backgroundColor: 'var(--rx-secondary)'}}
       />
 
       {/* Desktop Sidebar Navigation */}
@@ -1817,6 +1820,16 @@ const AppShell: React.FC = () => {
       <UpdateAvailableModal />
       <OfflineIndicator />
       <WaterRippleOverlay />
+      <LaunchCrestOverlay
+        authReady={authReady}
+        appLocked={appLocked}
+        enabled={preferences.launchCrestEnabled !== false}
+        dataSaver={Boolean(preferences.dataSaver)}
+        userRole={userRole}
+        isOwner={isOwner}
+        isAdmin={isAdmin}
+        xpStats={xpStats}
+      />
     </div>
   );
 };

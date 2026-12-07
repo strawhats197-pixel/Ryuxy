@@ -1002,6 +1002,77 @@ export function computeSeasonalRank(seasonalXP: number): {
   };
 }
 
+export interface EffectiveXpInput {
+  seasonalXP?: number | null;
+  lifetimeXP?: number | null;
+  xp?: number | null;
+  episodesWatched?: number | null;
+  episodesCount?: number | null;
+  chaptersRead?: number | null;
+  chaptersCount?: number | null;
+  moviesWatched?: number | null;
+  cinemaCount?: number | null;
+  booksCount?: number | null;
+  completedCount?: number | null;
+  arenaXp?: number | null;
+  animeXp?: number | null;
+  mangaXp?: number | null;
+  booksXp?: number | null;
+  cinemaXp?: number | null;
+}
+
+export interface EffectiveXpResult {
+  seasonalXp: number;
+  lifetimeXp: number;
+  fallbackXp: number;
+  usedFallback: boolean;
+}
+
+export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXpResult {
+  const eps = Math.max(0, Math.floor(input?.episodesWatched ?? input?.episodesCount ?? 0));
+  const ch = Math.max(0, Math.floor(input?.chaptersRead ?? input?.chaptersCount ?? 0));
+  const mov = Math.max(0, Math.floor(input?.moviesWatched ?? input?.cinemaCount ?? 0));
+  const books = Math.max(0, Math.floor(input?.booksCount ?? 0));
+  const comp = Math.max(0, Math.floor(input?.completedCount ?? 0));
+  const arena = Math.max(0, Math.floor(input?.arenaXp ?? 0));
+
+  const storedCatSum =
+    Math.max(0, Math.floor(input?.animeXp ?? 0)) +
+    Math.max(0, Math.floor(input?.mangaXp ?? 0)) +
+    Math.max(0, Math.floor(input?.booksXp ?? 0)) +
+    Math.max(0, Math.floor(input?.cinemaXp ?? 0)) +
+    arena;
+
+  const statsFallback = eps * 15 + ch * 10 + mov * 50 + books * 50 + comp * 100 + arena;
+  const fallbackXp = Math.max(statsFallback, storedCatSum);
+
+  const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
+  const storedSeasonal = Math.max(0, Math.floor(input?.seasonalXP ?? 0));
+
+  const lifetimeXp = storedLifetime > 0 ? storedLifetime : fallbackXp;
+  const seasonalXp = storedSeasonal > 0 ? storedSeasonal : lifetimeXp;
+  const usedFallback = storedSeasonal <= 0 && storedLifetime <= 0 && fallbackXp > 0;
+
+  return {
+    seasonalXp,
+    lifetimeXp,
+    fallbackXp,
+    usedFallback,
+  };
+}
+
+export function resolveEffectiveSeasonalRankXp(
+  xpStats?: EffectiveXpInput | null
+): number {
+  return computeEffectiveXp(xpStats).seasonalXp;
+}
+
+export function computeEffectiveSeasonalRank(
+  xpStats?: EffectiveXpInput | null
+) {
+  return computeSeasonalRank(resolveEffectiveSeasonalRankXp(xpStats));
+}
+
 export async function checkForSwUpdate(): Promise<{
   status: 'update_available' | 'latest' | 'error';
   message: string;

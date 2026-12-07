@@ -46,7 +46,8 @@ export interface CuratedBooksShelves {
 }
 
 const BOOK_CATALOG_MAP_KEY = 'ryuxy_books_catalog_cache_v1';
-const CURATED_SHELVES_SWR_KEY = 'books:curated_shelves_v1';
+const GUTENDEX_POPULAR_SWR_KEY = 'books:gutendex_popular_v2';
+const CURATED_SHELVES_SWR_KEY = 'books:curated_shelves_v2';
 const CURATED_SHELVES_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
 
 interface CuratedBookSeed {
@@ -58,9 +59,205 @@ interface CuratedBookSeed {
   publishYear: number;
   pageCount: number;
   subjects: string[];
+  isbn?: string;
   fallbackCoverUrl?: string;
   description: string;
 }
+
+export const INSTANT_CLASSIC_SEEDS: BookCatalogItem[] = [
+  {
+    id: hashBookKeyToId('gutendex:1661'),
+    bookKey: 'gutendex:1661',
+    source: 'gutendex',
+    title: 'The Adventures of Sherlock Holmes',
+    authors: ['Arthur Conan Doyle'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/1661/pg1661.cover.medium.jpg',
+    publishYear: 1892,
+    pageCount: 307,
+    subjects: ['Mystery', 'Detective', 'Classic'],
+    description:
+      'Twelve classic detective mysteries following Sherlock Holmes and Dr. John Watson from Baker Street across Victorian London.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/1661.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 1661,
+  },
+  {
+    id: hashBookKeyToId('gutendex:345'),
+    bookKey: 'gutendex:345',
+    source: 'gutendex',
+    title: 'Dracula',
+    authors: ['Bram Stoker'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/345/pg345.cover.medium.jpg',
+    publishYear: 1897,
+    pageCount: 418,
+    subjects: ['Gothic Horror', 'Vampires', 'Classic'],
+    description:
+      'Jonathan Harker’s fateful journey to Transylvania unleashes Count Dracula upon London in Bram Stoker’s immortal gothic epistolary classic.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/345.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 345,
+  },
+  {
+    id: hashBookKeyToId('gutendex:84'),
+    bookKey: 'gutendex:84',
+    source: 'gutendex',
+    title: 'Frankenstein; Or, The Modern Prometheus',
+    authors: ['Mary Wollstonecraft Shelley'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/84/pg84.cover.medium.jpg',
+    publishYear: 1818,
+    pageCount: 280,
+    subjects: ['Sci-Fi Origin', 'Gothic', 'Classic'],
+    description:
+      'Victor Frankenstein’s ambitious experiment to conquer death creates an intelligent being rejected by creator and society alike.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/84.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 84,
+  },
+  {
+    id: hashBookKeyToId('gutendex:35'),
+    bookKey: 'gutendex:35',
+    source: 'gutendex',
+    title: 'The Time Machine',
+    authors: ['H. G. Wells'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/35/pg35.cover.medium.jpg',
+    publishYear: 1895,
+    pageCount: 118,
+    subjects: ['Sci-Fi', 'Time Travel', 'Classic'],
+    description:
+      'A Victorian scientist journeys to AD 802,701 and uncovers the haunting evolutionary divide between the Eloi and Morlocks.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/35.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 35,
+  },
+  {
+    id: hashBookKeyToId('gutendex:36'),
+    bookKey: 'gutendex:36',
+    source: 'gutendex',
+    title: 'The War of the Worlds',
+    authors: ['H. G. Wells'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/36/pg36.cover.medium.jpg',
+    publishYear: 1898,
+    pageCount: 192,
+    subjects: ['Sci-Fi', 'Alien Invasion', 'Classic'],
+    description:
+      'Martian tripods descend onto southern England in the foundational alien invasion novel of modern science fiction.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/36.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 36,
+  },
+  {
+    id: hashBookKeyToId('gutendex:164'),
+    bookKey: 'gutendex:164',
+    source: 'gutendex',
+    title: 'Twenty Thousand Leagues under the Sea',
+    authors: ['Jules Verne'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/164/pg164.cover.medium.jpg',
+    publishYear: 1870,
+    pageCount: 426,
+    subjects: ['Adventure', 'Nautilus', 'Sci-Fi'],
+    description:
+      'Captain Nemo guides the futuristic submarine Nautilus beneath the world’s oceans alongside Professor Aronnax and Ned Land.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/164.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 164,
+  },
+  {
+    id: hashBookKeyToId('gutendex:1727'),
+    bookKey: 'gutendex:1727',
+    source: 'gutendex',
+    title: 'The Odyssey',
+    authors: ['Homer'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/1727/pg1727.cover.medium.jpg',
+    publishYear: -700,
+    pageCount: 416,
+    subjects: ['Mythology', 'Epic', 'Adventure'],
+    description:
+      'Odysseus braves monsters, gods, and ten perilous years across the wine-dark sea to return home to Ithaca.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/1727.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 1727,
+  },
+  {
+    id: hashBookKeyToId('gutendex:1184'),
+    bookKey: 'gutendex:1184',
+    source: 'gutendex',
+    title: 'The Count of Monte Cristo',
+    authors: ['Alexandre Dumas'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/1184/pg1184.cover.medium.jpg',
+    publishYear: 1844,
+    pageCount: 1276,
+    subjects: ['Adventure', 'Revenge', 'Classic'],
+    description:
+      'Wrongfully imprisoned in the Château d’If, Edmond Dantès escapes after fourteen years and orchestrates a sweeping reckoning as the Count of Monte Cristo.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/1184.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 1184,
+  },
+  {
+    id: hashBookKeyToId('gutendex:1342'),
+    bookKey: 'gutendex:1342',
+    source: 'gutendex',
+    title: 'Pride and Prejudice',
+    authors: ['Jane Austen'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg',
+    publishYear: 1813,
+    pageCount: 432,
+    subjects: ['Romance', 'Satire', 'Classic'],
+    description:
+      'Sharp-witted Elizabeth Bennet and aloof Fitzwilliam Darcy clash over pride, class, and first impressions in Regency England.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/1342.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 1342,
+  },
+  {
+    id: hashBookKeyToId('gutendex:174'),
+    bookKey: 'gutendex:174',
+    source: 'gutendex',
+    title: 'The Picture of Dorian Gray',
+    authors: ['Oscar Wilde'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/174/pg174.cover.medium.jpg',
+    publishYear: 1890,
+    pageCount: 254,
+    subjects: ['Gothic', 'Philosophy', 'Classic'],
+    description:
+      'Dorian Gray preserves eternal youth while a locked portrait in his attic bears every scar of his hidden decadence and guilt.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/174.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 174,
+  },
+  {
+    id: hashBookKeyToId('gutendex:11'),
+    bookKey: 'gutendex:11',
+    source: 'gutendex',
+    title: "Alice's Adventures in Wonderland",
+    authors: ['Lewis Carroll'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/11/pg11.cover.medium.jpg',
+    publishYear: 1865,
+    pageCount: 192,
+    subjects: ['Fantasy', 'Whimsy', 'Classic'],
+    description:
+      'Falling down a rabbit hole into a surreal world of riddles, tea parties, and the Queen of Hearts, Alice navigates unforgettable nonsense.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/11.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 11,
+  },
+  {
+    id: hashBookKeyToId('gutendex:132'),
+    bookKey: 'gutendex:132',
+    source: 'gutendex',
+    title: 'The Art of War',
+    authors: ['Sun Tzu'],
+    coverUrl: 'https://www.gutenberg.org/cache/epub/132/pg132.cover.medium.jpg',
+    publishYear: -500,
+    pageCount: 160,
+    subjects: ['Strategy', 'Philosophy', 'History'],
+    description:
+      'Ancient Chinese military strategist Sun Tzu’s timeless treatise on preparation, deception, positioning, and winning without needless conflict.',
+    epubUrl: 'https://www.gutenberg.org/ebooks/132.epub3.images',
+    format: 'EPUB',
+    gutenbergId: 132,
+  },
+];
 
 const CURATED_SEEDS: CuratedBookSeed[] = [
   // Epic Sci-Fi & Fantasy
@@ -257,8 +454,15 @@ export function cacheSingleBookMeta(item: BookCatalogItem): void {
   saveBookMetaCache([item]);
 }
 
+function extractIsbnFromCoverUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const m = url.match(/\/isbn\/(\d{10,13})/i);
+  return m?.[1];
+}
+
 function seedToBookCatalogItem(seed: CuratedBookSeed): BookCatalogItem {
   const bookKey = `curated:${seed.slug}`;
+  const isbn = seed.isbn || extractIsbnFromCoverUrl(seed.fallbackCoverUrl);
   return {
     id: hashBookKeyToId(bookKey),
     bookKey,
@@ -273,6 +477,46 @@ function seedToBookCatalogItem(seed: CuratedBookSeed): BookCatalogItem {
     epubUrl: null,
     pdfUrl: null,
     format: 'BOOK',
+    isbn,
+    previewUrl: isbn ? `https://books.google.com/books?vid=ISBN${isbn}&lpg=PP1&pg=PP1&output=embed` : undefined,
+  };
+}
+
+export function resolveBookPreviewUrls(
+  book: Pick<BookCatalogItem, 'previewUrl' | 'googleBookId' | 'iaId' | 'isbn' | 'openLibraryKey' | 'title'>
+): {embedUrl: string; externalUrl: string} {
+  if (book.googleBookId) {
+    const cleanId = encodeURIComponent(book.googleBookId);
+    return {
+      embedUrl: `https://books.google.com/books?id=${cleanId}&lpg=PP1&pg=PP1&output=embed`,
+      externalUrl: `https://books.google.com/books?id=${cleanId}&printsec=frontcover`,
+    };
+  }
+  if (book.iaId) {
+    const cleanIa = encodeURIComponent(book.iaId);
+    return {
+      embedUrl: `https://archive.org/embed/${cleanIa}?ui=embed`,
+      externalUrl: `https://archive.org/details/${cleanIa}?view=theater`,
+    };
+  }
+  if (book.isbn) {
+    const cleanIsbn = encodeURIComponent(book.isbn.replace(/[^0-9Xx]/g, ''));
+    return {
+      embedUrl: `https://books.google.com/books?vid=ISBN${cleanIsbn}&lpg=PP1&pg=PP1&output=embed`,
+      externalUrl: `https://books.google.com/books?vid=ISBN${cleanIsbn}`,
+    };
+  }
+  if (book.openLibraryKey) {
+    const cleanKey = book.openLibraryKey.startsWith('/') ? book.openLibraryKey : `/${book.openLibraryKey}`;
+    return {
+      embedUrl: `https://openlibrary.org${cleanKey}`,
+      externalUrl: `https://openlibrary.org${cleanKey}`,
+    };
+  }
+  const q = encodeURIComponent(book.title);
+  return {
+    embedUrl: book.previewUrl || `https://books.google.com/books?q=${q}&output=embed`,
+    externalUrl: `https://books.google.com/books?q=${q}`,
   };
 }
 
@@ -282,12 +526,33 @@ export function getCuratedSeedShelves(): Pick<CuratedBooksShelves, 'sciFiFantasy
   return {sciFiFantasy, lightNovels};
 }
 
+export function getInitialCuratedBooksShelves(): CuratedBooksShelves {
+  const {sciFiFantasy, lightNovels} = getCuratedSeedShelves();
+  return {
+    sciFiFantasy,
+    lightNovels,
+    instantClassics: INSTANT_CLASSIC_SEEDS,
+  };
+}
+
+export function readTrendingClassicsSync(): BookCatalogItem[] {
+  const hit = readSwrSync<BookCatalogItem[]>(GUTENDEX_POPULAR_SWR_KEY, {
+    ttlMs: SWR_DEFAULT_TTL_MS,
+    allowStale: true,
+  });
+  return mergeClassicBooksWithSeeds(Array.isArray(hit?.data) ? hit.data : []);
+}
+
 export function readCuratedBooksShelvesSync(): CuratedBooksShelves | null {
   const hit = readSwrSync<CuratedBooksShelves>(CURATED_SHELVES_SWR_KEY, {
     ttlMs: CURATED_SHELVES_TTL_MS,
     allowStale: true,
   });
-  return hit?.data ?? null;
+  if (!hit?.data) return null;
+  return {
+    ...hit.data,
+    instantClassics: mergeClassicBooksWithSeeds(hit.data.instantClassics ?? []),
+  };
 }
 
 function upgradeGoogleBookCoverUrl(raw?: string | null): string | null {
@@ -322,6 +587,8 @@ function normalizeGoogleBook(vol: GoogleBooksVolume): BookCatalogItem | null {
     epubUrl: null,
     pdfUrl: null,
     format: 'BOOK',
+    googleBookId: volId,
+    previewUrl: `https://books.google.com/books?id=${encodeURIComponent(volId)}&lpg=PP1&pg=PP1&output=embed`,
   };
 }
 
@@ -379,6 +646,8 @@ function normalizeOpenLibraryDoc(doc: OpenLibraryDoc): BookCatalogItem | null {
     epubUrl,
     format: epubUrl ? 'EPUB' : 'BOOK',
     openLibraryKey: key,
+    iaId: iaFirst || undefined,
+    previewUrl: iaFirst ? `https://archive.org/embed/${encodeURIComponent(iaFirst)}?ui=embed` : undefined,
   };
 }
 
@@ -422,6 +691,13 @@ async function enrichCuratedSeed(
       ...base,
       coverUrl: gbCover || olCover || base.coverUrl,
       openLibraryKey: olDoc?.key || undefined,
+      googleBookId: gbVol?.id || undefined,
+      iaId: iaFirst || undefined,
+      previewUrl: gbVol?.id
+        ? `https://books.google.com/books?id=${encodeURIComponent(gbVol.id)}&lpg=PP1&pg=PP1&output=embed`
+        : iaFirst
+        ? `https://archive.org/embed/${encodeURIComponent(iaFirst)}?ui=embed`
+        : base.previewUrl,
       pageCount:
         gbVol?.volumeInfo?.pageCount ||
         olDoc?.number_of_pages_median ||
@@ -437,26 +713,55 @@ async function enrichCuratedSeed(
   }
 }
 
+function mergeClassicBooksWithSeeds(liveItems: BookCatalogItem[]): BookCatalogItem[] {
+  const out: BookCatalogItem[] = [];
+  const seenGutenberg = new Set<number>();
+  const seenTitles = new Set<string>();
+  for (const item of [...INSTANT_CLASSIC_SEEDS, ...liveItems]) {
+    if (!item.epubUrl) continue;
+    const normTitle = item.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (item.gutenbergId && seenGutenberg.has(item.gutenbergId)) continue;
+    if (seenTitles.has(normTitle)) continue;
+    if (item.gutenbergId) seenGutenberg.add(item.gutenbergId);
+    seenTitles.add(normTitle);
+    out.push(item);
+  }
+  return out;
+}
+
 export async function fetchTrendingClassics(
   signal?: AbortSignal,
   onUpdate?: (items: BookCatalogItem[]) => void
 ): Promise<BookCatalogItem[]> {
-  const items = await swrFetch<BookCatalogItem[]>(
-    'books:gutendex_popular_v1',
-    async (sig) => {
-      const resp = await fetch('https://gutendex.com/books/?sort=popular', {
-        signal: sig ?? AbortSignal.timeout(7000),
-      });
-      if (!resp.ok) throw new Error(`Gutendex unavailable (${resp.status})`);
-      const json = (await resp.json()) as {results?: GutendexBook[]};
-      return (json.results ?? [])
-        .map(normalizeGutendexBook)
-        .filter((b): b is BookCatalogItem => Boolean(b));
-    },
-    {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
-  );
-  saveBookMetaCache(items);
-  return items;
+  try {
+    const items = await swrFetch<BookCatalogItem[]>(
+      GUTENDEX_POPULAR_SWR_KEY,
+      async (sig) => {
+        const resp = await fetch('https://gutendex.com/books/?sort=popular', {
+          signal: sig ?? AbortSignal.timeout(7000),
+        });
+        if (!resp.ok) throw new Error(`Gutendex unavailable (${resp.status})`);
+        const json = (await resp.json()) as {results?: GutendexBook[]};
+        const live = (json.results ?? [])
+          .map(normalizeGutendexBook)
+          .filter((b): b is BookCatalogItem => Boolean(b));
+        return mergeClassicBooksWithSeeds(live);
+      },
+      {
+        signal,
+        ttlMs: SWR_DEFAULT_TTL_MS,
+        onUpdate: onUpdate
+          ? (fresh) => onUpdate(mergeClassicBooksWithSeeds(fresh))
+          : undefined,
+      }
+    );
+    const merged = mergeClassicBooksWithSeeds(items);
+    saveBookMetaCache(merged);
+    return merged;
+  } catch {
+    saveBookMetaCache(INSTANT_CLASSIC_SEEDS);
+    return INSTANT_CLASSIC_SEEDS;
+  }
 }
 
 export async function fetchCuratedBooksShelves(
@@ -467,7 +772,7 @@ export async function fetchCuratedBooksShelves(
     CURATED_SHELVES_SWR_KEY,
     async (sig) => {
       const [classicsRes, enrichedSeeds] = await Promise.all([
-        fetchTrendingClassics(sig).catch(() => [] as BookCatalogItem[]),
+        fetchTrendingClassics(sig).catch(() => INSTANT_CLASSIC_SEEDS),
         Promise.all(CURATED_SEEDS.map((seed) => enrichCuratedSeed(seed, sig))),
       ]);
       const sciFiFantasy = enrichedSeeds.filter((_, idx) => CURATED_SEEDS[idx].shelf === 'scifi_fantasy');
@@ -475,13 +780,31 @@ export async function fetchCuratedBooksShelves(
       return {
         sciFiFantasy,
         lightNovels,
-        instantClassics: classicsRes,
+        instantClassics: mergeClassicBooksWithSeeds(classicsRes),
       };
     },
-    {signal, ttlMs: CURATED_SHELVES_TTL_MS, onUpdate}
+    {
+      signal,
+      ttlMs: CURATED_SHELVES_TTL_MS,
+      onUpdate: onUpdate
+        ? (fresh) =>
+            onUpdate({
+              ...fresh,
+              instantClassics: mergeClassicBooksWithSeeds(fresh.instantClassics ?? []),
+            })
+        : undefined,
+    }
   );
-  saveBookMetaCache([...shelves.sciFiFantasy, ...shelves.lightNovels, ...shelves.instantClassics]);
-  return shelves;
+  const normalized: CuratedBooksShelves = {
+    ...shelves,
+    instantClassics: mergeClassicBooksWithSeeds(shelves.instantClassics ?? []),
+  };
+  saveBookMetaCache([
+    ...normalized.sciFiFantasy,
+    ...normalized.lightNovels,
+    ...normalized.instantClassics,
+  ]);
+  return normalized;
 }
 
 export async function searchBooksCatalog(
