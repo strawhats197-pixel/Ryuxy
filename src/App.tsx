@@ -1547,11 +1547,11 @@ const AppShell: React.FC = () => {
       {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar with 58x58 Wave-Border Pentagon & Flowing Top Energy Ribbons */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[22px] box-border pointer-events-none"
+        className="lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[30px] box-border pointer-events-none"
         style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className="pointer-events-auto relative w-full max-w-full h-[62px] px-1.5 box-border rx-keep-white transition-all duration-300 ease-out"
+          className="pointer-events-auto relative w-full max-w-full h-[54px] px-1.5 box-border rx-keep-white transition-all duration-300 ease-out"
           style={{
             filter: energyWaveEnabled
               ? 'drop-shadow(0 16px 28px rgba(0, 0, 0, 0.88))'
@@ -1566,7 +1566,7 @@ const AppShell: React.FC = () => {
 
           {/* Single shared GPU spring-gliding 58x58 rotated pentagon indicator with elastic scale pop */}
           {hasPrimaryTab && (
-            <div className="pointer-events-none absolute inset-x-1.5 -top-[16px] z-10 h-[58px]">
+            <div className="pointer-events-none absolute inset-x-1.5 -top-[24px] z-10 h-[58px]">
               <div
                 className="w-1/5 h-full flex justify-center items-start will-change-transform"
                 style={{
@@ -1594,7 +1594,7 @@ const AppShell: React.FC = () => {
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleSelectTab(item.key)}
-                  className="min-w-0 min-h-[44px] h-[62px] w-full flex flex-col items-center justify-end pb-2 select-none touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl"
+                  className="min-w-0 min-h-[44px] h-[54px] w-full flex flex-col items-center justify-end pb-2 select-none touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl"
                 >
                   <span
                     className={`flex items-center justify-center w-5 h-5 mb-1.5 transition-transform duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${

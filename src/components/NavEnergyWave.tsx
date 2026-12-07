@@ -174,8 +174,8 @@ export function resolveUserWaveCoatKey(params: {
   return getLuxuryFrameKey(params.rank, effectiveRole);
 }
 
-const NAV_BAR_HEIGHT = 62;
-const NAV_BAR_CORNER_R = 31;
+const NAV_BAR_HEIGHT = 54;
+const NAV_BAR_CORNER_R = 27;
 const NAV_WAVE_TOP_PAD = 10;
 const NAV_WAVE_SIDE_PAD = 0;
 
