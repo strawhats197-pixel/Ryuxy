@@ -6436,6 +6436,337 @@ async function startServer() {
     }
   });
 
+  // Server-side Viral Milestones aggregator (avoids browser CORS/timeout noise when Jikan is unreachable)
+  interface ServerViralMilestoneItem {
+    id: string;
+    anilistId: number;
+    animeTitle: string;
+    seasonEpisodeLabel: string;
+    rating: number;
+    ratingSource?: 'IMDb' | 'MAL';
+    hypeTag?: string;
+    episodeBanner?: string;
+    bannerImage?: string;
+    coverImage?: string;
+    isStaffPinned?: boolean;
+    createdAt?: number;
+  }
+  let viralMilestonesServerCache: {
+    ts: number;
+    retryAfter?: number;
+    items: ServerViralMilestoneItem[];
+  } | null = null;
+  let viralMilestonesInFlight: Promise<ServerViralMilestoneItem[]> | null = null;
+
+  app.get('/api/viral-milestones', async (_req, res) => {
+    const now = Date.now();
+    if (viralMilestonesServerCache) {
+      if (viralMilestonesServerCache.items.length > 0 && now - viralMilestonesServerCache.ts < 30 * 60 * 1000) {
+        res.json({ok: true, items: viralMilestonesServerCache.items});
+        return;
+      }
+      if (viralMilestonesServerCache.retryAfter && now < viralMilestonesServerCache.retryAfter) {
+        res.json({ok: true, items: viralMilestonesServerCache.items});
+        return;
+      }
+    }
+
+    if (!viralMilestonesInFlight) {
+      viralMilestonesInFlight = (async (): Promise<ServerViralMilestoneItem[]> => {
+        try {
+          const d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+          const sinceDateInt = Number(
+            `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`
+          );
+          const query = `
+            query ($sinceDateInt: FuzzyDateInt) {
+              releasing: Page(page: 1, perPage: 10) {
+                media(type: ANIME, status: RELEASING, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
+                  id idMal type
+                  title { romaji english native }
+                  coverImage { extraLarge large color }
+                  bannerImage averageScore popularity format episodes status
+                  streamingEpisodes { title thumbnail url site }
+                }
+              }
+              recentFinished: Page(page: 1, perPage: 6) {
+                media(type: ANIME, status: FINISHED, endDate_greater: $sinceDateInt, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
+                  id idMal type
+                  title { romaji english native }
+                  coverImage { extraLarge large color }
+                  bannerImage averageScore popularity format episodes status
+                  streamingEpisodes { title thumbnail url site }
+                }
+              }
+            }
+          `;
+          const aniResp = await fetch('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify({query, variables: {sinceDateInt}}),
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!aniResp.ok) {
+            viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: []};
+            return [];
+          }
+          const aniJson = (await aniResp.json()) as {
+            data?: {
+              releasing?: {media?: Array<{
+                id: number;
+                idMal?: number | null;
+                status?: string;
+                title?: {romaji?: string; english?: string; native?: string};
+                coverImage?: {extraLarge?: string; large?: string};
+                bannerImage?: string;
+                streamingEpisodes?: Array<{title?: string; thumbnail?: string}>;
+              }>};
+              recentFinished?: {media?: Array<{
+                id: number;
+                idMal?: number | null;
+                status?: string;
+                title?: {romaji?: string; english?: string; native?: string};
+                coverImage?: {extraLarge?: string; large?: string};
+                bannerImage?: string;
+                streamingEpisodes?: Array<{title?: string; thumbnail?: string}>;
+              }>};
+            };
+          };
+
+          const seenIds = new Set<number>();
+          const candidates = [
+            ...(aniJson.data?.releasing?.media ?? []),
+            ...(aniJson.data?.recentFinished?.media ?? []),
+          ].filter((m) => {
+            if (!m?.id || !m.idMal || m.idMal <= 0 || seenIds.has(m.id)) return false;
+            seenIds.add(m.id);
+            return true;
+          }).slice(0, 10);
+
+          const inferSeason = (title: string) => {
+            const m =
+              title.match(/(?:season|series)\s*(\d+)/i) ||
+              title.match(/(\d+)(?:st|nd|rd|th)\s+season/i) ||
+              title.match(/\bpart\s*(\d+)/i);
+            const n = m?.[1] ? parseInt(m[1], 10) : 1;
+            return Number.isFinite(n) && n >= 1 && n <= 99 ? n : 1;
+          };
+
+          const items: ServerViralMilestoneItem[] = [];
+          const nowMs = Date.now();
+          let jikanDown = false;
+
+          for (const media of candidates) {
+            if (jikanDown || Date.now() - nowMs > 7000) break;
+            try {
+              const p1Resp = await fetch(`https://api.jikan.moe/v4/anime/${media.idMal}/episodes?page=1`, {
+                headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+                signal: AbortSignal.timeout(2500),
+              });
+              if (!p1Resp.ok) {
+                if (p1Resp.status >= 500 || p1Resp.status === 429) jikanDown = true;
+                continue;
+              }
+              const p1Json = (await p1Resp.json()) as {
+                data?: Array<{mal_id: number; score?: number | null; title?: string; title_romanji?: string; aired?: string | null}>;
+                pagination?: {last_visible_page?: number};
+              };
+              let eps = Array.isArray(p1Json.data) ? p1Json.data : [];
+              const lastPageNum = Math.max(1, p1Json.pagination?.last_visible_page ?? 1);
+              if (lastPageNum > 1) {
+                await new Promise((r) => setTimeout(r, 400));
+                const pLastResp = await fetch(
+                  `https://api.jikan.moe/v4/anime/${media.idMal}/episodes?page=${lastPageNum}`,
+                  {
+                    headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+                    signal: AbortSignal.timeout(2500),
+                  }
+                );
+                if (pLastResp.ok) {
+                  const pLastJson = (await pLastResp.json()) as {
+                    data?: Array<{mal_id: number; score?: number | null; title?: string; title_romanji?: string; aired?: string | null}>;
+                  };
+                  if (Array.isArray(pLastJson.data) && pLastJson.data.length > 0) {
+                    eps = pLastJson.data;
+                  }
+                }
+              }
+              if (eps.length === 0) continue;
+
+              const tail = eps.slice(-10).reverse();
+              let bestEp: (typeof tail)[number] | null = null;
+              let bestScore = 0;
+              for (const ep of tail) {
+                if (typeof ep.score !== 'number' || !Number.isFinite(ep.score) || ep.score <= 0) continue;
+                const scaled = ep.score <= 5 ? ep.score * 2 : ep.score;
+                if (scaled > 10.5) continue;
+                const rating10 = Math.min(9.9, Math.round(scaled * 10) / 10);
+                if (rating10 < 8.8) continue;
+                if (ep.aired) {
+                  const airedMs = Date.parse(ep.aired);
+                  if (Number.isFinite(airedMs)) {
+                    const diff = nowMs - airedMs;
+                    if (diff < -2 * 86400_000 || diff > 45 * 86400_000) continue;
+                  }
+                }
+                if (rating10 > bestScore) {
+                  bestScore = rating10;
+                  bestEp = ep;
+                }
+              }
+              if (!bestEp) continue;
+
+              const animeTitle =
+                media.title?.english?.trim() ||
+                media.title?.romaji?.trim() ||
+                media.title?.native?.trim() ||
+                'Untitled';
+              const seasonNum = inferSeason(animeTitle);
+              const safeEp = Math.max(1, Math.round(bestEp.mal_id));
+              const rawEpTitle = (bestEp.title || bestEp.title_romanji || '').trim();
+              const isGeneric =
+                !rawEpTitle ||
+                /^(episode|ep\.?)\s*0*\d+$/i.test(rawEpTitle) ||
+                rawEpTitle.toLowerCase() === `episode ${safeEp}`;
+              const seasonEpisodeLabel = isGeneric
+                ? `SEASON ${seasonNum} - EPISODE ${safeEp}`
+                : `SEASON ${seasonNum} - EPISODE ${safeEp} · ${rawEpTitle}`;
+
+              const streams = media.streamingEpisodes ?? [];
+              const epRegex = new RegExp(`(?:episode|ep\\.?)\\s*0*${safeEp}(?:\\b|[^0-9])`, 'i');
+              const episodeBanner =
+                streams.find((s) => s.title && s.thumbnail && epRegex.test(s.title))?.thumbnail ||
+                streams[safeEp - 1]?.thumbnail;
+
+              items.push({
+                id: `jikan-ep-${media.id}-${bestEp.mal_id}`,
+                anilistId: media.id,
+                animeTitle,
+                seasonEpisodeLabel,
+                rating: bestScore,
+                ratingSource: 'MAL',
+                hypeTag:
+                  bestScore >= 9.5
+                    ? '9.5+ VIRAL BREAKOUT'
+                    : media.status === 'RELEASING'
+                    ? 'TRENDING EPISODE'
+                    : 'RECENT STANDOUT',
+                episodeBanner,
+                bannerImage:
+                  media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined,
+                coverImage: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
+                isStaffPinned: false,
+                createdAt: bestEp.aired ? Date.parse(bestEp.aired) || nowMs : nowMs,
+              });
+              await new Promise((r) => setTimeout(r, 400));
+            } catch {
+              // Network timeout/unreachable -> open short circuit immediately
+              jikanDown = true;
+              break;
+            }
+          }
+
+          items.sort((a, b) => b.rating - a.rating || (b.createdAt || 0) - (a.createdAt || 0));
+          viralMilestonesServerCache =
+            items.length > 0
+              ? {ts: Date.now(), items}
+              : {ts: Date.now(), retryAfter: Date.now() + 5 * 60 * 1000, items: []};
+          return items;
+        } catch {
+          viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: []};
+          return [];
+        } finally {
+          viralMilestonesInFlight = null;
+        }
+      })();
+    }
+
+    const items = await viralMilestonesInFlight;
+    res.json({ok: true, items});
+  });
+
+  // Server-side AniList GraphQL proxy (prevents browser CORS errors on 429 & caches responses)
+  const ANILIST_PROXY_TTL_MS = 5 * 60 * 1000;
+  const ANILIST_PROXY_MAX_ENTRIES = 240;
+  const anilistProxyCache = new Map<string, {ts: number; payload: unknown}>();
+  const anilistProxyInFlight = new Map<string, Promise<{status: number; payload: unknown}>>();
+  let anilistRateLimitedUntil = 0;
+
+  app.post('/api/anilist', async (req, res) => {
+    const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    const variables =
+      req.body?.variables && typeof req.body.variables === 'object' ? req.body.variables : {};
+    if (!query || query.length > 24_000) {
+      res.status(400).json({errors: [{message: 'Valid GraphQL query is required.'}]});
+      return;
+    }
+
+    const cacheKey = JSON.stringify({query, variables});
+    const now = Date.now();
+    const cached = anilistProxyCache.get(cacheKey);
+    if (cached && now - cached.ts < ANILIST_PROXY_TTL_MS) {
+      res.json(cached.payload);
+      return;
+    }
+
+    if (now < anilistRateLimitedUntil) {
+      if (cached) {
+        res.json(cached.payload);
+        return;
+      }
+      res.status(429).json({errors: [{message: 'AniList rate limit cooldown active.'}]});
+      return;
+    }
+
+    let task = anilistProxyInFlight.get(cacheKey);
+    if (!task) {
+      task = (async () => {
+        try {
+          const resp = await fetch('https://graphql.anilist.co', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify({query, variables}),
+            signal: AbortSignal.timeout(7000),
+          });
+          if (resp.status === 429) {
+            const retrySec = Number(resp.headers.get('retry-after')) || 15;
+            anilistRateLimitedUntil = Date.now() + Math.min(60, Math.max(5, retrySec)) * 1000;
+            if (cached) {
+              return {status: 200, payload: cached.payload};
+            }
+            return {status: 429, payload: {errors: [{message: 'AniList rate limit reached.'}]}};
+          }
+          const text = await resp.text();
+          let parsed: {data?: unknown; errors?: unknown[]};
+          try {
+            parsed = JSON.parse(text) as {data?: unknown; errors?: unknown[]};
+          } catch {
+            if (cached) return {status: 200, payload: cached.payload};
+            return {status: 502, payload: {errors: [{message: 'Invalid AniList JSON response.'}]}};
+          }
+          if (resp.ok && parsed.data && !parsed.errors?.length) {
+            if (anilistProxyCache.has(cacheKey)) anilistProxyCache.delete(cacheKey);
+            anilistProxyCache.set(cacheKey, {ts: Date.now(), payload: parsed});
+            if (anilistProxyCache.size > ANILIST_PROXY_MAX_ENTRIES) {
+              const oldest = anilistProxyCache.keys().next().value;
+              if (oldest !== undefined) anilistProxyCache.delete(oldest);
+            }
+          }
+          return {status: resp.status, payload: parsed};
+        } catch {
+          if (cached) return {status: 200, payload: cached.payload};
+          return {status: 503, payload: {errors: [{message: 'AniList upstream unreachable.'}]}};
+        } finally {
+          anilistProxyInFlight.delete(cacheKey);
+        }
+      })();
+      anilistProxyInFlight.set(cacheKey, task);
+    }
+
+    const result = await task;
+    res.status(result.status).json(result.payload);
+  });
+
   // Suwayomi-Server GraphQL & Image Proxies (ryuxy-suwayomi.onrender.com)
   const SUWAYOMI_BASE_URL = (
     process.env.SUWAYOMI_URL || 'https://ryuxy-suwayomi.onrender.com'

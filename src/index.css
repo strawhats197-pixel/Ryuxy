@@ -272,7 +272,7 @@
 
 /* 3D Tactile Glassmorphism Tiles */
 .rx-glass-card {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.014));
+  background: linear-gradient(155deg, var(--coat-surface-tint, rgba(255, 255, 255, 0.055)), rgba(255, 255, 255, 0.014));
   background-color: var(--rx-surface);
   border: 1px solid var(--rx-border);
   border-top: 1px solid rgba(255, 255, 255, 0.18);
@@ -281,6 +281,14 @@
     0 14px 32px -12px rgba(0, 0, 0, 0.68),
     0 4px 10px -4px rgba(0, 0, 0, 0.4),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+[data-app-coat="on"] .rx-glass-card {
+  border-top-color: color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 36%, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    0 14px 32px -12px rgba(0, 0, 0, 0.68),
+    0 0 24px -14px var(--coat-glow, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--coat-secondary, #ffffff) 22%, rgba(255, 255, 255, 0.12));
 }
 
 [data-bg-mode="amoled"] .rx-glass-card {
@@ -318,8 +326,33 @@
     0 2px 8px -2px rgba(15, 23, 42, 0.06);
 }
 
+[data-app-coat="on"] .rx-sticky-topbar {
+  border-bottom-color: color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 42%, transparent);
+  background-image: radial-gradient(
+    ellipse 80% 100% at 50% 0%,
+    var(--coat-surface-tint, transparent),
+    transparent 75%
+  );
+  box-shadow: 0 10px 28px -18px var(--coat-glow, transparent);
+}
+
+[data-app-coat="on"] .rx-nav-active {
+  border-color: color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 55%, rgba(255, 255, 255, 0.18));
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--coat-primary, var(--rx-accent)) 22%, transparent),
+    color-mix(in srgb, var(--coat-secondary, var(--rx-secondary)) 14%, transparent)
+  );
+  box-shadow: 0 8px 20px -10px var(--coat-glow, transparent);
+}
+
 [data-bg-mode="light"] .rx-sticky-topbar {
   background-color: var(--rx-bg, #F8FAFC);
+}
+
+[data-bg-mode="light"][data-app-coat="on"] .rx-glass-card {
+  background: linear-gradient(155deg, var(--coat-surface-tint, rgba(15, 23, 42, 0.03)), #FFFFFF 48%);
+  background-color: var(--rx-surface, #FFFFFF);
 }
 
 /* Light mode contrast harmonizers for surfaces originally written for dark */
@@ -371,6 +404,17 @@
     0 10px 24px -8px var(--rx-accent-glow, var(--rx-glow)),
     inset 0 1px 0 rgba(255, 255, 255, 0.28);
   transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+}
+
+[data-app-coat="on"] .rx-pill-cta {
+  background: linear-gradient(
+    135deg,
+    var(--coat-primary, var(--rx-accent)),
+    color-mix(in srgb, var(--coat-secondary, var(--rx-secondary)) 55%, var(--coat-primary, var(--rx-accent)))
+  );
+  box-shadow:
+    0 10px 24px -8px var(--coat-glow, var(--rx-accent-glow)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .rx-pill-cta:hover {
@@ -845,68 +889,75 @@
   animation: rx-conic-center-spin 7.5s linear infinite;
 }
 
-/* Tier 7: Transcendent (15,000+ XP — Flagship) — 24k Gold & Aurora 360° Conic + Liquid Gold Foil */
+/* Tier 7: Transcendent (15,000+ XP — Flagship) — Prismatic Astral Aurora & Champagne-Diamond */
 .rx-tier-transcendent {
   padding: 2px;
   box-shadow:
-    0 18px 42px -12px rgba(250, 204, 21, 0.55),
-    0 0 34px -6px rgba(245, 158, 11, 0.38);
+    0 18px 42px -12px rgba(244, 114, 182, 0.44),
+    0 0 34px -6px rgba(56, 189, 248, 0.38);
 }
 .rx-tier-transcendent::before {
   background: conic-gradient(
     from 0deg,
-    #fde047 0deg,
-    #f59e0b 55deg,
-    #fef3c7 105deg,
-    #f472b6 165deg,
-    #38bdf8 220deg,
-    #facc15 280deg,
-    #b45309 325deg,
-    #fde047 360deg
+    #f8fafc 0deg,
+    #38bdf8 65deg,
+    #f472b6 140deg,
+    #fef08a 210deg,
+    #818cf8 285deg,
+    #f8fafc 360deg
   );
   will-change: transform;
   animation: rx-conic-center-spin 6.5s linear infinite;
 }
+.rx-tier-transcendent .rx-collector-body {
+  background: linear-gradient(145deg, #090a16 0%, #11132b 52%, #180f27 100%);
+}
 
-/* Sovereign Plaque 1: Monarch (Owner) — Royal Obsidian & 24k Imperial Gold / Crimson-Gold */
+/* Sovereign Plaque 1: Monarch (Owner) — Imperial Ruby-Crimson & Velvet Obsidian + Rose-Gold */
 .rx-tier-monarch {
   padding: 2px;
   box-shadow:
-    0 18px 42px -12px rgba(245, 158, 11, 0.52),
-    0 0 30px -6px rgba(225, 29, 72, 0.34);
+    0 18px 42px -12px rgba(225, 29, 72, 0.56),
+    0 0 32px -6px rgba(245, 196, 81, 0.36);
 }
 .rx-tier-monarch::before {
   background: conic-gradient(
     from 0deg,
-    #fef08a 0deg,
-    #f59e0b 70deg,
-    #be123c 150deg,
-    #fde047 215deg,
-    #991b1b 290deg,
-    #fef08a 360deg
+    #f5c451 0deg,
+    #e11d48 75deg,
+    #fb7185 135deg,
+    #be123c 215deg,
+    #fef08a 290deg,
+    #f5c451 360deg
   );
   will-change: transform;
   animation: rx-conic-center-spin 7s linear infinite;
 }
+.rx-tier-monarch .rx-collector-body {
+  background: linear-gradient(145deg, #160509 0%, #24080e 52%, #3b0a14 100%);
+}
 
-/* Sovereign Plaque 2: Sentinel (Admin) — Astral Titanium & Cyber-Violet / Electric-Cyan */
+/* Sovereign Plaque 2: Sentinel (Admin) — Deep Astral Cobalt & Electric Violet-Cyan */
 .rx-tier-sentinel {
   padding: 1.75px;
   box-shadow:
-    0 16px 36px -12px rgba(34, 211, 238, 0.44),
-    0 0 28px -6px rgba(139, 92, 246, 0.32);
+    0 16px 36px -12px rgba(56, 189, 248, 0.46),
+    0 0 28px -6px rgba(129, 140, 248, 0.36);
 }
 .rx-tier-sentinel::before {
   background: linear-gradient(
     130deg,
-    #22d3ee 0%,
-    #94a3b8 28%,
-    #8b5cf6 56%,
-    #38bdf8 82%,
-    #e2e8f0 100%
+    #38bdf8 0%,
+    #818cf8 32%,
+    #22d3ee 60%,
+    #a78bfa 84%,
+    #e0f2fe 100%
   );
   will-change: opacity, filter;
   animation: rx-sentinel-pulse 3.4s ease-in-out infinite;
+}
+.rx-tier-sentinel .rx-collector-body {
+  background: linear-gradient(145deg, #090d24 0%, #101233 52%, #17133b 100%);
 }
 
 /* Foil Reflections */
@@ -929,6 +980,26 @@
   animation: rx-foil-sweep 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+.rx-foil-aurora::after {
+  content: '';
+  position: absolute;
+  inset: -50%;
+  width: 52%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.09) 28%,
+    rgba(248, 250, 252, 0.34) 48%,
+    rgba(244, 114, 182, 0.18) 60%,
+    rgba(254, 240, 138, 0.14) 74%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: rx-foil-sweep 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 .rx-foil-gold::after {
   content: '';
   position: absolute;
@@ -939,10 +1010,10 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(250, 204, 21, 0.07) 30%,
-    rgba(254, 249, 195, 0.36) 48%,
-    rgba(244, 114, 182, 0.14) 58%,
-    rgba(245, 158, 11, 0.06) 72%,
+    rgba(225, 29, 72, 0.12) 28%,
+    rgba(254, 240, 138, 0.34) 48%,
+    rgba(251, 113, 133, 0.18) 60%,
+    rgba(245, 196, 81, 0.08) 74%,
     transparent 100%
   );
   will-change: transform, opacity;
@@ -959,9 +1030,9 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(148, 163, 184, 0.08) 36%,
+    rgba(56, 189, 248, 0.1) 36%,
     rgba(224, 242, 254, 0.34) 50%,
-    rgba(139, 92, 246, 0.12) 64%,
+    rgba(129, 140, 248, 0.16) 64%,
     transparent 100%
   );
   will-change: transform, opacity;
@@ -1120,23 +1191,26 @@
   box-shadow: inset 0 1px 0 rgba(186, 230, 253, 0.28), 0 0 16px -3px rgba(56, 189, 248, 0.55);
 }
 .rx-pill-transcendent {
-  border: 1px solid rgba(250, 204, 21, 0.68);
-  background: linear-gradient(135deg, #161106 0%, #1f1609 60%, #121728 100%);
-  box-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.34), 0 0 18px -3px rgba(250, 204, 21, 0.58);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(135deg, #0b0e1e 0%, #14122d 55%, #1d102b 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(248, 250, 252, 0.32),
+    0 0 18px -3px rgba(244, 114, 182, 0.45),
+    0 0 12px -4px rgba(56, 189, 248, 0.42);
 }
 .rx-pill-monarch {
-  border: 1px solid rgba(250, 204, 21, 0.7);
-  background: linear-gradient(135deg, #1a0c0e 0%, #241509 55%, #0e0a12 100%);
+  border: 1px solid rgba(245, 196, 81, 0.72);
+  background: linear-gradient(135deg, #1e070c 0%, #2c0811 55%, #3b0a14 100%);
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.35),
-    0 0 16px -2px rgba(245, 158, 11, 0.55);
+    inset 0 1px 0 rgba(254, 240, 138, 0.32),
+    0 0 16px -2px rgba(225, 29, 72, 0.56);
 }
 .rx-pill-sentinel {
-  border: 1px solid rgba(34, 211, 238, 0.62);
-  background: linear-gradient(135deg, #08121d 0%, #11162b 55%, #09131f 100%);
+  border: 1px solid rgba(56, 189, 248, 0.66);
+  background: linear-gradient(135deg, #090d24 0%, #101233 55%, #17133b 100%);
   box-shadow:
     inset 0 1px 0 rgba(165, 243, 252, 0.3),
-    0 0 16px -2px rgba(34, 211, 238, 0.48);
+    0 0 16px -2px rgba(129, 140, 248, 0.52);
 }
 
 /* Tier-matched Animated Profile & Friend Avatar Halo */
@@ -1202,20 +1276,20 @@
 }
 
 .rx-avatar-halo-transcendent::before {
-  background: conic-gradient(from 0deg, #fde047, #f472b6, #38bdf8, #f59e0b, #fef08a, #fde047);
-  box-shadow: 0 0 22px -1px rgba(250, 204, 21, 0.72);
+  background: conic-gradient(from 0deg, #f8fafc, #38bdf8, #f472b6, #fef08a, #818cf8, #f8fafc);
+  box-shadow: 0 0 22px -1px rgba(56, 189, 248, 0.68), 0 0 12px rgba(244, 114, 182, 0.44);
   animation: rx-conic-spin 3.8s linear infinite;
 }
 
 .rx-avatar-halo-monarch::before {
-  background: conic-gradient(from 0deg, #fef08a, #f59e0b, #e11d48, #fde047, #b45309, #fef08a);
-  box-shadow: 0 0 22px -1px rgba(245, 158, 11, 0.74), 0 0 10px rgba(225, 29, 72, 0.45);
+  background: conic-gradient(from 0deg, #f5c451, #e11d48, #fb7185, #be123c, #fef08a, #f5c451);
+  box-shadow: 0 0 22px -1px rgba(225, 29, 72, 0.72), 0 0 12px rgba(245, 196, 81, 0.48);
   animation: rx-conic-spin 3.8s linear infinite;
 }
 
 .rx-avatar-halo-sentinel::before {
-  background: conic-gradient(from 0deg, #22d3ee, #8b5cf6, #e2e8f0, #38bdf8, #6366f1, #22d3ee);
-  box-shadow: 0 0 20px -1px rgba(34, 211, 238, 0.66), 0 0 10px rgba(139, 92, 246, 0.4);
+  background: conic-gradient(from 0deg, #38bdf8, #818cf8, #22d3ee, #a78bfa, #e0f2fe, #38bdf8);
+  box-shadow: 0 0 20px -1px rgba(56, 189, 248, 0.68), 0 0 12px rgba(129, 140, 248, 0.46);
   animation: rx-conic-spin 4.4s linear infinite;
 }
 
@@ -1263,25 +1337,98 @@
   border-color: rgba(56, 189, 248, 0.48);
 }
 .rx-friend-transcendent {
-  border-color: rgba(250, 204, 21, 0.55);
+  border-color: rgba(56, 189, 248, 0.56);
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.2),
-    0 10px 26px -14px rgba(250, 204, 21, 0.42);
+    inset 0 1px 0 rgba(248, 250, 252, 0.2),
+    0 10px 26px -14px rgba(244, 114, 182, 0.42);
 }
 .rx-friend-monarch {
-  border-color: rgba(245, 158, 11, 0.6);
+  border-color: rgba(245, 196, 81, 0.64);
+  background: linear-gradient(145deg, #16060a 0%, #240810 60%, #10080d 100%);
   box-shadow:
     inset 0 1px 0 rgba(254, 240, 138, 0.24),
-    0 12px 28px -14px rgba(245, 158, 11, 0.48);
+    0 12px 28px -14px rgba(225, 29, 72, 0.52);
 }
 .rx-friend-sentinel {
-  border-color: rgba(34, 211, 238, 0.52);
+  border-color: rgba(56, 189, 248, 0.56);
+  background: linear-gradient(145deg, #090d22 0%, #101330 60%, #151133 100%);
   box-shadow:
-    inset 0 1px 0 rgba(165, 243, 252, 0.2),
-    0 12px 28px -14px rgba(34, 211, 238, 0.42);
+    inset 0 1px 0 rgba(165, 243, 252, 0.22),
+    0 12px 28px -14px rgba(129, 140, 248, 0.46);
+}
+
+/* Automatic Rank-Up Ceremony Keyframes */
+@keyframes rx-ceremony-shockwave {
+  0% {
+    transform: scale(0.3);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-ceremony-streak-in {
+  0% {
+    transform: translate3d(0, -40px, 0) scaleY(0.4);
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scaleY(1);
+    opacity: 0.25;
+  }
+}
+
+@keyframes rx-ceremony-crest-lock {
+  0% {
+    transform: scale(0.45) rotate(-18deg);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.1) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes rx-ceremony-title-slam {
+  0% {
+    transform: translate3d(0, 18px, 0) scale(1.24);
+    opacity: 0;
+    filter: blur(8px);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+.rx-ceremony-shockwave {
+  animation: rx-ceremony-shockwave 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-streak {
+  animation: rx-ceremony-streak-in 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-crest-lock {
+  animation: rx-ceremony-crest-lock 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-title-slam {
+  animation: rx-ceremony-title-slam 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 [data-data-saver="true"] .rx-foil-sheen::after,
+[data-data-saver="true"] .rx-foil-aurora::after,
 [data-data-saver="true"] .rx-foil-gold::after,
 [data-data-saver="true"] .rx-foil-titanium::after,
 [data-data-saver="true"] .rx-heat-wave::after,
@@ -1294,7 +1441,11 @@
 [data-data-saver="true"] .rx-rank-celestial::before,
 [data-data-saver="true"] .rx-rank-transcendent::before,
 [data-data-saver="true"] .rx-avatar-halo::before,
-[data-data-saver="true"] .rx-rank-glyph-animate {
+[data-data-saver="true"] .rx-rank-glyph-animate,
+[data-data-saver="true"] .rx-ceremony-shockwave,
+[data-data-saver="true"] .rx-ceremony-streak,
+[data-data-saver="true"] .rx-ceremony-crest-lock,
+[data-data-saver="true"] .rx-ceremony-title-slam {
   animation: none !important;
 }
 
@@ -1306,6 +1457,7 @@
   }
   .rx-ambient-orb,
   .rx-foil-sheen::after,
+  .rx-foil-aurora::after,
   .rx-foil-gold::after,
   .rx-foil-titanium::after,
   .rx-heat-wave::after,
@@ -1318,7 +1470,11 @@
   .rx-rank-celestial::before,
   .rx-rank-transcendent::before,
   .rx-avatar-halo::before,
-  .rx-rank-glyph-animate {
+  .rx-rank-glyph-animate,
+  .rx-ceremony-shockwave,
+  .rx-ceremony-streak,
+  .rx-ceremony-crest-lock,
+  .rx-ceremony-title-slam {
     animation: none !important;
   }
 }

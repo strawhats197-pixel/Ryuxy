@@ -19,6 +19,43 @@ const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 const CACHE_TTL_MS = SWR_DEFAULT_TTL_MS; // 12 minutes
 const MAX_MEMORY_CACHE_ENTRIES = 120;
 
+function resolveAniListEndpoint(): string {
+  if (typeof window === 'undefined') return ANILIST_ENDPOINT;
+  const cap = (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor;
+  const isNative = Boolean(cap?.isNativePlatform?.());
+  const rawBase =
+    (typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as {env?: Record<string, string | undefined>}).env?.VITE_API_BASE_URL
+      : '') || '';
+  const cleanBase = rawBase.trim().replace(/\/+$/, '');
+  if (!isNative) return '/api/anilist';
+  if (cleanBase) return `${cleanBase}/api/anilist`;
+  return ANILIST_ENDPOINT;
+}
+
+async function fetchAniListWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 6500,
+  externalSignal?: AbortSignal
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) ctrl.abort();
+    else externalSignal.addEventListener('abort', onAbort, {once: true});
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {...init, signal: ctrl.signal});
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onAbort);
+    }
+  }
+}
+
 interface CacheEntry<T> {
   timestamp: number;
   data: T;
@@ -39,15 +76,6 @@ function setMemoryCache<T>(key: string, entry: CacheEntry<T>): void {
   }
 }
 
-function buildTimedSignal(externalSignal?: AbortSignal, timeoutMs = 6500): AbortSignal {
-  const timeoutSig = AbortSignal.timeout(timeoutMs);
-  if (!externalSignal) return timeoutSig;
-  if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([externalSignal, timeoutSig]);
-  }
-  return externalSignal;
-}
-
 async function fetchAniListNetwork<T>(
   query: string,
   variables: Record<string, unknown>,
@@ -56,15 +84,19 @@ async function fetchAniListNetwork<T>(
   timeoutMs = 6500
 ): Promise<T> {
   try {
-    const response = await fetch(ANILIST_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
+    const response = await fetchAniListWithTimeout(
+      resolveAniListEndpoint(),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({query, variables}),
       },
-      body: JSON.stringify({query, variables}),
-      signal: buildTimedSignal(signal, timeoutMs),
-    });
+      timeoutMs,
+      signal
+    );
 
     if (!response.ok) {
       const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
@@ -1303,12 +1335,16 @@ export async function fetchFullFranchiseTree(
     for (const id of batchIds) expandedIds.add(id);
 
     try {
-      const resp = await fetch(ANILIST_ENDPOINT, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-        body: JSON.stringify({query: batchQuery, variables: {ids: batchIds}}),
-        signal: signal ?? AbortSignal.timeout(6500),
-      });
+      const resp = await fetchAniListWithTimeout(
+        resolveAniListEndpoint(),
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+          body: JSON.stringify({query: batchQuery, variables: {ids: batchIds}}),
+        },
+        6500,
+        signal
+      );
       if (!resp.ok) break;
       const json = (await resp.json()) as {
         data?: {Page?: {media?: AnimeMedia[]}};
@@ -1387,15 +1423,19 @@ export async function fetchFullFranchiseTree(
               }
             }
           `;
-          const mResp = await fetch(ANILIST_ENDPOINT, {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-            body: JSON.stringify({
-              query: malQuery,
-              variables: {idMalIn: malTargets.map((t) => t.malId)},
-            }),
-            signal: signal ?? AbortSignal.timeout(6000),
-          });
+          const mResp = await fetchAniListWithTimeout(
+            resolveAniListEndpoint(),
+            {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+              body: JSON.stringify({
+                query: malQuery,
+                variables: {idMalIn: malTargets.map((t) => t.malId)},
+              }),
+            },
+            6000,
+            signal
+          );
           if (mResp.ok) {
             const mJson = (await mResp.json()) as {data?: {Page?: {media?: AnimeMedia[]}}};
             for (const m of mJson.data?.Page?.media ?? []) {

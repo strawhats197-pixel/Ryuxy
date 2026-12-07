@@ -1,0 +1,786 @@
+import type {
+  ArenaHighScore,
+  CustomList,
+  DirectLink,
+  SeasonalRankName,
+  StaffRole,
+  UserPreferences,
+  WatchlistEntry,
+} from '../types/anime';
+
+export const SEASONAL_RANK_ORDER: SeasonalRankName[] = [
+  'Spark',
+  'Ember',
+  'Flame',
+  'Nova',
+  'Eclipse',
+  'Celestial',
+  'Transcendent',
+];
+
+export type LeaderboardCategory = 'all' | 'anime' | 'manga' | 'books' | 'cinema' | 'arena';
+export type LeaderboardScope = 'friends' | 'global';
+export type LeaderboardTimeframe = 'seasonal' | 'alltime';
+export type GlobalBadgeCategory = 'overall' | 'anime' | 'manga' | 'books' | 'cinema' | 'arena';
+export type CoatMode = 'rank' | 'role';
+
+export interface GlobalPrestigeBadge {
+  category: GlobalBadgeCategory;
+  label: string;
+  rank: 1 | 2 | 3 | 4 | 5;
+}
+
+export interface CategoryBreakdownStats {
+  animeXp: number;
+  mangaXp: number;
+  booksXp: number;
+  cinemaXp: number;
+  arenaXp: number;
+  episodesCount: number;
+  chaptersCount: number;
+  booksCount: number;
+  cinemaCount: number;
+  arenaWins: number;
+  astralRank: SeasonalRankName;
+}
+
+export interface LeaderboardParticipantInput {
+  uid: string;
+  displayName: string;
+  username?: string;
+  avatar?: string;
+  photoURL?: string;
+  role?: StaffRole;
+  seasonalXP?: number;
+  lifetimeXP?: number;
+  xp?: number;
+  animeXp?: number;
+  mangaXp?: number;
+  booksXp?: number;
+  cinemaXp?: number;
+  arenaXp?: number;
+  episodesWatched?: number;
+  chaptersRead?: number;
+  booksCount?: number;
+  moviesWatched?: number;
+  episodesCount?: number;
+  chaptersCount?: number;
+  cinemaCount?: number;
+  arenaWins?: number;
+  astralRank?: string;
+  rankTitle?: string;
+  level?: number;
+  dailyStreak?: number;
+  streak?: number;
+  deleted?: boolean;
+  isDeleted?: boolean;
+  watchlistItems?: {
+    mediaType?: string;
+    format?: string;
+    status?: string;
+    episodesWatched?: number;
+  }[];
+}
+
+export interface RankedLeaderboardEntry {
+  uid: string;
+  displayName: string;
+  username?: string;
+  avatar?: string;
+  role: StaffRole;
+  score: number;
+  lifetimeXP: number;
+  seasonalXP: number;
+  animeXp: number;
+  mangaXp: number;
+  booksXp: number;
+  cinemaXp: number;
+  arenaXp: number;
+  episodesCount: number;
+  chaptersCount: number;
+  booksCount: number;
+  cinemaCount: number;
+  arenaWins: number;
+  astralRank: SeasonalRankName;
+  level: number;
+  dailyStreak: number;
+  rank: number;
+}
+
+export interface AppCoatingTokens {
+  active: boolean;
+  source: 'none' | 'monarch' | 'sentinel' | SeasonalRankName;
+  primary: string;
+  secondary: string;
+  glow: string;
+  surfaceTint: string;
+}
+
+export interface OnboardingEvalInput {
+  isAuthResolved: boolean;
+  isCloudProfileSynced: boolean;
+  hasCompletedOnboarding: boolean;
+  dismissedLocally: boolean;
+  autostartBypass?: boolean;
+}
+
+export interface FullVaultBackupData {
+  version: number;
+  exportedAt: string;
+  appVersion: string;
+  watchlist: WatchlistEntry[];
+  customLists: CustomList[];
+  customLinks?: DirectLink[];
+  hiddenSiteNames?: string[];
+  bookProgress?: Record<
+    string,
+    {
+      bookKey: string;
+      title: string;
+      lastCfi?: string;
+      lastPage?: number;
+      totalPages?: number;
+      updatedAt: number;
+    }
+  >;
+  preferences?: Partial<UserPreferences> & {
+    appCoatEnabled?: boolean;
+    coatMode?: CoatMode;
+  };
+  xpStats?: {
+    lifetimeXP?: number;
+    seasonalXP?: number;
+    dailyStreak?: number;
+    lastCelebratedRank?: SeasonalRankName;
+  };
+  friendIds?: string[];
+}
+
+export function normalizeVersionLabelPure(version: string, fallback = 'v2.1.0'): string {
+  const clean = (version || '').trim().replace(/^v/i, '');
+  if (!clean) return fallback;
+  return `v${clean}`;
+}
+
+export function compareSemverPure(latestTag: string, currentTag: string): number {
+  const parse = (raw: string) => {
+    const cleaned = (raw || '').trim().replace(/^v/i, '').split('+')[0];
+    const dashIdx = cleaned.indexOf('-');
+    const coreStr = dashIdx >= 0 ? cleaned.slice(0, dashIdx) : cleaned;
+    const preStr = dashIdx >= 0 ? cleaned.slice(dashIdx + 1) : '';
+    const core = coreStr.split('.').map((n) => {
+      const parsed = parseInt(n, 10);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    });
+    const pre = preStr
+      ? preStr.split('.').map((part) => (/^\d+$/.test(part) ? Number(part) : part.toLowerCase()))
+      : [];
+    return {core, pre};
+  };
+
+  const a = parse(latestTag);
+  const b = parse(currentTag);
+  const len = Math.max(a.core.length, b.core.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const va = a.core[i] ?? 0;
+    const vb = b.core[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+
+  if (a.pre.length === 0 && b.pre.length === 0) return 0;
+  if (a.pre.length === 0) return 1;
+  if (b.pre.length === 0) return -1;
+
+  const preLen = Math.max(a.pre.length, b.pre.length);
+  for (let i = 0; i < preLen; i += 1) {
+    const pa = a.pre[i];
+    const pb = b.pre[i];
+    if (pa === undefined) return -1;
+    if (pb === undefined) return 1;
+    if (pa === pb) continue;
+    if (typeof pa === 'number' && typeof pb === 'number') {
+      return pa > pb ? 1 : -1;
+    }
+    if (typeof pa === 'number') return -1;
+    if (typeof pb === 'number') return 1;
+    return pa > pb ? 1 : -1;
+  }
+  return 0;
+}
+
+/**
+ * Native CapApp.getInfo().version ALWAYS takes precedence over baked bundleVersion
+ * whenever it is a valid non-placeholder SemVer tag (not 1.0 / 1.0.0).
+ */
+export function resolveInstalledSemver(
+  nativeVersion: string | null | undefined,
+  bundleVersion: string,
+  fallback = 'v2.1.0'
+): string {
+  const normalizedBundle = normalizeVersionLabelPure(bundleVersion, fallback);
+  const rawNative = (nativeVersion || '').trim();
+  if (!rawNative) return normalizedBundle;
+  const cleanCore = rawNative.replace(/^v/i, '').split('+')[0].trim();
+  const isPlaceholder =
+    cleanCore === '1.0' ||
+    cleanCore === '1.0.0' ||
+    cleanCore === '0.0.0' ||
+    !/^\d+\.\d+\.\d+(?:[-][0-9A-Za-z.-]+)?$/.test(cleanCore);
+  if (isPlaceholder) {
+    return normalizedBundle;
+  }
+  return `v${cleanCore}`;
+}
+
+export function isRemoteReleaseNewer(remoteTag: string, installedVersion: string): boolean {
+  if (!remoteTag || !installedVersion) return false;
+  return compareSemverPure(remoteTag, installedVersion) > 0;
+}
+
+export function getSeasonalRankIndex(rank: string | null | undefined): number {
+  if (!rank) return -1;
+  const normalized = rank.trim().toLowerCase();
+  return SEASONAL_RANK_ORDER.findIndex((tier) => tier.toLowerCase() === normalized);
+}
+
+export function normalizeSeasonalRankName(rank: string | null | undefined): SeasonalRankName {
+  const idx = getSeasonalRankIndex(rank);
+  return idx >= 0 ? SEASONAL_RANK_ORDER[idx] : 'Spark';
+}
+
+export function computeRankFromSeasonalXpPure(seasonalXP: number): SeasonalRankName {
+  const xp = Math.max(0, Math.floor(seasonalXP || 0));
+  if (xp >= 15000) return 'Transcendent';
+  if (xp >= 11200) return 'Celestial';
+  if (xp >= 7800) return 'Eclipse';
+  if (xp >= 4800) return 'Nova';
+  if (xp >= 2500) return 'Flame';
+  if (xp >= 1000) return 'Ember';
+  return 'Spark';
+}
+
+export function resolveInitialCelebratedRank(
+  persistedRank: string | null | undefined,
+  currentRank: SeasonalRankName
+): SeasonalRankName {
+  const idx = getSeasonalRankIndex(persistedRank);
+  if (idx >= 0) return SEASONAL_RANK_ORDER[idx];
+  return currentRank;
+}
+
+export function shouldTriggerRankCeremony(
+  prevCelebratedRank: string | null | undefined,
+  currentRank: SeasonalRankName
+): boolean {
+  const prevIdx = getSeasonalRankIndex(prevCelebratedRank);
+  const currIdx = getSeasonalRankIndex(currentRank);
+  if (prevIdx < 0 || currIdx <= 0) return false;
+  return currIdx > prevIdx;
+}
+
+export function computeCategoryBreakdown(
+  watchlistEntries: Pick<
+    WatchlistEntry,
+    'mediaType' | 'format' | 'status' | 'episodesWatched' | 'seasonsCount' | 'completionXpAwarded'
+  >[],
+  arenaScores: Pick<ArenaHighScore, 'score' | 'xpEarned' | 'correctCount' | 'totalQuestions'>[] = [],
+  options?: {seasonalXP?: number; existingArenaXp?: number; existingArenaWins?: number}
+): CategoryBreakdownStats {
+  let animeXp = 0;
+  let mangaXp = 0;
+  let booksXp = 0;
+  let cinemaXp = 0;
+  let episodesCount = 0;
+  let chaptersCount = 0;
+  let booksCount = 0;
+  let cinemaCount = 0;
+
+  for (const item of watchlistEntries) {
+    const format = item.format;
+    const mediaType = item.mediaType;
+    const progress = Math.max(0, Math.floor(item.episodesWatched || 0));
+    const completed = item.status === 'completed';
+
+    if (mediaType === 'BOOK' || format === 'BOOK' || format === 'EPUB' || format === 'PDF') {
+      if (completed || progress > 0) booksCount += completed ? 1 : 0;
+      booksXp += progress * 15 + (completed ? 150 : 0);
+    } else if (mediaType === 'MANGA' || format === 'MANGA' || format === 'NOVEL' || format === 'ONE_SHOT') {
+      chaptersCount += progress;
+      mangaXp += progress * 8 + (completed ? 100 : 0);
+    } else if (mediaType === 'CINEMA') {
+      cinemaCount += completed ? 1 : progress > 0 ? 1 : 0;
+      cinemaXp += Math.max(progress, completed ? 1 : 0) * 40 + (completed ? 100 : 0);
+    } else {
+      episodesCount += progress;
+      animeXp += progress * 15 + (completed ? 120 : 0);
+    }
+  }
+
+  let arenaXpFromScores = 0;
+  let arenaWinsFromScores = 0;
+  for (const s of arenaScores) {
+    arenaXpFromScores += Math.max(0, Math.round(s.xpEarned ?? (s.score || 0) / 10));
+    if ((s.correctCount || 0) > 0 && (s.totalQuestions || 0) > 0 && s.correctCount >= Math.ceil(s.totalQuestions * 0.6)) {
+      arenaWinsFromScores += 1;
+    }
+  }
+
+  const arenaXp = Math.max(arenaXpFromScores, Math.max(0, Math.round(options?.existingArenaXp || 0)));
+  const arenaWins = Math.max(arenaWinsFromScores, Math.max(0, Math.round(options?.existingArenaWins || 0)));
+  const totalSeasonal =
+    typeof options?.seasonalXP === 'number'
+      ? Math.max(0, options.seasonalXP)
+      : animeXp + mangaXp + booksXp + cinemaXp + arenaXp;
+
+  return {
+    animeXp,
+    mangaXp,
+    booksXp,
+    cinemaXp,
+    arenaXp,
+    episodesCount,
+    chaptersCount,
+    booksCount,
+    cinemaCount,
+    arenaWins,
+    astralRank: computeRankFromSeasonalXpPure(totalSeasonal),
+  };
+}
+
+export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInput): {
+  animeXp: number;
+  mangaXp: number;
+  booksXp: number;
+  cinemaXp: number;
+  arenaXp: number;
+  episodesCount: number;
+  chaptersCount: number;
+  booksCount: number;
+  cinemaCount: number;
+  arenaWins: number;
+  lifetimeXP: number;
+  seasonalXP: number;
+} {
+  const episodesCount = Math.max(0, entry.episodesCount ?? entry.episodesWatched ?? 0);
+  const chaptersCount = Math.max(0, entry.chaptersCount ?? entry.chaptersRead ?? 0);
+  const cinemaCount = Math.max(0, entry.cinemaCount ?? entry.moviesWatched ?? 0);
+  let booksCount = Math.max(0, entry.booksCount ?? 0);
+  let fallbackAnimeXp = episodesCount * 15;
+  let fallbackMangaXp = chaptersCount * 8;
+  let fallbackBooksXp = booksCount * 150;
+  let fallbackCinemaXp = cinemaCount * 60;
+
+  if (Array.isArray(entry.watchlistItems) && entry.watchlistItems.length > 0) {
+    const computed = computeCategoryBreakdown(
+      entry.watchlistItems.map((w) => ({
+        mediaType: (w.mediaType as WatchlistEntry['mediaType']) || 'ANIME',
+        format: (w.format as WatchlistEntry['format']) || 'TV',
+        status: (w.status as WatchlistEntry['status']) || 'watching',
+        episodesWatched: w.episodesWatched || 0,
+      }))
+    );
+    fallbackAnimeXp = Math.max(fallbackAnimeXp, computed.animeXp);
+    fallbackMangaXp = Math.max(fallbackMangaXp, computed.mangaXp);
+    fallbackBooksXp = Math.max(fallbackBooksXp, computed.booksXp);
+    fallbackCinemaXp = Math.max(fallbackCinemaXp, computed.cinemaXp);
+    booksCount = Math.max(booksCount, computed.booksCount);
+  }
+
+  const animeXp = (entry.animeXp ?? 0) > 0 ? (entry.animeXp as number) : fallbackAnimeXp;
+  const mangaXp = (entry.mangaXp ?? 0) > 0 ? (entry.mangaXp as number) : fallbackMangaXp;
+  const booksXp = (entry.booksXp ?? 0) > 0 ? (entry.booksXp as number) : fallbackBooksXp;
+  const cinemaXp = (entry.cinemaXp ?? 0) > 0 ? (entry.cinemaXp as number) : fallbackCinemaXp;
+  const arenaXp = Math.max(0, entry.arenaXp ?? 0);
+  const arenaWins = Math.max(0, entry.arenaWins ?? 0);
+
+  const combinedCategories = animeXp + mangaXp + booksXp + cinemaXp + arenaXp;
+  const lifetimeXP = Math.max(0, entry.lifetimeXP ?? entry.xp ?? combinedCategories);
+  const seasonalXP = Math.max(0, entry.seasonalXP ?? entry.xp ?? 0);
+
+  return {
+    animeXp,
+    mangaXp,
+    booksXp,
+    cinemaXp,
+    arenaXp,
+    episodesCount,
+    chaptersCount,
+    booksCount,
+    cinemaCount,
+    arenaWins,
+    lifetimeXP,
+    seasonalXP,
+  };
+}
+
+export function getLeaderboardCategoryScore(
+  entry: LeaderboardParticipantInput,
+  category: LeaderboardCategory,
+  timeframe: LeaderboardTimeframe
+): number {
+  const stats = deriveParticipantCategoryStats(entry);
+  if (category === 'all') {
+    return timeframe === 'seasonal' ? stats.seasonalXP : stats.lifetimeXP;
+  }
+
+  const baseScore =
+    category === 'anime'
+      ? stats.animeXp
+      : category === 'manga'
+      ? stats.mangaXp
+      : category === 'books'
+      ? stats.booksXp
+      : category === 'cinema'
+      ? stats.cinemaXp
+      : stats.arenaXp;
+
+  if (timeframe === 'alltime') {
+    return baseScore;
+  }
+
+  if (stats.seasonalXP <= 0) return 0;
+  if (stats.lifetimeXP <= 0 || stats.seasonalXP >= stats.lifetimeXP) {
+    return baseScore;
+  }
+  const seasonalRatio = Math.min(1, Math.max(0.05, stats.seasonalXP / stats.lifetimeXP));
+  return Math.round(baseScore * seasonalRatio);
+}
+
+export function sortAndRankLeaderboard(
+  entries: LeaderboardParticipantInput[],
+  options: {
+    scope: LeaderboardScope;
+    myFriendUids: string[];
+    currentUid: string;
+    timeframe: LeaderboardTimeframe;
+    category: LeaderboardCategory;
+    limit?: number;
+  }
+): {
+  topList: RankedLeaderboardEntry[];
+  currentUserEntry: RankedLeaderboardEntry | null;
+  totalParticipants: number;
+} {
+  const friendSet = new Set(options.myFriendUids);
+  if (options.currentUid) friendSet.add(options.currentUid);
+
+  const seenUids = new Set<string>();
+  const filtered = entries.filter((entry) => {
+    if (!entry.uid || entry.deleted || entry.isDeleted) return false;
+    if (seenUids.has(entry.uid)) return false;
+    seenUids.add(entry.uid);
+    if (options.scope === 'friends' && !friendSet.has(entry.uid)) return false;
+    return true;
+  });
+
+  const rankedAll = filtered
+    .map((entry) => {
+      const stats = deriveParticipantCategoryStats(entry);
+      const score = getLeaderboardCategoryScore(entry, options.category, options.timeframe);
+      return {
+        uid: entry.uid,
+        displayName: entry.displayName || 'Ryuxy Hunter',
+        username: entry.username,
+        avatar: entry.photoURL || entry.avatar,
+        role: entry.role || 'member',
+        score,
+        lifetimeXP: stats.lifetimeXP,
+        seasonalXP: stats.seasonalXP,
+        animeXp: stats.animeXp,
+        mangaXp: stats.mangaXp,
+        booksXp: stats.booksXp,
+        cinemaXp: stats.cinemaXp,
+        arenaXp: stats.arenaXp,
+        episodesCount: stats.episodesCount,
+        chaptersCount: stats.chaptersCount,
+        booksCount: stats.booksCount,
+        cinemaCount: stats.cinemaCount,
+        arenaWins: stats.arenaWins,
+        astralRank: normalizeSeasonalRankName(
+          entry.astralRank || entry.rankTitle || computeRankFromSeasonalXpPure(stats.seasonalXP)
+        ),
+        level: Math.max(1, entry.level ?? 1),
+        dailyStreak: Math.max(0, entry.dailyStreak ?? entry.streak ?? 0),
+        rank: 0,
+      };
+    })
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.lifetimeXP !== a.lifetimeXP) return b.lifetimeXP - a.lifetimeXP;
+      return a.uid.localeCompare(b.uid);
+    })
+    .map((item, idx) => ({
+      ...item,
+      rank: idx + 1,
+    }));
+
+  const maxLimit = options.limit ?? 50;
+  const currentUserEntry = rankedAll.find((item) => item.uid === options.currentUid) ?? null;
+
+  return {
+    topList: rankedAll.slice(0, maxLimit),
+    currentUserEntry,
+    totalParticipants: rankedAll.length,
+  };
+}
+
+const BADGE_CATEGORY_META: {
+  key: GlobalBadgeCategory;
+  lbCategory: LeaderboardCategory;
+  label: string;
+}[] = [
+  {key: 'overall', lbCategory: 'all', label: 'Global'},
+  {key: 'anime', lbCategory: 'anime', label: 'Anime'},
+  {key: 'manga', lbCategory: 'manga', label: 'Manga'},
+  {key: 'books', lbCategory: 'books', label: 'Books'},
+  {key: 'cinema', lbCategory: 'cinema', label: 'Cinema'},
+  {key: 'arena', lbCategory: 'arena', label: 'Arena'},
+];
+
+export function computeGlobalTop5Badges(
+  allProfiles: LeaderboardParticipantInput[],
+  targetUid: string
+): GlobalPrestigeBadge[] {
+  if (!targetUid) return [];
+  const badges: GlobalPrestigeBadge[] = [];
+
+  for (const meta of BADGE_CATEGORY_META) {
+    const {topList} = sortAndRankLeaderboard(allProfiles, {
+      scope: 'global',
+      myFriendUids: [],
+      currentUid: targetUid,
+      timeframe: 'alltime',
+      category: meta.lbCategory,
+      limit: 5,
+    });
+    const match = topList.find((item) => item.uid === targetUid && item.score > 0 && item.rank <= 5);
+    if (match && match.rank >= 1 && match.rank <= 5) {
+      badges.push({
+        category: meta.key,
+        label: meta.label,
+        rank: match.rank as 1 | 2 | 3 | 4 | 5,
+      });
+    }
+  }
+
+  return badges.sort((a, b) => a.rank - b.rank);
+}
+
+const RANK_COAT_PALETTES: Record<
+  SeasonalRankName,
+  {primary: string; secondary: string; glow: string; darkTint: string; lightTint: string}
+> = {
+  Spark: {
+    primary: '#94A3B8',
+    secondary: '#CBD5E1',
+    glow: 'rgba(148, 163, 184, 0.24)',
+    darkTint: 'rgba(148, 163, 184, 0.08)',
+    lightTint: 'rgba(100, 116, 139, 0.05)',
+  },
+  Ember: {
+    primary: '#FB923C',
+    secondary: '#FDBA74',
+    glow: 'rgba(251, 146, 60, 0.28)',
+    darkTint: 'rgba(251, 146, 60, 0.10)',
+    lightTint: 'rgba(234, 88, 12, 0.06)',
+  },
+  Flame: {
+    primary: '#F97316',
+    secondary: '#FACC15',
+    glow: 'rgba(249, 115, 22, 0.30)',
+    darkTint: 'rgba(249, 115, 22, 0.11)',
+    lightTint: 'rgba(234, 88, 12, 0.06)',
+  },
+  Nova: {
+    primary: '#E11D48',
+    secondary: '#FB7185',
+    glow: 'rgba(225, 29, 72, 0.32)',
+    darkTint: 'rgba(225, 29, 72, 0.12)',
+    lightTint: 'rgba(225, 29, 72, 0.05)',
+  },
+  Eclipse: {
+    primary: '#8B5CF6',
+    secondary: '#C084FC',
+    glow: 'rgba(139, 92, 246, 0.32)',
+    darkTint: 'rgba(139, 92, 246, 0.12)',
+    lightTint: 'rgba(124, 58, 237, 0.05)',
+  },
+  Celestial: {
+    primary: '#38BDF8',
+    secondary: '#7DD3FC',
+    glow: 'rgba(56, 189, 248, 0.32)',
+    darkTint: 'rgba(56, 189, 248, 0.12)',
+    lightTint: 'rgba(2, 132, 199, 0.05)',
+  },
+  Transcendent: {
+    primary: '#F472B6',
+    secondary: '#FEF08A',
+    glow: 'rgba(244, 114, 182, 0.34)',
+    darkTint: 'rgba(244, 114, 182, 0.12)',
+    lightTint: 'rgba(217, 119, 6, 0.06)',
+  },
+};
+
+export function resolveAppCoatingTokens(params: {
+  enabled: boolean;
+  coatMode: CoatMode;
+  role: StaffRole;
+  seasonalRank: SeasonalRankName;
+  isLightMode?: boolean;
+}): AppCoatingTokens {
+  if (!params.enabled) {
+    return {
+      active: false,
+      source: 'none',
+      primary: '',
+      secondary: '',
+      glow: '',
+      surfaceTint: 'transparent',
+    };
+  }
+
+  const isLight = Boolean(params.isLightMode);
+  const isMonarch = params.role === 'owner' || params.role === 'monarch';
+  const isSentinel = params.role === 'admin' || params.role === 'sentinel';
+
+  if (params.coatMode === 'role' && isMonarch) {
+    return {
+      active: true,
+      source: 'monarch',
+      primary: '#E11D48',
+      secondary: '#F5C451',
+      glow: 'rgba(225, 29, 72, 0.34)',
+      surfaceTint: isLight ? 'rgba(225, 29, 72, 0.05)' : 'rgba(136, 19, 55, 0.16)',
+    };
+  }
+
+  if (params.coatMode === 'role' && isSentinel) {
+    return {
+      active: true,
+      source: 'sentinel',
+      primary: '#38BDF8',
+      secondary: '#818CF8',
+      glow: 'rgba(56, 189, 248, 0.34)',
+      surfaceTint: isLight ? 'rgba(2, 132, 199, 0.05)' : 'rgba(30, 58, 138, 0.16)',
+    };
+  }
+
+  const rankPalette = RANK_COAT_PALETTES[params.seasonalRank] ?? RANK_COAT_PALETTES.Spark;
+  return {
+    active: true,
+    source: params.seasonalRank,
+    primary: rankPalette.primary,
+    secondary: rankPalette.secondary,
+    glow: rankPalette.glow,
+    surfaceTint: isLight ? rankPalette.lightTint : rankPalette.darkTint,
+  };
+}
+
+export function canEvaluateOnboarding(input: OnboardingEvalInput): boolean {
+  if (input.autostartBypass) return true;
+  if (!input.isAuthResolved || !input.isCloudProfileSynced) return false;
+  if (input.hasCompletedOnboarding || input.dismissedLocally) return false;
+  return true;
+}
+
+export function serializeFullVaultBackup(data: FullVaultBackupData): string {
+  const payload: FullVaultBackupData = {
+    version: 2,
+    exportedAt: data.exportedAt || new Date().toISOString(),
+    appVersion: data.appVersion || 'v2.1.0',
+    watchlist: Array.isArray(data.watchlist) ? data.watchlist : [],
+    customLists: Array.isArray(data.customLists) ? data.customLists : [],
+    customLinks: Array.isArray(data.customLinks) ? data.customLinks : [],
+    hiddenSiteNames: Array.isArray(data.hiddenSiteNames) ? data.hiddenSiteNames : [],
+    bookProgress: data.bookProgress && typeof data.bookProgress === 'object' ? data.bookProgress : {},
+    preferences: data.preferences && typeof data.preferences === 'object' ? data.preferences : undefined,
+    xpStats: data.xpStats && typeof data.xpStats === 'object' ? data.xpStats : undefined,
+    friendIds: Array.isArray(data.friendIds) ? data.friendIds : [],
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseAndValidateVaultBackup(
+  rawJson: string
+): {ok: true; data: FullVaultBackupData} | {ok: false; error: string} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return {ok: false, error: 'Invalid JSON file format.'};
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {ok: false, error: 'Backup root must be a JSON object.'};
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (!Array.isArray(obj.watchlist)) {
+    return {ok: false, error: 'Backup is missing a valid watchlist array.'};
+  }
+
+  const validWatchlist = obj.watchlist.filter((item): item is WatchlistEntry => {
+    if (!item || typeof item !== 'object') return false;
+    const rec = item as Record<string, unknown>;
+    return typeof rec.anilistId === 'number' && typeof rec.title === 'string';
+  });
+
+  if (obj.watchlist.length > 0 && validWatchlist.length === 0) {
+    return {ok: false, error: 'Watchlist entries inside backup are malformed.'};
+  }
+
+  const customLists = Array.isArray(obj.customLists)
+    ? obj.customLists.filter(
+        (list): list is CustomList =>
+          Boolean(list && typeof list === 'object' && typeof (list as CustomList).name === 'string')
+      )
+    : [];
+
+  const customLinks = Array.isArray(obj.customLinks)
+    ? obj.customLinks.filter(
+        (link): link is DirectLink =>
+          Boolean(link && typeof link === 'object' && typeof (link as DirectLink).url === 'string')
+      )
+    : [];
+
+  const hiddenSiteNames = Array.isArray(obj.hiddenSiteNames)
+    ? obj.hiddenSiteNames.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    : [];
+
+  const bookProgress =
+    obj.bookProgress && typeof obj.bookProgress === 'object' && !Array.isArray(obj.bookProgress)
+      ? (obj.bookProgress as FullVaultBackupData['bookProgress'])
+      : {};
+
+  const preferences =
+    obj.preferences && typeof obj.preferences === 'object' && !Array.isArray(obj.preferences)
+      ? (obj.preferences as FullVaultBackupData['preferences'])
+      : undefined;
+
+  const xpStats =
+    obj.xpStats && typeof obj.xpStats === 'object' && !Array.isArray(obj.xpStats)
+      ? (obj.xpStats as FullVaultBackupData['xpStats'])
+      : undefined;
+
+  const friendIds = Array.isArray(obj.friendIds)
+    ? obj.friendIds.filter((s): s is string => typeof s === 'string')
+    : [];
+
+  return {
+    ok: true,
+    data: {
+      version: typeof obj.version === 'number' ? obj.version : 1,
+      exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
+      appVersion: typeof obj.appVersion === 'string' ? obj.appVersion : 'v2.1.0',
+      watchlist: validWatchlist,
+      customLists,
+      customLinks,
+      hiddenSiteNames,
+      bookProgress,
+      preferences,
+      xpStats,
+      friendIds,
+    },
+  };
+}

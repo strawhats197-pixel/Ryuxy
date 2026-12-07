@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useEffect} from 'react';
 import {createPortal} from 'react-dom';
 import {Award, Crown, Flame, Shield, Sparkles, Star, Trophy, X, Zap} from 'lucide-react';
 import {
@@ -133,16 +133,16 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
   },
   Transcendent: {
     numeral: 'VII',
-    materialTitle: 'Sovereign Gold & Aurora',
-    subtitle: 'Pinnacle 24k holographic collector crest reserved for quarterly legends.',
+    materialTitle: 'Prismatic Astral Aurora',
+    subtitle: 'Ascension-halo champagne-diamond collector crest reserved for quarterly legends.',
     tierClass: 'rx-tier-transcendent',
-    bodyEffectClass: 'rx-foil-gold',
+    bodyEffectClass: 'rx-foil-aurora',
     auraGradient:
-      'radial-gradient(circle at 90% 8%, rgba(250, 204, 21, 0.48) 0%, rgba(244, 114, 182, 0.2) 34%, rgba(56, 189, 248, 0.16) 56%, transparent 78%)',
+      'radial-gradient(circle at 90% 8%, rgba(56, 189, 248, 0.36) 0%, rgba(244, 114, 182, 0.28) 38%, rgba(254, 240, 138, 0.16) 62%, transparent 80%)',
     secondaryGlow:
-      'radial-gradient(circle at 10% 90%, rgba(245, 158, 11, 0.2) 0%, transparent 55%)',
-    accentHex: '#FACC15',
-    badgeColor: '#FACC15',
+      'radial-gradient(circle at 10% 90%, rgba(129, 140, 248, 0.22) 0%, transparent 55%)',
+    accentHex: '#38BDF8',
+    badgeColor: '#38BDF8',
     tagLabel: 'APEX TIER • 15,000+ XP',
   },
 };
@@ -155,11 +155,11 @@ const CELESTIAL_STARS = [
 ];
 
 const TRANSCENDENT_FLECKS = [
-  {top: '16%', right: '22%', delay: '0s', size: 'w-2 h-2'},
-  {top: '30%', right: '38%', delay: '0.7s', size: 'w-1.5 h-1.5'},
-  {top: '66%', right: '16%', delay: '1.3s', size: 'w-2 h-2'},
-  {top: '78%', right: '34%', delay: '1.9s', size: 'w-1.5 h-1.5'},
-  {top: '44%', right: '10%', delay: '2.4s', size: 'w-1.5 h-1.5'},
+  {top: '16%', right: '22%', delay: '0s', size: 'w-2 h-2', color: '#F8FAFC'},
+  {top: '30%', right: '38%', delay: '0.7s', size: 'w-1.5 h-1.5', color: '#38BDF8'},
+  {top: '66%', right: '16%', delay: '1.3s', size: 'w-2 h-2', color: '#F472B6'},
+  {top: '78%', right: '34%', delay: '1.9s', size: 'w-1.5 h-1.5', color: '#FEF08A'},
+  {top: '44%', right: '10%', delay: '2.4s', size: 'w-1.5 h-1.5', color: '#818CF8'},
 ];
 
 export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
@@ -167,6 +167,15 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   onClose,
   xpStats,
 }) => {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const seasonal = computeSeasonalRank(xpStats?.seasonalXP ?? 0);
@@ -295,7 +304,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             </div>
 
             <div className="space-y-3">
-              {/* Monarch Plaque */}
+              {/* Monarch Plaque — Imperial Ruby-Crimson & Velvet Obsidian + Rose-Gold */}
               <div className="rx-collector-card rx-tier-monarch">
                 <div className="rx-collector-body rx-foil-gold p-4 sm:p-5">
                   <div className="rx-collector-texture" />
@@ -304,16 +313,22 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     className="absolute inset-0 pointer-events-none"
                     style={{
                       background:
-                        'radial-gradient(circle at 92% 8%, rgba(250, 204, 21, 0.42) 0%, rgba(225, 29, 72, 0.26) 36%, transparent 72%), radial-gradient(circle at 8% 92%, rgba(245, 158, 11, 0.16) 0%, transparent 55%)',
+                        'radial-gradient(circle at 92% 8%, rgba(225, 29, 72, 0.44) 0%, rgba(245, 196, 81, 0.24) 36%, transparent 72%), radial-gradient(circle at 8% 92%, rgba(190, 18, 60, 0.26) 0%, transparent 55%)',
                     }}
                   />
-                  {/* Floating Gold Starlight Flecks */}
+                  {/* Floating Crimson-Gold Starlight Flecks */}
                   <div aria-hidden="true" className="absolute inset-0 pointer-events-none z-[2]">
                     {TRANSCENDENT_FLECKS.slice(0, 4).map((f, i) => (
                       <span
                         key={i}
-                        className={`rx-gold-fleck absolute rounded-full bg-amber-200 shadow-[0_0_8px_#fde047] ${f.size}`}
-                        style={{top: f.top, right: f.right, animationDelay: f.delay}}
+                        className={`rx-gold-fleck absolute rounded-full ${f.size}`}
+                        style={{
+                          top: f.top,
+                          right: f.right,
+                          backgroundColor: i % 2 === 0 ? '#F5C451' : '#FB7185',
+                          boxShadow: i % 2 === 0 ? '0 0 8px #F5C451' : '0 0 8px #FB7185',
+                          animationDelay: f.delay,
+                        }}
                       />
                     ))}
                   </div>
@@ -322,37 +337,37 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     aria-hidden="true"
                     className="absolute -right-3 top-1/2 -translate-y-1/2 opacity-10 scale-150 -rotate-12 pointer-events-none select-none z-[1]"
                   >
-                    <RankGlyph rank="monarch" color="#FACC15" className="w-28 h-28 sm:w-32 sm:h-32" />
+                    <RankGlyph rank="monarch" color="#F5C451" className="w-28 h-28 sm:w-32 sm:h-32" />
                   </div>
 
                   <div className="relative z-10 flex items-start gap-3.5 sm:gap-4">
-                    {/* Animated Rotating Golden Crown Halo */}
-                    <div className="rx-crown-halo-ring w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shrink-0 bg-[#120d08]">
+                    {/* Animated Rotating Crimson-Gold Crown Halo */}
+                    <div className="rx-crown-halo-ring w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shrink-0 bg-[#1a050a]">
                       <div
                         className="w-full h-full rounded-full flex items-center justify-center"
                         style={{
                           background:
-                            'radial-gradient(circle at 35% 30%, rgba(250, 204, 21, 0.36), rgba(15, 12, 16, 0.96) 76%)',
-                          boxShadow: 'inset 0 1px 0 rgba(254, 240, 138, 0.3)',
+                            'radial-gradient(circle at 35% 30%, rgba(225, 29, 72, 0.4), rgba(24, 5, 10, 0.96) 76%)',
+                          boxShadow: 'inset 0 1px 0 rgba(254, 240, 138, 0.28)',
                         }}
                       >
-                        <RankGlyph rank="monarch" color="#FACC15" className="w-6 h-6 sm:w-7 sm:h-7" />
+                        <RankGlyph rank="monarch" color="#F5C451" className="w-6 h-6 sm:w-7 sm:h-7" />
                       </div>
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-base sm:text-lg font-black tracking-wide bg-gradient-to-r from-amber-100 via-yellow-300 to-amber-500 bg-clip-text text-transparent">
+                          <h3 className="font-display text-base sm:text-lg font-black uppercase tracking-[0.08em] bg-gradient-to-r from-rose-200 via-amber-200 to-rose-400 bg-clip-text text-transparent">
                             MONARCH
                           </h3>
                           <StaffRoleBadge role="owner" size="xs" />
                         </div>
-                        <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-amber-400/45 text-[10px] font-mono font-bold tracking-wider text-amber-200">
+                        <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-rose-400/45 text-[10px] font-mono font-bold tracking-wider text-amber-200">
                           SOVEREIGN ARCHITECT • OWNER
                         </span>
                       </div>
-                      <p className="text-xs text-slate-300 leading-relaxed max-w-md">
+                      <p className="text-xs text-slate-200 leading-relaxed max-w-md">
                         Supreme founder authority governing Sentinel appointments, global Hero Spotlights, broadcast announcements, and system architecture.
                       </p>
                     </div>
@@ -360,7 +375,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 </div>
               </div>
 
-              {/* Sentinel Plaque */}
+              {/* Sentinel Plaque — Deep Astral Cobalt & Electric Violet-Cyan */}
               <div className="rx-collector-card rx-tier-sentinel">
                 <div className="rx-collector-body rx-foil-titanium p-4 sm:p-5">
                   <div className="rx-collector-texture" />
@@ -369,7 +384,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     className="absolute inset-0 pointer-events-none"
                     style={{
                       background:
-                        'radial-gradient(circle at 92% 10%, rgba(34, 211, 238, 0.36) 0%, rgba(139, 92, 246, 0.24) 38%, transparent 72%), radial-gradient(circle at 10% 92%, rgba(56, 189, 248, 0.14) 0%, transparent 55%)',
+                        'radial-gradient(circle at 92% 10%, rgba(56, 189, 248, 0.36) 0%, rgba(129, 140, 248, 0.28) 38%, transparent 72%), radial-gradient(circle at 10% 92%, rgba(34, 211, 238, 0.16) 0%, transparent 55%)',
                     }}
                   />
                   {/* Layer 3: Oversized Watermark Sigil */}
@@ -377,37 +392,37 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     aria-hidden="true"
                     className="absolute -right-3 top-1/2 -translate-y-1/2 opacity-10 scale-150 -rotate-12 pointer-events-none select-none z-[1]"
                   >
-                    <RankGlyph rank="sentinel" color="#22D3EE" className="w-28 h-28 sm:w-32 sm:h-32" />
+                    <RankGlyph rank="sentinel" color="#38BDF8" className="w-28 h-28 sm:w-32 sm:h-32" />
                   </div>
 
                   <div className="relative z-10 flex items-start gap-3.5 sm:gap-4">
                     <div
-                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 border border-cyan-400/45"
+                      className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center shrink-0 border border-sky-400/45"
                       style={{
                         background:
-                          'radial-gradient(circle at 35% 30%, rgba(34, 211, 238, 0.3), rgba(11, 16, 30, 0.96) 78%)',
+                          'radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.32), rgba(9, 13, 36, 0.96) 78%)',
                         boxShadow:
-                          'inset 0 1px 0 rgba(165, 243, 252, 0.3), 0 0 18px -4px rgba(34, 211, 238, 0.45)',
+                          'inset 0 1px 0 rgba(186, 230, 253, 0.3), 0 0 18px -4px rgba(129, 140, 248, 0.5)',
                       }}
                     >
-                      <RankGlyph rank="sentinel" color="#22D3EE" className="w-6 h-6 sm:w-7 sm:h-7" />
+                      <RankGlyph rank="sentinel" color="#38BDF8" className="w-6 h-6 sm:w-7 sm:h-7" />
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="font-display text-base sm:text-lg font-black tracking-wide bg-gradient-to-r from-cyan-100 via-sky-300 to-violet-300 bg-clip-text text-transparent">
+                          <h3 className="font-display text-base sm:text-lg font-black uppercase tracking-[0.08em] bg-gradient-to-r from-cyan-100 via-sky-300 to-indigo-300 bg-clip-text text-transparent">
                             SENTINEL
                           </h3>
                           <StaffRoleBadge role="admin" size="xs" />
                         </div>
-                        <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-cyan-400/45 text-[10px] font-mono font-bold tracking-wider text-cyan-200 inline-flex items-center gap-1">
-                          <Shield className="w-2.5 h-2.5 text-cyan-300" />
+                        <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-sky-400/45 text-[10px] font-mono font-bold tracking-wider text-sky-200 inline-flex items-center gap-1">
+                          <Shield className="w-2.5 h-2.5 text-sky-300" />
                           ASTRAL GUARDIAN • ADMIN
                         </span>
                       </div>
-                      <p className="text-xs text-slate-300 leading-relaxed max-w-md">
-                        Appointed Astral Guardian entrusted with resolving link reports, safeguarding community spaces, and maintaining vault fidelity.
+                      <p className="text-xs text-slate-200 leading-relaxed max-w-md">
+                        Appointed Astral Guardian entrusted with resolving link reports, curating stream templates, safeguarding community spaces, and maintaining vault fidelity.
                       </p>
                     </div>
                   </div>
@@ -492,14 +507,20 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         </div>
                       )}
 
-                      {/* Transcendent floating gold starlight flecks */}
+                      {/* Transcendent floating aurora starlight flecks */}
                       {isTranscendent && (
                         <div aria-hidden="true" className="absolute inset-0 pointer-events-none z-[2]">
                           {TRANSCENDENT_FLECKS.map((f, idx) => (
                             <span
                               key={idx}
-                              className={`rx-gold-fleck absolute rounded-full bg-amber-200 shadow-[0_0_10px_#fde047] ${f.size}`}
-                              style={{top: f.top, right: f.right, animationDelay: f.delay}}
+                              className={`rx-gold-fleck absolute rounded-full ${f.size}`}
+                              style={{
+                                top: f.top,
+                                right: f.right,
+                                backgroundColor: f.color,
+                                boxShadow: `0 0 10px ${f.color}`,
+                                animationDelay: f.delay,
+                              }}
                             />
                           ))}
                         </div>
@@ -512,7 +533,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       >
                         <RankGlyph
                           rank={tier.name}
-                          color={tier.color}
+                          color={meta.accentHex}
                           className={
                             isTranscendent ? 'w-32 h-32 sm:w-36 sm:h-36' : 'w-24 h-24 sm:w-28 sm:h-28'
                           }
@@ -526,14 +547,16 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                             isTranscendent ? 'w-12 h-12 sm:w-14 sm:h-14' : 'w-11 h-11 sm:w-12 sm:h-12'
                           }`}
                           style={{
-                            background: `radial-gradient(circle at 35% 30%, ${tier.color}38, rgba(10, 12, 20, 0.96) 78%)`,
-                            border: `1px solid ${tier.color}70`,
-                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 0 18px -4px ${tier.color}70`,
+                            background: isTranscendent
+                              ? 'radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.34), rgba(244, 114, 182, 0.22) 50%, rgba(10, 12, 24, 0.96) 85%)'
+                              : `radial-gradient(circle at 35% 30%, ${tier.color}38, rgba(10, 12, 20, 0.96) 78%)`,
+                            border: `1px solid ${meta.accentHex}70`,
+                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 0 18px -4px ${meta.accentHex}70`,
                           }}
                         >
                           <AstralRankBadge
                             rank={tier.name}
-                            color={tier.color}
+                            color={meta.badgeColor}
                             size={isTranscendent ? 'md' : 'sm'}
                             variant="icon"
                           />
@@ -545,7 +568,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                               <h3
                                 className={`font-display font-black tracking-wide ${
                                   isTranscendent
-                                    ? 'text-base sm:text-xl uppercase bg-gradient-to-r from-amber-100 via-yellow-300 to-amber-500 bg-clip-text text-transparent'
+                                    ? 'text-base sm:text-xl uppercase bg-gradient-to-r from-slate-50 via-sky-300 via-pink-300 to-amber-200 bg-clip-text text-transparent'
                                     : 'text-sm sm:text-base'
                                 }`}
                                 style={isTranscendent ? undefined : {color: meta.accentHex}}
@@ -560,8 +583,8 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                                   className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border"
                                   style={{
                                     color: meta.accentHex,
-                                    borderColor: `${tier.color}80`,
-                                    backgroundColor: `${tier.color}22`,
+                                    borderColor: `${meta.accentHex}80`,
+                                    backgroundColor: `${meta.accentHex}22`,
                                   }}
                                 >
                                   Active Rank
@@ -572,7 +595,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                             <span
                               className={`rx-engraved-tag px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wider tabular-nums shrink-0 ${
                                 isTranscendent
-                                  ? 'border-amber-300/60 text-amber-200'
+                                  ? 'border-sky-300/60 text-sky-100'
                                   : 'border-white/15 text-slate-200'
                               }`}
                             >

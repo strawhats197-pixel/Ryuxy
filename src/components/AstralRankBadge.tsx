@@ -58,47 +58,47 @@ export function RankGlyph({
 }) {
   const key = rank.trim().toLowerCase();
 
-  // Sentinel / Admin: Astral Titanium Geometric Guardian Shield
+  // Sentinel / Admin: Deep Astral Cobalt & Electric Violet-Cyan Guardian Shield
   if (key === 'sentinel' || key === 'admin') {
     return (
       <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
         <path
           d="M12 2.2L19.5 5.4V11.4C19.5 16.5 16.2 20.3 12 22C7.8 20.3 4.5 16.5 4.5 11.4V5.4L12 2.2Z"
-          fill={color}
-          fillOpacity="0.2"
-          stroke={color}
+          fill="#1e1b4b"
+          fillOpacity="0.65"
+          stroke={color || '#38BDF8'}
           strokeWidth="1.75"
           strokeLinejoin="round"
         />
         <path
-          d="M12 6.6L15.6 10.6L12 17.2L8.4 10.6L12 6.6Z"
-          fill={color}
-          fillOpacity="0.35"
-          stroke="#A78BFA"
-          strokeWidth="1.35"
+          d="M12 6.4L15.8 10.6L12 17.4L8.2 10.6L12 6.4Z"
+          fill="#38BDF8"
+          fillOpacity="0.32"
+          stroke="#818CF8"
+          strokeWidth="1.4"
           strokeLinejoin="round"
         />
-        <circle cx="12" cy="11.2" r="1.35" fill="#E0F2FE" />
+        <circle cx="12" cy="11.2" r="1.4" fill="#E0F2FE" />
       </svg>
     );
   }
 
-  // Monarch / Owner: Imperial 5-Point Sovereign Crown
+  // Monarch / Owner: Imperial 5-Point Sovereign Crown (Rose-Gold & Ruby-Crimson)
   if (key === 'monarch' || key === 'owner') {
     return (
       <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
         <path
           d="M3.2 17.6L4.8 7.2L9.2 11.3L12 4.6L14.8 11.3L19.2 7.2L20.8 17.6H3.2Z"
-          fill={color}
-          fillOpacity="0.32"
-          stroke={color}
+          fill="#be123c"
+          fillOpacity="0.45"
+          stroke={color || '#F5C451'}
           strokeWidth="1.75"
           strokeLinejoin="round"
         />
-        <path d="M5 20.2H19" stroke={color} strokeWidth="1.9" strokeLinecap="round" />
-        <circle cx="12" cy="3.2" r="1.2" fill="#FEF08A" />
-        <circle cx="4.8" cy="6" r="1" fill="#FB7185" />
-        <circle cx="19.2" cy="6" r="1" fill="#FB7185" />
+        <path d="M5 20.2H19" stroke="#F5C451" strokeWidth="1.9" strokeLinecap="round" />
+        <circle cx="12" cy="3.2" r="1.35" fill="#FEF08A" />
+        <circle cx="4.8" cy="6" r="1.1" fill="#FB7185" />
+        <circle cx="19.2" cy="6" r="1.1" fill="#FB7185" />
       </svg>
     );
   }
@@ -216,19 +216,37 @@ export function RankGlyph({
     );
   }
 
-  // Transcendent: Apex Sovereign Sunburst Crown
+  // Transcendent: Bespoke 4-Point Astral Star / Ascension Halo Crest
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="9.2"
+        stroke="#38BDF8"
+        strokeOpacity="0.65"
+        strokeWidth="1.3"
+        strokeDasharray="2.5 2.5"
+      />
+      <circle
+        cx="12"
+        cy="12"
+        r="6.2"
+        stroke="#F472B6"
+        strokeOpacity="0.55"
+        strokeWidth="1.2"
+      />
       <path
-        d="M3.5 17.5L5.2 7.5L9.5 11.4L12 5L14.5 11.4L18.8 7.5L20.5 17.5H3.5Z"
-        fill={color}
-        fillOpacity="0.32"
-        stroke={color}
-        strokeWidth="1.75"
+        d="M12 1.8L14.3 9.7L22.2 12L14.3 14.3L12 22.2L9.7 14.3L1.8 12L9.7 9.7L12 1.8Z"
+        fill="#F8FAFC"
+        fillOpacity="0.28"
+        stroke="#FEF08A"
+        strokeWidth="1.65"
         strokeLinejoin="round"
       />
-      <path d="M5 20H19" stroke="#FDE047" strokeWidth="1.9" strokeLinecap="round" />
-      <circle cx="12" cy="3.5" r="1.25" fill="#FEF08A" />
+      <circle cx="12" cy="12" r="2.1" fill="#F8FAFC" />
+      <circle cx="18.6" cy="5.4" r="1" fill="#38BDF8" />
+      <circle cx="5.4" cy="18.6" r="1" fill="#F472B6" />
     </svg>
   );
 }
@@ -341,7 +359,7 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
   const resolvedColor = resolveRankColor(rank, color);
   const hasSheen =
     tierKey === 'transcendent'
-      ? 'rx-foil-gold'
+      ? 'rx-foil-aurora'
       : tierKey === 'celestial'
       ? 'rx-foil-sheen'
       : '';
@@ -353,12 +371,17 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
   const content = (
     <>
       <span className="relative z-10 inline-flex items-center">
-        <AstralRankBadge rank={rank} color={resolvedColor} size="xs" variant="icon" />
+        <AstralRankBadge
+          rank={rank}
+          color={tierKey === 'transcendent' ? '#38BDF8' : resolvedColor}
+          size="xs"
+          variant="icon"
+        />
       </span>
       <span
         className={`relative z-10 font-extrabold tracking-tight whitespace-nowrap ${
           tierKey === 'transcendent'
-            ? 'bg-gradient-to-r from-amber-100 via-yellow-300 to-amber-400 bg-clip-text text-transparent'
+            ? 'bg-gradient-to-r from-slate-50 via-sky-300 via-pink-300 to-amber-200 bg-clip-text text-transparent'
             : ''
         }`}
         style={tierKey === 'transcendent' ? undefined : {color: resolvedColor}}
@@ -408,17 +431,17 @@ export const StaffRoleBadge: React.FC<{
   if (isMonarch) {
     return (
       <span
-        className={`rx-luxury-pill rx-pill-monarch rx-foil-gold inline-flex items-center font-extrabold tracking-wide shrink-0 ${sizeClass} ${className}`}
+        className={`rx-luxury-pill rx-pill-monarch rx-foil-gold inline-flex items-center font-black uppercase tracking-[0.08em] shrink-0 ${sizeClass} ${className}`}
       >
         <span className="relative z-10 inline-flex items-center">
           <RankGlyph
             rank="monarch"
-            color="#FACC15"
+            color="#F5C451"
             className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
           />
         </span>
-        <span className="relative z-10 bg-gradient-to-r from-amber-100 via-yellow-300 to-amber-400 bg-clip-text text-transparent">
-          Monarch
+        <span className="relative z-10 bg-gradient-to-r from-rose-200 via-amber-200 to-rose-400 bg-clip-text text-transparent">
+          MONARCH
         </span>
       </span>
     );
@@ -426,18 +449,80 @@ export const StaffRoleBadge: React.FC<{
 
   return (
     <span
-      className={`rx-luxury-pill rx-pill-sentinel rx-foil-titanium inline-flex items-center font-extrabold tracking-wide shrink-0 ${sizeClass} ${className}`}
+      className={`rx-luxury-pill rx-pill-sentinel rx-foil-titanium inline-flex items-center font-black uppercase tracking-[0.08em] shrink-0 ${sizeClass} ${className}`}
     >
       <span className="relative z-10 inline-flex items-center">
         <RankGlyph
           rank="sentinel"
-          color="#22D3EE"
+          color="#38BDF8"
           className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
         />
       </span>
-      <span className="relative z-10 bg-gradient-to-r from-cyan-100 via-sky-300 to-violet-300 bg-clip-text text-transparent">
-        Sentinel
+      <span className="relative z-10 bg-gradient-to-r from-cyan-100 via-sky-300 to-indigo-300 bg-clip-text text-transparent">
+        SENTINEL
       </span>
+    </span>
+  );
+};
+
+export interface Top5GlobalBadgePillProps {
+  rank: 1 | 2 | 3 | 4 | 5;
+  label: string;
+  size?: 'xs' | 'sm';
+  className?: string;
+}
+
+export const Top5GlobalBadgePill: React.FC<Top5GlobalBadgePillProps> = ({
+  rank,
+  label,
+  size = 'xs',
+  className = '',
+}) => {
+  const palette =
+    rank === 1
+      ? {
+          bg: 'linear-gradient(135deg, #271a06 0%, #3d2808 60%, #1c1205 100%)',
+          border: 'rgba(250, 204, 21, 0.72)',
+          text: '#FEF08A',
+          glow: 'rgba(250, 204, 21, 0.36)',
+        }
+      : rank === 2
+      ? {
+          bg: 'linear-gradient(135deg, #111827 0%, #1e293b 60%, #0f172a 100%)',
+          border: 'rgba(226, 232, 240, 0.62)',
+          text: '#F1F5F9',
+          glow: 'rgba(226, 232, 240, 0.25)',
+        }
+      : rank === 3
+      ? {
+          bg: 'linear-gradient(135deg, #26120c 0%, #3a1a11 60%, #180c08 100%)',
+          border: 'rgba(251, 146, 60, 0.65)',
+          text: '#FED7AA',
+          glow: 'rgba(251, 146, 60, 0.28)',
+        }
+      : {
+          bg: 'linear-gradient(135deg, #0b132b 0%, #162044 60%, #0c1226 100%)',
+          border: 'rgba(56, 189, 248, 0.56)',
+          text: '#BAE6FD',
+          glow: 'rgba(56, 189, 248, 0.24)',
+        };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 font-mono font-bold tracking-tight whitespace-nowrap shrink-0 ${
+        size === 'sm' ? 'px-2.5 py-1 text-[11px] rounded-xl' : 'px-2 py-0.5 text-[10px] rounded-lg'
+      } ${className}`}
+      style={{
+        background: palette.bg,
+        border: `1px solid ${palette.border}`,
+        color: palette.text,
+        boxShadow: `inset 0 1px 0 rgba(255,255,255,0.18), 0 4px 12px -4px ${palette.glow}`,
+      }}
+      title={`#${rank} Global in ${label}`}
+    >
+      <span>#{rank}</span>
+      <span className="opacity-70">•</span>
+      <span>{label}</span>
     </span>
   );
 };

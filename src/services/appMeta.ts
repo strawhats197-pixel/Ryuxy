@@ -2,6 +2,7 @@ import {App as CapApp} from '@capacitor/app';
 import {Capacitor, CapacitorHttp, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {idbCacheGet, idbCacheSet} from './idbCache';
+import {resolveInstalledSemver} from './part2Logic';
 import {resolveCompleteAnimeEpisodes} from './fillerList';
 import {fetchMalScore} from './jikan';
 import {
@@ -1057,14 +1058,8 @@ export async function getInstalledAppInfo(): Promise<InstalledAppInfo> {
     try {
       const info = await CapApp.getInfo();
       const rawVersion = (info.version || '').trim();
-      const normalizedNative = rawVersion ? normalizeVersionLabel(rawVersion) : '';
-      const useBundleVersion =
-        !normalizedNative ||
-        normalizedNative === 'v1.0' ||
-        normalizedNative === 'v1.0.0' ||
-        compareSemver(normalizedBundleVersion, normalizedNative) > 0;
       return {
-        version: useBundleVersion ? normalizedBundleVersion : normalizedNative,
+        version: resolveInstalledSemver(rawVersion, normalizedBundleVersion, normalizedBundleVersion),
         build: String(info.build || '1'),
         isNativeAndroid: true,
       };
@@ -4121,7 +4116,8 @@ async function lookupClientAniListArt(title: string): Promise<{
         }
       }
     `;
-    const resp = await fetch('https://graphql.anilist.co', {
+    const endpoint = hasConfiguredCloudBackend() ? apiUrl('/api/anilist') : 'https://graphql.anilist.co';
+    const resp = await fetch(endpoint, {
       method: 'POST',
       headers: {'Content-Type': 'application/json', Accept: 'application/json'},
       body: JSON.stringify({query, variables: {search: title}}),

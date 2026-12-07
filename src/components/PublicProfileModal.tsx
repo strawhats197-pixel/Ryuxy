@@ -25,6 +25,7 @@ import {
   computeSeasonalRank,
   resolveSafeMemberAvatar,
 } from '../services/appMeta';
+import {computeGlobalTop5Badges} from '../services/part2Logic';
 import {
   AnimeMedia,
   ContentMix,
@@ -38,6 +39,7 @@ import {
   AstralRankPill,
   getAvatarHaloClass,
   StaffRoleBadge,
+  Top5GlobalBadgePill,
 } from './AstralRankBadge';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
 
@@ -368,6 +370,23 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     [watchlistArray]
   );
 
+  const publicTop5Badges = useMemo(() => {
+    if (!publicProfileUid) return [];
+    const participants = friendProfiles.map((fp) =>
+      fp.uid === publicProfileUid && userProfileDoc
+        ? {
+            ...fp,
+            seasonalXP: userProfileDoc.seasonalXP ?? fp.seasonalXP,
+            lifetimeXP: userProfileDoc.lifetimeXP ?? userProfileDoc.xp ?? fp.lifetimeXP,
+            watchlistItems: Array.isArray(userProfileDoc.watchlistItems)
+              ? userProfileDoc.watchlistItems
+              : fp.watchlistItems,
+          }
+        : fp
+    );
+    return computeGlobalTop5Badges(participants, publicProfileUid);
+  }, [friendProfiles, publicProfileUid, userProfileDoc]);
+
   if (!publicProfileUid) return null;
 
   const isAccountRemoved =
@@ -626,6 +645,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   suffix={`Lv.${levelNumber}`}
                   size="xs"
                 />
+                {publicTop5Badges.slice(0, 3).map((badge) => (
+                  <Top5GlobalBadgePill
+                    key={`${badge.category}-${badge.rank}`}
+                    rank={badge.rank}
+                    label={badge.label}
+                    size="xs"
+                  />
+                ))}
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200">
                   <Flame className="w-3 h-3" />
                   {streakCount}d streak
@@ -660,12 +687,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
 
               {!isSelf && friendTarget && (
                 <div className="pt-1 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       disabled={busyAction || Boolean(outgoingReq)}
                       onClick={() => void handleFriendAction()}
-                      className={`min-h-[34px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-65 ${
+                      className={`min-h-[34px] px-3 rounded-xl text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-65 ${
                         isFriend
                           ? 'bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 hover:bg-rose-500/20 hover:border-rose-400/40 hover:text-rose-200'
                           : incomingReq
@@ -684,12 +711,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       ) : incomingReq ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
-                          <span>Accept Request</span>
+                          <span>Accept</span>
                         </>
                       ) : outgoingReq ? (
                         <>
                           <Clock className="w-3.5 h-3.5" />
-                          <span>Request Pending</span>
+                          <span>Pending</span>
                         </>
                       ) : (
                         <>
@@ -710,7 +737,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                         setReportOpen(false);
                         setRecommendFeedback(null);
                       }}
-                      className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      className={`min-h-[34px] px-3 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                         recommendOpen
                           ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
                           : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border-[var(--rx-accent)]/35 text-white'
@@ -728,10 +755,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                           setRecommendOpen(false);
                           setReportMsg(null);
                         }}
-                        className="min-h-[34px] px-3 rounded-xl bg-white/6 hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/35 text-[11px] font-semibold text-slate-300 hover:text-rose-200 inline-flex items-center gap-1.5 transition-colors"
+                        className="min-h-[34px] px-2.5 rounded-xl bg-white/6 hover:bg-rose-500/15 border border-white/10 hover:border-rose-400/35 text-[11px] font-semibold text-slate-300 hover:text-rose-200 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                        title="Report Name or Bio"
                       >
                         <Flag className="w-3 h-3" />
-                        <span>Report Name/Bio</span>
+                        <span>Report</span>
                       </button>
                     )}
                   </div>

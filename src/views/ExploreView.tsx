@@ -6,6 +6,7 @@ import {
   Dices,
   EyeOff,
   Filter,
+  Image as ImageIcon,
   Layers,
   LayoutGrid,
   Loader2,
@@ -801,6 +802,17 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             >
               <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
               <span>Random Pick</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))
+              }
+              className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ImageIcon className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+              <span>Wallpaper Studio</span>
             </button>
 
             {exploreMode === 'anime' ? (

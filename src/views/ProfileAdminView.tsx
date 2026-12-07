@@ -78,6 +78,7 @@ import {
   getAvatarHaloClass,
   RankGlyph,
   StaffRoleBadge,
+  Top5GlobalBadgePill,
 } from '../components/AstralRankBadge';
 import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
@@ -135,6 +136,10 @@ import {
 } from '../services/appMeta';
 import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
+import {
+  CoatMode,
+  computeGlobalTop5Badges,
+} from '../services/part2Logic';
 import {
   MUSIC_APP_OPTIONS,
   normalizePreferredMusicApp,
@@ -195,6 +200,79 @@ interface ProfileAdminViewProps {
   onSelectMedia?: (media: AnimeMedia) => void;
 }
 
+async function compressBackdropImageFile(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected backdrop file.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Invalid backdrop image file.'));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Unable to decode the selected backdrop image.'));
+    image.src = dataUrl;
+  });
+
+  const maxW = 960;
+  const maxH = 540;
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) {
+    throw new Error('Backdrop image dimensions could not be read.');
+  }
+  const scale = Math.min(1, maxW / natW, maxH / natH);
+  const outW = Math.max(1, Math.round(natW * scale));
+  const outH = Math.max(1, Math.round(natH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable in this browser.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, outW, outH);
+
+  let quality = 0.82;
+  let compressed = canvas.toDataURL('image/jpeg', quality);
+  while (compressed.length > 140_000 && quality > 0.42) {
+    quality -= 0.08;
+    compressed = canvas.toDataURL('image/jpeg', quality);
+  }
+  return compressed;
+}
+
+function resolveMemberMatch<
+  T extends {
+    uid: string;
+    displayName: string;
+    username?: string;
+    friendCode?: string;
+  },
+>(rawInput: string, profiles: T[]): T | null {
+  const q = rawInput.trim();
+  if (!q) return null;
+  const lower = q.toLowerCase();
+  const handleLower = lower.startsWith('@') ? lower.slice(1) : lower;
+  return (
+    profiles.find(
+      (fp) =>
+        fp.uid === q ||
+        fp.uid.toLowerCase() === lower ||
+        (fp.friendCode && fp.friendCode.toLowerCase() === lower) ||
+        (fp.username && fp.username.toLowerCase() === handleLower)
+    ) ?? null
+  );
+}
+
 function formatShortTime(ts: unknown): string {
   if (!ts) return 'Just now';
   let ms = 0;
@@ -253,6 +331,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     referrals,
     redeemedReferralCode,
     referralCount,
+    arenaScores,
     referralXpEarned,
     redeemReferralCode,
     contentMix,
@@ -443,9 +522,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [vmSource, setVmSource] = useState<'IMDb' | 'MAL'>('IMDb');
   const [vmHypeTag, setVmHypeTag] = useState('Peak Episode');
   const [vmCover, setVmCover] = useState('');
+  const [vmBanner, setVmBanner] = useState('');
+  const [vmUploadingBanner, setVmUploadingBanner] = useState(false);
   const [vmInstagramUrl, setVmInstagramUrl] = useState('');
   const [vmSaving, setVmSaving] = useState(false);
   const [vmMsg, setVmMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [accountMetaOpen, setAccountMetaOpen] = useState(false);
+  const [sentinelSearch, setSentinelSearch] = useState<[string, string]>(['', '']);
 
   // Unified app & APK update state
   const {
@@ -776,6 +859,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     }
   };
 
+  const shareRankCardRef = useRef<() => Promise<void>>(async () => {});
+
   const handleShareRankCard = async () => {
     setSharingRankCard(true);
     try {
@@ -801,6 +886,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         chaptersRead: stats.chapters,
         moviesWatched: stats.movies,
         completedCount: stats.completed,
+        globalBadges: myGlobalTop5Badges,
       });
       await shareOrDownloadCardBlob({
         blob,
@@ -812,6 +898,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       setSharingRankCard(false);
     }
   };
+
+  shareRankCardRef.current = handleShareRankCard;
+
+  useEffect(() => {
+    const onTriggerShare = () => {
+      setSection('account');
+      void shareRankCardRef.current();
+    };
+    window.addEventListener('ryuxy:trigger-rank-card', onTriggerShare);
+    return () => window.removeEventListener('ryuxy:trigger-rank-card', onTriggerShare);
+  }, []);
 
   const handleShareReferralInvite = async () => {
     if (!friendCode) return;
@@ -1547,8 +1644,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setStaffActionMsg(null);
     setSavingSentinelSlot(slotIndex);
     try {
-      const uid = sentinelSlotUids[slotIndex].trim();
-      const label = sentinelSlotLabels[slotIndex].trim() || `Sentinel ${slotIndex + 1}`;
+      const matched = resolveMemberMatch(sentinelSlotUids[slotIndex], safeFriendProfiles);
+      const uid = matched ? matched.uid : sentinelSlotUids[slotIndex].trim();
+      const label =
+        sentinelSlotLabels[slotIndex].trim() ||
+        matched?.displayName ||
+        `Sentinel ${slotIndex + 1}`;
       await assignSentinel(uid, label, slotIndex);
       setStaffActionMsg({
         ok: true,
@@ -1589,9 +1690,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     if (!isOwner || !banUidDraft.trim()) return;
     setStaffActionMsg(null);
     try {
-      await toggleBanUid(banUidDraft.trim(), true);
+      const matched = resolveMemberMatch(banUidDraft, safeFriendProfiles);
+      const targetUid = matched ? matched.uid : banUidDraft.trim();
+      await toggleBanUid(targetUid, true);
       setBanUidDraft('');
-      setStaffActionMsg({ok: true, text: 'User UID added to permanent ban list.'});
+      setStaffActionMsg({
+        ok: true,
+        text: matched
+          ? `${matched.displayName} (${targetUid}) added to permanent ban list.`
+          : 'User UID added to permanent ban list.',
+      });
     } catch (err) {
       setStaffActionMsg({
         ok: false,
@@ -1603,7 +1711,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const handleAdminDeleteUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOwner) return;
-    const clean = deleteUserUidDraft.trim();
+    const matched = resolveMemberMatch(deleteUserUidDraft, safeFriendProfiles);
+    const clean = matched ? matched.uid : deleteUserUidDraft.trim();
     if (!clean) return;
     if (confirmDeleteUserUid !== clean) {
       setConfirmDeleteUserUid(clean);
@@ -1615,7 +1724,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       await adminDeleteUserAccount(clean);
       setDeleteUserUidDraft('');
       setConfirmDeleteUserUid(null);
-      const msg = `Permanently deleted profile, friends, username & access for ${clean}.`;
+      const msg = `Permanently deleted profile, friends, username & access for ${matched ? `${matched.displayName} (${clean})` : clean}.`;
       setStaffActionMsg({ok: true, text: msg});
       setAdminToast({ok: true, text: msg});
     } catch (err) {
@@ -1716,12 +1825,86 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       badge:
         openReportsCount > 0 ||
         openProfileReportsCount > 0 ||
-        (isOwner && safePendingSubmissions.length > 0),
+        safePendingSubmissions.length > 0,
     });
   }
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
   const rankTierKey = getAstralRankTierKey(seasonalInfo.rank);
+
+  const myGlobalTop5Badges = useMemo(() => {
+    if (!user?.uid) return [];
+    const myBooks = watchlistArray.filter(
+      (item) =>
+        item.mediaType === 'BOOK' ||
+        item.format === 'EPUB' ||
+        item.format === 'PDF' ||
+        item.format === 'BOOK'
+    ).length;
+    const myArenaWins = (arenaScores || []).filter((s) => s.uid === user.uid).length;
+    const myArenaXp = (arenaScores || [])
+      .filter((s) => s.uid === user.uid)
+      .reduce((acc, s) => acc + (s.xpEarned || 0), 0);
+
+    const hasMe = safeFriendProfiles.some((fp) => fp.uid === user.uid);
+    const mergedParticipants = [
+      ...safeFriendProfiles.map((fp) =>
+        fp.uid === user.uid
+          ? {
+              ...fp,
+              displayName,
+              username: currentUserProfile.username || fp.username,
+              photoURL: activeAvatarUrl || fp.photoURL,
+              role: userRole,
+              seasonalXP: xpStats.seasonalXP,
+              lifetimeXP: xpStats.lifetimeXP,
+              episodesCount: stats.episodes,
+              chaptersCount: stats.chapters,
+              booksCount: myBooks,
+              cinemaCount: stats.movies,
+              arenaWins: myArenaWins,
+              arenaXp: myArenaXp,
+              watchlistItems: watchlistArray,
+            }
+          : fp
+      ),
+      ...(hasMe
+        ? []
+        : [
+            {
+              uid: user.uid,
+              displayName,
+              username: currentUserProfile.username || undefined,
+              photoURL: activeAvatarUrl || undefined,
+              role: userRole,
+              seasonalXP: xpStats.seasonalXP,
+              lifetimeXP: xpStats.lifetimeXP,
+              episodesCount: stats.episodes,
+              chaptersCount: stats.chapters,
+              booksCount: myBooks,
+              cinemaCount: stats.movies,
+              arenaWins: myArenaWins,
+              arenaXp: myArenaXp,
+              watchlistItems: watchlistArray,
+            },
+          ]),
+    ];
+    return computeGlobalTop5Badges(mergedParticipants, user.uid);
+  }, [
+    user?.uid,
+    safeFriendProfiles,
+    displayName,
+    currentUserProfile.username,
+    activeAvatarUrl,
+    userRole,
+    xpStats.seasonalXP,
+    xpStats.lifetimeXP,
+    stats.episodes,
+    stats.chapters,
+    stats.movies,
+    watchlistArray,
+    arenaScores,
+  ]);
 
   return (
     <div className="space-y-5 px-0 pb-32 lg:pb-12 max-w-4xl">
@@ -1755,8 +1938,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {section === 'account' && (
         <div className="space-y-6">
           <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div className="flex items-start gap-4 min-w-0">
                 <div
                   className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
                     seasonalInfo.rank,
@@ -1776,7 +1959,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   )}
                 </div>
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-display text-lg font-bold text-white truncate">
                       {user ? displayName : 'Guest Mode'}
@@ -1794,18 +1977,30 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       size="sm"
                       onClick={() => setRanksGuideOpen(true)}
                     />
+                    {myGlobalTop5Badges.slice(0, 3).map((badge) => (
+                      <Top5GlobalBadgePill
+                        key={badge.category}
+                        rank={badge.rank}
+                        label={badge.label}
+                        size="xs"
+                      />
+                    ))}
                   </div>
-                  <p className="text-xs text-slate-400 truncate">
-                    {user
-                      ? currentUserProfile.mood || primaryEmail || 'Synced Ryuxy Member'
-                      : 'Sign in with Google, Email, or Mobile + PIN to sync watchlists & progress'}
-                  </p>
+
+                  {(currentUserProfile.mood || !user) && (
+                    <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
+                      {user
+                        ? currentUserProfile.mood
+                        : 'Sign in with Google, Email, or Mobile + PIN to sync watchlists & progress'}
+                    </p>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
                     {user && friendCode && (
                       <button
                         type="button"
                         onClick={() => void handleCopyFriendId()}
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
                       >
                         <span>Friend ID: {friendCode}</span>
                         {copiedFriendId ? (
@@ -1815,59 +2010,66 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         )}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-white"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>Edit Profile</span>
+                    </button>
                     {user && (
                       <button
-                        onClick={() => void handleCopyUid()}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-400 hover:text-slate-200"
+                        type="button"
+                        aria-expanded={accountMetaOpen}
+                        onClick={() => setAccountMetaOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white"
                       >
-                        <span>UID: {user.uid.slice(0, 12)}...</span>
+                        <span>Account ID &amp; Email</span>
+                        {accountMetaOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+
+                  {user && accountMetaOpen && (
+                    <div className="mt-2 rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                      {primaryEmail && (
+                        <span className="text-slate-300 truncate">
+                          Email: <strong className="text-white font-medium">{primaryEmail}</strong>
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyUid()}
+                        className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white"
+                      >
+                        <span>UID: {user.uid.slice(0, 14)}...</span>
                         {copiedUid ? (
                           <Check className="w-3 h-3 text-emerald-400" />
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setEditingProfile(true)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-white hover:text-[var(--rx-accent-text)]"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      <span>Edit Profile</span>
-                    </button>
-                    {Boolean(activeAvatarUrl && activeAvatarUrl !== user?.photoURL) && (
-                      <button
-                        type="button"
-                        onClick={() => void setCustomAvatar('')}
-                        className="text-[11px] font-medium text-slate-400 hover:text-white"
-                      >
-                        Reset Avatar
-                      </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {user ? (
-                <button
-                  onClick={() => void signOut()}
-                  className="min-h-[44px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/12 text-xs font-semibold text-slate-200 flex items-center justify-center gap-2 shrink-0"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
-                </button>
-              ) : authReady ? (
+              {!user && authReady && (
                 <button
                   type="button"
                   onClick={() =>
                     requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
                   }
-                  className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white text-sm font-semibold shrink-0"
+                  className="self-start sm:self-auto min-h-[40px] px-4 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs font-semibold text-white shrink-0 transition-colors"
                 >
                   Sign In
                 </button>
-              ) : null}
+              )}
             </div>
 
             {profileMsg && (
@@ -1881,31 +2083,60 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </p>
             )}
 
-            {/* Quick Launches: Importer, Wrapped & Ranks Guide */}
-            <div className="flex flex-wrap gap-2.5 pt-1">
+            {/* Clean 2x2 Quick Launches + Direct AI Wallpaper Studio Trigger */}
+            <div className="space-y-2.5 pt-1">
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setImporterOpen(true)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                >
+                  <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <span className="truncate">Import Watchlist</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWrappedOpen(true)}
+                  className="rx-pill-cta min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Ryuxy Wrapped</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRanksGuideOpen(true)}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                >
+                  <Award className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="truncate">Ranks &amp; XP Guide</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={sharingRankCard}
+                  onClick={() => void handleShareRankCard()}
+                  className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  {sharingRankCard ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                  ) : (
+                    <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
+                  </span>
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={() => setImporterOpen(true)}
-                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-2"
+                onClick={() => window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))}
+                className="w-full min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-[var(--rx-bg)] border border-white/12 hover:border-[var(--rx-accent)]/45 text-xs font-semibold text-white flex items-center justify-between gap-2 transition-colors"
               >
-                <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <span>Import Watchlist</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setWrappedOpen(true)}
-                className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-2"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>Ryuxy Wrapped</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRanksGuideOpen(true)}
-                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-2"
-              >
-                <Award className="w-4 h-4 text-amber-400" />
-                <span>Ranks &amp; XP Guide</span>
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <ImageIcon className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <span className="truncate">Open AI Wallpaper &amp; PFP Studio</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
             </div>
 
@@ -3149,6 +3380,28 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </button>
             </section>
           )}
+
+          {/* Account Session Footer: Sign Out */}
+          {user && (
+            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h2 className="font-display text-sm font-semibold text-white">
+                  Sign Out of Ryuxy
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Switch accounts or sign back in anytime — your cloud vault stays safely synced.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-slate-200 inline-flex items-center justify-center gap-2 shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            </section>
+          )}
         </div>
       )}
 
@@ -3341,6 +3594,86 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     />
                   </span>
                 </label>
+              </div>
+            </div>
+
+            {/* Dynamic App Coating & Wallpaper Studio */}
+            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <Sparkles className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-white">
+                      Dynamic App Coating
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Coat Ryuxy&apos;s ambient glow, active navigation accents, and surface tint with your seasonal rank or staff role palette.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Toggle Dynamic App Coating"
+                  aria-checked={Boolean(preferences.appCoatEnabled)}
+                  onClick={() =>
+                    updatePreferences({appCoatEnabled: !preferences.appCoatEnabled})
+                  }
+                  className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                    preferences.appCoatEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                  }`}
+                >
+                  <span
+                    className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                      preferences.appCoatEnabled ? 'translate-x-6' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {isStaff && preferences.appCoatEnabled && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8">
+                  <span className="text-xs font-medium text-slate-300">
+                    Staff Coating Palette
+                  </span>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-white/10">
+                    {(['rank', 'role'] as CoatMode[]).map((mode) => {
+                      const active = (preferences.coatMode || 'rank') === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => updatePreferences({coatMode: mode})}
+                          className={`min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors ${
+                            active
+                              ? 'rx-pill-cta text-white'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {mode === 'role'
+                            ? isOwner
+                              ? 'Role Coat (Monarch)'
+                              : 'Role Coat (Sentinel)'
+                            : `Rank Coat (${seasonalInfo.rank})`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">
+                  Need bespoke 4K phone wallpapers or 1:1 anime profile avatars?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))}
+                  className="min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                >
+                  <ImageIcon className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  <span>Open Wallpaper &amp; PFP Studio</span>
+                </button>
               </div>
             </div>
           </section>
@@ -4381,7 +4714,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
             {/* 5 Single-Line Action Rows (Zero Tabs / Sub-Tabs) */}
             <div className="space-y-2 pt-0.5">
-              {isOwner && (
+              {isStaff && (
                 <div
                   role="button"
                   tabIndex={0}
@@ -4433,7 +4766,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
               )}
 
-              {isOwner && (
+              {isStaff && (
                 <button
                   type="button"
                   onClick={() => setActiveConsoleDrawer('templates')}
@@ -4628,7 +4961,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               {/* Scrollable Drawer Body */}
               <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-5">
                 {/* DRAWER 1: STREAMING LINKS */}
-                {activeConsoleDrawer === 'links' && isOwner && (
+                {activeConsoleDrawer === 'links' && isStaff && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/10 gap-1">
@@ -5001,7 +5334,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 )}
 
                 {/* DRAWER 2: SEARCH TEMPLATES */}
-                {activeConsoleDrawer === 'templates' && isOwner && (
+                {activeConsoleDrawer === 'templates' && isStaff && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/10 gap-1">
@@ -5275,17 +5608,55 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             const assignedProfile = assignedUid
                               ? safeFriendProfiles.find((fp) => fp.uid === assignedUid)
                               : undefined;
+                            const slotQuery = sentinelSearch[slotIndex].trim().toLowerCase();
+                            const pickerCandidates = safeFriendProfiles
+                              .filter(
+                                (fp) =>
+                                  fp.uid &&
+                                  fp.uid !== user?.uid &&
+                                  fp.role !== 'owner' &&
+                                  fp.role !== 'monarch' &&
+                                  !safeBannedUids.includes(fp.uid) &&
+                                  !safeDeletedUids.includes(fp.uid) &&
+                                  fp.deleted !== true &&
+                                  fp.isDeleted !== true
+                              )
+                              .filter((fp) => {
+                                if (!slotQuery) return true;
+                                return (
+                                  fp.displayName.toLowerCase().includes(slotQuery) ||
+                                  (fp.username || '').toLowerCase().includes(slotQuery) ||
+                                  (fp.friendCode || '').toLowerCase().includes(slotQuery) ||
+                                  fp.uid.toLowerCase().includes(slotQuery)
+                                );
+                              })
+                              .slice(0, 6);
+                            const assignedAvatar = assignedProfile
+                              ? resolveSafeMemberAvatar(
+                                  assignedProfile.uid,
+                                  assignedProfile.photoURL || assignedProfile.avatar,
+                                  user?.uid,
+                                  activeAvatarUrl
+                                )
+                              : undefined;
+                            const assignedRank = assignedProfile
+                              ? computeSeasonalRank(assignedProfile.seasonalXP ?? 0)
+                              : null;
+                            const draftMatched = resolveMemberMatch(
+                              sentinelSlotUids[slotIndex],
+                              safeFriendProfiles
+                            );
                             const slotBusy = savingSentinelSlot === slotIndex;
                             return (
                               <form
                                 key={`sentinel-slot-${slotIndex}`}
                                 onSubmit={(e) => void handleAssignSentinelSlot(slotIndex, e)}
-                                className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-2.5"
+                                className="rounded-2xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)]/75 border border-white/10 p-3.5 space-y-3"
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/35 text-[10px] font-bold text-cyan-200">
-                                      Slot {slotIndex + 1}
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400/35 text-[10px] font-bold text-cyan-200 shrink-0">
+                                      Sentinel Slot {slotIndex + 1}
                                     </span>
                                     {assignedUid ? (
                                       <span className="text-xs font-semibold text-white truncate">
@@ -5294,13 +5665,120 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                           assignedUid}
                                       </span>
                                     ) : (
-                                      <span className="text-xs text-slate-400">Empty Slot</span>
+                                      <span className="text-xs text-slate-400">Open Slot</span>
                                     )}
                                   </div>
                                   {assignedUid && (
-                                    <span className="text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
-                                      Active: {assignedUid}
+                                    <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
+                                      Active · {assignedUid.slice(0, 12)}...
                                     </span>
+                                  )}
+                                </div>
+
+                                {assignedProfile && (
+                                  <div className="rounded-xl bg-[var(--rx-bg)]/85 border border-cyan-400/25 p-2.5 flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      {assignedAvatar ? (
+                                        <img
+                                          src={assignedAvatar}
+                                          alt={assignedProfile.displayName}
+                                          referrerPolicy="no-referrer"
+                                          className="w-9 h-9 rounded-full object-cover border border-cyan-400/40 shrink-0"
+                                        />
+                                      ) : (
+                                        <div className="w-9 h-9 rounded-full bg-cyan-500/20 border border-cyan-400/35 flex items-center justify-center text-xs font-bold text-cyan-200 shrink-0">
+                                          {assignedProfile.displayName.charAt(0).toUpperCase()}
+                                        </div>
+                                      )}
+                                      <div className="min-w-0">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <span className="text-xs font-bold text-white truncate">
+                                            {assignedProfile.displayName}
+                                          </span>
+                                          {assignedProfile.username && (
+                                            <span className="text-[11px] font-mono text-cyan-300">
+                                              @{assignedProfile.username}
+                                            </span>
+                                          )}
+                                          {assignedRank && (
+                                            <AstralRankPill
+                                              rank={assignedRank.rank}
+                                              color={assignedRank.color}
+                                              size="xs"
+                                            />
+                                          )}
+                                        </div>
+                                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                                          {assignedProfile.friendCode
+                                            ? `${assignedProfile.friendCode} · `
+                                            : ''}
+                                          UID: {assignedProfile.uid}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {/* Connected Friends / Registered Member Picker */}
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-medium text-slate-300">
+                                      Pick Connected Member or Search Handle
+                                    </span>
+                                    {draftMatched && (
+                                      <span className="text-[10px] font-mono text-cyan-300 truncate">
+                                        Matched: {draftMatched.displayName}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <input
+                                    type="search"
+                                    value={sentinelSearch[slotIndex]}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setSentinelSearch((prev) =>
+                                        slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
+                                      );
+                                    }}
+                                    placeholder={`Filter members for Slot ${slotIndex + 1}...`}
+                                    className="w-full min-h-[34px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-white/10 px-3 text-[11px] text-white"
+                                  />
+                                  {pickerCandidates.length > 0 && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      {pickerCandidates.map((cand) => {
+                                        const isSelected = sentinelSlotUids[slotIndex].trim() === cand.uid;
+                                        return (
+                                          <button
+                                            key={`pick-${slotIndex}-${cand.uid}`}
+                                            type="button"
+                                            onClick={() => {
+                                              setSentinelSlotUids((prev) =>
+                                                slotIndex === 0 ? [cand.uid, prev[1]] : [prev[0], cand.uid]
+                                              );
+                                              if (!sentinelSlotLabels[slotIndex].trim()) {
+                                                setSentinelSlotLabels((prev) =>
+                                                  slotIndex === 0
+                                                    ? [cand.displayName, prev[1]]
+                                                    : [prev[0], cand.displayName]
+                                                );
+                                              }
+                                            }}
+                                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                              isSelected
+                                                ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-100'
+                                                : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
+                                            }`}
+                                          >
+                                            <span>{cand.displayName}</span>
+                                            {cand.username && (
+                                              <span className="text-[10px] font-mono text-slate-400">
+                                                @{cand.username}
+                                              </span>
+                                            )}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
                                   )}
                                 </div>
 
@@ -5314,7 +5792,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                         slotIndex === 0 ? [val, prev[1]] : [prev[0], val]
                                       );
                                     }}
-                                    placeholder={`Slot ${slotIndex + 1} Firebase UID`}
+                                    placeholder={`Slot ${slotIndex + 1} UID, @handle, or Friend ID`}
                                     required
                                     className="sm:col-span-5 min-h-[38px] rounded-xl bg-[var(--rx-bg)] sm:bg-[var(--rx-surface)] border border-cyan-400/25 px-3 text-xs font-mono text-white"
                                   />
@@ -5335,7 +5813,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                     disabled={slotBusy}
                                     className="sm:col-span-2 min-h-[38px] px-3 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 border border-cyan-400/45 text-xs font-semibold text-cyan-100 disabled:opacity-60"
                                   >
-                                    {slotBusy ? 'Saving...' : 'Assign'}
+                                    {slotBusy ? 'Saving...' : assignedUid ? 'Save / Replace' : 'Assign'}
                                   </button>
                                   <button
                                     type="button"
@@ -5362,104 +5840,197 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </div>
                     )}
 
-                    {isOwner && (
-                      <div className="pt-4 border-t border-white/8 space-y-4">
-                        <div className="space-y-3">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
-                            <Ban className="w-4 h-4 text-rose-400" />
-                            <span>Permanent Account Bans ({safeBannedUids.length} banned)</span>
-                          </div>
-                          <form
-                            onSubmit={(e) => void handleBanUid(e)}
-                            className="flex flex-col sm:flex-row gap-2"
-                          >
-                            <input
-                              type="text"
-                              value={banUidDraft}
-                              onChange={(e) => setBanUidDraft(e.target.value)}
-                              placeholder="Firebase UID to permanently ban..."
-                              className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
-                            />
-                            <button
-                              type="submit"
-                              className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
-                            >
-                              Ban UID
-                            </button>
-                          </form>
-                          {safeBannedUids.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
-                              {safeBannedUids.map((uid) => (
-                                <span
-                                  key={uid}
-                                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
-                                >
-                                  <span>{uid}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => void toggleBanUid(uid, false)}
-                                    className="text-emerald-300 hover:underline font-sans font-semibold"
-                                  >
-                                    Unban
-                                  </button>
-                                </span>
-                              ))}
+                    {isOwner && (() => {
+                      const matchedBanMember = resolveMemberMatch(banUidDraft, safeFriendProfiles);
+                      const matchedDeleteMember = resolveMemberMatch(deleteUserUidDraft, safeFriendProfiles);
+                      const resolvedDeleteUid = matchedDeleteMember
+                        ? matchedDeleteMember.uid
+                        : deleteUserUidDraft.trim();
+                      return (
+                        <div className="pt-4 border-t border-white/8 space-y-4">
+                          <div className="space-y-3">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                              <Ban className="w-4 h-4 text-rose-400" />
+                              <span>Permanent Account Bans ({safeBannedUids.length} banned)</span>
                             </div>
-                          )}
-                        </div>
-
-                        <div className="rounded-2xl bg-rose-950/20 border border-rose-500/25 p-3.5 space-y-2.5">
-                          <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
-                            <Trash2 className="w-4 h-4 text-rose-400" />
-                            <span>Permanent Account Deletion (Monarch Only)</span>
-                          </div>
-                          <p className="text-[11px] text-slate-400">
-                            Erases the member&apos;s profile, releases their @username handle, revokes staff access, and permanently bans their UID from writing back.
-                          </p>
-                          <form
-                            onSubmit={(e) => void handleAdminDeleteUser(e)}
-                            className="flex flex-col sm:flex-row gap-2"
-                          >
-                            <input
-                              type="text"
-                              value={deleteUserUidDraft}
-                              onChange={(e) => {
-                                setDeleteUserUidDraft(e.target.value);
-                                setConfirmDeleteUserUid(null);
-                              }}
-                              placeholder="Target Firebase UID to permanently delete..."
-                              className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-rose-400/25 px-3 text-xs font-mono text-white"
-                            />
-                            {confirmDeleteUserUid === deleteUserUidDraft.trim() &&
-                            deleteUserUidDraft.trim() ? (
-                              <div className="flex items-center gap-1.5 shrink-0">
+                            <form
+                              onSubmit={(e) => void handleBanUid(e)}
+                              className="space-y-2.5"
+                            >
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  value={banUidDraft}
+                                  onChange={(e) => setBanUidDraft(e.target.value)}
+                                  placeholder="UID, @handle, or Friend ID to permanently ban..."
+                                  className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white"
+                                />
                                 <button
                                   type="submit"
-                                  disabled={deletingTargetUser}
-                                  className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-60"
+                                  className="min-h-[40px] px-4 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-xs font-semibold text-white shrink-0"
                                 >
-                                  {deletingTargetUser ? 'Deleting...' : 'Confirm Delete Forever'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteUserUid(null)}
-                                  className="min-h-[40px] px-3 rounded-xl bg-white/10 text-xs text-slate-200"
-                                >
-                                  Cancel
+                                  Ban User
                                 </button>
                               </div>
-                            ) : (
-                              <button
-                                type="submit"
-                                className="min-h-[40px] px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-semibold text-rose-200 shrink-0"
-                              >
-                                Delete Account
-                              </button>
+                              {matchedBanMember && (() => {
+                                const banAvatar = resolveSafeMemberAvatar(
+                                  matchedBanMember.uid,
+                                  matchedBanMember.photoURL || matchedBanMember.avatar,
+                                  user?.uid,
+                                  activeAvatarUrl
+                                );
+                                return (
+                                  <div className="rounded-xl bg-rose-950/30 border border-rose-400/35 px-3 py-2 flex items-center gap-2.5">
+                                    {banAvatar ? (
+                                      <img
+                                        src={banAvatar}
+                                        alt={matchedBanMember.displayName}
+                                        referrerPolicy="no-referrer"
+                                        className="w-8 h-8 rounded-full object-cover border border-rose-400/40 shrink-0"
+                                      />
+                                  ) : (
+                                    <div className="w-8 h-8 rounded-full bg-rose-500/20 flex items-center justify-center text-xs font-bold text-rose-200 shrink-0">
+                                      {matchedBanMember.displayName.charAt(0).toUpperCase()}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-white truncate">
+                                      {matchedBanMember.displayName}{' '}
+                                      {matchedBanMember.username && (
+                                        <span className="font-mono text-rose-200">
+                                          @{matchedBanMember.username}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-slate-300 truncate">
+                                      {matchedBanMember.friendCode ? `${matchedBanMember.friendCode} · ` : ''}
+                                      UID: {matchedBanMember.uid}
+                                    </div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </form>
+                            {safeBannedUids.length > 0 && (
+                              <div className="flex flex-wrap gap-2">
+                                {safeBannedUids.map((uid) => {
+                                  const bannedMember = safeFriendProfiles.find((fp) => fp.uid === uid);
+                                  return (
+                                    <span
+                                      key={uid}
+                                      className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-[11px] font-mono text-rose-200"
+                                    >
+                                      <span>
+                                        {bannedMember ? `${bannedMember.displayName} (${uid.slice(0, 8)}...)` : uid}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => void toggleBanUid(uid, false)}
+                                        className="text-emerald-300 hover:underline font-sans font-semibold"
+                                      >
+                                        Unban
+                                      </button>
+                                    </span>
+                                  );
+                                })}
+                              </div>
                             )}
-                          </form>
+                          </div>
+
+                          <div className="rounded-2xl bg-rose-950/20 border border-rose-500/25 p-3.5 space-y-2.5">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                              <Trash2 className="w-4 h-4 text-rose-400" />
+                              <span>Permanent Account Deletion (Monarch Only)</span>
+                            </div>
+                            <p className="text-[11px] text-slate-400">
+                              Erases the member&apos;s profile, releases their @username handle, revokes staff access, and permanently bans their UID from writing back.
+                            </p>
+                            <form
+                              onSubmit={(e) => void handleAdminDeleteUser(e)}
+                              className="space-y-2.5"
+                            >
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  value={deleteUserUidDraft}
+                                  onChange={(e) => {
+                                    setDeleteUserUidDraft(e.target.value);
+                                    setConfirmDeleteUserUid(null);
+                                  }}
+                                  placeholder="Target UID, @handle, or Friend ID to permanently delete..."
+                                  className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] sm:bg-[var(--rx-bg)] border border-rose-400/25 px-3 text-xs font-mono text-white"
+                                />
+                                {confirmDeleteUserUid === resolvedDeleteUid && resolvedDeleteUid ? (
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="submit"
+                                      disabled={deletingTargetUser}
+                                      className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white disabled:opacity-60"
+                                    >
+                                      {deletingTargetUser ? 'Deleting...' : 'Confirm Delete Forever'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteUserUid(null)}
+                                      className="min-h-[40px] px-3 rounded-xl bg-white/10 text-xs text-slate-200"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="submit"
+                                    className="min-h-[40px] px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-xs font-semibold text-rose-200 shrink-0"
+                                  >
+                                    Delete Account
+                                  </button>
+                                )}
+                              </div>
+                              {matchedDeleteMember && (() => {
+                                const delAvatar = resolveSafeMemberAvatar(
+                                  matchedDeleteMember.uid,
+                                  matchedDeleteMember.photoURL || matchedDeleteMember.avatar,
+                                  user?.uid,
+                                  activeAvatarUrl
+                                );
+                                return (
+                                  <div className="rounded-xl bg-rose-950/35 border border-rose-400/35 px-3 py-2 flex items-center gap-2.5">
+                                    {delAvatar ? (
+                                      <img
+                                        src={delAvatar}
+                                        alt={matchedDeleteMember.displayName}
+                                        referrerPolicy="no-referrer"
+                                        className="w-8 h-8 rounded-full object-cover border border-rose-400/40 shrink-0"
+                                      />
+                                  ) : (
+                                    <div className="w-8 h-8 rounded-full bg-rose-500/20 flex items-center justify-center text-xs font-bold text-rose-200 shrink-0">
+                                      {matchedDeleteMember.displayName.charAt(0).toUpperCase()}
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-semibold text-white truncate">
+                                      {matchedDeleteMember.displayName}{' '}
+                                      {matchedDeleteMember.username && (
+                                        <span className="font-mono text-rose-200">
+                                          @{matchedDeleteMember.username}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] font-mono text-slate-300 truncate">
+                                      {matchedDeleteMember.friendCode
+                                        ? `${matchedDeleteMember.friendCode} · `
+                                        : ''}
+                                      UID: {matchedDeleteMember.uid}
+                                    </div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </form>
+                          </div>
                         </div>
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* User Profile Name & Bio Moderation (Compact Card Layout) */}
                     <div className={`${isOwner ? 'pt-4 border-t border-white/8' : ''} space-y-2.5`}>
@@ -6059,7 +6630,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             onClick={() => {
                               setVmAnilistId(String(m.id));
                               setVmTitle(getPreferredTitle(m.title));
-                              setVmCover(m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large || '');
+                              setVmCover(m.coverImage?.extraLarge || m.coverImage?.large || m.bannerImage || '');
+                              if (m.bannerImage) setVmBanner(m.bannerImage);
                               if (!vmRating && m.averageScore) {
                                 setVmRating((m.averageScore / 10).toFixed(1));
                               }
@@ -6099,6 +6671,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           return;
                         }
                         const parsedId = Number(vmAnilistId);
+                        const cleanBanner = vmBanner.trim();
                         const nextItem: ViralMilestoneItem = {
                           id: vmEditingId || `vm_${Date.now()}`,
                           ...(Number.isFinite(parsedId) && parsedId > 0 ? {anilistId: Math.round(parsedId)} : {}),
@@ -6108,6 +6681,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           ratingSource: vmSource,
                           hypeTag: vmHypeTag.trim() || 'Viral Episode',
                           ...(vmCover.trim() ? {coverImage: vmCover.trim()} : {}),
+                          ...(cleanBanner
+                            ? {bannerImage: cleanBanner, episodeBanner: cleanBanner}
+                            : {}),
                           ...(vmInstagramUrl.trim() ? {instagramUrl: vmInstagramUrl.trim()} : {}),
                           isStaffPinned: true,
                           createdAt: Date.now(),
@@ -6125,6 +6701,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         setVmSource('IMDb');
                         setVmHypeTag('Peak Episode');
                         setVmCover('');
+                        setVmBanner('');
                         setVmInstagramUrl('');
                         setVmMsg({ok: true, text: 'Card staged in list — tap Save Milestones to publish.'});
                       }}
@@ -6189,16 +6766,93 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           type="url"
                           value={vmCover}
                           onChange={(e) => setVmCover(e.target.value)}
-                          placeholder="Cover / Backdrop Image URL (optional)"
+                          placeholder="Fallback Poster / Cover URL (optional)"
                           className="sm:col-span-6 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
                         />
                         <input
                           type="url"
                           value={vmInstagramUrl}
                           onChange={(e) => setVmInstagramUrl(e.target.value)}
-                          placeholder="Instagram Reel / Post URL (optional)"
+                          placeholder="Reel / Post URL (optional)"
                           className="sm:col-span-6 min-h-[38px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white"
                         />
+                      </div>
+
+                      {/* Custom Episode Backdrop / Banner URL or Compressed Upload */}
+                      <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-slate-300">
+                            Custom Episode Backdrop / Screenshot (overrides fallback poster)
+                          </span>
+                          <label className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer">
+                            {vmUploadingBanner ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Upload className="w-3 h-3 text-[var(--rx-accent-bright)]" />
+                            )}
+                            <span>{vmUploadingBanner ? 'Compressing...' : 'Upload Image'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={vmUploadingBanner}
+                              className="sr-only"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                setVmUploadingBanner(true);
+                                setVmMsg(null);
+                                void compressBackdropImageFile(file)
+                                  .then((compressed) => {
+                                    setVmBanner(compressed);
+                                    setVmMsg({
+                                      ok: true,
+                                      text: 'Backdrop compressed and attached to card draft.',
+                                    });
+                                  })
+                                  .catch((err) => {
+                                    setVmMsg({
+                                      ok: false,
+                                      text:
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not process backdrop image.',
+                                    });
+                                  })
+                                  .finally(() => setVmUploadingBanner(false));
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={vmBanner.startsWith('data:') ? 'Attached compressed upload (data URL)' : vmBanner}
+                            onChange={(e) => setVmBanner(e.target.value)}
+                            readOnly={vmBanner.startsWith('data:')}
+                            placeholder="Custom Backdrop / Banner URL (optional)"
+                            className="flex-1 min-h-[34px] rounded-xl bg-[var(--rx-surface)] border border-white/10 px-3 text-xs text-white"
+                          />
+                          {vmBanner && (
+                            <button
+                              type="button"
+                              onClick={() => setVmBanner('')}
+                              className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 text-[11px] font-semibold text-slate-300"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        {vmBanner && (
+                          <div className="relative h-20 w-full rounded-xl overflow-hidden border border-white/10">
+                            <img
+                              src={vmBanner}
+                              alt="Milestone backdrop preview"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -6214,6 +6868,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               setVmSource('IMDb');
                               setVmHypeTag('Peak Episode');
                               setVmCover('');
+                              setVmBanner('');
                               setVmInstagramUrl('');
                             }}
                             className="min-h-[36px] px-3 rounded-xl bg-white/8 text-xs font-semibold text-slate-300"
@@ -6244,9 +6899,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             className="rounded-xl bg-[var(--rx-surface)] border border-white/10 p-2.5 flex items-center justify-between gap-2.5"
                           >
                             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              {item.coverImage && (
+                              {(item.episodeBanner || item.bannerImage || item.coverImage) && (
                                 <img
-                                  src={item.coverImage}
+                                  src={item.episodeBanner || item.bannerImage || item.coverImage}
                                   alt={item.animeTitle}
                                   referrerPolicy="no-referrer"
                                   className="w-9 h-12 rounded-lg object-cover shrink-0 border border-white/10"
@@ -6312,6 +6967,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   setVmSource(item.ratingSource === 'MAL' ? 'MAL' : 'IMDb');
                                   setVmHypeTag(item.hypeTag || '');
                                   setVmCover(item.coverImage || '');
+                                  setVmBanner(item.episodeBanner || item.bannerImage || '');
                                   setVmInstagramUrl(item.instagramUrl || '');
                                 }}
                                 aria-label={`Edit ${item.animeTitle}`}

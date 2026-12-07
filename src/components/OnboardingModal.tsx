@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   BookOpen,
@@ -32,6 +32,7 @@ import {useVault} from '../context/VaultContext';
 import {APP_GUIDE_FEATURES} from '../data/appGuide';
 import {AI_PROVIDER_CONFIGS, detectAiProviderFromKey} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
+import {canEvaluateOnboarding} from '../services/part2Logic';
 
 interface OnboardingHighlight {
   icon: LucideIcon;
@@ -220,7 +221,8 @@ const STEPS: OnboardingStep[] = [
 export const OnboardingModal: React.FC = () => {
   const {
     user,
-    authReady,
+    isAuthResolved,
+    isCloudProfileSynced,
     onboardingDone,
     completeOnboarding,
     friendCode,
@@ -236,8 +238,32 @@ export const OnboardingModal: React.FC = () => {
   const [referralDraft, setReferralDraft] = useState('');
   const [applyingReferral, setApplyingReferral] = useState(false);
   const [referralFeedback, setReferralFeedback] = useState<{ok: boolean; text: string} | null>(null);
+  const [dismissedLocally, setDismissedLocally] = useState(false);
+  const latchOpenRef = useRef(false);
 
-  if (!authReady || !user || onboardingDone) return null;
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const autostartSkip = searchParams?.get('autostart') === '1';
+  const autostartBypass = searchParams?.get('onboarding') === '1';
+
+  const shouldOpen =
+    !autostartSkip &&
+    !dismissedLocally &&
+    (latchOpenRef.current ||
+      (canEvaluateOnboarding({
+        isAuthResolved,
+        isCloudProfileSynced,
+        hasCompletedOnboarding: onboardingDone,
+        dismissedLocally,
+        autostartBypass,
+      }) &&
+        (autostartBypass || Boolean(user))));
+
+  if (shouldOpen) {
+    latchOpenRef.current = true;
+  }
+
+  if (!shouldOpen) return null;
 
   const step = STEPS[stepIdx] ?? STEPS[0];
   const Icon = step.icon;
@@ -250,6 +276,8 @@ export const OnboardingModal: React.FC = () => {
   };
 
   const handleFinish = async () => {
+    latchOpenRef.current = false;
+    setDismissedLocally(true);
     await completeOnboarding();
   };
 

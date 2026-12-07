@@ -30,11 +30,13 @@ import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PublicProfileModal} from './components/PublicProfileModal';
+import {RankUpCeremonyModal} from './components/RankUpCeremonyModal';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
+import {WallpaperFinderModal} from './components/WallpaperFinderModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
@@ -184,6 +186,7 @@ const AppShell: React.FC = () => {
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
+  const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
   const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const [sharedPreview, setSharedPreview] = useState<SharedListPayload | null>(null);
@@ -925,6 +928,10 @@ const AppShell: React.FC = () => {
         closeSharedPreview();
         return;
       }
+      if (wallpaperModalOpen) {
+        setWallpaperModalOpen(false);
+        return;
+      }
       if (raphaelOpen) {
         setRaphaelOpen(false);
         return;
@@ -966,12 +973,21 @@ const AppShell: React.FC = () => {
   }, [
     detailId,
     raphaelOpen,
+    wallpaperModalOpen,
     sharedPreview,
     signInPromptOpen,
     activeTab,
     setSignInPromptOpen,
     syncPendingWidgetUpdates,
   ]);
+
+  useEffect(() => {
+    const onOpenWallpapersEvent = () => setWallpaperModalOpen(true);
+    window.addEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
+    return () => {
+      window.removeEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
+    };
+  }, []);
 
   const openMedia = (media: AnimeMedia) => {
     setDetailScrollTarget(null);
@@ -1060,10 +1076,7 @@ const AppShell: React.FC = () => {
   };
 
   const handleOpenWallpapers = () => {
-    switchToTab('explore', () => {
-      setExploreStatusFilter('');
-      setExploreAiPanel('wallpapers');
-    });
+    setWallpaperModalOpen(true);
   };
 
   const handleSelectTab = (tab: TabKey) => {
@@ -1157,12 +1170,12 @@ const AppShell: React.FC = () => {
       <div
         aria-hidden="true"
         className="rx-ambient-orb fixed pointer-events-none z-0 -top-24 -left-20 w-72 h-72 opacity-25"
-        style={{backgroundColor: 'var(--rx-accent)'}}
+        style={{backgroundColor: 'var(--coat-accent, var(--rx-accent))'}}
       />
       <div
         aria-hidden="true"
         className="rx-ambient-orb fixed pointer-events-none z-0 bottom-12 -right-24 w-80 h-80 opacity-20"
-        style={{backgroundColor: 'var(--rx-secondary)'}}
+        style={{backgroundColor: 'var(--coat-secondary, var(--rx-secondary))'}}
       />
 
       {/* Desktop Sidebar Navigation */}
@@ -1213,7 +1226,7 @@ const AppShell: React.FC = () => {
                   onClick={() => handleSelectTab(item.key)}
                   className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between text-sm font-medium transition-colors whitespace-nowrap ${
                     isActive
-                      ? 'rx-pill-cta text-white'
+                      ? 'rx-pill-cta rx-nav-active text-white'
                       : 'text-[var(--rx-text-muted)] hover:bg-[var(--rx-surface-hover)] hover:text-[var(--rx-text)]'
                   }`}
                 >
@@ -1243,7 +1256,7 @@ const AppShell: React.FC = () => {
             onClick={() => handleSelectTab('profile')}
             className={`w-full min-h-[48px] p-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors ${
               activeTab === 'profile'
-                ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/60'
+                ? 'rx-nav-active bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/60'
                 : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)]'
             }`}
           >
@@ -1786,6 +1799,19 @@ const AppShell: React.FC = () => {
         </React.Suspense>
       )}
       <PublicProfileModal onSelectAnimeId={openMediaById} />
+      <WallpaperFinderModal
+        open={wallpaperModalOpen}
+        onClose={() => setWallpaperModalOpen(false)}
+      />
+      <RankUpCeremonyModal
+        onShareRankCard={() =>
+          switchToTab('profile', () => {
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('ryuxy:trigger-rank-card'));
+            }, 90);
+          })
+        }
+      />
       <OnboardingModal />
       <SignInModal />
       <UpdateAvailableModal />

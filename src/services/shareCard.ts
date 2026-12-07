@@ -2,6 +2,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {Directory, Filesystem} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
+import type {GlobalPrestigeBadge} from './part2Logic';
 
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
@@ -269,6 +270,174 @@ function drawCoverFitImage(
   ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 }
 
+function drawCollectorBackdropDetails(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  serialStamp: string,
+  accentA = '#D4AF37',
+  accentB = '#A855F7'
+) {
+  // Diagonal volumetric spotlight ("god-rays")
+  ctx.save();
+  const rayA = ctx.createLinearGradient(0, 0, w * 0.85, h * 0.65);
+  rayA.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
+  rayA.addColorStop(0.35, 'rgba(245, 230, 196, 0.025)');
+  rayA.addColorStop(1, 'rgba(5, 6, 10, 0)');
+  ctx.fillStyle = rayA;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(w * 0.62, 0);
+  ctx.lineTo(w, h * 0.55);
+  ctx.lineTo(w * 0.32, h * 0.85);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle geometric astrolabe linework
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(w * 0.5, h * 0.44, 410, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = `${accentA}24`;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.52, h * 0.46, 560, 260, -0.28, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = `${accentB}1E`;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.48, h * 0.52, 620, 320, 0.24, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Corner registration crop-marks (+)
+  const cropOffsets: [number, number][] = [
+    [34, 34],
+    [w - 34, 34],
+    [34, h - 34],
+    [w - 34, h - 34],
+  ];
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.26)';
+  ctx.lineWidth = 1.6;
+  for (const [cx, cy] of cropOffsets) {
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy);
+    ctx.lineTo(cx + 10, cy);
+    ctx.moveTo(cx, cy - 10);
+    ctx.lineTo(cx, cy + 10);
+    ctx.stroke();
+  }
+
+  // Micro-engraved collector serial stamp
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.34)';
+  ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(serialStamp, w - 58, 42);
+  ctx.restore();
+}
+
+function drawDoubleBevelBorder(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  outerColor: string,
+  innerColor = 'rgba(255, 255, 255, 0.14)'
+) {
+  ctx.save();
+  ctx.strokeStyle = outerColor;
+  ctx.lineWidth = 2.2;
+  roundRectPath(ctx, x, y, w, h, r);
+  ctx.stroke();
+  ctx.strokeStyle = innerColor;
+  ctx.lineWidth = 1;
+  roundRectPath(ctx, x + 5, y + 5, w - 10, h - 10, Math.max(4, r - 4));
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawThreeRingMedallion(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  colorA: string,
+  colorB: string,
+  colorC: string,
+  img: HTMLImageElement | null,
+  fallbackText: string
+) {
+  // Outer aura bloom
+  const halo = ctx.createRadialGradient(cx, cy, radius * 0.72, cx, cy, radius + 58);
+  halo.addColorStop(0, `${colorA}55`);
+  halo.addColorStop(0.55, `${colorB}30`);
+  halo.addColorStop(1, 'rgba(5, 6, 10, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ring 1 (outer hairline)
+  ctx.save();
+  ctx.strokeStyle = `${colorC}66`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 16, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Ring 2 (iridescent metallic bezel)
+  const bezel = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+  bezel.addColorStop(0, colorA);
+  bezel.addColorStop(0.42, '#F8FAFC');
+  bezel.addColorStop(0.75, colorB);
+  bezel.addColorStop(1, colorC);
+  ctx.fillStyle = bezel;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ring 3 (recessed obsidian channel)
+  ctx.fillStyle = '#05060A';
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Artwork / monogram
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius - 2, 0, Math.PI * 2);
+  ctx.clip();
+  if (img) {
+    drawCoverFitImage(ctx, img, cx - radius, cy - radius, radius * 2, radius * 2);
+  } else {
+    const fb = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    fb.addColorStop(0, '#141726');
+    fb.addColorStop(1, '#090B12');
+    ctx.fillStyle = fb;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+    ctx.fillStyle = colorC;
+    ctx.font = `800 ${Math.round(radius * 0.56)}px Montserrat, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fallbackText, cx, cy + 2);
+  }
+
+  // Diagonal glossy glass reflection across medallion
+  const gloss = ctx.createLinearGradient(
+    cx - radius,
+    cy - radius,
+    cx + radius * 0.4,
+    cy + radius * 0.4
+  );
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+  gloss.addColorStop(0.45, 'rgba(255, 255, 255, 0.04)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gloss;
+  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+  ctx.restore();
+}
+
 export async function generateCompletionShareCardBlob(params: {
   title: string;
   formatLabel: string;
@@ -287,8 +456,8 @@ export async function generateCompletionShareCardBlob(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas unavailable.');
 
-  // Deep obsidian + dark indigo/violet radial backdrop
-  ctx.fillStyle = '#07070A';
+  // Deep obsidian velvet (#05060a) backdrop
+  ctx.fillStyle = '#05060A';
   ctx.fillRect(0, 0, w, h);
 
   const poster = await loadImageSafe(params.coverImage);
@@ -303,25 +472,33 @@ export async function generateCompletionShareCardBlob(params: {
       // ignore blur issues
     }
     const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.72);
-    scrim.addColorStop(0, 'rgba(7,7,10,0.45)');
-    scrim.addColorStop(0.65, 'rgba(7,7,10,0.88)');
-    scrim.addColorStop(1, 'rgba(7,7,10,1)');
+    scrim.addColorStop(0, 'rgba(5,6,10,0.45)');
+    scrim.addColorStop(0.65, 'rgba(5,6,10,0.88)');
+    scrim.addColorStop(1, 'rgba(5,6,10,1)');
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, w, h * 0.72);
   }
 
   const indigoGlow = ctx.createRadialGradient(w * 0.2, h * 0.2, 20, w * 0.2, h * 0.2, 620);
   indigoGlow.addColorStop(0, 'rgba(99, 102, 241, 0.26)');
-  indigoGlow.addColorStop(1, 'rgba(7, 7, 10, 0)');
+  indigoGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
   ctx.fillStyle = indigoGlow;
   ctx.fillRect(0, 0, w, h);
 
   const goldGlow = ctx.createRadialGradient(w * 0.85, h * 0.78, 20, w * 0.85, h * 0.78, 560);
-  goldGlow.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
-  goldGlow.addColorStop(1, 'rgba(7, 7, 10, 0)');
+  goldGlow.addColorStop(0, 'rgba(212, 175, 55, 0.18)');
+  goldGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
   ctx.fillStyle = goldGlow;
   ctx.fillRect(0, 0, w, h);
 
+  drawCollectorBackdropDetails(
+    ctx,
+    w,
+    h,
+    `ARCHIVE SERIAL // RYX-${new Date().getFullYear()}-PASS`,
+    '#D4AF37',
+    '#A78BFA'
+  );
   drawFilmGrainOverlay(ctx, w, h);
 
   // Subtle corner framing sparkles
@@ -329,7 +506,7 @@ export async function generateCompletionShareCardBlob(params: {
   drawFourPointSparkle(ctx, w - 122, 164, 14, '#A78BFA', 0.75);
   drawFourPointSparkle(ctx, w - 110, h - 165, 16, '#D4AF37', 0.8);
 
-  // Outer Ticket / VIP Collector Pass with asymmetric corner silhouette (matching Slide 1)
+  // Outer Ticket / VIP Collector Pass with asymmetric corner silhouette
   const cardX = 72;
   const cardY = 128;
   const cardW = w - 144;
@@ -339,7 +516,7 @@ export async function generateCompletionShareCardBlob(params: {
 
   ctx.save();
   asymmetricRectPath(ctx, cardX, cardY, cardW, cardH, 12, 116, 42, 42);
-  ctx.fillStyle = 'rgba(15, 16, 26, 0.92)';
+  ctx.fillStyle = 'rgba(13, 15, 24, 0.94)';
   ctx.fill();
   ctx.clip();
 
@@ -354,7 +531,7 @@ export async function generateCompletionShareCardBlob(params: {
   );
   cardAura.addColorStop(0, 'rgba(168, 85, 247, 0.24)');
   cardAura.addColorStop(0.55, 'rgba(212, 175, 55, 0.09)');
-  cardAura.addColorStop(1, 'rgba(15, 16, 26, 0)');
+  cardAura.addColorStop(1, 'rgba(13, 15, 24, 0)');
   ctx.fillStyle = cardAura;
   ctx.fillRect(cardX, cardY, cardW - spineW, cardH);
 
@@ -387,74 +564,61 @@ export async function generateCompletionShareCardBlob(params: {
   ctx.restore();
   ctx.restore();
 
-  // VIP Pass Outer Iridescent Stroke
+  // VIP Pass Double-Bevel Iridescent Stroke
   const borderGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
-  borderGrad.addColorStop(0, 'rgba(167, 139, 250, 0.65)');
-  borderGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.72)');
-  borderGrad.addColorStop(1, 'rgba(244, 63, 94, 0.55)');
+  borderGrad.addColorStop(0, 'rgba(167, 139, 250, 0.7)');
+  borderGrad.addColorStop(0.5, 'rgba(212, 175, 55, 0.78)');
+  borderGrad.addColorStop(1, 'rgba(244, 63, 94, 0.6)');
   ctx.strokeStyle = borderGrad;
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 2.6;
   asymmetricRectPath(ctx, cardX, cardY, cardW, cardH, 12, 116, 42, 42);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1;
+  asymmetricRectPath(ctx, cardX + 6, cardY + 6, cardW - 12, cardH - 12, 10, 110, 38, 38);
   ctx.stroke();
 
   const innerCenterX = cardX + (cardW - spineW) / 2;
   const contentLeft = cardX + 48;
   const contentWidth = cardW - spineW - 96;
 
-  // Completed gold/emerald seal pill
+  // STATUS: 100% VERIFIED • VAULT STAMPED strip
   ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
-  roundRectPath(ctx, innerCenterX - 135, cardY + 66, 270, 50, 25);
+  roundRectPath(ctx, contentLeft + 24, cardY + 58, contentWidth - 48, 52, 26);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(52, 211, 153, 0.6)';
+  ctx.strokeStyle = 'rgba(52, 211, 153, 0.65)';
   ctx.lineWidth = 1.8;
   ctx.stroke();
   ctx.fillStyle = '#6EE7B7';
-  ctx.font = '800 20px "JetBrains Mono", ui-monospace, monospace';
+  ctx.font = '800 18px "JetBrains Mono", ui-monospace, monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('✓  COMPLETED ARCHIVE', innerCenterX, cardY + 98);
+  ctx.fillText('STATUS: 100% VERIFIED • VAULT STAMPED', innerCenterX, cardY + 90);
 
-  // Circular Artwork Framed in Iridescent Halo
-  const artR = 215;
+  // Circular Artwork Framed in 3-Ring Concentric Metallic Bezel
+  const artR = 212;
   const artCy = cardY + 382;
-  const artHalo = ctx.createRadialGradient(innerCenterX, artCy, artR - 12, innerCenterX, artCy, artR + 55);
-  artHalo.addColorStop(0, 'rgba(212, 175, 55, 0.42)');
-  artHalo.addColorStop(0.55, 'rgba(168, 85, 247, 0.25)');
-  artHalo.addColorStop(1, 'rgba(15, 16, 26, 0)');
-  ctx.fillStyle = artHalo;
-  ctx.beginPath();
-  ctx.arc(innerCenterX, artCy, artR + 55, 0, Math.PI * 2);
-  ctx.fill();
+  drawThreeRingMedallion(
+    ctx,
+    innerCenterX,
+    artCy,
+    artR,
+    '#22D3EE',
+    '#A855F7',
+    '#F5E6C4',
+    poster,
+    params.title.slice(0, 1).toUpperCase() || 'R'
+  );
 
-  const artRing = ctx.createLinearGradient(innerCenterX - artR, artCy - artR, innerCenterX + artR, artCy + artR);
-  artRing.addColorStop(0, '#22D3EE');
-  artRing.addColorStop(0.35, '#A855F7');
-  artRing.addColorStop(0.7, '#F5E6C4');
-  artRing.addColorStop(1, '#D4AF37');
-  ctx.fillStyle = artRing;
-  ctx.beginPath();
-  ctx.arc(innerCenterX, artCy, artR + 6, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#09090D';
-  ctx.beginPath();
-  ctx.arc(innerCenterX, artCy, artR + 1, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (poster) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(innerCenterX, artCy, artR - 3, 0, Math.PI * 2);
-    ctx.clip();
-    drawCoverFitImage(ctx, poster, innerCenterX - artR, artCy - artR, artR * 2, artR * 2);
-    ctx.restore();
-  }
-
-  // Title & Metadata
+  // Title & Metadata in liquid-metallic gradient
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#FAF8F5';
+  const passTitleGrad = ctx.createLinearGradient(contentLeft, artCy + artR + 50, contentLeft + contentWidth, artCy + artR + 180);
+  passTitleGrad.addColorStop(0, '#FFFFFF');
+  passTitleGrad.addColorStop(0.55, '#F5E6C4');
+  passTitleGrad.addColorStop(1, '#DDD6FE');
+  ctx.fillStyle = passTitleGrad;
   const titleSize = params.title.length > 34 ? 44 : params.title.length > 20 ? 52 : 60;
   ctx.font = `900 ${titleSize}px Montserrat, system-ui, sans-serif`;
-  const titleEndY = drawWrappedText(ctx, params.title.toUpperCase(), innerCenterX, artCy + artR + 92, contentWidth, titleSize + 10, 3);
+  const titleEndY = drawWrappedText(ctx, params.title.toUpperCase(), innerCenterX, artCy + artR + 96, contentWidth, titleSize + 10, 3);
 
   ctx.fillStyle = '#C4B5FD';
   ctx.font = '700 22px "JetBrains Mono", ui-monospace, monospace';
@@ -488,9 +652,7 @@ export async function generateCompletionShareCardBlob(params: {
   ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
   roundRectPath(ctx, contentLeft, boxY, contentWidth, 184, 24);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
+  drawDoubleBevelBorder(ctx, contentLeft, boxY, contentWidth, 184, 24, 'rgba(212, 175, 55, 0.32)');
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#A1A1AA';
@@ -524,12 +686,30 @@ function getTierPalette(rankName: string): {
   label: string;
 } {
   const key = rankName.trim().toLowerCase();
-  if (key === 'monarch' || key === 'transcendent') {
+  if (key === 'monarch' || key === 'owner') {
     return {
-      primary: '#FACC15',
-      secondary: '#FB7185',
-      glowA: 'rgba(250, 204, 21, 0.36)',
-      glowB: 'rgba(244, 63, 94, 0.28)',
+      primary: '#E11D48',
+      secondary: '#F5C451',
+      glowA: 'rgba(225, 29, 72, 0.42)',
+      glowB: 'rgba(245, 196, 81, 0.28)',
+      label: '#FDE68A',
+    };
+  }
+  if (key === 'sentinel' || key === 'admin') {
+    return {
+      primary: '#38BDF8',
+      secondary: '#818CF8',
+      glowA: 'rgba(56, 189, 248, 0.40)',
+      glowB: 'rgba(129, 140, 248, 0.30)',
+      label: '#BAE6FD',
+    };
+  }
+  if (key === 'transcendent') {
+    return {
+      primary: '#38BDF8',
+      secondary: '#F472B6',
+      glowA: 'rgba(244, 114, 182, 0.38)',
+      glowB: 'rgba(56, 189, 248, 0.32)',
       label: '#FEF08A',
     };
   }
@@ -606,6 +786,7 @@ export async function generateRankShareCardBlob(params: {
   chaptersRead: number;
   moviesWatched: number;
   completedCount: number;
+  globalBadges?: GlobalPrestigeBadge[];
 }): Promise<Blob> {
   await ensureWrappedFontsReady();
 
@@ -619,39 +800,48 @@ export async function generateRankShareCardBlob(params: {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  const pal = getTierPalette(params.seasonalRank);
+  const roleKey =
+    params.userRole === 'owner' || params.userRole === 'monarch'
+      ? 'monarch'
+      : params.userRole === 'admin' || params.userRole === 'sentinel'
+      ? 'sentinel'
+      : params.seasonalRank;
+  const pal = getTierPalette(
+    params.userRole === 'owner' ||
+      params.userRole === 'monarch' ||
+      params.userRole === 'admin' ||
+      params.userRole === 'sentinel'
+      ? roleKey
+      : params.seasonalRank
+  );
   const avatarImg = await loadImageSafe(params.avatarUrl);
+  const serialId = (params.friendCode || 'RYX-8841').toUpperCase();
 
-  // 1) Full-bleed atmospheric obsidian mesh backdrop tinted by Astral Tier
-  ctx.fillStyle = '#05060B';
+  // 1) Full-bleed obsidian velvet (#05060a) mesh backdrop
+  ctx.fillStyle = '#05060A';
   ctx.fillRect(0, 0, w, h);
 
   const auraTop = ctx.createRadialGradient(w * 0.72, 230, 30, w * 0.72, 230, 680);
   auraTop.addColorStop(0, pal.glowA);
   auraTop.addColorStop(0.55, pal.glowB);
-  auraTop.addColorStop(1, 'rgba(5, 6, 11, 0)');
+  auraTop.addColorStop(1, 'rgba(5, 6, 10, 0)');
   ctx.fillStyle = auraTop;
   ctx.fillRect(0, 0, w, h);
 
   const auraBottom = ctx.createRadialGradient(w * 0.25, h * 0.85, 20, w * 0.25, h * 0.85, 640);
   auraBottom.addColorStop(0, pal.glowB);
-  auraBottom.addColorStop(1, 'rgba(5, 6, 11, 0)');
+  auraBottom.addColorStop(1, 'rgba(5, 6, 10, 0)');
   ctx.fillStyle = auraBottom;
   ctx.fillRect(0, 0, w, h);
 
-  // Constellation orbital geometry
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.ellipse(w * 0.56, 460, 560, 260, -0.26, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = `${pal.primary}22`;
-  ctx.beginPath();
-  ctx.ellipse(w * 0.54, 490, 650, 340, 0.2, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
+  drawCollectorBackdropDetails(
+    ctx,
+    w,
+    h,
+    `ARCHIVE SERIAL // RYX-${new Date().getFullYear()}-${serialId.slice(-4)}`,
+    pal.primary,
+    pal.secondary
+  );
   drawFilmGrainOverlay(ctx, w, h);
 
   // Chrome 4-point sparkles
@@ -659,25 +849,28 @@ export async function generateRankShareCardBlob(params: {
   drawFourPointSparkle(ctx, 148, 660, 13, pal.primary, 0.82);
   drawFourPointSparkle(ctx, w - 106, 980, 15, '#FFFFFF', 0.72);
 
-  // 2) Asymmetric iridescent left collector spine
+  // 2) Asymmetric 64px iridescent left collector spine
   const spineW = 64;
-  ctx.fillStyle = '#090B12';
+  const spineSurface = ctx.createLinearGradient(0, 0, spineW, h);
+  spineSurface.addColorStop(0, '#0C0E18');
+  spineSurface.addColorStop(0.5, '#131627');
+  spineSurface.addColorStop(1, '#090B12');
+  ctx.fillStyle = spineSurface;
   ctx.fillRect(0, 0, spineW, h);
 
   const spineBarGrad = ctx.createLinearGradient(0, 0, 0, h);
   spineBarGrad.addColorStop(0, pal.primary);
-  spineBarGrad.addColorStop(0.45, pal.secondary);
-  spineBarGrad.addColorStop(0.75, '#C084FC');
+  spineBarGrad.addColorStop(0.38, '#F8FAFC');
+  spineBarGrad.addColorStop(0.68, pal.secondary);
   spineBarGrad.addColorStop(1, pal.primary);
   ctx.fillStyle = spineBarGrad;
-  ctx.fillRect(spineW - 3, 0, 3, h);
+  ctx.fillRect(spineW - 3.5, 0, 3.5, h);
 
   ctx.save();
   ctx.translate(38, h - 90);
   ctx.rotate(-Math.PI / 2);
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.76)';
   ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
-  const serialId = (params.friendCode || 'RYX-PASS').toUpperCase();
   drawTrackedText(
     ctx,
     `RYUXY // COLLECTOR EDITION  •  ${serialId}  •  SEASON PASS`,
@@ -692,60 +885,24 @@ export async function generateRankShareCardBlob(params: {
   const cx = 114;
   const cw = w - cx - 66;
 
-  // 3) Header Identity Bar: Circular Framed Avatar + Name + Role / Streak
+  // 3) Header Identity Bar: 3-Ring Medallion Avatar + Name + Role / Streak
   const avRadius = 64;
   const avCx = cx + avRadius;
   const avCy = 154;
 
-  // Glowing halo ring
-  const ringGrad = ctx.createLinearGradient(
-    avCx - avRadius,
-    avCy - avRadius,
-    avCx + avRadius,
-    avCy + avRadius
+  drawThreeRingMedallion(
+    ctx,
+    avCx,
+    avCy,
+    avRadius,
+    pal.primary,
+    pal.secondary,
+    pal.label,
+    avatarImg,
+    (params.displayName || 'R').trim().charAt(0).toUpperCase()
   );
-  ringGrad.addColorStop(0, pal.primary);
-  ringGrad.addColorStop(0.5, '#FFFFFF');
-  ringGrad.addColorStop(1, pal.secondary);
 
-  ctx.save();
-  ctx.shadowColor = pal.primary;
-  ctx.shadowBlur = 24;
-  ctx.strokeStyle = ringGrad;
-  ctx.lineWidth = 4.5;
-  ctx.beginPath();
-  ctx.arc(avCx, avCy, avRadius + 5, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(avCx, avCy, avRadius, 0, Math.PI * 2);
-  ctx.clip();
-  if (avatarImg) {
-    drawCoverFitImage(ctx, avatarImg, avCx - avRadius, avCy - avRadius, avRadius * 2, avRadius * 2);
-  } else {
-    const fallbackGrad = ctx.createLinearGradient(
-      avCx - avRadius,
-      avCy - avRadius,
-      avCx + avRadius,
-      avCy + avRadius
-    );
-    fallbackGrad.addColorStop(0, '#161B2B');
-    fallbackGrad.addColorStop(1, '#0D101B');
-    ctx.fillStyle = fallbackGrad;
-    ctx.fillRect(avCx - avRadius, avCy - avRadius, avRadius * 2, avRadius * 2);
-    ctx.fillStyle = pal.label;
-    ctx.font = `800 54px ${SANS_FONT_FAMILY}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((params.displayName || 'R').trim().charAt(0).toUpperCase(), avCx, avCy + 2);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-  }
-  ctx.restore();
-
-  const textLeft = avCx + avRadius + 28;
+  const textLeft = avCx + avRadius + 30;
   ctx.fillStyle = pal.label;
   ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
   const crestLabel =
@@ -760,35 +917,38 @@ export async function generateRankShareCardBlob(params: {
   ctx.font = `800 44px ${SANS_FONT_FAMILY}`;
   drawWrappedText(ctx, params.displayName || 'Ryuxy Hunter', textLeft, 168, cw - 200, 50, 1);
 
-  ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.84)';
   ctx.font = `600 20px ${MONO_FONT_FAMILY}`;
   const handleSub = params.username
     ? `@${params.username}  •  LVL ${params.lifetimeLevel}  •  ${params.dailyStreak}D STREAK`
     : `LVL ${params.lifetimeLevel}  •  ${params.dailyStreak}D STREAK`;
   ctx.fillText(handleSub, textLeft, 206);
 
-  // 4) Monumental Hero Collector Rank Showcase Card
+  // 4) Recessed Obsidian-Gold Monumental Hero Rank Plaque
   const heroX = cx;
-  const heroY = 266;
+  const heroY = 260;
   const heroW = cw;
-  const heroH = 354;
+  const hasGlobalBadges = Array.isArray(params.globalBadges) && params.globalBadges.length > 0;
+  const heroH = hasGlobalBadges ? 396 : 354;
 
   const heroBg = ctx.createLinearGradient(heroX, heroY, heroX + heroW, heroY + heroH);
-  heroBg.addColorStop(0, 'rgba(255, 255, 255, 0.085)');
-  heroBg.addColorStop(0.5, 'rgba(18, 22, 34, 0.72)');
-  heroBg.addColorStop(1, 'rgba(255, 255, 255, 0.04)');
+  heroBg.addColorStop(0, 'rgba(18, 16, 26, 0.92)');
+  heroBg.addColorStop(0.5, 'rgba(10, 12, 20, 0.96)');
+  heroBg.addColorStop(1, 'rgba(22, 18, 28, 0.9)');
   ctx.fillStyle = heroBg;
   roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
   ctx.fill();
 
-  const heroBorderGrad = ctx.createLinearGradient(heroX, heroY, heroX + heroW, heroY + heroH);
-  heroBorderGrad.addColorStop(0, `${pal.primary}CC`);
-  heroBorderGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.28)');
-  heroBorderGrad.addColorStop(1, `${pal.secondary}AA`);
-  ctx.strokeStyle = heroBorderGrad;
-  ctx.lineWidth = 2.2;
-  roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
-  ctx.stroke();
+  drawDoubleBevelBorder(
+    ctx,
+    heroX,
+    heroY,
+    heroW,
+    heroH,
+    32,
+    `${pal.primary}CC`,
+    'rgba(255, 255, 255, 0.14)'
+  );
 
   // Diagonal foil highlight inside hero card
   ctx.save();
@@ -796,7 +956,7 @@ export async function generateRankShareCardBlob(params: {
   ctx.clip();
   const foilGrad = ctx.createLinearGradient(heroX + 120, heroY - 40, heroX + 460, heroY + heroH + 40);
   foilGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  foilGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.065)');
+  foilGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.075)');
   foilGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = foilGrad;
   ctx.fillRect(heroX, heroY, heroW, heroH);
@@ -806,7 +966,7 @@ export async function generateRankShareCardBlob(params: {
   const embX = heroX + heroW - 118;
   const embY = heroY + 132;
   ctx.save();
-  ctx.strokeStyle = `${pal.primary}66`;
+  ctx.strokeStyle = `${pal.primary}75`;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(embX, embY, 64, 0, Math.PI * 2);
@@ -818,27 +978,28 @@ export async function generateRankShareCardBlob(params: {
 
   ctx.fillStyle = pal.label;
   ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
-  drawTrackedText(ctx, 'CURRENT ASTRAL TIER', heroX + 42, heroY + 66, 3.2, 'left');
+  drawTrackedText(ctx, 'CURRENT ASTRAL TIER', heroX + 42, heroY + 62, 3.2, 'left');
 
-  const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 620, heroY + 186);
+  const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 640, heroY + 186);
   rankTextGrad.addColorStop(0, '#FFFFFF');
-  rankTextGrad.addColorStop(0.55, pal.label);
+  rankTextGrad.addColorStop(0.45, pal.label);
+  rankTextGrad.addColorStop(0.75, '#F5E6C4');
   rankTextGrad.addColorStop(1, pal.primary);
   ctx.fillStyle = rankTextGrad;
   ctx.font = `800 94px ${DISPLAY_FONT_FAMILY}`;
-  ctx.fillText(params.seasonalRank.toUpperCase(), heroX + 42, heroY + 174);
+  ctx.fillText(params.seasonalRank.toUpperCase(), heroX + 42, heroY + 170);
 
   ctx.fillStyle = '#E2E8F0';
   ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
   ctx.fillText(
     `${params.seasonalXP.toLocaleString()} SEASONAL XP   •   ${params.lifetimeXP.toLocaleString()} LIFETIME XP`,
     heroX + 42,
-    heroY + 224
+    heroY + 220
   );
 
-  // Glowing Season Progress Bar
+  // Liquid-Gold / Metallic Season Progress Bar
   const barX = heroX + 42;
-  const barY = heroY + 264;
+  const barY = heroY + 258;
   const barW = heroW - 84;
   const barH = 14;
   const pct = Math.max(0, Math.min(100, params.rankProgressPct ?? 100));
@@ -850,6 +1011,7 @@ export async function generateRankShareCardBlob(params: {
   const fillW = Math.max(18, Math.round((barW * pct) / 100));
   const progGrad = ctx.createLinearGradient(barX, barY, barX + fillW, barY);
   progGrad.addColorStop(0, pal.secondary);
+  progGrad.addColorStop(0.5, '#FEF08A');
   progGrad.addColorStop(1, pal.primary);
   ctx.save();
   ctx.shadowColor = pal.primary;
@@ -859,20 +1021,41 @@ export async function generateRankShareCardBlob(params: {
   ctx.fill();
   ctx.restore();
 
-  ctx.fillStyle = 'rgba(203, 213, 225, 0.78)';
+  ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
   ctx.font = `600 16px ${MONO_FONT_FAMILY}`;
   const progLabel =
     params.nextRank && params.nextThreshold
       ? `${Math.max(0, params.nextThreshold - params.seasonalXP).toLocaleString()} XP TO ${params.nextRank.toUpperCase()}`
       : 'APEX ASTRAL TIER ACHIEVED';
-  drawTrackedText(ctx, progLabel, barX, barY + 46, 1.8, 'left');
-  drawTrackedText(ctx, `${Math.round(pct)}%`, barX + barW, barY + 46, 1.4, 'right');
+  drawTrackedText(ctx, progLabel, barX, barY + 44, 1.8, 'left');
+  drawTrackedText(ctx, `${Math.round(pct)}%`, barX + barW, barY + 44, 1.4, 'right');
 
-  // 5) 2x2 Glassmorphic Stat Tiles
+  // Optional Global Top-5 Prestige Badges strip inside Hero Plaque
+  if (hasGlobalBadges && params.globalBadges) {
+    let badgeCursorX = barX;
+    const badgeY = barY + 68;
+    ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
+    for (const badge of params.globalBadges.slice(0, 4)) {
+      const labelTxt = `#${badge.rank} ${badge.label.toUpperCase()}`;
+      const pillW = Math.ceil(ctx.measureText(labelTxt).width + 34);
+      if (badgeCursorX + pillW > barX + barW) break;
+      ctx.fillStyle = badge.rank === 1 ? 'rgba(250, 204, 21, 0.18)' : 'rgba(56, 189, 248, 0.14)';
+      roundRectPath(ctx, badgeCursorX, badgeY, pillW, 34, 10);
+      ctx.fill();
+      ctx.strokeStyle = badge.rank === 1 ? 'rgba(250, 204, 21, 0.7)' : 'rgba(56, 189, 248, 0.52)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = badge.rank === 1 ? '#FEF08A' : '#BAE6FD';
+      ctx.fillText(labelTxt, badgeCursorX + 17, badgeY + 22);
+      badgeCursorX += pillW + 12;
+    }
+  }
+
+  // 5) Elevated 2x2 Glassmorphic Stat Tiles with double bevel
   const gap = 24;
   const tileW = (cw - gap) / 2;
-  const tileH = 228;
-  const tilesStartY = 666;
+  const tileH = hasGlobalBadges ? 210 : 228;
+  const tilesStartY = heroY + heroH + 38;
   const boxes = [
     {label: 'EPISODES WATCHED', value: params.episodesWatched.toLocaleString(), accent: '#FB7185', sub: 'ANIME & SERIES'},
     {label: 'CHAPTERS READ', value: params.chaptersRead.toLocaleString(), accent: '#C084FC', sub: 'MANGA & MANHWA'},
@@ -887,43 +1070,40 @@ export async function generateRankShareCardBlob(params: {
     const by = tilesStartY + row * (tileH + gap);
 
     const tGrad = ctx.createLinearGradient(bx, by, bx + tileW, by + tileH);
-    tGrad.addColorStop(0, 'rgba(255, 255, 255, 0.065)');
-    tGrad.addColorStop(1, 'rgba(15, 19, 30, 0.55)');
+    tGrad.addColorStop(0, 'rgba(255, 255, 255, 0.07)');
+    tGrad.addColorStop(1, 'rgba(12, 15, 26, 0.75)');
     ctx.fillStyle = tGrad;
     roundRectPath(ctx, bx, by, tileW, tileH, 26);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1.5;
-    roundRectPath(ctx, bx, by, tileW, tileH, 26);
-    ctx.stroke();
+    drawDoubleBevelBorder(ctx, bx, by, tileW, tileH, 26, 'rgba(255, 255, 255, 0.16)', `${box.accent}28`);
 
     // Accent bar indicator
     ctx.fillStyle = box.accent;
-    roundRectPath(ctx, bx + 32, by + 34, 34, 5, 2.5);
+    roundRectPath(ctx, bx + 32, by + 30, 34, 5, 2.5);
     ctx.fill();
 
     ctx.fillStyle = 'rgba(148, 163, 184, 0.92)';
     ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
-    drawTrackedText(ctx, box.label, bx + 32, by + 72, 1.8, 'left');
+    drawTrackedText(ctx, box.label, bx + 32, by + 68, 1.8, 'left');
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `800 84px ${DISPLAY_FONT_FAMILY}`;
-    ctx.fillText(box.value, bx + 32, by + 162);
+    ctx.font = `800 80px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(box.value, bx + 32, by + 150);
 
     ctx.fillStyle = box.accent;
     ctx.font = `600 14px ${MONO_FONT_FAMILY}`;
-    drawTrackedText(ctx, box.sub, bx + 32, by + 196, 1.8, 'left');
+    drawTrackedText(ctx, box.sub, bx + 32, by + tileH - 28, 1.8, 'left');
   });
 
-  // 6) Verified Bottom Foil Seal & Collector Footer
-  const footerY = h - 108;
-  const divGrad = ctx.createLinearGradient(cx, footerY - 38, cx + cw, footerY - 38);
+  // 6) Verified Bottom Foil Seal, Holographic Barcode & Collector Footer
+  const footerY = h - 102;
+  const divGrad = ctx.createLinearGradient(cx, footerY - 34, cx + cw, footerY - 34);
   divGrad.addColorStop(0, `${pal.primary}00`);
-  divGrad.addColorStop(0.5, `${pal.primary}66`);
+  divGrad.addColorStop(0.5, `${pal.primary}75`);
   divGrad.addColorStop(1, `${pal.secondary}00`);
   ctx.fillStyle = divGrad;
-  ctx.fillRect(cx, footerY - 38, cw, 1.5);
+  ctx.fillRect(cx, footerY - 34, cw, 1.5);
 
   // Foil Seal Crest
   const sealX = cx + 28;
@@ -952,6 +1132,24 @@ export async function generateRankShareCardBlob(params: {
     1.8,
     'left'
   );
+
+  // Holographic Collector Barcode (bottom right)
+  const bcX = cx + cw - 156;
+  const bcY = footerY - 6;
+  const bcWidths = [3, 1.5, 4, 2, 1.5, 5, 2, 3, 1.5, 4, 2, 1.5, 3, 5, 2, 1.5, 4, 2, 3, 1.5, 4];
+  let bxCursor = bcX;
+  const bcGrad = ctx.createLinearGradient(bcX, bcY, bcX + 150, bcY + 42);
+  bcGrad.addColorStop(0, pal.primary);
+  bcGrad.addColorStop(0.5, '#F8FAFC');
+  bcGrad.addColorStop(1, pal.secondary);
+  ctx.fillStyle = bcGrad;
+  for (let i = 0; i < bcWidths.length; i += 1) {
+    const barWidth = bcWidths[i];
+    if (i % 2 === 0) {
+      ctx.fillRect(bxCursor, bcY, barWidth, 38);
+    }
+    bxCursor += barWidth + 2.5;
+  }
 
   return canvasToBlob(canvas);
 }
@@ -1010,7 +1208,7 @@ function drawFilmGrainOverlay(ctx: CanvasRenderingContext2D, w: number, h: numbe
       data[i] = v;
       data[i + 1] = v;
       data[i + 2] = v;
-      data[i + 3] = 10; // ~3.9% opacity subtle film grain
+      data[i + 3] = 12; // ~4.7% opacity subtle analog film grain
     }
     gCtx.putImageData(imgData, 0, 0);
     const pattern = ctx.createPattern(grainCanvas, 'repeat');
@@ -1092,7 +1290,7 @@ function formatWrappedHours(rawHours: number): string {
 }
 
 function drawWrappedStoryBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, slideIndex: number) {
-  ctx.fillStyle = '#06060A';
+  ctx.fillStyle = '#05060A';
   ctx.fillRect(0, 0, w, h);
 
   if (slideIndex === 0) {
@@ -1100,33 +1298,33 @@ function drawWrappedStoryBackdrop(ctx: CanvasRenderingContext2D, w: number, h: n
     const burstA = ctx.createRadialGradient(w * 0.18, h * 0.22, 30, w * 0.18, h * 0.22, 760);
     burstA.addColorStop(0, 'rgba(139, 92, 246, 0.48)');
     burstA.addColorStop(0.5, 'rgba(109, 40, 217, 0.16)');
-    burstA.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    burstA.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = burstA;
     ctx.fillRect(0, 0, w, h);
 
     const burstB = ctx.createRadialGradient(w * 0.86, h * 0.68, 30, w * 0.86, h * 0.68, 780);
     burstB.addColorStop(0, 'rgba(225, 29, 72, 0.42)');
     burstB.addColorStop(0.55, 'rgba(212, 175, 55, 0.14)');
-    burstB.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    burstB.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = burstB;
     ctx.fillRect(0, 0, w, h);
 
     const centerGlow = ctx.createRadialGradient(w * 0.5, h * 0.46, 20, w * 0.5, h * 0.46, 560);
-    centerGlow.addColorStop(0, 'rgba(212, 175, 55, 0.16)');
-    centerGlow.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    centerGlow.addColorStop(0, 'rgba(212, 175, 55, 0.18)');
+    centerGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = centerGlow;
     ctx.fillRect(0, 0, w, h);
   } else if (slideIndex === 1) {
     // Slide 1: Deep obsidian velvet + violet champagne ambient glow behind collector pass
     const auraTop = ctx.createRadialGradient(w * 0.3, h * 0.18, 20, w * 0.3, h * 0.18, 640);
     auraTop.addColorStop(0, 'rgba(124, 58, 237, 0.36)');
-    auraTop.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    auraTop.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = auraTop;
     ctx.fillRect(0, 0, w, h);
 
     const auraBot = ctx.createRadialGradient(w * 0.88, h * 0.85, 20, w * 0.88, h * 0.85, 620);
     auraBot.addColorStop(0, 'rgba(212, 175, 55, 0.24)');
-    auraBot.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    auraBot.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = auraBot;
     ctx.fillRect(0, 0, w, h);
   } else if (slideIndex === 2) {
@@ -1134,13 +1332,13 @@ function drawWrappedStoryBackdrop(ctx: CanvasRenderingContext2D, w: number, h: n
     const topWave = ctx.createRadialGradient(w * 0.82, h * 0.16, 20, w * 0.82, h * 0.16, 720);
     topWave.addColorStop(0, 'rgba(225, 29, 72, 0.38)');
     topWave.addColorStop(0.55, 'rgba(168, 85, 247, 0.14)');
-    topWave.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    topWave.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = topWave;
     ctx.fillRect(0, 0, w, h);
 
     const lowWave = ctx.createRadialGradient(w * 0.14, h * 0.84, 20, w * 0.14, h * 0.84, 640);
     lowWave.addColorStop(0, 'rgba(212, 175, 55, 0.18)');
-    lowWave.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    lowWave.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = lowWave;
     ctx.fillRect(0, 0, w, h);
   } else if (slideIndex === 3) {
@@ -1148,13 +1346,13 @@ function drawWrappedStoryBackdrop(ctx: CanvasRenderingContext2D, w: number, h: n
     const auroraA = ctx.createRadialGradient(w * 0.5, 430, 30, w * 0.5, 430, 680);
     auroraA.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
     auroraA.addColorStop(0.5, 'rgba(168, 85, 247, 0.18)');
-    auroraA.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    auroraA.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = auroraA;
     ctx.fillRect(0, 0, w, h);
 
     const auroraB = ctx.createRadialGradient(w * 0.8, h * 0.78, 20, w * 0.8, h * 0.78, 600);
     auroraB.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
-    auroraB.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    auroraB.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = auroraB;
     ctx.fillRect(0, 0, w, h);
   } else {
@@ -1162,30 +1360,25 @@ function drawWrappedStoryBackdrop(ctx: CanvasRenderingContext2D, w: number, h: n
     const haloMesh = ctx.createRadialGradient(w * 0.5, 400, 30, w * 0.5, 400, 740);
     haloMesh.addColorStop(0, 'rgba(168, 85, 247, 0.36)');
     haloMesh.addColorStop(0.5, 'rgba(244, 63, 94, 0.16)');
-    haloMesh.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    haloMesh.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = haloMesh;
     ctx.fillRect(0, 0, w, h);
 
     const goldMesh = ctx.createRadialGradient(w * 0.18, h * 0.82, 20, w * 0.18, h * 0.82, 640);
     goldMesh.addColorStop(0, 'rgba(212, 175, 55, 0.22)');
-    goldMesh.addColorStop(1, 'rgba(6, 6, 10, 0)');
+    goldMesh.addColorStop(1, 'rgba(5, 6, 10, 0)');
     ctx.fillStyle = goldMesh;
     ctx.fillRect(0, 0, w, h);
   }
 
-  // Sweeping subtle orbital graphic lines (edge-to-edge editorial flow)
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.ellipse(w * 0.5, h * 0.42, 690, 340, -0.32, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.06)';
-  ctx.beginPath();
-  ctx.ellipse(w * 0.5, h * 0.58, 760, 410, 0.24, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
+  drawCollectorBackdropDetails(
+    ctx,
+    w,
+    h,
+    `ARCHIVE SERIAL // RYX-${new Date().getFullYear()}-WRP0${slideIndex + 1}`,
+    '#D4AF37',
+    '#A855F7'
+  );
   drawFilmGrainOverlay(ctx, w, h);
 
   drawFourPointSparkle(ctx, 88, 224, 15, '#F5E6C4', 0.85);
@@ -1471,49 +1664,21 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     ctx.font = `700 20px ${MONO_FONT_FAMILY}`;
     drawTrackedText(ctx, 'NO. 01 MOST ARCHIVED TITLE', cx, passY + 96, 3.4, 'center');
 
-    // Circular #1 Cover Portrait with Glowing Halo
-    const artR = 236;
+    // Circular #1 Cover Portrait framed in 3-Ring Concentric Metallic Bezel
+    const artR = 232;
     const artCy = passY + 412;
-    const haloGlow = ctx.createRadialGradient(cx, artCy, artR - 10, cx, artCy, artR + 72);
-    haloGlow.addColorStop(0, 'rgba(212, 175, 55, 0.45)');
-    haloGlow.addColorStop(0.55, 'rgba(168, 85, 247, 0.25)');
-    haloGlow.addColorStop(1, 'rgba(12, 12, 20, 0)');
-    ctx.fillStyle = haloGlow;
-    ctx.beginPath();
-    ctx.arc(cx, artCy, artR + 72, 0, Math.PI * 2);
-    ctx.fill();
-
-    const ringGrad = ctx.createLinearGradient(cx - artR, artCy - artR, cx + artR, artCy + artR);
-    ringGrad.addColorStop(0, '#22D3EE');
-    ringGrad.addColorStop(0.38, '#A855F7');
-    ringGrad.addColorStop(0.72, '#F5E6C4');
-    ringGrad.addColorStop(1, '#D4AF37');
-    ctx.fillStyle = ringGrad;
-    ctx.beginPath();
-    ctx.arc(cx, artCy, artR + 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#09090E';
-    ctx.beginPath();
-    ctx.arc(cx, artCy, artR + 2, 0, Math.PI * 2);
-    ctx.fill();
-
     const topImg = topOne ? await loadImageSafe(topOne.coverImage) : null;
-    if (topImg) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, artCy, artR - 3, 0, Math.PI * 2);
-      ctx.clip();
-      drawCoverFitImage(ctx, topImg, cx - artR, artCy - artR, artR * 2, artR * 2);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = '#151521';
-      ctx.beginPath();
-      ctx.arc(cx, artCy, artR - 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(245, 230, 196, 0.35)';
-      ctx.font = `800 120px ${DISPLAY_FONT_FAMILY}`;
-      ctx.fillText('R', cx, artCy + 42);
-    }
+    drawThreeRingMedallion(
+      ctx,
+      cx,
+      artCy,
+      artR,
+      '#22D3EE',
+      '#A855F7',
+      '#F5E6C4',
+      topImg,
+      'R'
+    );
 
     if (topOne) {
       ctx.fillStyle = '#FAF8F5';
@@ -1694,48 +1859,18 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     const avSize = 248;
     const avCx = w / 2;
     const avCy = 420;
-
-    // Wide iridescent aura bloom behind avatar
-    const aura = ctx.createRadialGradient(avCx, avCy, avSize * 0.4, avCx, avCy, avSize * 1.15);
-    aura.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
-    aura.addColorStop(0.5, 'rgba(168, 85, 247, 0.24)');
-    aura.addColorStop(1, 'rgba(6, 6, 10, 0)');
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(avCx, avCy, avSize * 1.15, 0, Math.PI * 2);
-    ctx.fill();
-
-    const ringGrad = ctx.createLinearGradient(avCx - 130, avCy - 130, avCx + 130, avCy + 130);
-    ringGrad.addColorStop(0, '#22D3EE');
-    ringGrad.addColorStop(0.45, '#A855F7');
-    ringGrad.addColorStop(0.75, '#F43F5E');
-    ringGrad.addColorStop(1, '#D4AF37');
-    ctx.fillStyle = ringGrad;
-    ctx.beginPath();
-    ctx.arc(avCx, avCy, avSize / 2 + 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#06060A';
-    ctx.beginPath();
-    ctx.arc(avCx, avCy, avSize / 2 + 2, 0, Math.PI * 2);
-    ctx.fill();
-
     const avImg = await loadImageSafe(params.avatarUrl);
-    if (avImg) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(avCx, avCy, avSize / 2 - 3, 0, Math.PI * 2);
-      ctx.clip();
-      drawCoverFitImage(ctx, avImg, avCx - avSize / 2, avCy - avSize / 2, avSize, avSize);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = '#141420';
-      ctx.beginPath();
-      ctx.arc(avCx, avCy, avSize / 2 - 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#EED492';
-      ctx.font = `800 104px ${DISPLAY_FONT_FAMILY}`;
-      ctx.fillText((params.displayName || 'R').slice(0, 1).toUpperCase(), avCx, avCy + 34);
-    }
+    drawThreeRingMedallion(
+      ctx,
+      avCx,
+      avCy,
+      avSize / 2,
+      '#22D3EE',
+      '#A855F7',
+      '#D4AF37',
+      avImg,
+      (params.displayName || 'R').slice(0, 1).toUpperCase()
+    );
 
     const archGrad = ctx.createLinearGradient(160, 610, w - 160, 770);
     archGrad.addColorStop(0, '#FFFFFF');
@@ -1849,50 +1984,21 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     'center'
   );
 
-  // Rainbow/aurora glow halo around #1 cover artwork (or avatar if empty)
+  // 3-Ring Concentric Metallic Bezel around #1 cover artwork (or avatar if empty)
   const haloR = 172;
   const haloCy = 416;
-  const rainbowGlow = ctx.createRadialGradient(w / 2, haloCy, haloR - 12, w / 2, haloCy, haloR + 74);
-  rainbowGlow.addColorStop(0, 'rgba(168, 85, 247, 0.45)');
-  rainbowGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.25)');
-  rainbowGlow.addColorStop(1, 'rgba(6, 6, 10, 0)');
-  ctx.fillStyle = rainbowGlow;
-  ctx.beginPath();
-  ctx.arc(w / 2, haloCy, haloR + 74, 0, Math.PI * 2);
-  ctx.fill();
-
-  const aurora = ctx.createLinearGradient(w / 2 - haloR, haloCy - haloR, w / 2 + haloR, haloCy + haloR);
-  aurora.addColorStop(0, '#22D3EE');
-  aurora.addColorStop(0.32, '#A855F7');
-  aurora.addColorStop(0.68, '#F43F5E');
-  aurora.addColorStop(1, '#D4AF37');
-  ctx.fillStyle = aurora;
-  ctx.beginPath();
-  ctx.arc(w / 2, haloCy, haloR + 9, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#06060A';
-  ctx.beginPath();
-  ctx.arc(w / 2, haloCy, haloR + 2, 0, Math.PI * 2);
-  ctx.fill();
-
   const posterImg = await loadImageSafe(topOne?.coverImage || params.avatarUrl);
-  if (posterImg) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(w / 2, haloCy, haloR - 3, 0, Math.PI * 2);
-    ctx.clip();
-    drawCoverFitImage(ctx, posterImg, w / 2 - haloR, haloCy - haloR, haloR * 2, haloR * 2);
-    ctx.restore();
-  } else {
-    ctx.fillStyle = '#141420';
-    ctx.beginPath();
-    ctx.arc(w / 2, haloCy, haloR - 3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#F5E6C4';
-    ctx.font = `800 92px ${DISPLAY_FONT_FAMILY}`;
-    ctx.fillText((params.displayName || 'R').slice(0, 1).toUpperCase(), w / 2, haloCy + 30);
-  }
+  drawThreeRingMedallion(
+    ctx,
+    w / 2,
+    haloCy,
+    haloR,
+    '#22D3EE',
+    '#A855F7',
+    '#D4AF37',
+    posterImg,
+    (params.displayName || 'R').slice(0, 1).toUpperCase()
+  );
 
   ctx.fillStyle = '#FAF8F5';
   ctx.font = `800 56px ${DISPLAY_FONT_FAMILY}`;
@@ -2163,6 +2269,133 @@ export async function saveCardBlobToDevice(params: {
   return {status: 'downloaded', pathLabel: safeName};
 }
 
+export async function generateWrappedStoryVideoBlob(
+  params: WrappedSlideParams & {onProgress?: (pct: number) => void}
+): Promise<Blob> {
+  const {onProgress, ...slideParams} = params;
+  onProgress?.(2);
+
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('Animated Story Video export requires MediaRecorder support in this browser.');
+  }
+
+  const offscreen = document.createElement('canvas');
+  offscreen.width = 1080;
+  offscreen.height = 1920;
+  if (typeof offscreen.captureStream !== 'function') {
+    throw new Error('Canvas video captureStream is unsupported in this browser.');
+  }
+
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable.');
+
+  const mimeCandidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+    'video/mp4',
+  ];
+  const selectedMime = mimeCandidates.find(
+    (mime) => typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(mime)
+  );
+  if (!selectedMime) {
+    throw new Error('No supported video recording codec found on this device.');
+  }
+
+  // Render all 5 slides first
+  const slideUrls: string[] = [];
+  const slideImages: HTMLImageElement[] = [];
+  try {
+    for (let i = 0; i < 5; i += 1) {
+      const blob = await generateWrappedSlideBlob({...slideParams, slideIndex: i as 0 | 1 | 2 | 3 | 4});
+      const url = URL.createObjectURL(blob);
+      slideUrls.push(url);
+      const img = await loadImageElementFromUrl(url);
+      if (!img) throw new Error(`Could not decode slide ${i + 1}.`);
+      slideImages.push(img);
+      onProgress?.(8 + (i + 1) * 6);
+    }
+
+    const stream = offscreen.captureStream(30);
+    const recorder = new MediaRecorder(stream, {
+      mimeType: selectedMime,
+      videoBitsPerSecond: 4_500_000,
+    });
+    const chunks: BlobPart[] = [];
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    const donePromise = new Promise<Blob>((resolve, reject) => {
+      recorder.onerror = () => reject(new Error('Video recording failed.'));
+      recorder.onstop = () => {
+        const outBlob = new Blob(chunks, {type: selectedMime});
+        onProgress?.(100);
+        resolve(outBlob);
+      };
+    });
+
+    const slideDurationMs = 2600; // 5 slides x 2.6s = 13.0s loop
+    const transitionMs = 420;
+    const totalDurationMs = slideDurationMs * 5;
+    const fps = 30;
+    const frameIntervalMs = Math.round(1000 / fps);
+    const totalFrames = Math.ceil(totalDurationMs / frameIntervalMs);
+
+    recorder.start(250);
+
+    for (let frameIdx = 0; frameIdx <= totalFrames; frameIdx += 1) {
+      const elapsed = frameIdx * frameIntervalMs;
+      const slideIdx = Math.min(4, Math.floor(elapsed / slideDurationMs));
+      const slideLocalMs = elapsed - slideIdx * slideDurationMs;
+      const slideProgress = Math.min(1, slideLocalMs / slideDurationMs);
+
+      const curImg = slideImages[slideIdx];
+      const kenBurnsScale = 1 + slideProgress * 0.042;
+      const drawW = 1080 * kenBurnsScale;
+      const drawH = 1920 * kenBurnsScale;
+      const drawX = (1080 - drawW) / 2;
+      const drawY = (1920 - drawH) / 2;
+
+      ctx.clearRect(0, 0, 1080, 1920);
+      ctx.globalAlpha = 1;
+      ctx.drawImage(curImg, drawX, drawY, drawW, drawH);
+
+      // Cross-dissolve + diagonal light-flare sweep into next slide
+      if (slideLocalMs > slideDurationMs - transitionMs && slideIdx < 4) {
+        const t = Math.min(1, (slideLocalMs - (slideDurationMs - transitionMs)) / transitionMs);
+        const nextImg = slideImages[slideIdx + 1];
+        ctx.save();
+        ctx.globalAlpha = t;
+        ctx.drawImage(nextImg, 0, 0, 1080, 1920);
+
+        // Diagonal golden/aurora flare sweep
+        const sweepX = -420 + t * 1920;
+        const flare = ctx.createLinearGradient(sweepX - 240, 0, sweepX + 240, 1920);
+        flare.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        flare.addColorStop(0.45, 'rgba(254, 240, 138, 0.28)');
+        flare.addColorStop(0.55, 'rgba(56, 189, 248, 0.24)');
+        flare.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.globalAlpha = Math.sin(t * Math.PI);
+        ctx.fillStyle = flare;
+        ctx.fillRect(0, 0, 1080, 1920);
+        ctx.restore();
+      }
+
+      if (frameIdx % 6 === 0) {
+        onProgress?.(Math.min(98, 38 + Math.round((frameIdx / totalFrames) * 60)));
+      }
+      await new Promise((r) => setTimeout(r, frameIntervalMs));
+    }
+
+    recorder.stop();
+    stream.getTracks().forEach((t) => t.stop());
+    return await donePromise;
+  } finally {
+    slideUrls.forEach((u) => URL.revokeObjectURL(u));
+  }
+}
+
 export async function shareOrDownloadCardBlob(params: {
   blob: Blob;
   fileName: string;
@@ -2170,8 +2403,9 @@ export async function shareOrDownloadCardBlob(params: {
   text: string;
 }): Promise<'shared' | 'downloaded'> {
   const safeName = params.fileName.replace(/[^a-z0-9._-]/gi, '_');
+  const mimeType = params.blob.type || 'image/png';
 
-  // Native Android / iOS: write PNG to Directory.Cache then launch system Share Sheet with image file URI
+  // Native Android / iOS: write file to Directory.Cache then launch system Share Sheet with file URI
   if (Capacitor.isNativePlatform()) {
     try {
       const base64Data = await blobToBase64Payload(params.blob);
@@ -2199,7 +2433,7 @@ export async function shareOrDownloadCardBlob(params: {
 
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
-      const file = new File([params.blob], safeName, {type: 'image/png'});
+      const file = new File([params.blob], safeName, {type: mimeType});
       const canShareFiles =
         typeof navigator.canShare === 'function' ? navigator.canShare({files: [file]}) : false;
       if (canShareFiles) {

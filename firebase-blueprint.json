@@ -87,6 +87,40 @@
         "completedCount": {
           "type": "number"
         },
+        "animeXp": {
+          "type": "number"
+        },
+        "mangaXp": {
+          "type": "number"
+        },
+        "booksXp": {
+          "type": "number"
+        },
+        "cinemaXp": {
+          "type": "number"
+        },
+        "arenaXp": {
+          "type": "number"
+        },
+        "episodesCount": {
+          "type": "number"
+        },
+        "chaptersCount": {
+          "type": "number"
+        },
+        "booksCount": {
+          "type": "number"
+        },
+        "cinemaCount": {
+          "type": "number"
+        },
+        "arenaWins": {
+          "type": "number"
+        },
+        "astralRank": {
+          "type": "string",
+          "maxLength": 40
+        },
         "xp": {
           "type": "number"
         },
@@ -240,6 +274,40 @@
         },
         "completedCount": {
           "type": "number"
+        },
+        "animeXp": {
+          "type": "number"
+        },
+        "mangaXp": {
+          "type": "number"
+        },
+        "booksXp": {
+          "type": "number"
+        },
+        "cinemaXp": {
+          "type": "number"
+        },
+        "arenaXp": {
+          "type": "number"
+        },
+        "episodesCount": {
+          "type": "number"
+        },
+        "chaptersCount": {
+          "type": "number"
+        },
+        "booksCount": {
+          "type": "number"
+        },
+        "cinemaCount": {
+          "type": "number"
+        },
+        "arenaWins": {
+          "type": "number"
+        },
+        "astralRank": {
+          "type": "string",
+          "maxLength": 40
         },
         "xp": {
           "type": "number"
@@ -1239,7 +1307,7 @@
         },
         "category": {
           "type": "string",
-          "enum": ["all", "ANIME", "CINEMA"]
+          "enum": ["all", "ANIME", "MANGA", "CINEMA"]
         },
         "score": {
           "type": "number"
@@ -1281,6 +1349,7 @@
         "preferredMusicApp": { "type": "string", "enum": ["spotify", "ytmusic", "metrolist"] },
         "preferredVideoPlayer": { "type": "string", "enum": ["mx_player", "vlc", "system", "browser"] },
         "onboardingDone": { "type": "boolean" },
+        "lastCelebratedRank": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]

@@ -439,6 +439,17 @@ export interface FriendProfile {
   chaptersRead?: number;
   moviesWatched: number;
   completedCount: number;
+  animeXp?: number;
+  mangaXp?: number;
+  booksXp?: number;
+  cinemaXp?: number;
+  arenaXp?: number;
+  episodesCount?: number;
+  chaptersCount?: number;
+  booksCount?: number;
+  cinemaCount?: number;
+  arenaWins?: number;
+  astralRank?: SeasonalRankName;
   xp?: number;
   lifetimeXP?: number;
   seasonalXP?: number;
@@ -485,6 +496,17 @@ export interface PublicUserDoc {
   chaptersRead?: number;
   moviesWatched?: number;
   completedCount?: number;
+  animeXp?: number;
+  mangaXp?: number;
+  booksXp?: number;
+  cinemaXp?: number;
+  arenaXp?: number;
+  episodesCount?: number;
+  chaptersCount?: number;
+  booksCount?: number;
+  cinemaCount?: number;
+  arenaWins?: number;
+  astralRank?: SeasonalRankName;
   xp?: number;
   lifetimeXP?: number;
   seasonalXP?: number;
@@ -853,6 +875,8 @@ export interface UserPreferences {
   githubRepo: string;
   customAvatarUrl?: string;
   airingAlertsEnabled?: boolean;
+  appCoatEnabled?: boolean;
+  coatMode?: 'rank' | 'role';
 }
 
 export interface HeroSpotlightOverride {
@@ -880,7 +904,7 @@ export interface ArenaHighScore {
   displayName: string;
   photoURL?: string;
   dateKey: string;
-  category: 'all' | 'ANIME' | 'CINEMA';
+  category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
   score: number;
   xpEarned: number;
   correctCount: number;

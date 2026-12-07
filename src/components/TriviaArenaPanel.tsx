@@ -16,7 +16,7 @@ import {useVault} from '../context/VaultContext';
 import {resolveSafeMemberAvatar} from '../services/appMeta';
 import {WatchlistEntry} from '../types/anime';
 
-type ArenaCategory = 'all' | 'ANIME' | 'CINEMA';
+type ArenaCategory = 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
 type QuestionTier = 'Easy' | 'Medium' | 'Hard';
 
 interface TriviaQuestion {
@@ -38,7 +38,7 @@ interface BankQuestionTemplate {
   id: string;
   franchise: string;
   matchKeys: string[];
-  mediaCategory: 'ANIME' | 'CINEMA';
+  mediaCategory: 'ANIME' | 'MANGA' | 'CINEMA';
   tier: QuestionTier;
   prompt: string;
   options: string[];
@@ -861,6 +861,166 @@ const LORE_QUESTION_BANK: BankQuestionTemplate[] = [
     correctIndex: 0,
     explanation: 'Singed injected Viktor with refined Shimmer so his failing body could survive transmuting runes into the Hexcore.',
   },
+
+  // ===================== MANGA — EASY (3 XP) =====================
+  {
+    id: 'mng-op-e1',
+    franchise: 'One Piece Manga',
+    matchKeys: ['one piece'],
+    mediaCategory: 'MANGA',
+    tier: 'Easy',
+    prompt: 'In Chapter 1 of the One Piece manga, who loses an arm saving young Luffy from the Lord of the Coast?',
+    options: ['Shanks', 'Portgas D. Ace', 'Silvers Rayleigh', 'Benn Beckman'],
+    correctIndex: 0,
+    explanation: 'Red-Haired Shanks sacrifices his left arm and entrusts Luffy with his straw hat until he becomes a great pirate.',
+  },
+  {
+    id: 'mng-csm-e1',
+    franchise: 'Chainsaw Man',
+    matchKeys: ['chainsaw man'],
+    mediaCategory: 'MANGA',
+    tier: 'Easy',
+    prompt: 'What devil merges with Denji’s heart to allow him to transform by pulling a starter cord?',
+    options: ['Pochita (the Chainsaw Devil)', 'Power (the Blood Fiend)', 'Beam (the Shark Fiend)', 'Fox Devil'],
+    correctIndex: 0,
+    explanation: 'Pochita forms a contract with Denji, becoming his heart in exchange for seeing Denji’s dreams.',
+  },
+  {
+    id: 'mng-jjk-e1',
+    franchise: 'Jujutsu Kaisen Manga',
+    matchKeys: ['jujutsu kaisen'],
+    mediaCategory: 'MANGA',
+    tier: 'Easy',
+    prompt: 'How many cursed fingers of Ryomen Sukuna exist in total across the world?',
+    options: ['20 fingers', '12 fingers', '10 fingers', '24 fingers'],
+    correctIndex: 0,
+    explanation: 'Sukuna’s indestructible remains were split into twenty special-grade cursed fingers.',
+  },
+  {
+    id: 'mng-sl-e1',
+    franchise: 'Solo Leveling Manhwa',
+    matchKeys: ['solo leveling', 'na honjaman level up'],
+    mediaCategory: 'MANGA',
+    tier: 'Easy',
+    prompt: 'Where does E-rank Hunter Sung Jinwoo awaken the mysterious "System" quest window?',
+    options: [
+      'Inside the Cartenon Temple Double Dungeon',
+      'Inside the Jeju Island Ant Nest',
+      'Inside the Red Gate of the Ice Elves',
+      'At the bottom of the Demon Castle',
+    ],
+    correctIndex: 0,
+    explanation: 'Surviving the hidden Cartenon Temple trial triggers the Player System awakening.',
+  },
+
+  // ===================== MANGA — MEDIUM (5 XP) =====================
+  {
+    id: 'mng-ber-m1',
+    franchise: 'Berserk',
+    matchKeys: ['berserk'],
+    mediaCategory: 'MANGA',
+    tier: 'Medium',
+    prompt: 'What massive iron sword forged by Godot does Guts wield throughout his journey as the Black Swordsman?',
+    options: ['Dragonslayer', 'Skull Edge', 'Raider’s Greatsword', 'Beherit Cleaver'],
+    correctIndex: 0,
+    explanation: 'The Dragonslayer is famously described as far too thick, heavy, and rough to be called a normal sword.',
+  },
+  {
+    id: 'mng-vin-m1',
+    franchise: 'Vinland Saga',
+    matchKeys: ['vinland saga'],
+    mediaCategory: 'MANGA',
+    tier: 'Medium',
+    prompt: 'What core philosophy from his father Thors eventually reshapes Thorfinn’s path in the Farmland arc?',
+    options: [
+      '“You have no enemies—no one has any enemies.”',
+      '“The true warrior never drops his blade.”',
+      '“Only blood repays an oath to Valhalla.”',
+      '“Victory belongs solely to the king of Denmark.”',
+    ],
+    correctIndex: 0,
+    explanation: 'Thors’s words—"A true warrior needs no sword" and "You have no enemies"—define Thorfinn’s redemption.',
+  },
+  {
+    id: 'mng-vag-m1',
+    franchise: 'Vagabond',
+    matchKeys: ['vagabond'],
+    mediaCategory: 'MANGA',
+    tier: 'Medium',
+    prompt: 'What was Miyamoto Musashi’s original birth name before Takuan Soho gave him his new identity?',
+    options: ['Shinmen Takezo', 'Sasaki Kojiro', 'Hon’iden Matahachi', 'Yoshioka Seijuro'],
+    correctIndex: 0,
+    explanation: 'Wild and feared in Miyamoto village as Shinmen Takezo, he took the name Miyamoto Musashi after Takuan intervened.',
+  },
+  {
+    id: 'mng-mon-m1',
+    franchise: 'Monster',
+    matchKeys: ['monster'],
+    mediaCategory: 'MANGA',
+    tier: 'Medium',
+    prompt: 'In Naoki Urasawa’s Monster, what moral choice puts neurosurgeon Dr. Kenzo Tenma on the run years later?',
+    options: [
+      'Choosing to operate on young Johan Liebert before the city’s mayor',
+      'Refusing to testify against Eisler Memorial’s director',
+      'Destroying Eva Heinemann’s hospital records',
+      'Burning down the 511 Kinderheim orphanage',
+    ],
+    correctIndex: 0,
+    explanation: 'Tenma followed his conscience to save the boy who arrived first—unaware Johan would grow into a ruthless manipulator.',
+  },
+
+  // ===================== MANGA — HARD (7 XP) =====================
+  {
+    id: 'mng-kng-h1',
+    franchise: 'Kingdom',
+    matchKeys: ['kingdom'],
+    mediaCategory: 'MANGA',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'Which young Qin king aims to unify China’s Seven Warring States alongside Shin?',
+    options: ['Ei Sei', 'Ouki', 'Riboku', 'Kanki'],
+    correctIndex: 0,
+    explanation: 'Ei Sei strives to end 500 years of warfare by forging a unified legal empire with Shin as his Greatest General.',
+  },
+  {
+    id: 'mng-orv-h1',
+    franchise: 'Omniscient Reader',
+    matchKeys: ['omniscient reader', 'jeonjijeok dokja'],
+    mediaCategory: 'MANGA',
+    tier: 'Hard',
+    timedSeconds: 18,
+    prompt: 'What webnovel was Kim Dokja the sole remaining reader of right before the scenarios began in reality?',
+    options: [
+      'Three Ways to Survive the Apocalypse',
+      'Chronicles of the Regressor’s Tower',
+      'The Seventh Demon Constellation',
+      'Star Stream Genesis',
+    ],
+    correctIndex: 0,
+    explanation: 'Dokja read all 3,149 chapters of Three Ways to Survive the Apocalypse across ten years, giving him complete foreknowledge.',
+  },
+  {
+    id: 'mng-tg-h1',
+    franchise: 'Tokyo Ghoul',
+    matchKeys: ['tokyo ghoul'],
+    mediaCategory: 'MANGA',
+    tier: 'Hard',
+    prompt: 'What ward coffee shop served as the peaceful refuge run by Yoshimura for non-violent ghouls?',
+    options: ['Anteiku', 'Aogiri Tree', 'Helter Skelter', ':re Cafe'],
+    correctIndex: 0,
+    explanation: 'Anteiku in the 20th Ward was Yoshimura’s sanctuary where Ken Kaneki learned to survive without hunting.',
+  },
+  {
+    id: 'mng-sd-h1',
+    franchise: 'Slam Dunk',
+    matchKeys: ['slam dunk'],
+    mediaCategory: 'MANGA',
+    tier: 'Hard',
+    prompt: 'What jersey number does self-proclaimed "basketball genius" Hanamichi Sakuragi wear for Shohoku High?',
+    options: ['#10', '#7', '#11', '#4'],
+    correctIndex: 0,
+    explanation: 'Sakuragi wears Shohoku’s #10 red jersey alongside Rukawa (#11) and captain Akagi (#4).',
+  },
 ];
 
 function getTodayKey(): string {
@@ -942,7 +1102,8 @@ function buildDailyQuestions(
   );
   const categoryVault = vaultEntries.filter((w) => {
     const mt = w.mediaType || 'ANIME';
-    if (category === 'ANIME') return mt === 'ANIME' || mt === 'MANGA';
+    if (category === 'ANIME') return mt === 'ANIME';
+    if (category === 'MANGA') return mt === 'MANGA';
     if (category === 'CINEMA') return mt === 'CINEMA';
     return true;
   });
@@ -1228,6 +1389,7 @@ export const TriviaArenaPanel: React.FC = () => {
               [
                 {id: 'all', label: 'All'},
                 {id: 'ANIME', label: 'Anime'},
+                {id: 'MANGA', label: 'Manga'},
                 {id: 'CINEMA', label: 'Cinema'},
               ] as const
             ).map((c) => (

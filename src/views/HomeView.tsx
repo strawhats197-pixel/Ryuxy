@@ -1215,7 +1215,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           rel="noopener noreferrer"
                           className="min-h-[32px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 whitespace-nowrap"
                         >
-                          <span>Post</span>
+                          <span>View Reel / Post</span>
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       )}

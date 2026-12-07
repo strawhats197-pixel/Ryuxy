@@ -113,10 +113,16 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         clearDismissedReleaseTag();
       }
 
+      const autostartSkip =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('autostart') === '1';
+
       if (ghRelease.hasUpdate) {
         if (
           manual ||
-          (!isReleaseDismissed(ghRelease.tagName) && !isVersionSkipped(ghRelease.tagName))
+          (!autostartSkip &&
+            !isReleaseDismissed(ghRelease.tagName) &&
+            !isVersionSkipped(ghRelease.tagName))
         ) {
           setModalOpen(true);
         }

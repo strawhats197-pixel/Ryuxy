@@ -65,6 +65,19 @@ import {
   saveUserCacheToIdb,
 } from '../services/idbCache';
 import {isBookMedia, isCinemaMedia} from '../services/mediaUtils';
+import {getAllOfflineBooks, updateOfflineBookProgress} from '../services/offlineBooks';
+import {
+  CoatMode,
+  GlobalPrestigeBadge,
+  computeCategoryBreakdown,
+  computeGlobalTop5Badges,
+  getSeasonalRankIndex,
+  parseAndValidateVaultBackup,
+  resolveAppCoatingTokens,
+  resolveInitialCelebratedRank,
+  serializeFullVaultBackup,
+  shouldTriggerRankCeremony,
+} from '../services/part2Logic';
 import {
   APP_VERSION,
   FONT_OPTIONS,
@@ -146,6 +159,7 @@ import {
   ReferralRecord,
   SearchSiteTemplate,
   SeasonTrophy,
+  SeasonalRankName,
   SharedWatchlist,
   StaffLog,
   StaffRole,
@@ -281,6 +295,16 @@ export interface MonarchTelemetry {
 interface VaultContextValue {
   user: User | null;
   authReady: boolean;
+  isAuthResolved: boolean;
+  isCloudProfileSynced: boolean;
+  pendingRankUpCeremony: {
+    prevRank: SeasonalRankName;
+    newRank: SeasonalRankName;
+    seasonalXP: number;
+    lifetimeXP: number;
+  } | null;
+  dismissRankUpCeremony: () => void;
+  globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
   userRole: StaffRole;
@@ -516,7 +540,7 @@ interface VaultContextValue {
   awardArenaXp: (xpDelta: number) => Promise<void>;
   recalculateXp: () => Promise<{lifetimeXP: number; seasonalXP: number; breakdown: string}>;
   submitArenaScore: (input: {
-    category: 'all' | 'ANIME' | 'CINEMA';
+    category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
     score: number;
     xpEarned: number;
     correctCount: number;
@@ -612,6 +636,7 @@ interface LocalUserAppSettingsState {
   hiddenStreamSites: string[];
   preferredMusicApp: PreferredMusicApp;
   onboardingDone: boolean;
+  lastCelebratedRank?: SeasonalRankName;
 }
 
 const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
@@ -625,6 +650,7 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   hiddenStreamSites: [],
   preferredMusicApp: getStoredPreferredMusicApp(),
   onboardingDone: false,
+  lastCelebratedRank: undefined,
 });
 
 function getCurrentMonthKey(): string {
@@ -776,6 +802,8 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   aiBaseUrl: '',
   githubRepo: '',
   customAvatarUrl: '',
+  appCoatEnabled: true,
+  coatMode: 'rank',
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1025,7 +1053,29 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [bootUid] = useState<string>(() => readLastUid());
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [userDocLoaded, setUserDocLoaded] = useState(false);
+  const [appSettingsLoaded, setAppSettingsLoaded] = useState(false);
+  const [pendingRankUpCeremony, setPendingRankUpCeremony] = useState<{
+    prevRank: SeasonalRankName;
+    newRank: SeasonalRankName;
+    seasonalXP: number;
+    lifetimeXP: number;
+  } | null>(null);
+  const rankCeremonyInitUidRef = useRef<string>('');
   const prevUidRef = useRef<string | null>(bootUid || null);
+  const bookProgressCacheRef = useRef<
+    Record<
+      string,
+      {
+        bookKey: string;
+        title: string;
+        lastCfi?: string;
+        lastPage?: number;
+        totalPages?: number;
+        updatedAt: number;
+      }
+    >
+  >({});
 
   const [staffSettings, setStaffSettings] = useState<StaffSettings>({
     sentinelUid: '',
@@ -1091,6 +1141,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
           customAvatarUrl: '',
+          appCoatEnabled: parsed.appCoatEnabled !== false,
+          coatMode: parsed.coatMode === 'role' ? 'role' : 'rank',
         };
       }
     } catch {
@@ -1258,6 +1310,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
         ),
         onboardingDone: Boolean(parsed.onboardingDone || seenOnboardingLocal),
+        lastCelebratedRank: parsed.lastCelebratedRank,
       };
     } catch {
       return base;
@@ -1279,6 +1332,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const activeUid = user?.uid ?? null;
   const userRef = useRef<User | null>(null);
   userRef.current = user;
+  const arenaScoresRef = useRef<ArenaHighScore[]>([]);
+  arenaScoresRef.current = arenaScores;
   const releasingIdsRef = useRef<Set<number>>(new Set());
   const airedCapsRef = useRef<Map<number, number>>(new Map());
   const authSubsRef = useRef<Set<() => void>>(new Set());
@@ -1457,6 +1512,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [user, isOwner, staffSettings.bannedUids]
   );
 
+  // Keep book progress metadata mirrored in memory for instant synchronous JSON export
+  useEffect(() => {
+    void getAllOfflineBooks()
+      .then((books) => {
+        const nextMap: typeof bookProgressCacheRef.current = {};
+        for (const b of books) {
+          nextMap[b.bookKey] = {
+            bookKey: b.bookKey,
+            title: b.title,
+            lastCfi: b.lastCfi,
+            lastPage: b.lastPage,
+            totalPages: b.totalPages,
+            updatedAt: b.updatedAt,
+          };
+        }
+        bookProgressCacheRef.current = nextMap;
+      })
+      .catch(() => undefined);
+  }, [activeUid]);
+
   // Apply theme CSS variables, 3-mode background, 6-font typography, theme-color meta, and native Android StatusBar styling
   useEffect(() => {
     const activeFont = normalizeFontPreset(preferences.fontFamily);
@@ -1561,6 +1636,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }, {}),
           preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
           onboardingDone: Boolean(next.onboardingDone),
+          ...(next.lastCelebratedRank ? {lastCelebratedRank: next.lastCelebratedRank} : {}),
           updatedAt: serverTimestamp(),
         });
       } catch {
@@ -2332,6 +2408,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     autoXpReconcileKeyRef.current = '';
     setSystemRolesLoaded(false);
     setMyAdminLoaded(false);
+    setUserDocLoaded(false);
+    setAppSettingsLoaded(false);
+    setPendingRankUpCeremony(null);
+    rankCeremonyInitUidRef.current = '';
     setAdminRecords([]);
     setMyAdminRecord(null);
     setUserPrivateDoc(null);
@@ -2654,10 +2734,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           setMyAdminRecord(null);
           setUserPrivateDoc(null);
           setLocalAvatarUrl('');
+          setUserDocLoaded(true);
+          setAppSettingsLoaded(true);
           stickyRoleRef.current = {uid: '', role: 'member'};
           return;
         }
 
+        setUserDocLoaded(false);
+        setAppSettingsLoaded(false);
         setSignInPromptOpen(false);
 
         // Hydrate strictly per-UID local caches (never bleed across accounts)
@@ -2734,6 +2818,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
               ),
               onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
+              lastCelebratedRank: parsedSettings.lastCelebratedRank,
             });
           } else {
             setUserSettings({
@@ -2921,6 +3006,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }
         } catch {
           // Non-blocking profile sync so auth state & staff role are never disrupted
+        } finally {
+          if (!cancelled && auth.currentUser?.uid === firebaseUser.uid) {
+            setUserDocLoaded(true);
+          }
         }
       });
     })();
@@ -3080,8 +3169,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               setUserSettings((prev) => (prev.onboardingDone ? prev : {...prev, onboardingDone: true}));
             }
           }
+          setUserDocLoaded(true);
         },
-        () => undefined
+        () => {
+          setUserDocLoaded(true);
+        }
       )
     );
 
@@ -3428,6 +3520,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           'chaptersRead',
           'moviesWatched',
           'completedCount',
+          'animeXp',
+          'mangaXp',
+          'booksXp',
+          'cinemaXp',
+          'arenaXp',
+          'episodesCount',
+          'chaptersCount',
+          'booksCount',
+          'cinemaCount',
+          'arenaWins',
+          'astralRank',
           'xp',
           'lifetimeXP',
           'seasonalXP',
@@ -3448,6 +3551,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           'visibility',
           'updatedAt',
         ]);
+
+        const myArenaScores = arenaScoresRef.current.filter((s) => s.uid === firebaseUser.uid);
 
         if (!snap.exists()) {
           const safeEmail = resolvePrimaryEmail(firebaseUser);
@@ -3471,6 +3576,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           );
           const lvInfo = computeLifetimeLevel(mergedLifetime);
           const rkInfo = computeSeasonalRank(mergedSeasonal);
+          const catStats = computeCategoryBreakdown(entries, myArenaScores, {
+            seasonalXP: mergedSeasonal,
+          });
           const baseCreatePayload = {
             uid: firebaseUser.uid,
             displayName: safeName,
@@ -3479,6 +3587,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             chaptersRead: safeChapterCount,
             moviesWatched: safeMovieCount,
             completedCount: safeCompleted,
+            animeXp: catStats.animeXp,
+            mangaXp: catStats.mangaXp,
+            booksXp: catStats.booksXp,
+            cinemaXp: catStats.cinemaXp,
+            arenaXp: catStats.arenaXp,
+            episodesCount: catStats.episodesCount,
+            chaptersCount: catStats.chaptersCount,
+            booksCount: catStats.booksCount,
+            cinemaCount: catStats.cinemaCount,
+            arenaWins: catStats.arenaWins,
+            astralRank: rkInfo.rank,
             xp: mergedLifetime,
             lifetimeXP: mergedLifetime,
             seasonalXP: mergedSeasonal,
@@ -3514,6 +3633,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               {
                 ...(safePhoto ? {photoURL: safePhoto} : {}),
                 chaptersRead: safeChapterCount,
+                animeXp: catStats.animeXp,
+                mangaXp: catStats.mangaXp,
+                booksXp: catStats.booksXp,
+                cinemaXp: catStats.cinemaXp,
+                arenaXp: catStats.arenaXp,
+                episodesCount: catStats.episodesCount,
+                chaptersCount: catStats.chaptersCount,
+                booksCount: catStats.booksCount,
+                cinemaCount: catStats.cinemaCount,
+                arenaWins: catStats.arenaWins,
+                astralRank: rkInfo.rank,
                 xp: mergedLifetime,
                 lifetimeXP: mergedLifetime,
                 seasonalXP: mergedSeasonal,
@@ -3600,6 +3730,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             typeof existingData.dailyStreak === 'number' && Number.isFinite(existingData.dailyStreak)
               ? Math.min(10000, Math.max(0, Math.round(existingData.dailyStreak)))
               : 0;
+          const existingArenaXp =
+            typeof existingData.arenaXp === 'number' && Number.isFinite(existingData.arenaXp)
+              ? Math.max(0, Math.round(existingData.arenaXp))
+              : 0;
+          const existingArenaWins =
+            typeof existingData.arenaWins === 'number' && Number.isFinite(existingData.arenaWins)
+              ? Math.max(0, Math.round(existingData.arenaWins))
+              : 0;
 
           mergedLifetime = Math.min(
             100000000,
@@ -3637,6 +3775,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
           const lvInfo = computeLifetimeLevel(mergedLifetime);
           const rkInfo = computeSeasonalRank(mergedSeasonal);
+          const catStats = computeCategoryBreakdown(entries, myArenaScores, {
+            seasonalXP: mergedSeasonal,
+            existingArenaXp,
+            existingArenaWins,
+          });
 
           const hasInvalidUsername =
             existingData.username !== undefined &&
@@ -3759,6 +3902,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               chaptersRead: safeChapterCount,
               moviesWatched: safeMovieCount,
               completedCount: safeCompleted,
+              animeXp: catStats.animeXp,
+              mangaXp: catStats.mangaXp,
+              booksXp: catStats.booksXp,
+              cinemaXp: catStats.cinemaXp,
+              arenaXp: catStats.arenaXp,
+              episodesCount: catStats.episodesCount,
+              chaptersCount: catStats.chaptersCount,
+              booksCount: catStats.booksCount,
+              cinemaCount: catStats.cinemaCount,
+              arenaWins: catStats.arenaWins,
+              astralRank: rkInfo.rank,
               xp: mergedLifetime,
               lifetimeXP: mergedLifetime,
               seasonalXP: mergedSeasonal,
@@ -3854,6 +4008,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               existingData.chaptersRead === safeChapterCount &&
               existingData.moviesWatched === safeMovieCount &&
               existingData.completedCount === safeCompleted &&
+              existingData.animeXp === catStats.animeXp &&
+              existingData.mangaXp === catStats.mangaXp &&
+              existingData.booksXp === catStats.booksXp &&
+              existingData.cinemaXp === catStats.cinemaXp &&
+              existingData.arenaXp === catStats.arenaXp &&
+              existingData.astralRank === rkInfo.rank &&
               existingLifetime === mergedLifetime &&
               existingSeasonal === mergedSeasonal &&
               existingData.activeSeasonKey === safeSeasonKey &&
@@ -3873,6 +4033,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 chaptersRead: safeChapterCount,
                 moviesWatched: safeMovieCount,
                 completedCount: safeCompleted,
+                animeXp: catStats.animeXp,
+                mangaXp: catStats.mangaXp,
+                booksXp: catStats.booksXp,
+                cinemaXp: catStats.cinemaXp,
+                arenaXp: catStats.arenaXp,
+                episodesCount: catStats.episodesCount,
+                chaptersCount: catStats.chaptersCount,
+                booksCount: catStats.booksCount,
+                cinemaCount: catStats.cinemaCount,
+                arenaWins: catStats.arenaWins,
+                astralRank: rkInfo.rank,
                 xp: mergedLifetime,
                 lifetimeXP: mergedLifetime,
                 seasonalXP: mergedSeasonal,
@@ -3927,6 +4098,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       try {
         const lvInfo = computeLifetimeLevel(mergedLifetime);
         const rkInfo = computeSeasonalRank(mergedSeasonal);
+        const userCatStats = computeCategoryBreakdown(
+          entries,
+          arenaScoresRef.current.filter((s) => s.uid === firebaseUser.uid),
+          {
+            seasonalXP: mergedSeasonal,
+          }
+        );
         const userRef = doc(db, 'users', firebaseUser.uid);
         const userSnap = await getDoc(userRef);
         const statsPayload = {
@@ -3935,6 +4113,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           chaptersRead: safeChapterCount,
           moviesWatched: safeMovieCount,
           completedCount: safeCompleted,
+          animeXp: userCatStats.animeXp,
+          mangaXp: userCatStats.mangaXp,
+          booksXp: userCatStats.booksXp,
+          cinemaXp: userCatStats.cinemaXp,
+          arenaXp: userCatStats.arenaXp,
+          episodesCount: userCatStats.episodesCount,
+          chaptersCount: userCatStats.chaptersCount,
+          booksCount: userCatStats.booksCount,
+          cinemaCount: userCatStats.cinemaCount,
+          arenaWins: userCatStats.arenaWins,
+          astralRank: rkInfo.rank,
           xp: mergedLifetime,
           lifetimeXP: mergedLifetime,
           seasonalXP: mergedSeasonal,
@@ -4522,6 +4711,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       onSnapshot(
         doc(db, 'users', activeUid, 'settings', 'app'),
         (snap) => {
+          setAppSettingsLoaded(true);
           if (!snap.exists()) return;
           const raw = snap.data() as {
             extensionRepos?: SuwayomiExtensionRepo[];
@@ -4534,6 +4724,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             hiddenStreamSites?: Record<string, boolean>;
             preferredMusicApp?: PreferredMusicApp;
             onboardingDone?: boolean;
+            lastCelebratedRank?: SeasonalRankName;
           };
           const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
             ...r,
@@ -4570,6 +4761,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             hiddenStreamSites: hiddenSites,
             preferredMusicApp: syncedMusicApp ?? prev.preferredMusicApp,
             onboardingDone: Boolean(raw.onboardingDone || prev.onboardingDone),
+            lastCelebratedRank: raw.lastCelebratedRank ?? prev.lastCelebratedRank,
           }));
 
           if (syncedMusicApp) {
@@ -4592,7 +4784,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             }, 1800);
           }
         },
-        () => undefined
+        () => {
+          setAppSettingsLoaded(true);
+        }
       )
     );
 
@@ -7366,8 +7560,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       extensions?: MangaExtension[],
       cinemaTemplates?: SearchSiteTemplate[]
     ) => {
-      if (!user || !isOwner || isBanned) {
-        throw new Error('Only the Monarch (Owner) can modify global source templates.');
+      if (!user || !isStaff || isBanned) {
+        throw new Error('Only Ryuxy Monarch or Sentinel staff can modify source templates.');
       }
       const path = 'settings/public';
       const sanitizeTemplate = (t: SearchSiteTemplate) => {
@@ -7406,15 +7600,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         : null;
 
       try {
-        await setDoc(doc(db, 'settings', 'public'), {
-          searchTemplates: sanitizedTemplates,
-          cinemaSearchTemplates: sanitizedCinemaTemplates,
-          mangaExtensions: sanitizedExtensions,
-          communityLinks,
-          ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
-          updatedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        });
+        if (isOwner) {
+          await setDoc(doc(db, 'settings', 'public'), {
+            searchTemplates: sanitizedTemplates,
+            cinemaSearchTemplates: sanitizedCinemaTemplates,
+            mangaExtensions: sanitizedExtensions,
+            communityLinks,
+            ...(sanitizedAnnouncement ? {announcement: sanitizedAnnouncement} : {}),
+            updatedBy: user.uid,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(
+            doc(db, 'settings', 'public'),
+            {
+              searchTemplates: sanitizedTemplates,
+              cinemaSearchTemplates: sanitizedCinemaTemplates,
+              updatedBy: user.uid,
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
+        }
         void writeStaffLog('Updated source templates');
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, path);
@@ -7423,6 +7630,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [
       user,
       isOwner,
+      isStaff,
       isBanned,
       cinemaSearchTemplates,
       mangaExtensions,
@@ -8213,6 +8421,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ...(typeof m.anilistId === 'number' && m.anilistId > 0 ? {anilistId: Math.round(m.anilistId)} : {}),
           animeTitle: String(m.animeTitle || '').trim().slice(0, 200),
           ...(m.coverImage?.trim() ? {coverImage: m.coverImage.trim().slice(0, 500)} : {}),
+          ...(m.bannerImage?.trim() ? {bannerImage: m.bannerImage.trim().slice(0, 180000)} : {}),
+          ...(m.episodeBanner?.trim() ? {episodeBanner: m.episodeBanner.trim().slice(0, 180000)} : {}),
           rating: Math.max(0, Math.min(10, Math.round((Number(m.rating) || 0) * 10) / 10)),
           ratingSource: (m.ratingSource === 'MAL' ? 'MAL' : 'IMDb') as 'IMDb' | 'MAL',
           seasonEpisodeLabel: String(m.seasonEpisodeLabel || '').trim().slice(0, 80),
@@ -8626,7 +8836,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const submitArenaScore = useCallback(
     async (input: {
-      category: 'all' | 'ANIME' | 'CINEMA';
+      category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
       score: number;
       xpEarned: number;
       correctCount: number;
@@ -8911,25 +9121,134 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => clearTimeout(timer);
   }, [authReady, preferences.airingAlertsEnabled, watchlistArray]);
 
+  // Dynamic App Coating CSS tokens & automatic Rank-Up Ceremony observer
+  const seasonalRankName = computeSeasonalRank(xpStats.seasonalXP).rank;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const tokens = resolveAppCoatingTokens({
+      enabled: preferences.appCoatEnabled !== false,
+      coatMode: preferences.coatMode === 'role' ? 'role' : 'rank',
+      role: userRole,
+      seasonalRank: seasonalRankName,
+      isLightMode: preferences.bgMode === 'light',
+    });
+    root.dataset.appCoat = tokens.active ? tokens.source.toLowerCase() : 'off';
+    root.style.setProperty('--coat-primary', tokens.primary || 'var(--rx-accent)');
+    root.style.setProperty('--coat-secondary', tokens.secondary || 'var(--rx-secondary)');
+    root.style.setProperty('--coat-glow', tokens.glow || 'var(--rx-accent-glow)');
+    root.style.setProperty('--coat-surface-tint', tokens.surfaceTint || 'transparent');
+  }, [preferences.appCoatEnabled, preferences.coatMode, preferences.bgMode, userRole, seasonalRankName]);
+
+  useEffect(() => {
+    if (!authReady || !userDocLoaded || !activeUid || !appSettingsLoaded) return;
+    const prev = userSettings.lastCelebratedRank;
+    if (!prev) {
+      if (rankCeremonyInitUidRef.current !== activeUid) {
+        rankCeremonyInitUidRef.current = activeUid;
+        const baseline = resolveInitialCelebratedRank(undefined, seasonalRankName);
+        void persistUserSettings({...userSettings, lastCelebratedRank: baseline}, user);
+      }
+      return;
+    }
+    const prevIdx = getSeasonalRankIndex(prev);
+    const currIdx = getSeasonalRankIndex(seasonalRankName);
+    if (currIdx < prevIdx) {
+      void persistUserSettings({...userSettings, lastCelebratedRank: seasonalRankName}, user);
+      return;
+    }
+    if (shouldTriggerRankCeremony(prev, seasonalRankName)) {
+      setPendingRankUpCeremony((existing) =>
+        existing && existing.newRank === seasonalRankName
+          ? existing
+          : {
+              prevRank: prev,
+              newRank: seasonalRankName,
+              seasonalXP: xpStats.seasonalXP,
+              lifetimeXP: xpStats.lifetimeXP,
+            }
+      );
+    }
+  }, [
+    authReady,
+    userDocLoaded,
+    appSettingsLoaded,
+    activeUid,
+    seasonalRankName,
+    xpStats.seasonalXP,
+    xpStats.lifetimeXP,
+    userSettings,
+    user,
+    persistUserSettings,
+  ]);
+
+  const dismissRankUpCeremony = useCallback(() => {
+    if (pendingRankUpCeremony) {
+      const nextRank = pendingRankUpCeremony.newRank;
+      setPendingRankUpCeremony(null);
+      void persistUserSettings({...userSettings, lastCelebratedRank: nextRank}, user);
+    } else {
+      setPendingRankUpCeremony(null);
+    }
+  }, [pendingRankUpCeremony, userSettings, user, persistUserSettings]);
+
+  const globalTop5Badges = useMemo(
+    () => (activeUid ? computeGlobalTop5Badges(friendProfiles, activeUid) : []),
+    [friendProfiles, activeUid]
+  );
+
   const exportBackupJson = useCallback((): string => {
     const {aiApiKey: _omit, ...safePrefs} = preferences;
-    const payload: BackupPayload = {
-      app: 'Ryuxy',
-      version: APP_VERSION,
+    const fullPayload = serializeFullVaultBackup({
+      version: 2,
       exportedAt: new Date().toISOString(),
-      preferences: safePrefs,
-      mangaExtensions,
+      appVersion: APP_VERSION,
       watchlist: watchlistArray,
-    };
-    return JSON.stringify(payload, null, 2);
-  }, [preferences, mangaExtensions, watchlistArray]);
+      customLists: customLists.filter((l) => !user || l.uid === user.uid),
+      customLinks: allDirectLinks.filter((d) => !user || d.createdBy === user.uid),
+      hiddenSiteNames: userSettings.hiddenStreamSites,
+      bookProgress: bookProgressCacheRef.current,
+      preferences: safePrefs,
+      xpStats: {
+        lifetimeXP: xpStats.lifetimeXP,
+        seasonalXP: xpStats.seasonalXP,
+        dailyStreak: xpStats.dailyStreak,
+        lastCelebratedRank: userSettings.lastCelebratedRank,
+      },
+      friendIds: myFriendUidsRef.current,
+    });
+    const parsedFull = JSON.parse(fullPayload) as Record<string, unknown>;
+    return JSON.stringify(
+      {
+        app: 'Ryuxy',
+        mangaExtensions,
+        ...parsedFull,
+      },
+      null,
+      2
+    );
+  }, [
+    preferences,
+    mangaExtensions,
+    watchlistArray,
+    customLists,
+    allDirectLinks,
+    userSettings.hiddenStreamSites,
+    userSettings.lastCelebratedRank,
+    xpStats.lifetimeXP,
+    xpStats.seasonalXP,
+    xpStats.dailyStreak,
+    user,
+  ]);
 
   const importBackupJson = useCallback(
     async (rawJson: string): Promise<{importedCount: number}> => {
-      const parsed = JSON.parse(rawJson) as Partial<BackupPayload>;
-      if (!parsed || typeof parsed !== 'object') {
-        throw new Error('Invalid Ryuxy backup file.');
+      const validation = parseAndValidateVaultBackup(rawJson);
+      if (!validation.ok) {
+        throw new Error(validation.error || 'Invalid Ryuxy backup file.');
       }
+      const parsed = JSON.parse(rawJson) as Partial<BackupPayload> &
+        typeof validation.data & {hiddenStreamSites?: string[]};
 
       if (parsed.preferences && typeof parsed.preferences === 'object') {
         updatePreferences({
@@ -8942,6 +9261,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           defaultAudio: parsed.preferences.defaultAudio ?? preferences.defaultAudio,
           spoilerProtection: Boolean(parsed.preferences.spoilerProtection),
           dataSaver: Boolean(parsed.preferences.dataSaver),
+          ...(typeof parsed.preferences.appCoatEnabled === 'boolean'
+            ? {appCoatEnabled: parsed.preferences.appCoatEnabled}
+            : {}),
+          ...(parsed.preferences.coatMode === 'role' || parsed.preferences.coatMode === 'rank'
+            ? {coatMode: parsed.preferences.coatMode}
+            : {}),
         });
         if (typeof parsed.preferences.customAvatarUrl === 'string' && parsed.preferences.customAvatarUrl.trim()) {
           void setCustomAvatar(sanitizeAvatarString(parsed.preferences.customAvatarUrl)).catch(() => undefined);
@@ -8959,6 +9284,64 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             enabled: Boolean(e.enabled),
           }));
         if (cleanExts.length > 0) setMangaExtensions(cleanExts);
+      }
+
+      const restoredHiddenSites = Array.isArray(parsed.hiddenSiteNames)
+        ? parsed.hiddenSiteNames
+        : Array.isArray(parsed.hiddenStreamSites)
+        ? parsed.hiddenStreamSites
+        : [];
+      if (restoredHiddenSites.length > 0) {
+        const mergedSites = Array.from(
+          new Set([...userSettings.hiddenStreamSites, ...restoredHiddenSites])
+        ).slice(0, 50);
+        void persistUserSettings({...userSettings, hiddenStreamSites: mergedSites});
+      }
+
+      if (parsed.bookProgress && typeof parsed.bookProgress === 'object') {
+        try {
+          const offlineBooks = await getAllOfflineBooks();
+          for (const book of offlineBooks) {
+            const match = parsed.bookProgress[book.bookKey];
+            if (match) {
+              await updateOfflineBookProgress(book.id, {
+                lastCfi: match.lastCfi,
+                lastPage: match.lastPage,
+                totalPages: match.totalPages,
+              });
+            }
+          }
+          bookProgressCacheRef.current = {
+            ...bookProgressCacheRef.current,
+            ...parsed.bookProgress,
+          };
+        } catch {
+          // non-blocking offline book progress sync
+        }
+      }
+
+      if (Array.isArray(parsed.customLists) && parsed.customLists.length > 0 && user && !isBanned) {
+        for (const list of parsed.customLists.slice(0, 25)) {
+          if (!list.name) continue;
+          const id = list.id && /^[a-zA-Z0-9_-]{3,80}$/.test(list.id)
+            ? list.id
+            : `lst_${user.uid.slice(0, 6)}_${Date.now().toString(36)}`;
+          await setDoc(
+            doc(db, 'custom_lists', id),
+            {
+              uid: user.uid,
+              userName: currentUserProfile.displayName.slice(0, 80),
+              name: String(list.name).slice(0, 60),
+              emoji: String(list.emoji || '✨').slice(0, 16),
+              accentColor: String(list.accentColor || '#E11D48').slice(0, 24),
+              visibility: list.visibility === 'friends' ? 'friends' : 'private',
+              anilistIds: Array.isArray(list.anilistIds) ? list.anilistIds.slice(0, 250) : [],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          ).catch(() => undefined);
+        }
       }
 
       let importedCount = 0;
@@ -9052,8 +9435,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       preferences.theme,
       preferences.bgMode,
       preferences.defaultAudio,
-      preferences.customAvatarUrl,
+      preferences.fontFamily,
       updatePreferences,
+      setCustomAvatar,
+      userSettings,
+      persistUserSettings,
+      isBanned,
+      currentUserProfile.displayName,
       watchlist,
       user,
       bulkImportWatchlist,
@@ -9063,6 +9451,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const value: VaultContextValue = {
     user,
     authReady,
+    isAuthResolved: authReady,
+    isCloudProfileSynced: userDocLoaded,
+    pendingRankUpCeremony,
+    dismissRankUpCeremony,
+    globalTop5Badges,
     isOnline,
     pendingSyncCount,
     userRole,

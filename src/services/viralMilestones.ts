@@ -178,6 +178,55 @@ function findEpisodeThumbnail(
 
 let jikanQueueTail: Promise<unknown> = Promise.resolve();
 let lastJikanCallAt = 0;
+let jikanCircuitOpenUntil = 0;
+
+function resolveViralApiBackend(): {useBackend: boolean; url: string} {
+  if (typeof window === 'undefined') {
+    return {useBackend: false, url: '/api/viral-milestones'};
+  }
+  const cap = (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor;
+  const isNative = Boolean(cap?.isNativePlatform?.());
+  const rawBase =
+    (typeof import.meta !== 'undefined'
+      ? (import.meta as unknown as {env?: Record<string, string | undefined>}).env?.VITE_API_BASE_URL
+      : '') || '';
+  const cleanBase = rawBase.trim().replace(/\/+$/, '');
+  if (!isNative) {
+    return {useBackend: true, url: '/api/viral-milestones'};
+  }
+  if (cleanBase) {
+    return {useBackend: true, url: `${cleanBase}/api/viral-milestones`};
+  }
+  return {useBackend: false, url: ''};
+}
+
+async function fetchWithSafeTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): Promise<Response | null> {
+  if (externalSignal?.aborted) return null;
+  const ctrl = new AbortController();
+  const onExternalAbort = () => ctrl.abort();
+  if (externalSignal) {
+    externalSignal.addEventListener('abort', onExternalAbort, {once: true});
+  }
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: ctrl.signal,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
 
 async function fetchJikanPagedEpisodes(
   malId: number,
@@ -186,17 +235,21 @@ async function fetchJikanPagedEpisodes(
 ): Promise<{
   episodes: JikanEpisode[];
   lastVisiblePage: number;
+  failed?: boolean;
 }> {
+  if (Date.now() < jikanCircuitOpenUntil) {
+    return {episodes: [], lastVisiblePage: 1, failed: true};
+  }
   const key = `viral_jikan_eps_${malId}_p${page}`;
-  return swrFetch<{episodes: JikanEpisode[]; lastVisiblePage: number}>(
+  return swrFetch<{episodes: JikanEpisode[]; lastVisiblePage: number; failed?: boolean}>(
     key,
     (sig) => {
-      if (sig?.aborted || signal?.aborted) {
-        return Promise.reject(new DOMException('Aborted', 'AbortError'));
+      if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
+        return Promise.resolve({episodes: [], lastVisiblePage: 1, failed: true});
       }
       const task = jikanQueueTail.then(async () => {
-        if (sig?.aborted || signal?.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
+        if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
+          return {episodes: [], lastVisiblePage: 1, failed: true};
         }
         const elapsed = Date.now() - lastJikanCallAt;
         if (elapsed < JIKAN_MIN_INTERVAL_MS) {
@@ -204,17 +257,21 @@ async function fetchJikanPagedEpisodes(
         }
         lastJikanCallAt = Date.now();
         const url = `${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`;
-        const timeoutSig = AbortSignal.timeout(6000);
-        const combined =
-          typeof AbortSignal.any === 'function' && (sig || signal)
-            ? AbortSignal.any([sig ?? signal!, timeoutSig])
-            : sig ?? signal ?? timeoutSig;
-        const resp = await fetch(url, {
-          headers: {Accept: 'application/json'},
-          signal: combined,
-        });
+        const resp = await fetchWithSafeTimeout(
+          url,
+          {headers: {Accept: 'application/json'}},
+          4500,
+          sig ?? signal
+        );
+        if (!resp) {
+          jikanCircuitOpenUntil = Date.now() + 5 * 60 * 1000;
+          return {episodes: [], lastVisiblePage: 1, failed: true};
+        }
         if (!resp.ok) {
-          return {episodes: [], lastVisiblePage: 1};
+          if (resp.status >= 500 || resp.status === 429) {
+            jikanCircuitOpenUntil = Date.now() + 2 * 60 * 1000;
+          }
+          return {episodes: [], lastVisiblePage: 1, failed: resp.status >= 500 || resp.status === 429};
         }
         const json = (await resp.json()) as {
           data?: JikanEpisode[];
@@ -307,24 +364,44 @@ export async function fetchRecentViralMilestones(opts?: {
   return swrFetch<ViralMilestoneItem[]>(
     VIRAL_MILESTONES_SWR_KEY,
     async (sig) => {
-      const sinceDateInt = computeDateIntDaysAgo(30);
-      const timeoutSig = AbortSignal.timeout(7500);
-      const combinedSig =
-        typeof AbortSignal.any === 'function' && sig
-          ? AbortSignal.any([sig, timeoutSig])
-          : sig ?? timeoutSig;
+      if (sig?.aborted || opts?.signal?.aborted) return [];
 
-      const resp = await fetch(ANILIST_ENDPOINT, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-        body: JSON.stringify({
-          query: RECENT_CANDIDATES_QUERY,
-          variables: {sinceDateInt},
-        }),
-        signal: combinedSig,
-      });
-      if (!resp.ok) {
-        throw new Error(`AniList milestones lookup failed (${resp.status})`);
+      const backend = resolveViralApiBackend();
+      if (backend.useBackend && backend.url) {
+        const resp = await fetchWithSafeTimeout(
+          backend.url,
+          {headers: {Accept: 'application/json'}},
+          9500
+        );
+        if (!resp || !resp.ok) return [];
+        try {
+          const json = (await resp.json()) as {items?: ViralMilestoneItem[]};
+          return Array.isArray(json.items) ? json.items : [];
+        } catch {
+          return [];
+        }
+      }
+
+      if (Date.now() < jikanCircuitOpenUntil) {
+        return [];
+      }
+
+      const sinceDateInt = computeDateIntDaysAgo(30);
+      const resp = await fetchWithSafeTimeout(
+        ANILIST_ENDPOINT,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+          body: JSON.stringify({
+            query: RECENT_CANDIDATES_QUERY,
+            variables: {sinceDateInt},
+          }),
+        },
+        6000,
+        sig
+      );
+      if (!resp || !resp.ok) {
+        return [];
       }
       const json = (await resp.json()) as {
         data?: {
@@ -343,17 +420,18 @@ export async function fetchRecentViralMilestones(opts?: {
         if (!m.idMal || m.idMal <= 0) continue;
         seenIds.add(m.id);
         candidates.push(m);
-        if (candidates.length >= 12) break;
+        if (candidates.length >= 10) break;
       }
 
       const breakoutItems: ViralMilestoneItem[] = [];
       const nowMs = Date.now();
 
       for (const media of candidates) {
-        if (sig?.aborted) break;
+        if (sig?.aborted || Date.now() < jikanCircuitOpenUntil) break;
         const malId = media.idMal!;
         try {
           const firstPage = await fetchJikanPagedEpisodes(malId, 1, sig);
+          if (firstPage.failed) break;
           let epsToInspect = firstPage.episodes;
           if (firstPage.lastVisiblePage > 1) {
             const lastPage = await fetchJikanPagedEpisodes(malId, firstPage.lastVisiblePage, sig);
