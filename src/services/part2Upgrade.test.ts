@@ -8,9 +8,11 @@ import {
   isRemoteReleaseNewer,
   parseAndValidateVaultBackup,
   resolveAppCoatingTokens,
+  resolveInitialCelebratedMilestoneLevel,
   resolveInitialCelebratedRank,
   resolveInstalledSemver,
   serializeFullVaultBackup,
+  shouldTriggerDecadeMilestone,
   shouldTriggerRankCeremony,
   sortAndRankLeaderboard,
 } from './part2Logic.ts';
@@ -44,6 +46,32 @@ test('shouldTriggerRankCeremony fires only on strict upward tier cross and never
   // Initial hydration seeds current rank when unset
   assert.equal(resolveInitialCelebratedRank(undefined, 'Nova'), 'Nova');
   assert.equal(resolveInitialCelebratedRank('Flame', 'Nova'), 'Flame');
+});
+
+test('shouldTriggerDecadeMilestone fires strictly on 10-level milestones (10, 20, 30...) and never on intermediate levels', () => {
+  // Unset baseline does not trigger
+  assert.equal(shouldTriggerDecadeMilestone(undefined, 14), null);
+  // Levels 1..9 never trigger
+  for (let lv = 1; lv <= 9; lv += 1) {
+    assert.equal(shouldTriggerDecadeMilestone(0, lv), null);
+  }
+  // Crossing 9 -> 10 triggers 10
+  assert.equal(shouldTriggerDecadeMilestone(0, 10), 10);
+  // Intermediate levels 11..19 never trigger after 10 is celebrated
+  for (let lv = 11; lv <= 19; lv += 1) {
+    assert.equal(shouldTriggerDecadeMilestone(10, lv), null);
+  }
+  // Crossing 19 -> 20 triggers 20
+  assert.equal(shouldTriggerDecadeMilestone(10, 20), 20);
+  // Jumping 28 -> 32 resolves milestone 30 once, then 31..39 stay null
+  assert.equal(shouldTriggerDecadeMilestone(20, 32), 30);
+  assert.equal(shouldTriggerDecadeMilestone(30, 34), null);
+  assert.equal(shouldTriggerDecadeMilestone(30, 39), null);
+  assert.equal(shouldTriggerDecadeMilestone(30, 40), 40);
+  // Initial hydration seeds floor decade without firing retroactively
+  assert.equal(resolveInitialCelebratedMilestoneLevel(undefined, 34), 30);
+  assert.equal(resolveInitialCelebratedMilestoneLevel(undefined, 7), 0);
+  assert.equal(resolveInitialCelebratedMilestoneLevel(20, 34), 20);
 });
 
 test('computeCategoryBreakdown aggregates Anime, Manga, Books, Cinema, and Arena stats accurately', () => {

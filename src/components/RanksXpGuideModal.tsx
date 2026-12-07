@@ -192,15 +192,20 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   onClose,
   xpStats,
 }) => {
-  const {triggerRankCeremonyPreview} = useVault();
+  const {triggerRankCeremonyPreview, triggerLevelMilestonePreview} = useVault();
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const onShareCard = () => onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('ryuxy:trigger-rank-card', onShareCard);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('ryuxy:trigger-rank-card', onShareCard);
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -299,6 +304,16 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 <div className="relative z-10 text-[11px] font-mono text-slate-400 tabular-nums">
                   {(xpStats?.lifetimeXP ?? 0).toLocaleString()} /{' '}
                   {lifetime.nextLevelXp.toLocaleString()} XP
+                </div>
+                <div className="relative z-10 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => triggerLevelMilestonePreview(30)}
+                    className="min-h-[34px] px-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/45 text-[11px] font-bold text-amber-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Preview Lv.30 Milestone</span>
+                  </button>
                 </div>
               </div>
             </div>

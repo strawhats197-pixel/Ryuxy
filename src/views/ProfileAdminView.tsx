@@ -77,7 +77,6 @@ import {
   AstralRankBadge,
   AstralRankPill,
   getAstralRankTierKey,
-  getAvatarHaloClass,
   RankGlyph,
   StaffRoleBadge,
   Top5GlobalBadgePill,
@@ -86,6 +85,11 @@ import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
 import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
+import {
+  AvatarEnergyWaveFrame,
+  detectStaffAuraEligibility,
+  resolveUserWaveCoatKey,
+} from '../components/NavEnergyWave';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {RankCrest, normalizeRankCrestKey} from '../components/RankCrest';
 const RanksXpGuideModal = React.lazy(() =>
@@ -799,6 +803,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       userRole === 'owner' ||
       (user ? isOwnerAuthUser(user, null) : false),
     [isOwner, userRole, user]
+  );
+  const staffAuraEligibility = useMemo(
+    () =>
+      detectStaffAuraEligibility({
+        uid: user?.uid,
+        role: userRole,
+        isOwner: isMonarchAccount,
+        isAdmin,
+        sentinelUids,
+        staffSettings,
+      }),
+    [user?.uid, userRole, isMonarchAccount, isAdmin, sentinelUids, staffSettings]
+  );
+  const energyWaveEnabled = preferences.navCoatEnabled !== false;
+  const profileWaveCoatKey = useMemo(
+    () =>
+      energyWaveEnabled
+        ? resolveUserWaveCoatKey({
+            rank: seasonalInfo.rank,
+            coatMode: preferences.navCoatMode || 'role',
+            uid: user?.uid,
+            role: userRole,
+            isOwner: isMonarchAccount,
+            isAdmin,
+            sentinelUids,
+            staffSettings,
+          })
+        : null,
+    [
+      energyWaveEnabled,
+      seasonalInfo.rank,
+      preferences.navCoatMode,
+      user?.uid,
+      userRole,
+      isMonarchAccount,
+      isAdmin,
+      sentinelUids,
+      staffSettings,
+    ]
   );
   const isLaunchCrestEnabled = preferences.launchCrestEnabled !== false;
 
@@ -2063,11 +2106,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   {/* Overlapping Circular Avatar + Executive Identity */}
                   <div className="px-4 sm:px-6 -mt-11 sm:-mt-12 relative z-10 flex flex-wrap items-end justify-between gap-3">
                     <div className="flex items-end gap-3.5 min-w-0 w-full">
-                      <div
-                        className={`rx-avatar-halo ${getAvatarHaloClass(
-                          seasonalInfo.rank,
-                          userRole
-                        )} shrink-0`}
+                      <AvatarEnergyWaveFrame
+                        coatKey={profileWaveCoatKey}
+                        enabled={energyWaveEnabled}
+                        size="lg"
                       >
                         {activeAvatarUrl ? (
                           <img
@@ -2081,7 +2123,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             {user ? displayName.charAt(0).toUpperCase() : 'G'}
                           </div>
                         )}
-                      </div>
+                      </AvatarEnergyWaveFrame>
 
                       <div className="min-w-0 flex-1 pb-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
@@ -3672,59 +3714,68 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <Crown className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-white">
-                        Rank-Coated Navigation Bar ({preferences.navCoatEnabled !== false ? 'ON' : 'OFF'})
+                        Energy-Wave Outline &amp; Avatar Aura ({energyWaveEnabled ? 'ON' : 'OFF'})
                       </div>
                       <p className="text-xs text-slate-400">
-                        Skin the floating bottom navigation dock with metallic glass matched to your active Role or Astral Rank.
+                        Animated energy-wave rim around the bottom navigation bar and profile avatars. Turn off to reduce battery usage.
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-label="Toggle Rank-Coated Navigation Bar"
-                    aria-checked={preferences.navCoatEnabled !== false}
-                    onClick={() =>
-                      updatePreferences({navCoatEnabled: preferences.navCoatEnabled === false})
-                    }
+                    aria-label="Toggle Energy-Wave Outline and Avatar Aura"
+                    aria-checked={energyWaveEnabled}
+                    onClick={() => updatePreferences({navCoatEnabled: !energyWaveEnabled})}
                     className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                      preferences.navCoatEnabled !== false ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                      energyWaveEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
                     }`}
                   >
                     <span
                       className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                        preferences.navCoatEnabled !== false ? 'translate-x-6' : 'translate-x-0'
+                        energyWaveEnabled ? 'translate-x-6' : 'translate-x-0'
                       }`}
                     />
                   </button>
                 </div>
 
-                {preferences.navCoatEnabled !== false &&
-                  (isMonarchAccount || isAdmin || userRole === 'owner' || userRole === 'admin') && (
+                {energyWaveEnabled &&
+                  (staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel) && (
                     <div className="flex flex-wrap items-center justify-between gap-2 pl-8">
-                      <span className="text-xs text-slate-400">Dock Coat Source</span>
-                      <div className="grid grid-cols-2 rounded-xl bg-black/40 p-0.5 border border-white/10 text-[11px] font-semibold">
+                      <span className="text-xs text-slate-400">Wave Aura Source</span>
+                      <div
+                        role="group"
+                        aria-label="Wave Aura Source"
+                        className="inline-flex items-center rounded-xl bg-black/45 p-0.5 border border-white/10 text-[11px] font-semibold"
+                      >
                         <button
                           type="button"
                           onClick={() => updatePreferences({navCoatMode: 'role'})}
-                          className={`px-3 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
                             (preferences.navCoatMode || 'role') === 'role'
-                              ? 'bg-[var(--rx-accent)] text-white'
+                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
                               : 'text-slate-300 hover:text-white'
                           }`}
                         >
-                          Role ({isMonarchAccount ? 'Monarch' : 'Sentinel'})
+                          <span aria-hidden="true">👑</span>
+                          <span>Role</span>
+                          <span className="opacity-80">
+                            ({staffAuraEligibility.isMonarch ? 'Monarch' : 'Sentinel'})
+                          </span>
                         </button>
+                        <span aria-hidden="true" className="mx-1 h-4 w-px bg-white/15" />
                         <button
                           type="button"
                           onClick={() => updatePreferences({navCoatMode: 'rank'})}
-                          className={`px-3 py-1 rounded-lg transition-colors whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
                             preferences.navCoatMode === 'rank'
-                              ? 'bg-[var(--rx-accent)] text-white'
+                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
                               : 'text-slate-300 hover:text-white'
                           }`}
                         >
-                          Rank ({seasonalInfo.rank})
+                          <span aria-hidden="true">✨</span>
+                          <span>Rank</span>
+                          <span className="opacity-80">({seasonalInfo.rank})</span>
                         </button>
                       </div>
                     </div>

@@ -1,7 +1,9 @@
-import React from 'react';
+import React, {useState} from 'react';
 import {
   ExternalLink,
   Loader2,
+  Maximize2,
+  Minimize2,
   Music2,
   Pause,
   Play,
@@ -56,6 +58,8 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
   onLaunchMusicApp,
   onClose,
 }) => {
+  const [minimized, setMinimized] = useState(false);
+
   if (!track) return null;
 
   const appLabel = getMusicAppLabel(preferredMusicApp);
@@ -69,11 +73,74 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
   const maxDuration = !isLive && effectiveDuration > 0 ? effectiveDuration : 100;
   const sliderVal = !isLive && effectiveDuration > 0 ? Math.min(currentTime, effectiveDuration) : 0;
 
+  if (minimized) {
+    return (
+      <div
+        role="region"
+        aria-label="Minimized Music Player"
+        className="fixed left-3 sm:left-auto sm:right-6 bottom-[calc(98px+env(safe-area-inset-bottom))] lg:bottom-6 z-[90] max-w-[230px] rounded-full border border-white/15 bg-[#121520]/95 backdrop-blur-xl shadow-2xl px-2.5 py-1.5 flex items-center gap-2"
+      >
+        <button
+          type="button"
+          onClick={onTogglePlay}
+          aria-label={isPlaying ? 'Pause music' : 'Play music'}
+          className="w-7 h-7 rounded-full bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white flex items-center justify-center shrink-0 transition-colors"
+        >
+          {isResolving ? (
+            <Loader2 className="w-3 h-3 animate-spin" />
+          ) : isPlaying ? (
+            <Pause className="w-3 h-3" />
+          ) : (
+            <Play className="w-3 h-3 ml-0.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          aria-label="Expand music player"
+          className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+        >
+          <span className="flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+            <span
+              className={`w-[2px] rounded-full bg-emerald-400 transition-all ${
+                isPlaying ? 'h-3 motion-safe:animate-pulse' : 'h-1.5 opacity-60'
+              }`}
+            />
+            <span
+              className={`w-[2px] rounded-full bg-emerald-400 transition-all ${
+                isPlaying ? 'h-2 motion-safe:animate-pulse' : 'h-2.5 opacity-60'
+              }`}
+            />
+            <span
+              className={`w-[2px] rounded-full bg-emerald-400 transition-all ${
+                isPlaying ? 'h-2.5 motion-safe:animate-pulse' : 'h-1 opacity-60'
+              }`}
+            />
+          </span>
+          <span className="text-[11px] font-semibold text-white truncate">
+            {track.title}
+          </span>
+          <Maximize2 className="w-3 h-3 text-slate-400 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close music player"
+          className="w-6 h-6 rounded-full bg-white/5 hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center shrink-0 transition-colors"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       role="region"
       aria-label="Music Player"
-      className="fixed left-3 right-3 sm:left-auto sm:right-6 bottom-[calc(82px+env(safe-area-inset-bottom))] lg:bottom-6 sm:w-[420px] z-[90] rounded-2xl border border-white/15 bg-[#121520]/95 backdrop-blur-xl shadow-2xl p-3 space-y-2"
+      className="fixed left-3 right-3 sm:left-auto sm:right-6 bottom-[calc(98px+env(safe-area-inset-bottom))] lg:bottom-6 sm:w-[420px] z-[90] rounded-2xl border border-white/15 bg-[#121520]/95 backdrop-blur-xl shadow-2xl p-3 space-y-2"
     >
       <div className="flex items-center gap-2.5">
         <div className="w-10 h-10 rounded-xl overflow-hidden bg-[var(--rx-accent-soft)] border border-white/10 shrink-0 flex items-center justify-center">
@@ -88,7 +155,7 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
             <Music2
               className={`w-4 h-4 ${
                 isPlaying
-                  ? 'text-[var(--rx-accent-bright)] animate-pulse'
+                  ? 'text-[var(--rx-accent-bright)] motion-safe:animate-pulse'
                   : 'text-[var(--rx-accent-bright)]'
               }`}
             />
@@ -187,6 +254,16 @@ export const MiniMusicPlayer: React.FC<MiniMusicPlayerProps> = ({
           >
             <span>{track.spotifyNoActiveDevice ? 'Open Spotify to Wake' : appLabel}</span>
             <ExternalLink className="w-2.5 h-2.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMinimized(true)}
+            aria-label="Minimize music player"
+            title="Minimize"
+            className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors"
+          >
+            <Minimize2 className="w-3.5 h-3.5" />
           </button>
 
           <button

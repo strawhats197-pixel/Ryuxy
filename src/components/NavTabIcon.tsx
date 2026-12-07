@@ -11,15 +11,15 @@ interface NavTabIconProps {
 }
 
 const COAT_GRADIENT_STOPS: Record<LuxuryFrameKey, [string, string, string]> = {
-  monarch: ['#FEF08A', '#F5C451', '#FB7185'],
-  sentinel: ['#E0F2FE', '#38BDF8', '#818CF8'],
-  transcendent: ['#F8FAFC', '#38BDF8', '#F472B6'],
-  celestial: ['#E0F2FE', '#38BDF8', '#6366F1'],
-  eclipse: ['#F3E8FF', '#A855F7', '#6366F1'],
-  nova: ['#FFE4E6', '#F43F5E', '#EC4899'],
-  flame: ['#FEF3C7', '#FB923C', '#EA580C'],
-  ember: ['#FEF3C7', '#F59E0B', '#D97706'],
-  spark: ['#F8FAFC', '#CBD5E1', '#F4B4C6'],
+  monarch: ['#FFFFFF', '#FEF08A', '#FBBF24'],
+  sentinel: ['#FFFFFF', '#BAE6FD', '#38BDF8'],
+  transcendent: ['#FFFFFF', '#FEF08A', '#34D399'],
+  celestial: ['#FFFFFF', '#E0F2FE', '#38BDF8'],
+  eclipse: ['#FFFFFF', '#F3E8FF', '#C084FC'],
+  nova: ['#FFFFFF', '#FFE4E6', '#FB7185'],
+  flame: ['#FFFFFF', '#FEF08A', '#FB923C'],
+  ember: ['#FFFFFF', '#FEF3C7', '#FBBF24'],
+  spark: ['#FFFFFF', '#F8FAFC', '#F472B6'],
 };
 
 export const NavTabIcon: React.FC<NavTabIconProps> = ({
@@ -46,60 +46,76 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
 
   switch (tab) {
     case 'anime':
-      // Bold cinematic widescreen frame + carved play gem
+      // Japanese Torii Gate + 4-Point Anime Star Sparkle (unified 17x17 optical bounds, 1.8px stroke)
       return (
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
           {renderGradientDefs()}
           {active ? (
             <>
-              <rect
-                x="2.2"
-                y="4"
-                width="19.6"
-                height="13.8"
-                rx="3.4"
+              {/* Swept Torii Kasagi curved roof lintel */}
+              <path
+                d="M2.8 4.0C7.0 5.9 17.0 5.9 21.2 4.0L19.9 7.1C16.2 8.4 7.8 8.4 4.1 7.1L2.8 4.0Z"
                 fill={activeFill}
               />
+              {/* Lower Nuki tie-beam extending past pillars */}
+              <rect x="4.5" y="9.5" width="15.0" height="1.8" rx="0.7" fill={activeFill} />
+              {/* Center Gakuzuka strut */}
+              <rect x="10.9" y="7.4" width="2.2" height="2.4" rx="0.4" fill={activeFill} />
+              {/* Left & Right Hashira pillars + bases */}
+              <path d="M6.8 7.6H8.6L8.4 20.4H6.5L6.8 7.6Z" fill={activeFill} />
+              <rect x="5.6" y="19.2" width="3.8" height="1.6" rx="0.55" fill={activeFill} />
+              <path d="M15.4 7.6H17.2L17.5 20.4H15.6L15.4 7.6Z" fill={activeFill} />
+              <rect x="14.6" y="19.2" width="3.8" height="1.6" rx="0.55" fill={activeFill} />
+              {/* 4-Point Anime Star Sparkle inside the Torii portal */}
               <path
-                d="M10.1 8.2L15.7 10.9L10.1 13.6V8.2Z"
-                fill="#090D16"
-                stroke="#090D16"
-                strokeWidth="0.8"
-                strokeLinejoin="round"
+                d="M12 12.6L13.0 15.0L15.4 16.0L13.0 17.0L12 19.4L11.0 17.0L8.6 16.0L11.0 15.0L12 12.6Z"
+                fill={activeFill}
               />
-              <path
-                d="M7.2 20.2H16.8"
-                stroke={activeFill}
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              />
+              <circle cx="12" cy="16.0" r="0.65" fill="#090c14" />
             </>
           ) : (
             <>
-              <rect
-                x="2.5"
-                y="4.4"
-                width="19"
-                height="13.4"
-                rx="3.2"
+              {/* Swept Duotone Torii Gate */}
+              <path
+                d="M3.0 4.3C7.0 6.1 17.0 6.1 21.0 4.3L19.8 7.1C16.2 8.3 7.8 8.3 4.2 7.1L3.0 4.3Z"
                 fill="currentColor"
                 fillOpacity={inactiveFillOpacity}
                 stroke="currentColor"
                 strokeWidth="1.8"
-              />
-              <path
-                d="M10.2 8.6L15.4 11.1L10.2 13.6V8.6Z"
-                fill="currentColor"
-                fillOpacity="0.85"
-                stroke="currentColor"
-                strokeWidth="1.1"
                 strokeLinejoin="round"
               />
               <path
-                d="M7.5 20.2H16.5"
+                d="M4.6 10.2H19.4"
                 stroke="currentColor"
                 strokeWidth="1.8"
                 strokeLinecap="round"
+              />
+              <path
+                d="M12 8.0V10.2"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <path
+                d="M7.5 7.8L7.1 20.0M16.5 7.8L16.9 20.0"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              <path
+                d="M5.6 20.2H8.6M15.4 20.2H18.4"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              {/* 4-Point Anime Star Sparkle */}
+              <path
+                d="M12 12.8L12.85 15.0L15.05 15.85L12.85 16.7L12 18.9L11.15 16.7L8.95 15.85L11.15 15.0L12 12.8Z"
+                fill="currentColor"
+                fillOpacity="0.22"
+                stroke="currentColor"
+                strokeWidth="1.45"
+                strokeLinejoin="round"
               />
             </>
           )}
@@ -107,38 +123,38 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
       );
 
     case 'manga':
-      // Bold tankobon open manga spread with speed-line accents
+      // Open manga tankobon spread (unified 17x17 optical bounds, 1.8px stroke)
       return (
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
           {renderGradientDefs()}
           {active ? (
             <>
               <path
-                d="M2.6 5.6C2.6 4.6 3.4 3.8 4.4 3.8H9.5C10.9 3.8 11.7 4.7 11.7 6V19.6C10.8 18.7 9.6 18.2 8.2 18.2H4.4C3.4 18.2 2.6 17.4 2.6 16.4V5.6Z"
+                d="M3.2 5.4C3.2 4.4 4.0 3.7 5.0 3.7H9.6C10.9 3.7 11.7 4.6 11.7 5.9V19.9C10.8 19.0 9.6 18.5 8.2 18.5H5.0C4.0 18.5 3.2 17.7 3.2 16.7V5.4Z"
                 fill={activeFill}
               />
               <path
-                d="M21.4 5.6C21.4 4.6 20.6 3.8 19.6 3.8H14.5C13.1 3.8 12.3 4.7 12.3 6V19.6C13.2 18.7 14.4 18.2 15.8 18.2H19.6C20.6 18.2 21.4 17.4 21.4 16.4V5.6Z"
+                d="M20.8 5.4C20.8 4.4 20.0 3.7 19.0 3.7H14.4C13.1 3.7 12.3 4.6 12.3 5.9V19.9C13.2 19.0 14.4 18.5 15.8 18.5H19.0C20.0 18.5 20.8 17.7 20.8 16.7V5.4Z"
                 fill={activeFill}
-                fillOpacity="0.84"
+                fillOpacity="0.86"
               />
               <path
-                d="M5.4 8.3H9.1M5.4 11.5H8.3"
-                stroke="#090D16"
-                strokeWidth="1.65"
+                d="M5.7 8.4H9.1M5.7 11.6H8.3"
+                stroke="#090c14"
+                strokeWidth="1.7"
                 strokeLinecap="round"
               />
               <path
-                d="M14.9 8.4L18.4 7.5M14.9 11.5L18.4 10.6M14.9 14.5L17.4 13.9"
-                stroke="#090D16"
-                strokeWidth="1.6"
+                d="M14.9 8.5L18.2 7.6M14.9 11.6L18.2 10.7M14.9 14.6L17.3 14.0"
+                stroke="#090c14"
+                strokeWidth="1.65"
                 strokeLinecap="round"
               />
             </>
           ) : (
             <>
               <path
-                d="M3 5.7C3 4.8 3.7 4.1 4.6 4.1H9.5C10.8 4.1 12 5.1 12 6.4V19.2C11.1 18.4 9.9 18 8.6 18H4.6C3.7 18 3 17.3 3 16.4V5.7Z"
+                d="M3.4 5.5C3.4 4.6 4.1 3.9 5.0 3.9H9.6C10.9 3.9 12 4.9 12 6.2V19.7C11.1 18.9 9.9 18.4 8.6 18.4H5.0C4.1 18.4 3.4 17.7 3.4 16.8V5.5Z"
                 fill="currentColor"
                 fillOpacity={inactiveFillOpacity}
                 stroke="currentColor"
@@ -146,7 +162,7 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
                 strokeLinejoin="round"
               />
               <path
-                d="M21 5.7C21 4.8 20.3 4.1 19.4 4.1H14.5C13.2 4.1 12 5.1 12 6.4V19.2C12.9 18.4 14.1 18 15.4 18H19.4C20.3 18 21 17.3 21 16.4V5.7Z"
+                d="M20.6 5.5C20.6 4.6 19.9 3.9 19.0 3.9H14.4C13.1 3.9 12 4.9 12 6.2V19.7C12.9 18.9 14.1 18.4 15.4 18.4H19.0C19.9 18.4 20.6 17.7 20.6 16.8V5.5Z"
                 fill="currentColor"
                 fillOpacity="0.1"
                 stroke="currentColor"
@@ -154,18 +170,18 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
                 strokeLinejoin="round"
               />
               <path
-                d="M5.7 8.4H9.1M5.7 11.4H8.3"
+                d="M5.8 8.4H9.0M5.8 11.5H8.2"
                 stroke="currentColor"
-                strokeWidth="1.5"
+                strokeWidth="1.6"
                 strokeLinecap="round"
-                strokeOpacity="0.8"
+                strokeOpacity="0.82"
               />
               <path
-                d="M14.8 8.5L18.1 7.7M14.8 11.5L18.1 10.7"
+                d="M14.9 8.5L18.1 7.7M14.9 11.6L18.1 10.8"
                 stroke="currentColor"
-                strokeWidth="1.5"
+                strokeWidth="1.6"
                 strokeLinecap="round"
-                strokeOpacity="0.8"
+                strokeOpacity="0.82"
               />
             </>
           )}
@@ -173,7 +189,7 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
       );
 
     case 'explore':
-      // Bold 4-point astral compass emblem inside orbital bezel
+      // 4-point astral compass emblem (unified ~17x17 optical circle, 1.8px stroke)
       return (
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
           {renderGradientDefs()}
@@ -182,63 +198,63 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
               <circle
                 cx="12"
                 cy="12"
-                r="9.3"
+                r="8.6"
                 fill={activeFill}
                 fillOpacity="0.24"
                 stroke={activeFill}
-                strokeWidth="2.1"
+                strokeWidth="2.0"
               />
               <path
-                d="M12 4.6L14.2 9.8L19.4 12L14.2 14.2L12 19.4L9.8 14.2L4.6 12L9.8 9.8L12 4.6Z"
+                d="M12 5.0L14.0 10.0L19.0 12L14.0 14.0L12 19.0L10.0 14.0L5.0 12L10.0 10.0L12 5.0Z"
                 fill={activeFill}
               />
-              <circle cx="12" cy="12" r="1.75" fill="#090D16" />
+              <circle cx="12" cy="12" r="1.65" fill="#090c14" />
             </>
           ) : (
             <>
               <circle
                 cx="12"
                 cy="12"
-                r="9"
+                r="8.4"
                 fill="currentColor"
                 fillOpacity="0.12"
                 stroke="currentColor"
                 strokeWidth="1.8"
               />
               <path
-                d="M12 5.3L13.9 10.1L18.7 12L13.9 13.9L12 18.7L10.1 13.9L5.3 12L10.1 10.1L12 5.3Z"
+                d="M12 5.6L13.75 10.25L18.4 12L13.75 13.75L12 18.4L10.25 13.75L5.6 12L10.25 10.25L12 5.6Z"
                 fill="currentColor"
-                fillOpacity="0.58"
+                fillOpacity="0.54"
                 stroke="currentColor"
-                strokeWidth="1.35"
+                strokeWidth="1.5"
                 strokeLinejoin="round"
               />
-              <circle cx="12" cy="12" r="1.35" fill="currentColor" />
+              <circle cx="12" cy="12" r="1.3" fill="currentColor" />
             </>
           )}
         </svg>
       );
 
     case 'lists':
-      // Bold collector vault ribbon bookmark with carved diamond jewel
+      // Collector vault ribbon bookmark (balanced width/height, 1.8px stroke)
       return (
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
           {renderGradientDefs()}
           {active ? (
             <>
               <path
-                d="M5.8 4.4C5.8 3.3 6.7 2.5 7.8 2.5H16.2C17.3 2.5 18.2 3.3 18.2 4.4V20.9L12 17L5.8 20.9V4.4Z"
+                d="M5.4 4.8C5.4 3.7 6.3 2.9 7.4 2.9H16.6C17.7 2.9 18.6 3.7 18.6 4.8V20.6L12 16.8L5.4 20.6V4.8Z"
                 fill={activeFill}
               />
               <path
-                d="M12 6.5L14.8 9.9L12 13.3L9.2 9.9L12 6.5Z"
-                fill="#090D16"
+                d="M12 6.8L14.7 10.0L12 13.2L9.3 10.0L12 6.8Z"
+                fill="#090c14"
               />
             </>
           ) : (
             <>
               <path
-                d="M6.2 4.6C6.2 3.6 7 2.9 7.9 2.9H16.1C17 2.9 17.8 3.6 17.8 4.6V20.5L12 16.9L6.2 20.5V4.6Z"
+                d="M5.6 4.9C5.6 3.9 6.4 3.2 7.4 3.2H16.6C17.6 3.2 18.4 3.9 18.4 4.9V20.3L12 16.7L5.6 20.3V4.9Z"
                 fill="currentColor"
                 fillOpacity={inactiveFillOpacity}
                 stroke="currentColor"
@@ -246,11 +262,11 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
                 strokeLinejoin="round"
               />
               <path
-                d="M12 6.9L14.4 9.9L12 12.9L9.6 9.9L12 6.9Z"
+                d="M12 7.0L14.3 10.0L12 13.0L9.7 10.0L12 7.0Z"
                 fill="currentColor"
-                fillOpacity="0.72"
+                fillOpacity="0.68"
                 stroke="currentColor"
-                strokeWidth="1.1"
+                strokeWidth="1.4"
                 strokeLinejoin="round"
               />
             </>
@@ -259,49 +275,49 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
       );
 
     case 'friends':
-      // Bold crowned guild fellowship crest
+      // Crowned guild twin-user crest (unified optical bounds, 1.8px stroke)
       return (
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
           {renderGradientDefs()}
           {active ? (
             <>
               <path
-                d="M5.8 6.4L7.5 3.6L9.8 5.4L12.1 3.6L13.8 6.4H5.8Z"
+                d="M5.8 6.4L7.4 3.6L9.7 5.4L12.0 3.6L13.6 6.4H5.8Z"
                 fill={activeFill}
               />
-              <circle cx="9.8" cy="10.4" r="3.2" fill={activeFill} />
+              <circle cx="9.7" cy="10.4" r="3.1" fill={activeFill} />
               <path
-                d="M3.2 20.2C3.2 16.9 6.1 14.8 9.8 14.8C13.5 14.8 16.4 16.9 16.4 20.2H3.2Z"
+                d="M3.4 20.2C3.4 16.9 6.2 14.8 9.7 14.8C13.2 14.8 16.0 16.9 16.0 20.2H3.4Z"
                 fill={activeFill}
               />
-              <circle cx="17.3" cy="10.8" r="2.35" fill={activeFill} fillOpacity="0.78" />
+              <circle cx="17.1" cy="10.8" r="2.35" fill={activeFill} fillOpacity="0.82" />
               <path
-                d="M17.2 15.1C19.6 15.5 21.2 17.3 21.2 20.1H17.5C17.4 18.2 16.7 16.5 15.6 15.3C16.1 15.1 16.7 15 17.2 15.1Z"
+                d="M17.0 15.1C19.4 15.5 20.9 17.3 20.9 20.1H17.3C17.2 18.2 16.5 16.5 15.5 15.3C16.0 15.1 16.5 15 17.0 15.1Z"
                 fill={activeFill}
-                fillOpacity="0.78"
+                fillOpacity="0.82"
               />
             </>
           ) : (
             <>
               <path
-                d="M6.2 6.3L7.7 4L9.8 5.5L11.9 4L13.4 6.3H6.2Z"
+                d="M6.0 6.3L7.5 4.0L9.7 5.5L11.9 4.0L13.4 6.3H6.0Z"
                 fill="currentColor"
-                fillOpacity="0.7"
+                fillOpacity="0.65"
                 stroke="currentColor"
-                strokeWidth="1.15"
+                strokeWidth="1.4"
                 strokeLinejoin="round"
               />
               <circle
-                cx="9.8"
+                cx="9.7"
                 cy="10.3"
-                r="3"
+                r="2.9"
                 fill="currentColor"
                 fillOpacity={inactiveFillOpacity}
                 stroke="currentColor"
                 strokeWidth="1.8"
               />
               <path
-                d="M3.6 19.7C3.6 16.8 6.3 14.9 9.8 14.9C13.3 14.9 16 16.8 16 19.7"
+                d="M3.6 19.8C3.6 16.9 6.2 15.0 9.7 15.0C13.2 15.0 15.8 16.9 15.8 19.8"
                 fill="currentColor"
                 fillOpacity={inactiveFillOpacity}
                 stroke="currentColor"
@@ -315,12 +331,12 @@ export const NavTabIcon: React.FC<NavTabIconProps> = ({
                 fill="currentColor"
                 fillOpacity="0.14"
                 stroke="currentColor"
-                strokeWidth="1.65"
+                strokeWidth="1.8"
               />
               <path
-                d="M17.3 15.2C19.4 15.7 20.8 17.3 20.8 19.5"
+                d="M17.3 15.3C19.3 15.8 20.6 17.4 20.6 19.6"
                 stroke="currentColor"
-                strokeWidth="1.7"
+                strokeWidth="1.8"
                 strokeLinecap="round"
               />
             </>

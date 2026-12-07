@@ -687,7 +687,7 @@ service cloud.firestore {
     // Validation blueprint: UserAppSettings
     function isValidUserAppSettings(data, userId) {
       return data.keys().hasAll(['uid', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'extensionRepos', 'installedExtPkgs', 'optionalTmdbKey', 'optionalOmdbKey', 'xpLedger', 'triviaDaily', 'monthlyActivity', 'hiddenStreamSites', 'preferredMusicApp', 'preferredVideoPlayer', 'onboardingDone', 'lastCelebratedRank', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'extensionRepos', 'installedExtPkgs', 'optionalTmdbKey', 'optionalOmdbKey', 'xpLedger', 'triviaDaily', 'monthlyActivity', 'hiddenStreamSites', 'preferredMusicApp', 'preferredVideoPlayer', 'onboardingDone', 'lastCelebratedRank', 'lastCelebratedMilestoneLevel', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && (!('extensionRepos' in data) || (data.extensionRepos is list && data.extensionRepos.size() <= 25))
         && (!('installedExtPkgs' in data) || (data.installedExtPkgs is list && data.installedExtPkgs.size() <= 200))
@@ -701,6 +701,7 @@ service cloud.firestore {
         && (!('preferredVideoPlayer' in data) || data.preferredVideoPlayer in ['mx_player', 'vlc', 'system', 'browser'])
         && (!('onboardingDone' in data) || data.onboardingDone is bool)
         && (!('lastCelebratedRank' in data) || (data.lastCelebratedRank is string && data.lastCelebratedRank.size() <= 40))
+        && (!('lastCelebratedMilestoneLevel' in data) || (data.lastCelebratedMilestoneLevel is number && data.lastCelebratedMilestoneLevel >= 0 && data.lastCelebratedMilestoneLevel <= 10000))
         && data.updatedAt is timestamp;
     }
 

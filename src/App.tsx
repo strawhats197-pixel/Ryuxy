@@ -21,14 +21,18 @@ import {
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
 import {
   AstralRankBadge,
-  getAstralRankTierKey,
-  getAvatarHaloClass,
-  getLuxuryFrameKey,
   LuxuryFrameKey,
 } from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {LaunchCrestOverlay} from './components/LaunchCrestOverlay';
+import {LevelMilestoneModal} from './components/LevelMilestoneModal';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
+import {
+  AvatarEnergyWaveFrame,
+  NavPerimeterEnergyWave,
+  PentagonActiveMedallion,
+  resolveUserWaveCoatKey,
+} from './components/NavEnergyWave';
 import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
@@ -166,6 +170,8 @@ const AppShell: React.FC = () => {
     isOwner,
     isAdmin,
     userRole,
+    sentinelUids,
+    staffSettings,
     currentUserProfile,
     activeAvatarUrl,
     xpStats,
@@ -783,14 +789,54 @@ const AppShell: React.FC = () => {
     [xpStats]
   );
 
-  const navCoatEnabled = preferences.navCoatEnabled !== false;
-  const navCoatMode = preferences.navCoatMode || 'role';
-  const effectiveNavRole = isOwner ? 'owner' : isAdmin ? 'admin' : userRole;
-  const navCoatKey: LuxuryFrameKey | null = !navCoatEnabled
-    ? null
-    : navCoatMode === 'role'
-    ? getLuxuryFrameKey(seasonalRankInfo.rank, effectiveNavRole)
-    : getAstralRankTierKey(seasonalRankInfo.rank);
+  const energyWaveEnabled = preferences.navCoatEnabled !== false;
+  const activeCoatKey = useMemo(
+    () =>
+      resolveUserWaveCoatKey({
+        rank: seasonalRankInfo.rank,
+        coatMode: preferences.navCoatMode || 'role',
+        uid: user?.uid,
+        role: userRole,
+        isOwner,
+        isAdmin,
+        sentinelUids,
+        staffSettings,
+      }),
+    [
+      seasonalRankInfo.rank,
+      preferences.navCoatMode,
+      user?.uid,
+      userRole,
+      isOwner,
+      isAdmin,
+      sentinelUids,
+      staffSettings,
+    ]
+  );
+  const navCoatKey: LuxuryFrameKey | null = energyWaveEnabled ? activeCoatKey : null;
+
+  const primaryActiveIndex = PRIMARY_NAV_ITEMS.findIndex((item) => item.key === activeTab);
+  const activeNavIndex = primaryActiveIndex >= 0 ? primaryActiveIndex : 0;
+  const hasPrimaryTab = primaryActiveIndex >= 0;
+
+  const pentagonPopRef = useRef<HTMLDivElement | null>(null);
+  const prevPrimaryTabRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hasPrimaryTab) return;
+    if (prevPrimaryTabRef.current === null) {
+      prevPrimaryTabRef.current = activeTab;
+      return;
+    }
+    if (prevPrimaryTabRef.current !== activeTab) {
+      prevPrimaryTabRef.current = activeTab;
+      const el = pentagonPopRef.current;
+      if (el) {
+        el.classList.remove('rx-pentagon-tab-pop');
+        void el.offsetWidth;
+        el.classList.add('rx-pentagon-tab-pop');
+      }
+    }
+  }, [activeTab, hasPrimaryTab]);
 
   // Parse ?share= link on mount
   useEffect(() => {
@@ -1281,32 +1327,50 @@ const AppShell: React.FC = () => {
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div
-                className={`relative shrink-0 ${
-                  user ? `rx-avatar-halo ${getAvatarHaloClass(seasonalRankInfo.rank, userRole)}` : ''
-                }`}
-              >
-                {activeAvatarUrl ? (
-                  <img
-                    src={activeAvatarUrl}
-                    alt={displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                    {user ? displayName.charAt(0).toUpperCase() : 'G'}
-                  </div>
-                )}
-                {user && (
-                  <AstralRankBadge
-                    rank={seasonalRankInfo.rank}
-                    color={seasonalRankInfo.color}
-                    size="xs"
-                    className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--rx-sidebar)]"
-                  />
-                )}
-              </div>
+              {user ? (
+                <AvatarEnergyWaveFrame
+                  coatKey={navCoatKey}
+                  enabled={energyWaveEnabled}
+                  size="sm"
+                  rankBadge={{
+                    rank: seasonalRankInfo.rank,
+                    color: seasonalRankInfo.color,
+                    ringClassName: 'ring-2 ring-[var(--rx-sidebar)]',
+                  }}
+                >
+                  {activeAvatarUrl ? (
+                    <img
+                      src={activeAvatarUrl}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
+                      {displayName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                </AvatarEnergyWaveFrame>
+              ) : (
+                <AvatarEnergyWaveFrame
+                  coatKey={navCoatKey}
+                  enabled={energyWaveEnabled}
+                  size="sm"
+                >
+                  {activeAvatarUrl ? (
+                    <img
+                      src={activeAvatarUrl}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
+                      G
+                    </div>
+                  )}
+                </AvatarEnergyWaveFrame>
+              )}
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
                   {user ? displayName : 'Profile & Settings'}
@@ -1400,46 +1464,48 @@ const AppShell: React.FC = () => {
                 activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-[var(--rx-text-muted)]'
               }`}
             >
-              <span
-                className={`relative inline-flex items-center justify-center ${
-                  user ? `rx-avatar-halo ${getAvatarHaloClass(seasonalRankInfo.rank, userRole)}` : ''
-                }`}
-              >
-                {activeAvatarUrl ? (
+              {user ? (
+                <AvatarEnergyWaveFrame
+                  coatKey={navCoatKey}
+                  enabled={energyWaveEnabled}
+                  size="sm"
+                  rankBadge={{
+                    rank: seasonalRankInfo.rank,
+                    color: seasonalRankInfo.color,
+                    ringClassName: 'ring-2 ring-[var(--bg-base)]',
+                  }}
+                >
+                  {activeAvatarUrl ? (
+                    <img
+                      src={activeAvatarUrl}
+                      alt={displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
+                    />
+                  ) : (
+                    <span className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
+                      {displayName.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </AvatarEnergyWaveFrame>
+              ) : activeAvatarUrl ? (
+                <AvatarEnergyWaveFrame
+                  coatKey={navCoatKey}
+                  enabled={energyWaveEnabled}
+                  size="sm"
+                >
                   <img
                     src={activeAvatarUrl}
                     alt={displayName}
                     referrerPolicy="no-referrer"
-                    className={`w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)] border ${
-                      activeTab === 'profile'
-                        ? 'border-[var(--rx-accent)]'
-                        : 'border-[var(--rx-border)]'
-                    }`}
+                    className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
                   />
-                ) : user ? (
-                  <span
-                    className={`w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center border ${
-                      activeTab === 'profile'
-                        ? 'border-[var(--rx-accent)]'
-                        : 'border-[var(--rx-border)]'
-                    }`}
-                  >
-                    {displayName.charAt(0).toUpperCase()}
-                  </span>
-                ) : (
-                  <UserCircle2 className="w-7 h-7" />
-                )}
-                {user && (
-                  <AstralRankBadge
-                    rank={seasonalRankInfo.rank}
-                    color={seasonalRankInfo.color}
-                    size="xs"
-                    className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--bg-base)]"
-                  />
-                )}
-              </span>
+                </AvatarEnergyWaveFrame>
+              ) : (
+                <UserCircle2 className="w-7 h-7" />
+              )}
               {hasUpdate && (
-                <span className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--bg-base)]" />
+                <span className="absolute top-0.5 right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--bg-base)]" />
               )}
             </button>
           </div>
@@ -1478,35 +1544,48 @@ const AppShell: React.FC = () => {
         {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
       </main>
 
-      {/* Unified Obsidian-Glass Capsule Bottom Navigation Bar */}
+      {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar with 60x60 Wave-Border Pentagon & Traveling Top Waves */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed left-3.5 right-3.5 max-w-[430px] mx-auto z-40 pointer-events-none"
-        style={{bottom: 'calc(10px + env(safe-area-inset-bottom))'}}
+        className="lg:hidden fixed inset-x-2 bottom-0 z-40 w-auto max-w-[calc(100%-16px)] sm:max-w-md mx-auto pt-[22px] overflow-x-clip box-border pointer-events-none"
+        style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className={`pointer-events-auto relative w-full h-16 px-1.5 rounded-[24px] overflow-hidden backdrop-blur-xl rx-nav-capsule transition-[border-color,box-shadow] duration-300 ${
-            navCoatKey ? `rx-nav-coat rx-nav-coat-${navCoatKey} rx-keep-white` : ''
-          }`}
+          className="pointer-events-auto relative w-full max-w-full h-[62px] px-2 box-border rx-keep-white transition-all duration-300 ease-out"
+          style={{
+            filter: energyWaveEnabled
+              ? 'drop-shadow(0 16px 28px rgba(0, 0, 0, 0.88))'
+              : 'drop-shadow(0 14px 24px rgba(0, 0, 0, 0.8))',
+          }}
         >
-          {/* Refined Metallic Top Rim */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 inset-x-4 h-[1.5px] opacity-90"
-            style={{background: 'var(--rx-nav-top-rim)'}}
+          {/* Solid dark-obsidian stadium-pill bar + 2 vibrant horizontal traveling top energy waves */}
+          <NavPerimeterEnergyWave
+            coatKey={navCoatKey}
+            enabled={energyWaveEnabled}
           />
 
-          {/* Subtle Metallic Sheen Glint (coated mode only) */}
-          {navCoatKey && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 overflow-hidden"
-            >
-              <div className="rx-nav-glint" />
+          {/* Single shared GPU spring-gliding 60x60 rotated pentagon indicator with elastic scale pop */}
+          {hasPrimaryTab && (
+            <div className="pointer-events-none absolute inset-x-2 -top-[18px] z-10 h-[60px]">
+              <div
+                className="w-1/5 h-full flex justify-center items-start will-change-transform"
+                style={{
+                  transform: `translate3d(${activeNavIndex * 100}%, 0, 0)`,
+                  transition: 'transform 350ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+              >
+                <div ref={pentagonPopRef} className="will-change-transform">
+                  <PentagonActiveMedallion
+                    coatKey={navCoatKey}
+                    enabled={energyWaveEnabled}
+                  />
+                </div>
+              </div>
             </div>
           )}
 
-          <div className="relative z-10 grid grid-cols-5 items-center h-full">
+          {/* Strict 5-column layout locking all 5 labels to a single baseline and 4 inactive icons to one straight row */}
+          <div className="relative z-20 grid grid-cols-5 w-full h-full">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.key;
               return (
@@ -1515,62 +1594,32 @@ const AppShell: React.FC = () => {
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleSelectTab(item.key)}
-                  className="h-full w-full flex items-center justify-center select-none touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl"
+                  className="min-w-0 min-h-[44px] h-[62px] w-full flex flex-col items-center justify-end pb-2 select-none touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl"
                 >
                   <span
-                    className={`relative flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-2xl border transition-[transform,background-color,border-color,box-shadow] duration-200 ease-out ${
-                      isActive ? 'scale-[1.02]' : 'border-transparent bg-transparent'
+                    className={`flex items-center justify-center w-5 h-5 mb-1.5 transition-transform duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isActive ? '-translate-y-4' : 'translate-y-0'
                     }`}
-                    style={
-                      isActive
-                        ? {
-                            background: 'var(--rx-nav-pill-bg)',
-                            borderColor: 'var(--rx-nav-pill-border)',
-                            boxShadow: 'var(--rx-nav-pill-shadow)',
-                          }
-                        : undefined
-                    }
                   >
-                    {/* Subtle Top Light-Bar Indicator */}
-                    <span
-                      aria-hidden="true"
-                      className={`w-5 h-0.5 rounded-full transition-opacity duration-200 ${
-                        isActive ? 'opacity-100' : 'opacity-0'
-                      }`}
-                      style={
-                        isActive
-                          ? {
-                              background: 'var(--rx-nav-lightbar)',
-                              boxShadow: 'var(--rx-nav-lightbar-glow)',
-                            }
-                          : undefined
-                      }
-                    />
                     <NavTabIcon
                       tab={item.key}
                       active={isActive}
                       coatKey={navCoatKey}
-                      className={`shrink-0 transition-[transform,opacity] duration-200 ease-out ${
+                      className={`w-5 h-5 shrink-0 transition-transform duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         isActive
-                          ? 'w-[21px] h-[21px] text-white opacity-100 scale-105'
-                          : navCoatKey
-                          ? 'w-[20px] h-[20px] text-slate-200 opacity-65'
-                          : 'w-[20px] h-[20px] text-[var(--rx-text-muted)] opacity-65'
+                          ? 'text-white scale-105'
+                          : 'text-slate-300/80 scale-100'
                       }`}
                     />
-                    <span
-                      className={`text-[10px] leading-none tracking-tight whitespace-nowrap transition-opacity duration-200 ${
-                        isActive
-                          ? navCoatKey
-                            ? 'font-bold text-white opacity-100'
-                            : 'font-bold text-[var(--rx-text)] opacity-100'
-                          : navCoatKey
-                          ? 'font-medium text-slate-200 opacity-65'
-                          : 'font-medium text-[var(--rx-text-muted)] opacity-65'
-                      }`}
-                    >
-                      {item.mobileLabel}
-                    </span>
+                  </span>
+                  <span
+                    className={`text-[10px] tracking-wide leading-none whitespace-nowrap truncate max-w-full transition-opacity duration-200 ${
+                      isActive
+                        ? 'font-bold text-white opacity-100'
+                        : 'font-medium text-slate-300/75 opacity-90'
+                    }`}
+                  >
+                    {item.mobileLabel}
                   </span>
                 </button>
               );
@@ -1867,6 +1916,15 @@ const AppShell: React.FC = () => {
       />
       <RankUpCeremonyModal
         onShareRankCard={() =>
+          switchToTab('profile', () => {
+            window.setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('ryuxy:trigger-rank-card'));
+            }, 90);
+          })
+        }
+      />
+      <LevelMilestoneModal
+        onShareMilestone={() =>
           switchToTab('profile', () => {
             window.setTimeout(() => {
               window.dispatchEvent(new CustomEvent('ryuxy:trigger-rank-card'));

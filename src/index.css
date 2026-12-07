@@ -239,6 +239,13 @@
 
 @layer base {
   html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  html,
   body {
     background-color: var(--rx-bg);
     color: var(--rx-text);
@@ -1561,38 +1568,236 @@
   }
 }
 
-.rx-nav-capsule {
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.34) 50%, rgba(255, 255, 255, 0.08) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(var(--accent-rgb), 0.22) 0%, rgba(var(--accent-rgb), 0.1) 100%);
-  --rx-nav-pill-border: rgba(var(--accent-rgb), 0.38);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px -6px rgba(var(--accent-rgb), 0.42);
-  --rx-nav-lightbar: linear-gradient(90deg, var(--rx-accent-bright, #FB7185), var(--rx-accent, #E11D48));
-  --rx-nav-lightbar-glow: 0 0 10px rgba(var(--accent-rgb), 0.72);
-  --rx-nav-glint-color: rgba(255, 255, 255, 0.16);
-  background: linear-gradient(180deg, rgba(16, 22, 36, 0.92) 0%, rgba(8, 11, 20, 0.95) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 18px 38px -12px rgba(0, 0, 0, 0.78);
+@keyframes rx-perimeter-flow-cw {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -1000;
+  }
 }
 
-[data-bg-mode="light"] .rx-nav-capsule:not(.rx-nav-coat) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(241, 245, 249, 0.96) 100%);
-  border-color: rgba(15, 23, 42, 0.12);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.9),
-    0 16px 34px -14px rgba(15, 23, 42, 0.24);
-  --rx-nav-top-rim: linear-gradient(90deg, transparent 0%, rgba(var(--accent-rgb), 0.45) 50%, transparent 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(var(--accent-rgb), 0.16) 0%, rgba(var(--accent-rgb), 0.08) 100%);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 4px 12px -4px rgba(var(--accent-rgb), 0.25);
+@keyframes rx-perimeter-flow-ccw {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: 1000;
+  }
+}
+
+@keyframes rx-nav-orb-land-kf {
+  0% {
+    transform: scale(0.94);
+  }
+  45% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-pentagon-tab-pop-kf {
+  0% {
+    transform: scale(0.95);
+  }
+  55% {
+    transform: scale(1.05);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-nav-orb-ripple-kf {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.78;
+  }
+  100% {
+    transform: scale(1.56);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-wave-flow-rtl {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes rx-wave-flow-ltr {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rx-milestone-crest-snap-kf {
+  0% {
+    transform: scale(0.35) rotate(-24deg);
+    opacity: 0;
+  }
+  58% {
+    transform: scale(1.12) rotate(4deg);
+    opacity: 1;
+  }
+  82% {
+    transform: scale(0.97) rotate(-1deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes rx-milestone-flare-kf {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.15);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-milestone-particle-kf {
+  0% {
+    transform: translate3d(0, 8px, 0) scale(0.4);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--rx-px, 0px), var(--rx-py, -48px), 0) scale(1.1);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-milestone-foil-kf {
+  0%, 55% {
+    transform: translate3d(-130%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  70% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.rx-wave-flow-a {
+  will-change: transform;
+  animation: rx-wave-flow-rtl 5.8s linear infinite;
+}
+
+.rx-wave-flow-b {
+  will-change: transform;
+  animation: rx-wave-flow-ltr 7.6s linear infinite;
+}
+
+.rx-milestone-crest-snap {
+  will-change: transform, opacity;
+  animation: rx-milestone-crest-snap-kf 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-milestone-flare {
+  will-change: transform, opacity;
+  animation: rx-milestone-flare-kf 900ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-milestone-particle {
+  will-change: transform, opacity;
+  animation: rx-milestone-particle-kf 1.9s ease-out infinite;
+}
+
+.rx-milestone-foil {
+  will-change: transform, opacity;
+  animation: rx-milestone-foil-kf 3.6s ease-in-out infinite;
+}
+
+.rx-perimeter-flow-cw {
+  animation: rx-perimeter-flow-cw 5.4s linear infinite;
+}
+
+.rx-pentagon-beam-cw {
+  animation: rx-perimeter-flow-cw 3.6s linear infinite;
+}
+
+.rx-perimeter-flow-ccw {
+  animation: rx-perimeter-flow-ccw 7.2s linear infinite;
+}
+
+.rx-perimeter-flow-fast {
+  animation: rx-perimeter-flow-cw 9.4s linear infinite;
+}
+
+.rx-nav-orb-land {
+  will-change: transform;
+  animation: rx-nav-orb-land-kf 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rx-pentagon-tab-pop {
+  will-change: transform;
+  animation: rx-pentagon-tab-pop-kf 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-nav-orb-ripple {
+  will-change: transform, opacity;
+  animation: rx-nav-orb-ripple-kf 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.rx-orb-glint-spin {
+  will-change: transform;
+  animation: rx-conic-spin 4.2s linear infinite;
+}
+
+.rx-wave-ring-cw {
+  will-change: transform;
+  animation: rx-conic-spin 7.2s linear infinite;
+}
+
+.rx-wave-ring-ccw {
+  will-change: transform;
+  animation: rx-crest-orbit-reverse-kf 9.6s linear infinite;
+}
+
+.rx-wave-ring-slow {
+  will-change: transform;
+  animation: rx-conic-spin 13s linear infinite;
+}
+
+.rx-nav-capsule {
+  background-color: rgba(10, 13, 20, 0.95);
+  border: none;
+  box-shadow: 0 18px 38px -12px rgba(0, 0, 0, 0.84);
+}
+
+.rx-nav-capsule-static {
+  background-color: rgba(10, 13, 20, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 16px 34px -12px rgba(0, 0, 0, 0.78);
 }
 
 .rx-nav-coat {
-  background: linear-gradient(180deg, rgba(13, 17, 29, 0.94) 0%, rgba(7, 9, 16, 0.97) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 18px 38px -10px rgba(0, 0, 0, 0.82);
+  background-color: rgba(10, 13, 20, 0.95);
+  border: none;
+  box-shadow: 0 18px 38px -10px rgba(0, 0, 0, 0.86);
 }
 
 .rx-nav-glint {
@@ -1605,7 +1810,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    var(--rx-nav-glint-color, rgba(255, 255, 255, 0.18)) 50%,
+    var(--rx-nav-glint-color, rgba(255, 255, 255, 0.14)) 50%,
     transparent 100%
   );
   will-change: transform, opacity;
@@ -1613,122 +1818,47 @@
 }
 
 .rx-nav-coat-spark {
-  background: linear-gradient(180deg, rgba(18, 22, 34, 0.94) 0%, rgba(10, 13, 22, 0.97) 100%);
-  border-color: rgba(203, 213, 225, 0.28);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(203, 213, 225, 0.12) 0%, rgba(248, 250, 252, 0.72) 45%, rgba(244, 180, 198, 0.72) 65%, rgba(203, 213, 225, 0.12) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(244, 180, 198, 0.2) 0%, rgba(148, 163, 184, 0.12) 100%);
-  --rx-nav-pill-border: rgba(244, 180, 198, 0.38);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.28), 0 6px 18px -6px rgba(244, 180, 198, 0.34);
-  --rx-nav-lightbar: linear-gradient(90deg, #E2E8F0, #F4B4C6);
-  --rx-nav-lightbar-glow: 0 0 10px rgba(244, 180, 198, 0.7);
-  --rx-nav-glint-color: rgba(244, 180, 198, 0.18);
+  --rx-nav-glint-color: rgba(244, 180, 198, 0.16);
 }
 
 .rx-nav-coat-ember {
-  background: linear-gradient(180deg, rgba(28, 16, 8, 0.95) 0%, rgba(14, 8, 5, 0.97) 100%);
-  border-color: rgba(251, 146, 60, 0.36);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(217, 119, 6, 0.15) 0%, rgba(254, 243, 199, 0.78) 45%, rgba(251, 146, 60, 0.8) 65%, rgba(217, 119, 6, 0.15) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(251, 146, 60, 0.22) 0%, rgba(217, 119, 6, 0.11) 100%);
-  --rx-nav-pill-border: rgba(251, 146, 60, 0.42);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.28), 0 6px 18px -6px rgba(251, 146, 60, 0.42);
-  --rx-nav-lightbar: linear-gradient(90deg, #FDE68A, #FB923C);
-  --rx-nav-lightbar-glow: 0 0 10px rgba(251, 146, 60, 0.75);
-  --rx-nav-glint-color: rgba(253, 186, 116, 0.2);
+  --rx-nav-glint-color: rgba(253, 186, 116, 0.18);
 }
 
 .rx-nav-coat-flame {
-  background: linear-gradient(180deg, rgba(31, 15, 7, 0.95) 0%, rgba(16, 8, 4, 0.97) 100%);
-  border-color: rgba(249, 115, 22, 0.4);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(234, 88, 12, 0.15) 0%, rgba(253, 224, 71, 0.82) 44%, rgba(249, 115, 22, 0.82) 66%, rgba(234, 88, 12, 0.15) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(249, 115, 22, 0.24) 0%, rgba(234, 88, 12, 0.12) 100%);
-  --rx-nav-pill-border: rgba(251, 146, 60, 0.46);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(253, 224, 71, 0.3), 0 6px 18px -6px rgba(249, 115, 22, 0.48);
-  --rx-nav-lightbar: linear-gradient(90deg, #FEF08A, #F97316);
-  --rx-nav-lightbar-glow: 0 0 10px rgba(249, 115, 22, 0.78);
-  --rx-nav-glint-color: rgba(253, 224, 71, 0.2);
+  --rx-nav-glint-color: rgba(253, 224, 71, 0.18);
 }
 
 .rx-nav-coat-nova {
-  background: linear-gradient(180deg, rgba(30, 10, 21, 0.95) 0%, rgba(16, 5, 12, 0.97) 100%);
-  border-color: rgba(244, 63, 94, 0.4);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(225, 29, 72, 0.16) 0%, rgba(253, 164, 175, 0.84) 44%, rgba(236, 72, 153, 0.82) 66%, rgba(225, 29, 72, 0.16) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(244, 63, 94, 0.24) 0%, rgba(225, 29, 72, 0.12) 100%);
-  --rx-nav-pill-border: rgba(251, 113, 133, 0.46);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(255, 228, 230, 0.28), 0 6px 18px -6px rgba(225, 29, 72, 0.48);
-  --rx-nav-lightbar: linear-gradient(90deg, #FDA4AF, #EC4899);
-  --rx-nav-lightbar-glow: 0 0 10px rgba(244, 63, 94, 0.8);
-  --rx-nav-glint-color: rgba(253, 164, 175, 0.22);
+  --rx-nav-glint-color: rgba(253, 164, 175, 0.2);
 }
 
 .rx-nav-coat-eclipse {
-  background: linear-gradient(180deg, rgba(20, 12, 42, 0.95) 0%, rgba(10, 6, 22, 0.97) 100%);
-  border-color: rgba(139, 92, 246, 0.42);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(99, 102, 241, 0.18) 0%, rgba(233, 213, 255, 0.84) 45%, rgba(139, 92, 246, 0.84) 68%, rgba(99, 102, 241, 0.18) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(139, 92, 246, 0.24) 0%, rgba(99, 102, 241, 0.12) 100%);
-  --rx-nav-pill-border: rgba(167, 139, 250, 0.48);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(233, 213, 255, 0.28), 0 6px 18px -6px rgba(139, 92, 246, 0.5);
-  --rx-nav-lightbar: linear-gradient(90deg, #E9D5FF, #818CF8);
-  --rx-nav-lightbar-glow: 0 0 10px rgba(139, 92, 246, 0.8);
-  --rx-nav-glint-color: rgba(192, 132, 252, 0.22);
+  --rx-nav-glint-color: rgba(192, 132, 252, 0.2);
 }
 
 .rx-nav-coat-celestial {
-  background: linear-gradient(180deg, rgba(10, 24, 46, 0.95) 0%, rgba(6, 13, 26, 0.97) 100%);
-  border-color: rgba(56, 189, 248, 0.42);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(56, 189, 248, 0.18) 0%, rgba(224, 242, 254, 0.86) 44%, rgba(99, 102, 241, 0.82) 68%, rgba(56, 189, 248, 0.18) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(79, 70, 229, 0.12) 100%);
-  --rx-nav-pill-border: rgba(56, 189, 248, 0.48);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.3), 0 6px 18px -6px rgba(56, 189, 248, 0.48);
-  --rx-nav-lightbar: linear-gradient(90deg, #E0F2FE, #38BDF8, #818CF8);
-  --rx-nav-lightbar-glow: 0 0 10px rgba(56, 189, 248, 0.8);
-  --rx-nav-glint-color: rgba(186, 230, 253, 0.22);
+  --rx-nav-glint-color: rgba(186, 230, 253, 0.2);
 }
 
 .rx-nav-coat-transcendent {
-  background: linear-gradient(180deg, rgba(14, 16, 36, 0.95) 0%, rgba(7, 9, 21, 0.97) 100%);
-  border-color: rgba(248, 250, 252, 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(248, 250, 252, 0.26),
-    0 18px 40px -10px rgba(0, 0, 0, 0.85),
-    0 0 24px -8px rgba(56, 189, 248, 0.34);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(56, 189, 248, 0.2) 0%, rgba(248, 250, 252, 0.9) 28%, rgba(244, 114, 182, 0.85) 54%, rgba(254, 240, 138, 0.88) 78%, rgba(56, 189, 248, 0.2) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(244, 114, 182, 0.14) 100%);
-  --rx-nav-pill-border: rgba(244, 114, 182, 0.46);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.32), 0 6px 20px -6px rgba(56, 189, 248, 0.44);
-  --rx-nav-lightbar: linear-gradient(90deg, #38BDF8, #F472B6, #FEF08A);
-  --rx-nav-lightbar-glow: 0 0 11px rgba(244, 114, 182, 0.78);
-  --rx-nav-glint-color: rgba(248, 250, 252, 0.22);
+    0 16px 34px -10px rgba(0, 0, 0, 0.85),
+    0 0 22px -6px rgba(52, 211, 153, 0.34);
+  --rx-nav-glint-color: rgba(254, 240, 138, 0.22);
 }
 
 .rx-nav-coat-monarch {
-  background: linear-gradient(180deg, rgba(34, 8, 15, 0.96) 0%, rgba(16, 4, 8, 0.98) 100%);
-  border-color: rgba(245, 196, 81, 0.42);
   box-shadow:
-    inset 0 1px 0 rgba(254, 240, 138, 0.28),
-    0 18px 40px -10px rgba(0, 0, 0, 0.86),
-    0 0 24px -6px rgba(225, 29, 72, 0.42);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(245, 196, 81, 0.18) 0%, rgba(254, 240, 138, 0.92) 32%, rgba(245, 196, 81, 0.88) 50%, rgba(225, 29, 72, 0.88) 72%, rgba(245, 196, 81, 0.18) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(245, 196, 81, 0.2) 0%, rgba(225, 29, 72, 0.16) 100%);
-  --rx-nav-pill-border: rgba(245, 196, 81, 0.48);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.34), 0 6px 20px -6px rgba(225, 29, 72, 0.48);
-  --rx-nav-lightbar: linear-gradient(90deg, #FEF08A, #F5C451, #FB7185);
-  --rx-nav-lightbar-glow: 0 0 11px rgba(245, 196, 81, 0.85);
+    0 16px 34px -10px rgba(0, 0, 0, 0.86),
+    0 0 22px -6px rgba(251, 191, 36, 0.36);
   --rx-nav-glint-color: rgba(254, 240, 138, 0.22);
 }
 
 .rx-nav-coat-sentinel {
-  background: linear-gradient(180deg, rgba(12, 17, 44, 0.96) 0%, rgba(6, 9, 24, 0.98) 100%);
-  border-color: rgba(56, 189, 248, 0.42);
   box-shadow:
-    inset 0 1px 0 rgba(186, 230, 253, 0.26),
-    0 18px 40px -10px rgba(0, 0, 0, 0.86),
-    0 0 24px -6px rgba(56, 189, 248, 0.38);
-  --rx-nav-top-rim: linear-gradient(90deg, rgba(56, 189, 248, 0.18) 0%, rgba(224, 242, 254, 0.9) 34%, rgba(56, 189, 248, 0.88) 54%, rgba(129, 140, 248, 0.86) 74%, rgba(56, 189, 248, 0.18) 100%);
-  --rx-nav-pill-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(129, 140, 248, 0.14) 100%);
-  --rx-nav-pill-border: rgba(56, 189, 248, 0.48);
-  --rx-nav-pill-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.32), 0 6px 20px -6px rgba(56, 189, 248, 0.46);
-  --rx-nav-lightbar: linear-gradient(90deg, #E0F2FE, #38BDF8, #818CF8);
-  --rx-nav-lightbar-glow: 0 0 11px rgba(56, 189, 248, 0.84);
+    0 16px 34px -10px rgba(0, 0, 0, 0.86),
+    0 0 22px -6px rgba(56, 189, 248, 0.36);
   --rx-nav-glint-color: rgba(186, 230, 253, 0.22);
 }
 
@@ -1757,7 +1887,24 @@
 [data-data-saver="true"] .rx-ceremony-part-ring,
 [data-data-saver="true"] .rx-ceremony-part-wings,
 [data-data-saver="true"] .rx-ceremony-part-core,
-[data-data-saver="true"] .rx-nav-glint {
+[data-data-saver="true"] .rx-nav-glint,
+[data-data-saver="true"] .rx-perimeter-flow-cw,
+[data-data-saver="true"] .rx-pentagon-beam-cw,
+[data-data-saver="true"] .rx-perimeter-flow-ccw,
+[data-data-saver="true"] .rx-perimeter-flow-fast,
+[data-data-saver="true"] .rx-nav-orb-land,
+[data-data-saver="true"] .rx-pentagon-tab-pop,
+[data-data-saver="true"] .rx-nav-orb-ripple,
+[data-data-saver="true"] .rx-orb-glint-spin,
+[data-data-saver="true"] .rx-wave-ring-cw,
+[data-data-saver="true"] .rx-wave-ring-ccw,
+[data-data-saver="true"] .rx-wave-ring-slow,
+[data-data-saver="true"] .rx-wave-flow-a,
+[data-data-saver="true"] .rx-wave-flow-b,
+[data-data-saver="true"] .rx-milestone-crest-snap,
+[data-data-saver="true"] .rx-milestone-flare,
+[data-data-saver="true"] .rx-milestone-particle,
+[data-data-saver="true"] .rx-milestone-foil {
   animation: none !important;
 }
 
@@ -1793,7 +1940,24 @@
   .rx-ceremony-part-ring,
   .rx-ceremony-part-wings,
   .rx-ceremony-part-core,
-  .rx-nav-glint {
+  .rx-nav-glint,
+  .rx-perimeter-flow-cw,
+  .rx-pentagon-beam-cw,
+  .rx-perimeter-flow-ccw,
+  .rx-perimeter-flow-fast,
+  .rx-nav-orb-land,
+  .rx-pentagon-tab-pop,
+  .rx-nav-orb-ripple,
+  .rx-orb-glint-spin,
+  .rx-wave-ring-cw,
+  .rx-wave-ring-ccw,
+  .rx-wave-ring-slow,
+  .rx-wave-flow-a,
+  .rx-wave-flow-b,
+  .rx-milestone-crest-snap,
+  .rx-milestone-flare,
+  .rx-milestone-particle,
+  .rx-milestone-foil {
     animation: none !important;
   }
 }

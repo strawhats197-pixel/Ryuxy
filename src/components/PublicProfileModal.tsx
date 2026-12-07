@@ -42,11 +42,11 @@ import {
 import {
   AstralRankBadge,
   AstralRankPill,
-  getAvatarHaloClass,
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from './AstralRankBadge';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
+import {AvatarEnergyWaveFrame, resolveUserWaveCoatKey} from './NavEnergyWave';
 import {RankCrest, normalizeRankCrestKey} from './RankCrest';
 
 interface PublicProfileModalProps {
@@ -172,6 +172,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     sendCommunityMessage,
     deletedUids,
     staffSettings,
+    sentinelUids,
+    preferences,
     activeAvatarUrl,
     currentUserProfile,
   } = useVault();
@@ -575,14 +577,34 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     }
   };
 
+  const isSentinelProfile =
+    resolvedRole === 'admin' ||
+    resolvedRole === 'sentinel' ||
+    sentinelUids.includes(publicProfileUid) ||
+    staffSettings.sentinelUid === publicProfileUid ||
+    (staffSettings.sentinelUids ?? []).includes(publicProfileUid);
+  const energyWaveEnabled = preferences.navCoatEnabled !== false;
+  const friendWaveCoatKey = energyWaveEnabled
+    ? resolveUserWaveCoatKey({
+        rank: seasonalRank.rank,
+        coatMode: isSelf ? preferences.navCoatMode || 'role' : 'role',
+        uid: publicProfileUid,
+        role: isMonarchProfile ? 'owner' : isSentinelProfile ? 'admin' : 'member',
+        isOwner: isMonarchProfile,
+        isAdmin: isMonarchProfile || isSentinelProfile,
+        sentinelUids,
+        staffSettings,
+      })
+    : null;
+
   const heroAccentColor = isMonarchProfile
     ? '#FBBF24'
-    : resolvedRole === 'admin' || resolvedRole === 'sentinel'
+    : isSentinelProfile
     ? '#38BDF8'
     : seasonalRank.color;
   const heroCrestKey = isMonarchProfile
     ? 'monarch'
-    : resolvedRole === 'admin' || resolvedRole === 'sentinel'
+    : isSentinelProfile
     ? 'sentinel'
     : normalizeRankCrestKey(seasonalRank.rank);
 
@@ -655,11 +677,10 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           {/* Overlapping Avatar + Identity */}
           <div className="px-4 sm:px-5 -mt-10 relative z-10 flex items-end justify-between gap-3">
             <div className="flex items-end gap-3.5 min-w-0">
-              <div
-                className={`rx-avatar-halo ${getAvatarHaloClass(
-                  seasonalRank.rank,
-                  isMonarchProfile ? 'owner' : resolvedRole
-                )} shrink-0`}
+              <AvatarEnergyWaveFrame
+                coatKey={friendWaveCoatKey}
+                enabled={energyWaveEnabled}
+                size="lg"
               >
                 {avatarPhoto ? (
                   <img
@@ -673,7 +694,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     {displayName.charAt(0).toUpperCase()}
                   </div>
                 )}
-              </div>
+              </AvatarEnergyWaveFrame>
 
               <div className="min-w-0 pb-1 space-y-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">

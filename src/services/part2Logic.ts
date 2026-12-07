@@ -153,6 +153,7 @@ export interface FullVaultBackupData {
     seasonalXP?: number;
     dailyStreak?: number;
     lastCelebratedRank?: SeasonalRankName;
+    lastCelebratedMilestoneLevel?: number;
   };
   friendIds?: string[];
 }
@@ -306,6 +307,39 @@ export function shouldTriggerRankCeremony(
   const currIdx = getSeasonalRankIndex(currentRank);
   if (prevIdx < 0 || currIdx <= 0) return false;
   return currIdx > prevIdx;
+}
+
+export function normalizeDecadeFloor(level: number | null | undefined): number {
+  if (typeof level !== 'number' || !Number.isFinite(level) || level < 10) return 0;
+  return Math.floor(level / 10) * 10;
+}
+
+export function resolveInitialCelebratedMilestoneLevel(
+  persistedLevel: number | null | undefined,
+  currentLevel: number
+): number {
+  if (typeof persistedLevel === 'number' && Number.isFinite(persistedLevel) && persistedLevel >= 0) {
+    return normalizeDecadeFloor(persistedLevel);
+  }
+  return normalizeDecadeFloor(currentLevel);
+}
+
+/**
+ * Triggers exclusively when lifetime level crosses into a new multiple of 10
+ * (10, 20, 30, 40, ...) that has not yet been celebrated.
+ * Never fires for intermediate levels (1-9, 11-19, 21-29, 31-39, ...).
+ */
+export function shouldTriggerDecadeMilestone(
+  prevCelebratedMilestone: number | null | undefined,
+  currentLevel: number
+): number | null {
+  if (typeof prevCelebratedMilestone !== 'number' || !Number.isFinite(prevCelebratedMilestone) || prevCelebratedMilestone < 0) {
+    return null;
+  }
+  const currentDecade = normalizeDecadeFloor(currentLevel);
+  const prevDecade = normalizeDecadeFloor(prevCelebratedMilestone);
+  if (currentDecade < 10) return null;
+  return currentDecade > prevDecade ? currentDecade : null;
 }
 
 export function computeCategoryBreakdown(

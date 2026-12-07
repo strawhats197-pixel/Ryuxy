@@ -72,8 +72,10 @@ import {
   computeGlobalTop5Badges,
   getSeasonalRankIndex,
   parseAndValidateVaultBackup,
+  resolveInitialCelebratedMilestoneLevel,
   resolveInitialCelebratedRank,
   serializeFullVaultBackup,
+  shouldTriggerDecadeMilestone,
   shouldTriggerRankCeremony,
 } from '../services/part2Logic';
 import {
@@ -310,6 +312,14 @@ interface VaultContextValue {
   } | null;
   dismissRankUpCeremony: () => void;
   triggerRankCeremonyPreview: (targetRankOrRole: CeremonyRankTarget) => void;
+  pendingLevelMilestone: {
+    level: number;
+    totalXp: number;
+    seasonalRank: string;
+    isPreview?: boolean;
+  } | null;
+  dismissLevelMilestone: () => void;
+  triggerLevelMilestonePreview: (targetLevel?: number) => void;
   globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
@@ -643,6 +653,7 @@ interface LocalUserAppSettingsState {
   preferredMusicApp: PreferredMusicApp;
   onboardingDone: boolean;
   lastCelebratedRank?: SeasonalRankName;
+  lastCelebratedMilestoneLevel?: number;
 }
 
 const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
@@ -657,6 +668,7 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   preferredMusicApp: getStoredPreferredMusicApp(),
   onboardingDone: false,
   lastCelebratedRank: undefined,
+  lastCelebratedMilestoneLevel: undefined,
 });
 
 function getCurrentMonthKey(): string {
@@ -1079,6 +1091,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     isPreview?: boolean;
   } | null>(null);
   const rankCeremonyInitUidRef = useRef<string>('');
+  const [pendingLevelMilestone, setPendingLevelMilestone] = useState<{
+    level: number;
+    totalXp: number;
+    seasonalRank: string;
+    isPreview?: boolean;
+  } | null>(null);
+  const milestoneInitUidRef = useRef<string>('');
+  const milestoneTriggeredFloorRef = useRef<number>(-1);
   const prevUidRef = useRef<string | null>(bootUid || null);
   const bookProgressCacheRef = useRef<
     Record<
@@ -1332,6 +1352,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ),
         onboardingDone: Boolean(parsed.onboardingDone || seenOnboardingLocal),
         lastCelebratedRank: parsed.lastCelebratedRank,
+        lastCelebratedMilestoneLevel:
+          typeof parsed.lastCelebratedMilestoneLevel === 'number' &&
+          Number.isFinite(parsed.lastCelebratedMilestoneLevel)
+            ? Math.floor(parsed.lastCelebratedMilestoneLevel)
+            : undefined,
       };
     } catch {
       return base;
@@ -1641,27 +1666,43 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const activeUser = targetUser ?? user;
       setUserSettings(next);
       if (!activeUser || isBanned) return;
+      const settingsRef = doc(db, 'users', activeUser.uid, 'settings', 'app');
+      const basePayload = {
+        uid: activeUser.uid,
+        extensionRepos: next.extensionRepos.slice(0, 25),
+        installedExtPkgs: next.installedExtPkgs.slice(0, 200),
+        optionalTmdbKey: next.optionalTmdbKey.slice(0, 256),
+        optionalOmdbKey: next.optionalOmdbKey.slice(0, 128),
+        xpLedger: next.xpLedger,
+        triviaDaily: next.triviaDaily,
+        monthlyActivity: next.monthlyActivity || {},
+        hiddenStreamSites: next.hiddenStreamSites.reduce<Record<string, boolean>>((acc, s) => {
+          acc[s] = true;
+          return acc;
+        }, {}),
+        preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
+        onboardingDone: Boolean(next.onboardingDone),
+        ...(next.lastCelebratedRank ? {lastCelebratedRank: next.lastCelebratedRank} : {}),
+        updatedAt: serverTimestamp(),
+      };
+      const hasMilestoneField =
+        typeof next.lastCelebratedMilestoneLevel === 'number' &&
+        Number.isFinite(next.lastCelebratedMilestoneLevel);
       try {
-        await setDoc(doc(db, 'users', activeUser.uid, 'settings', 'app'), {
-          uid: activeUser.uid,
-          extensionRepos: next.extensionRepos.slice(0, 25),
-          installedExtPkgs: next.installedExtPkgs.slice(0, 200),
-          optionalTmdbKey: next.optionalTmdbKey.slice(0, 256),
-          optionalOmdbKey: next.optionalOmdbKey.slice(0, 128),
-          xpLedger: next.xpLedger,
-          triviaDaily: next.triviaDaily,
-          monthlyActivity: next.monthlyActivity || {},
-          hiddenStreamSites: next.hiddenStreamSites.reduce<Record<string, boolean>>((acc, s) => {
-            acc[s] = true;
-            return acc;
-          }, {}),
-          preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
-          onboardingDone: Boolean(next.onboardingDone),
-          ...(next.lastCelebratedRank ? {lastCelebratedRank: next.lastCelebratedRank} : {}),
-          updatedAt: serverTimestamp(),
+        await setDoc(settingsRef, {
+          ...basePayload,
+          ...(hasMilestoneField
+            ? {lastCelebratedMilestoneLevel: Math.floor(next.lastCelebratedMilestoneLevel!)}
+            : {}),
         });
       } catch {
-        // non-blocking settings sync
+        if (hasMilestoneField) {
+          try {
+            await setDoc(settingsRef, basePayload);
+          } catch {
+            // non-blocking settings sync
+          }
+        }
       }
     },
     [user, isBanned]
@@ -2864,6 +2905,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ),
               onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
               lastCelebratedRank: parsedSettings.lastCelebratedRank,
+              lastCelebratedMilestoneLevel:
+                typeof parsedSettings.lastCelebratedMilestoneLevel === 'number' &&
+                Number.isFinite(parsedSettings.lastCelebratedMilestoneLevel)
+                  ? Math.floor(parsedSettings.lastCelebratedMilestoneLevel)
+                  : undefined,
             });
           } else {
             setUserSettings({
@@ -4771,6 +4817,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             preferredMusicApp?: PreferredMusicApp;
             onboardingDone?: boolean;
             lastCelebratedRank?: SeasonalRankName;
+            lastCelebratedMilestoneLevel?: number;
           };
           const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
             ...r,
@@ -4808,6 +4855,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             preferredMusicApp: syncedMusicApp ?? prev.preferredMusicApp,
             onboardingDone: Boolean(raw.onboardingDone || prev.onboardingDone),
             lastCelebratedRank: raw.lastCelebratedRank ?? prev.lastCelebratedRank,
+            lastCelebratedMilestoneLevel:
+              typeof raw.lastCelebratedMilestoneLevel === 'number' &&
+              Number.isFinite(raw.lastCelebratedMilestoneLevel)
+                ? Math.floor(raw.lastCelebratedMilestoneLevel)
+                : prev.lastCelebratedMilestoneLevel,
           }));
 
           if (syncedMusicApp) {
@@ -9280,6 +9332,91 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [seasonalRankName, xpStats.seasonalXP, xpStats.lifetimeXP]
   );
 
+  useEffect(() => {
+    milestoneTriggeredFloorRef.current = -1;
+  }, [activeUid]);
+
+  useEffect(() => {
+    if (!authReady || !userDocLoaded || !activeUid || !appSettingsLoaded) return;
+    const effectiveLifetimeXp = computeEffectiveXp(xpStats).lifetimeXp;
+    const currentLevel = computeLifetimeLevel(effectiveLifetimeXp).level;
+    const prevCelebrated = userSettings.lastCelebratedMilestoneLevel;
+
+    if (typeof prevCelebrated !== 'number' || !Number.isFinite(prevCelebrated)) {
+      if (milestoneInitUidRef.current !== activeUid) {
+        milestoneInitUidRef.current = activeUid;
+        const baseline = resolveInitialCelebratedMilestoneLevel(undefined, currentLevel);
+        milestoneTriggeredFloorRef.current = baseline;
+        void persistUserSettings(
+          {...userSettings, lastCelebratedMilestoneLevel: baseline},
+          user
+        );
+      }
+      return;
+    }
+
+    const effectivePrev = Math.max(prevCelebrated, milestoneTriggeredFloorRef.current);
+    const crossedDecade = shouldTriggerDecadeMilestone(effectivePrev, currentLevel);
+    if (crossedDecade !== null) {
+      milestoneTriggeredFloorRef.current = crossedDecade;
+      setPendingLevelMilestone((existing) =>
+        existing && existing.level === crossedDecade && !existing.isPreview
+          ? existing
+          : {
+              level: crossedDecade,
+              totalXp: effectiveLifetimeXp,
+              seasonalRank: seasonalRankName,
+            }
+      );
+      void persistUserSettings(
+        {...userSettings, lastCelebratedMilestoneLevel: crossedDecade},
+        user
+      );
+    }
+  }, [
+    authReady,
+    userDocLoaded,
+    appSettingsLoaded,
+    activeUid,
+    xpStats,
+    seasonalRankName,
+    userSettings,
+    user,
+    persistUserSettings,
+  ]);
+
+  const dismissLevelMilestone = useCallback(() => {
+    setPendingLevelMilestone((current) => {
+      if (current && !current.isPreview) {
+        const floor = Math.max(
+          current.level,
+          userSettings.lastCelebratedMilestoneLevel ?? 0
+        );
+        if (floor > (userSettings.lastCelebratedMilestoneLevel ?? -1)) {
+          void persistUserSettings(
+            {...userSettings, lastCelebratedMilestoneLevel: floor},
+            user
+          );
+        }
+      }
+      return null;
+    });
+  }, [userSettings, user, persistUserSettings]);
+
+  const triggerLevelMilestonePreview = useCallback(
+    (targetLevel = 30) => {
+      const normalizedDecade = Math.max(10, Math.round(targetLevel / 10) * 10);
+      const effectiveLifetimeXp = computeEffectiveXp(xpStats).lifetimeXp;
+      setPendingLevelMilestone({
+        level: normalizedDecade,
+        totalXp: Math.max(effectiveLifetimeXp, 34500),
+        seasonalRank: seasonalRankName,
+        isPreview: true,
+      });
+    },
+    [xpStats, seasonalRankName]
+  );
+
   const globalTop5Badges = useMemo(
     () => (activeUid ? computeGlobalTop5Badges(friendProfiles, activeUid) : []),
     [friendProfiles, activeUid]
@@ -9302,6 +9439,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         seasonalXP: xpStats.seasonalXP,
         dailyStreak: xpStats.dailyStreak,
         lastCelebratedRank: userSettings.lastCelebratedRank,
+        lastCelebratedMilestoneLevel: userSettings.lastCelebratedMilestoneLevel,
       },
       friendIds: myFriendUidsRef.current,
     });
@@ -9323,6 +9461,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     allDirectLinks,
     userSettings.hiddenStreamSites,
     userSettings.lastCelebratedRank,
+    userSettings.lastCelebratedMilestoneLevel,
     xpStats.lifetimeXP,
     xpStats.seasonalXP,
     xpStats.dailyStreak,
@@ -9544,6 +9683,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     pendingRankUpCeremony,
     dismissRankUpCeremony,
     triggerRankCeremonyPreview,
+    pendingLevelMilestone,
+    dismissLevelMilestone,
+    triggerLevelMilestonePreview,
     globalTop5Badges,
     isOnline,
     pendingSyncCount,

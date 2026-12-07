@@ -1358,6 +1358,7 @@
         "preferredVideoPlayer": { "type": "string", "enum": ["mx_player", "vlc", "system", "browser"] },
         "onboardingDone": { "type": "boolean" },
         "lastCelebratedRank": { "type": "string", "maxLength": 40 },
+        "lastCelebratedMilestoneLevel": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]
