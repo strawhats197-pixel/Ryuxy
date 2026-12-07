@@ -351,11 +351,11 @@
         },
         "format": {
           "type": "string",
-          "enum": ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT"]
+          "enum": ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT", "EPUB", "PDF", "BOOK"]
         },
         "mediaType": {
           "type": "string",
-          "enum": ["ANIME", "MANGA", "CINEMA"]
+          "enum": ["ANIME", "MANGA", "CINEMA", "BOOK"]
         },
         "countryOfOrigin": {
           "type": "string",
@@ -444,11 +444,11 @@
         },
         "format": {
           "type": "string",
-          "enum": ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT"]
+          "enum": ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC", "MANGA", "NOVEL", "ONE_SHOT", "EPUB", "PDF", "BOOK"]
         },
         "mediaType": {
           "type": "string",
-          "enum": ["ANIME", "MANGA", "CINEMA"]
+          "enum": ["ANIME", "MANGA", "CINEMA", "BOOK"]
         },
         "countryOfOrigin": {
           "type": "string",
@@ -857,7 +857,7 @@
         },
         "mediaType": {
           "type": "string",
-          "enum": ["ANIME", "MANGA", "CINEMA"]
+          "enum": ["ANIME", "MANGA", "CINEMA", "BOOK"]
         },
         "languageCategory": {
           "type": "string",
@@ -963,7 +963,7 @@
         },
         "mediaType": {
           "type": "string",
-          "enum": ["ANIME", "MANGA", "CINEMA"]
+          "enum": ["ANIME", "MANGA", "CINEMA", "BOOK"]
         },
         "animeTitle": {
           "type": "string",
@@ -1407,6 +1407,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "inviteeUid", "inviteeName", "referrerUid", "referralCodeUsed", "referrerBonusXp", "inviteeBonusXp", "notifiedReferrer", "createdAt", "updatedAt"]
+    },
+    "ViralMilestonesConfig": {
+      "title": "ViralMilestonesConfig",
+      "description": "Staff-pinned Viral Episode Milestones spotlight items rendered in the Home feed.",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["items", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -1529,6 +1545,10 @@
     "/referrals/{inviteeUid}": {
       "schema": { "$ref": "#/entities/Referral" },
       "description": "Single-use referral redemption records keyed by inviteeUid."
+    },
+    "/config/viralMilestones": {
+      "schema": { "$ref": "#/entities/ViralMilestonesConfig" },
+      "description": "Staff-managed Viral Episode Milestones carousel items."
     }
   }
 }

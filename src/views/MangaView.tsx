@@ -20,13 +20,39 @@ import {
   SlidersHorizontal,
   Star,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
-import {MangaReaderOverlay} from '../components/MangaReaderOverlay';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {useVault} from '../context/VaultContext';
+import {
+  bookToAnimeMedia,
+  CuratedBooksShelves,
+  fetchCuratedBooksShelves,
+  getCuratedSeedShelves,
+  offlineBookToCatalogItem,
+  readCuratedBooksShelvesSync,
+  searchBooksCatalog,
+} from '../services/booksCatalog';
+import {
+  dedupeMediaPreserveLibrary,
+  isBookMedia,
+  isMangaCtaReRead,
+} from '../services/mediaUtils';
+import {
+  deleteOfflineBook,
+  getAllOfflineBooks,
+  saveOfflineBookFile,
+} from '../services/offlineBooks';
 import {addRecentSearch} from '../services/searchHistory';
+
+const LazyMangaReaderOverlay = React.lazy(() =>
+  import('../components/MangaReaderOverlay').then((m) => ({default: m.MangaReaderOverlay}))
+);
+const LazyBookReaderModal = React.lazy(() =>
+  import('../components/BookReaderModal').then((m) => ({default: m.BookReaderModal}))
+);
 import {
   ANILIST_GENRES,
   getOriginLabel,
@@ -57,10 +83,12 @@ import {
 } from '../services/suwayomi';
 import {
   AnimeMedia,
+  BookCatalogItem,
   CountryCode,
   MangaChapter,
   MangaExtension,
   MediaStatus,
+  OfflineBookRecord,
   OfflineChapterRecord,
   WatchStatus,
   WatchlistEntry,
@@ -88,7 +116,7 @@ interface MangaViewProps {
   onSelectMedia: (media: AnimeMedia) => void;
 }
 
-type MainSection = 'explore' | 'library' | 'downloads';
+type MainSection = 'explore' | 'library' | 'books' | 'downloads';
 type LibraryFilter = 'ALL' | WatchStatus;
 type LibrarySort = 'recent' | 'title_asc' | 'progress_desc' | 'score_desc';
 type BatchDownloadMode = 'next1' | 'next5' | 'all';
@@ -255,9 +283,11 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
   const activeStatusLabel = tracked ? MANGA_STATUS_LABELS[tracked.status] : 'Status';
   const nextChapter = chaptersRead + 1;
 
+  const isCompletedCta = isMangaCtaReRead(chaptersRead, totalChapters, tracked?.status);
+
   return (
-    <article className="rx-glass-card rounded-2xl p-3.5 flex flex-col justify-between gap-3 transition-colors hover:border-[var(--rx-accent)]/45 relative">
-      <div className="flex gap-3.5">
+    <article className="rx-glass-card rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition-colors hover:border-[var(--rx-accent)]/45 relative">
+      <div className="flex gap-3">
         <button
           type="button"
           onClick={() => onSelect(media)}
@@ -280,8 +310,8 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
           )}
         </button>
 
-        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
-          <div className="space-y-1">
+        <div className="flex-1 min-w-0 flex flex-col justify-between gap-1.5">
+          <div className="space-y-0.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] font-semibold text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-2 py-0.5 rounded-md truncate">
                 {formatBadge}
@@ -310,7 +340,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
               <span className="text-[var(--rx-text-muted)]">Chapters</span>
               <span className="text-[var(--rx-text)] font-semibold flex items-center gap-1">
@@ -341,10 +371,16 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
         <button
           type="button"
           onClick={() => onOpenReaderSheet(media)}
-          className="rx-pill-cta flex-1 min-h-[40px] px-3 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+          className="rx-pill-cta flex-1 min-h-[38px] px-3 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
-          <span>{chaptersRead > 0 ? `Continue Ch. ${nextChapter}` : 'Read Ch. 1'}</span>
+          <span>
+            {isCompletedCta
+              ? 'Re-read Ch. 1'
+              : chaptersRead > 0
+              ? `Continue Ch. ${nextChapter}`
+              : 'Read Ch. 1'}
+          </span>
         </button>
 
         {/* Compact Offline Download Button & Popover */}
@@ -581,8 +617,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   const mangaEntries = useMemo(
     () =>
-      watchlistArray.filter((entry) =>
-        isMangaMedia({type: entry.mediaType, format: entry.format})
+      watchlistArray.filter(
+        (entry) =>
+          !isBookMedia({type: entry.mediaType, format: entry.format}) &&
+          isMangaMedia({type: entry.mediaType, format: entry.format})
       ),
     [watchlistArray]
   );
@@ -616,6 +654,27 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     Record<number, {done: number; total: number}>
   >({});
 
+  // Books & Light Novels Vault state
+  const [bookQuery, setBookQuery] = useState('');
+  const [debouncedBookQuery, setDebouncedBookQuery] = useState('');
+  const [bookCatalog, setBookCatalog] = useState<BookCatalogItem[]>([]);
+  const [curatedShelves, setCuratedShelves] = useState<CuratedBooksShelves>(() => {
+    const cached = readCuratedBooksShelvesSync();
+    if (cached) return cached;
+    return {...getCuratedSeedShelves(), instantClassics: []};
+  });
+  const [booksLoading, setBooksLoading] = useState(false);
+  const [booksError, setBooksError] = useState('');
+  const [brokenBookCovers, setBrokenBookCovers] = useState<Record<number, boolean>>({});
+  const [offlineBooks, setOfflineBooks] = useState<OfflineBookRecord[]>([]);
+  const [activeBookReader, setActiveBookReader] = useState<{
+    book: BookCatalogItem;
+    offline?: OfflineBookRecord | null;
+  } | null>(null);
+  const bookImportInputRef = React.useRef<HTMLInputElement | null>(null);
+  const bookAttachInputRef = React.useRef<HTMLInputElement | null>(null);
+  const pendingAttachBookRef = React.useRef<BookCatalogItem | null>(null);
+
   // Chapter Picker & Reader Modal state
   const [readerPickerMedia, setReaderPickerMedia] = useState<AnimeMedia | null>(null);
   const [pickerSourceMode, setPickerSourceMode] = useState<MangaFetchSourceMode | 'suwayomi'>('auto');
@@ -634,6 +693,9 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     void getAllOfflineChapters()
       .then((list) => setOfflineRecords(list))
       .catch(() => undefined);
+    void getAllOfflineBooks()
+      .then((list) => setOfflineBooks(list))
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -641,13 +703,114 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   }, [reloadOfflineRecords]);
 
   useEffect(() => {
+    const trimmed = bookQuery.trim();
+    if (!trimmed) {
+      setDebouncedBookQuery('');
+      return;
+    }
+    if (trimmed.length < 3) return;
     const t = setTimeout(() => {
-      const next = query;
-      setDebouncedQuery(next);
-      setPage(1);
-      if (next.trim().length >= 2) {
-        addRecentSearch(next);
+      setDebouncedBookQuery(trimmed);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [bookQuery]);
+
+  useEffect(() => {
+    if (mainSection !== 'books') return;
+    let active = true;
+    const controller = new AbortController();
+    setBooksError('');
+
+    if (debouncedBookQuery.trim()) {
+      setBooksLoading(true);
+      searchBooksCatalog(debouncedBookQuery, {
+        signal: controller.signal,
+        onUpdate: (fresh) => {
+          if (active && !controller.signal.aborted && fresh.length > 0) {
+            setBookCatalog(fresh);
+          }
+        },
+      })
+        .then((items) => {
+          if (!active || controller.signal.aborted) return;
+          setBookCatalog(items);
+        })
+        .catch((err) => {
+          if (!active || controller.signal.aborted) return;
+          setBooksError(err instanceof Error ? err.message : 'Unable to search Books catalog.');
+        })
+        .finally(() => {
+          if (active && !controller.signal.aborted) {
+            setBooksLoading(false);
+          }
+        });
+    } else {
+      setBooksLoading(curatedShelves.instantClassics.length === 0);
+      fetchCuratedBooksShelves(controller.signal, (fresh) => {
+        if (active && !controller.signal.aborted) {
+          setCuratedShelves(fresh);
+        }
+      })
+        .then((shelves) => {
+          if (!active || controller.signal.aborted) return;
+          setCuratedShelves(shelves);
+        })
+        .catch(() => {
+          // Keep curated seeds visible even if offline
+        })
+        .finally(() => {
+          if (active && !controller.signal.aborted) {
+            setBooksLoading(false);
+          }
+        });
+    }
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [mainSection, debouncedBookQuery]);
+
+  const handleImportBookFile = useCallback(
+    async (file: File, targetBook?: BookCatalogItem | null) => {
+      try {
+        const rec = await saveOfflineBookFile({
+          file,
+          fileName: file.name,
+          targetBook,
+        });
+        reloadOfflineRecords();
+        const catalogItem = targetBook ?? offlineBookToCatalogItem(rec);
+        if (user) {
+          void upsertWatchlist(
+            bookToAnimeMedia(catalogItem),
+            {
+              status: 'watching',
+              episodesWatched: rec.lastPage || 1,
+            },
+            !watchlist[rec.id]
+          ).catch(() => undefined);
+        }
+        setActiveBookReader({book: catalogItem, offline: rec});
+      } catch (err) {
+        setBooksError(err instanceof Error ? err.message : 'Failed to import book file.');
       }
+    },
+    [reloadOfflineRecords, user, upsertWatchlist, watchlist]
+  );
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setDebouncedQuery('');
+      setPage(1);
+      return;
+    }
+    if (trimmed.length < 3) return;
+    const t = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+      setPage(1);
+      addRecentSearch(trimmed);
     }, 350);
     return () => clearTimeout(t);
   }, [query]);
@@ -657,7 +820,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   }, [categoryKey, status, genre, sort]);
 
   useEffect(() => {
-    if (mainSection === 'downloads') return;
+    if (mainSection === 'downloads' || mainSection === 'books') return;
     let active = true;
     const controller = new AbortController();
     if (page === 1) {
@@ -755,6 +918,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         setPickerChapters(res.chapters);
         setPickerFallbackUrl(res.fallbackExternalUrl);
         setExpandedBuckets({0: true});
+      } catch {
+        const title = getPreferredTitle(media.title);
+        setPickerChapters([]);
+        setPickerFallbackUrl(`https://comick.io/search?q=${encodeURIComponent(title)}`);
       } finally {
         setPickerLoading(false);
       }
@@ -1190,6 +1357,11 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     return buckets;
   }, [orderedPickerChapters, pickerChapters]);
 
+  const dedupedExploreResults = useMemo(
+    () => dedupeMediaPreserveLibrary(results, watchlist),
+    [results, watchlist]
+  );
+
   const activeExtensionLabel =
     enabledExtensions.length > 0 ? `${enabledExtensions.length} sources ready` : 'MangaDex';
 
@@ -1201,80 +1373,240 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
     ? 1
     : 0;
 
-  return (
-    <div className="space-y-4 pb-28 lg:pb-8">
-      {/* Row 1: Single-Row Top Switch (My Manga | Explore | Downloads | Extensions) */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs whitespace-nowrap">
-        <button
-          type="button"
-          onClick={() => setMainSection('library')}
-          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
-            mainSection === 'library'
-              ? 'rx-pill-cta text-white'
-              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-          }`}
-        >
-          <span className="truncate">My Manga</span>
-          <span className="hidden sm:inline opacity-85">({mangaEntries.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMainSection('explore')}
-          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
-            mainSection === 'explore'
-              ? 'rx-pill-cta text-white'
-              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-          }`}
-        >
-          <span className="truncate">Explore</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMainSection('downloads')}
-          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
-            mainSection === 'downloads'
-              ? 'rx-pill-cta text-white'
-              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-          }`}
-        >
-          <HardDrive className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-          <span className="truncate">Downloads</span>
-          <span className="hidden sm:inline opacity-85">({offlineGroups.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowExtensions((v) => !v)}
-          className={`min-h-[38px] px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center gap-1 min-w-0 ${
-            showExtensions
-              ? 'rx-pill-cta text-white'
-              : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
-          }`}
-        >
-          <Puzzle className="w-3.5 h-3.5 shrink-0 hidden sm:inline" />
-          <span className="truncate">Extensions</span>
-          <span className="hidden sm:inline opacity-85">({enabledExtensions.length})</span>
-        </button>
-      </div>
+  const totalOfflineCount = offlineGroups.length + offlineBooks.length;
 
-      {!user && (
-        <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+  const renderBookCard = (book: BookCatalogItem) => {
+    const tracked = watchlist[book.id];
+    const localRec = offlineBooks.find((r) => r.id === book.id) ?? null;
+    const canReadNow = Boolean(localRec || book.epubUrl || book.pdfUrl);
+    const hasValidCover = Boolean(book.coverUrl && !brokenBookCovers[book.id]);
+    return (
+      <article
+        key={book.id}
+        className="rx-glass-card rounded-2xl p-3 flex gap-3 hover:border-[var(--rx-accent)]/45 transition-colors"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectMedia(bookToAnimeMedia(book))}
+          className="w-16 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-[var(--rx-border)] shrink-0 relative"
+        >
+          {hasValidCover ? (
+            <img
+              src={book.coverUrl!}
+              alt={book.title}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={() =>
+                setBrokenBookCovers((prev) => ({...prev, [book.id]: true}))
+              }
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center p-1.5 text-center bg-gradient-to-br from-[#161c2e] via-[#101522] to-[#0a0d16]">
+              <BookOpen className="w-5 h-5 text-[var(--rx-accent-bright)] mb-1 shrink-0" />
+              <span className="text-[9px] font-semibold text-slate-300 line-clamp-2 leading-tight">
+                {book.title}
+              </span>
+            </div>
+          )}
+        </button>
+
+        <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
           <div className="space-y-0.5">
-            <h2 className="font-display text-sm font-semibold text-[var(--rx-text)]">
-              Sync chapters &amp; reading lists with Firestore
-            </h2>
-            <p className="text-xs text-[var(--rx-text-muted)]">
-              Sign in to save +1 Ch progress and toggle Reading, Read Later, Completed, or Dropped across devices.
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)]">
+                {localRec ? localRec.format : book.format}
+              </span>
+              {book.pageCount && (
+                <span className="text-[10px] font-mono text-[var(--rx-text-muted)]">
+                  {book.pageCount}p
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectMedia(bookToAnimeMedia(book))}
+              className="text-left block w-full"
+            >
+              <h3 className="font-display text-xs sm:text-sm font-semibold text-[var(--rx-text)] line-clamp-2 hover:text-[var(--rx-accent-text)]">
+                {book.title}
+              </h3>
+            </button>
+            <p className="text-[11px] text-[var(--rx-text-muted)] truncate">
+              {book.authors.length > 0 ? book.authors.join(', ') : 'Public Library'}
             </p>
           </div>
+
+          <div className="flex items-center gap-1.5">
+            {canReadNow ? (
+              <button
+                type="button"
+                onClick={() => setActiveBookReader({book, offline: localRec})}
+                className="rx-pill-cta flex-1 min-h-[34px] px-2.5 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>Read Now</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  pendingAttachBookRef.current = book;
+                  bookAttachInputRef.current?.click();
+                }}
+                className="flex-1 min-h-[34px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span>Attach .epub / .pdf</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  requestSignIn('Sign in to save books to your list.');
+                  return;
+                }
+                if (tracked) {
+                  void removeFromWatchlist(book.id);
+                } else {
+                  void upsertWatchlist(
+                    bookToAnimeMedia(book),
+                    {status: 'watch_later'},
+                    true
+                  );
+                }
+              }}
+              className={`min-h-[34px] px-2.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+                tracked
+                  ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                  : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+              }`}
+            >
+              {tracked ? 'Saved' : '+ Save'}
+            </button>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="space-y-2.5 pb-28 lg:pb-8">
+      {/* Hidden inputs for Books import & per-card attach */}
+      <input
+        ref={bookImportInputRef}
+        type="file"
+        accept=".epub,.pdf,application/epub+zip,application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void handleImportBookFile(f);
+        }}
+      />
+      <input
+        ref={bookAttachInputRef}
+        type="file"
+        accept=".epub,.pdf,application/epub+zip,application/pdf"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          const target = pendingAttachBookRef.current;
+          pendingAttachBookRef.current = null;
+          e.target.value = '';
+          if (f) void handleImportBookFile(f, target);
+        }}
+      />
+
+      {/* Compact Single-Row Sub-Tab Bar: My Manga | Explore | Books + Icon-Only Downloads & Extensions */}
+      <nav
+        aria-label="Manga and Books sections"
+        className="flex items-center justify-between gap-1.5 p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)]"
+      >
+        <div role="tablist" className="flex items-center gap-1 min-w-0">
           <button
             type="button"
-            onClick={() => requestSignIn('Sign in to save manga progress to Firestore.')}
-            className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold whitespace-nowrap shrink-0"
+            role="tab"
+            aria-selected={mainSection === 'library'}
+            onClick={() => setMainSection('library')}
+            className={`min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-1 ${
+              mainSection === 'library'
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+            }`}
           >
-            Sign In
+            <span>My Manga</span>
+            {mangaEntries.length > 0 && (
+              <span className="hidden sm:inline opacity-80 text-[11px]">({mangaEntries.length})</span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainSection === 'explore'}
+            onClick={() => setMainSection('explore')}
+            className={`min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              mainSection === 'explore'
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+            }`}
+          >
+            <span>Explore</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mainSection === 'books'}
+            onClick={() => setMainSection('books')}
+            className={`min-h-[36px] px-2.5 sm:px-3.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              mainSection === 'books'
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
+            }`}
+          >
+            <span>Books</span>
           </button>
         </div>
-      )}
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMainSection('downloads')}
+            aria-label="Offline Downloads"
+            title={totalOfflineCount > 0 ? `Offline Downloads (${totalOfflineCount})` : 'Offline Downloads'}
+            className={`relative h-9 w-9 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
+              mainSection === 'downloads'
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/8'
+            }`}
+          >
+            <Download className="w-4 h-4" />
+            {totalOfflineCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-[9px] font-mono font-bold text-slate-950 flex items-center justify-center tabular-nums shadow">
+                {totalOfflineCount > 99 ? '99+' : totalOfflineCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowExtensions((v) => !v)}
+            aria-label="Manga Extensions & Repositories"
+            title={`Extensions (${enabledExtensions.length} active)`}
+            className={`relative h-9 w-9 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
+              showExtensions
+                ? 'rx-pill-cta text-white'
+                : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] hover:bg-white/8'
+            }`}
+          >
+            <Puzzle className="w-4 h-4" />
+            {enabledExtensions.length > 0 && (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--rx-secondary)]" />
+            )}
+          </button>
+        </div>
+      </nav>
 
       {showExtensions &&
         createPortal(
@@ -1314,6 +1646,221 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           document.body
         )}
 
+      {mainSection === 'books' ? (
+        <div className="space-y-4">
+          {/* Books Search Bar + Top Import CTA */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={bookQuery}
+                onChange={(e) => setBookQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && bookQuery.trim().length >= 2) {
+                    setDebouncedBookQuery(bookQuery.trim());
+                  }
+                }}
+                placeholder="Search books, light novels, classics (3+ chars)..."
+                className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+              />
+              {bookQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBookQuery('');
+                    setDebouncedBookQuery('');
+                  }}
+                  aria-label="Clear books search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => bookImportInputRef.current?.click()}
+              className="rx-pill-cta min-h-[40px] px-3.5 rounded-2xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Upload className="w-3.5 h-3.5 shrink-0" />
+              <span>+ Import Book (.epub / .pdf)</span>
+            </button>
+          </div>
+
+          {/* My Imported & Offline Books Shelf */}
+          {offlineBooks.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="font-display text-sm font-bold text-[var(--rx-text)] flex items-center gap-1.5">
+                <HardDrive className="w-4 h-4 text-emerald-400" />
+                <span>My Imported &amp; Offline Books ({offlineBooks.length})</span>
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {offlineBooks.map((rec) => {
+                  const cat = offlineBookToCatalogItem(rec);
+                  const trackedPage = watchlist[rec.id]?.episodesWatched ?? rec.lastPage ?? 0;
+                  return (
+                    <div
+                      key={rec.id}
+                      className="rx-glass-card rounded-2xl p-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)]">
+                            {rec.format}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--rx-text-muted)] truncate">
+                            {formatStorageBytes(rec.sizeBytes)}
+                          </span>
+                        </div>
+                        <h3 className="font-display text-xs sm:text-sm font-semibold text-[var(--rx-text)] truncate">
+                          {rec.title}
+                        </h3>
+                        <p className="text-[11px] font-mono text-emerald-400">
+                          {rec.totalPages
+                            ? `Page ${Math.max(1, trackedPage)} / ${rec.totalPages}`
+                            : trackedPage > 0
+                            ? `Page ${trackedPage}`
+                            : 'Ready Offline'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setActiveBookReader({book: cat, offline: rec})}
+                          className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold whitespace-nowrap"
+                        >
+                          Read Now
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteOfflineBook(rec.id).then(reloadOfflineRecords)}
+                          aria-label={`Remove ${rec.title}`}
+                          className="min-h-[34px] w-[34px] rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-rose-400 flex items-center justify-center"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {debouncedBookQuery.trim() ? (
+            <section className="space-y-2">
+              <h2 className="font-display text-sm font-bold text-[var(--rx-text)]">
+                Books matching "{debouncedBookQuery.trim()}"
+              </h2>
+              {booksLoading ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {Array.from({length: 6}).map((_, idx) => (
+                    <div key={idx} className="h-36 rounded-2xl bg-white/5 animate-pulse" />
+                  ))}
+                </div>
+              ) : booksError ? (
+                <div className="rx-glass-card rounded-2xl p-6 text-center space-y-2">
+                  <p className="text-xs text-[var(--rx-text-muted)]">{booksError}</p>
+                </div>
+              ) : bookCatalog.length === 0 ? (
+                <div className="rx-glass-card rounded-2xl p-8 text-center">
+                  <p className="text-xs text-[var(--rx-text-muted)]">
+                    No books matched. Try another title or import a local .epub / .pdf file above.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {bookCatalog.map((book) => renderBookCard(book))}
+                </div>
+              )}
+            </section>
+          ) : (
+            <div className="space-y-5">
+              {/* Shelf 1: Epic Sci-Fi & Fantasy */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
+                    Epic Sci-Fi &amp; Fantasy
+                  </h2>
+                  <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                    Bestsellers
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {curatedShelves.sciFiFantasy.map((book) => renderBookCard(book))}
+                </div>
+              </section>
+
+              {/* Shelf 2: Top Light Novels & Web Novels */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
+                    Top Light Novels &amp; Web Novels
+                  </h2>
+                  <span className="text-[11px] font-mono text-[var(--rx-text-muted)]">
+                    Popular Series
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {curatedShelves.lightNovels.map((book) => renderBookCard(book))}
+                </div>
+              </section>
+
+              {/* Shelf 3: Instant Free Classics (1-Tap Read) */}
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)]">
+                    Instant Free Classics (1-Tap Read)
+                  </h2>
+                  <span className="text-[11px] font-mono text-emerald-400">
+                    Open EPUB
+                  </span>
+                </div>
+                {booksLoading && curatedShelves.instantClassics.length === 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {Array.from({length: 6}).map((_, idx) => (
+                      <div key={idx} className="h-36 rounded-2xl bg-white/5 animate-pulse" />
+                    ))}
+                  </div>
+                ) : curatedShelves.instantClassics.length === 0 ? (
+                  <div className="rx-glass-card rounded-2xl p-6 text-center">
+                    <p className="text-xs text-[var(--rx-text-muted)]">
+                      Connect to internet for instant free public-domain EPUBs, or tap + Import Book above for local files.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {curatedShelves.instantClassics.slice(0, 12).map((book) => renderBookCard(book))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+      {!user && (
+        <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h2 className="font-display text-sm font-semibold text-[var(--rx-text)]">
+              Sync chapters &amp; reading lists with Firestore
+            </h2>
+            <p className="text-xs text-[var(--rx-text-muted)]">
+              Sign in to save +1 Ch progress and toggle Reading, Read Later, Completed, or Dropped across devices.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => requestSignIn('Sign in to save manga progress to Firestore.')}
+            className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white text-xs font-semibold whitespace-nowrap shrink-0"
+          >
+            Sign In
+          </button>
+        </div>
+      )}
+
       {/* Row 2: Search Bar */}
       <div className="relative">
         <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1326,18 +1873,18 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           onKeyDown={(e) => {
             if (e.key === 'Enter' && query.trim().length >= 2) {
               addRecentSearch(query);
-              setDebouncedQuery(query);
+              setDebouncedQuery(query.trim());
               setSearchFocused(false);
             }
           }}
           placeholder={
             isExploreMode
-              ? 'Search manga, manhwa, manhua...'
+              ? 'Search manga, manhwa, manhua (3+ chars)...'
               : mainSection === 'downloads'
               ? 'Filter offline downloads...'
               : 'Filter your manga library...'
           }
-          className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+          className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
         />
         {query && (
           <button
@@ -1347,7 +1894,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
               setDebouncedQuery('');
             }}
             aria-label="Clear manga search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+            className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -1365,91 +1912,86 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         />
       </div>
 
-      {/* Row 3: Sort | Filters | Reset */}
+      {/* Row 3: Merged Single Horizontal Scrollable Sort + Filters + Reset + Category Strip */}
       {mainSection !== 'downloads' && (
-      <div className="flex items-center gap-2 flex-wrap">
-        <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3.5 min-h-[42px]">
-          <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-          {isExploreMode ? (
-            <select
-              value={sort}
-              onChange={(e) => setSort(e.target.value as typeof sort)}
-              aria-label="Sort manga"
-              className="bg-transparent text-xs sm:text-sm text-[var(--rx-text)] focus:outline-none"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <select
-              value={librarySort}
-              onChange={(e) => setLibrarySort(e.target.value as LibrarySort)}
-              aria-label="Sort manga library"
-              className="bg-transparent text-xs sm:text-sm text-[var(--rx-text)] focus:outline-none"
-            >
-              {LIBRARY_SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-nowrap">
+          <div className="flex items-center gap-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-2.5 min-h-[36px] shrink-0 whitespace-nowrap">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+            {isExploreMode ? (
+              <select
+                value={sort}
+                onChange={(e) => setSort(e.target.value as typeof sort)}
+                aria-label="Sort manga"
+                className="bg-transparent text-xs font-semibold text-[var(--rx-text)] focus:outline-none"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select
+                value={librarySort}
+                onChange={(e) => setLibrarySort(e.target.value as LibrarySort)}
+                aria-label="Sort manga library"
+                className="bg-transparent text-xs font-semibold text-[var(--rx-text)] focus:outline-none"
+              >
+                {LIBRARY_SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
 
-        <button
-          type="button"
-          onClick={() => setFiltersOpen(true)}
-          className={`min-h-[42px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
-            activeFilterCount > 0
-              ? 'rx-pill-cta border-transparent text-white'
-              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
-          }`}
-        >
-          <Filter className="w-3.5 h-3.5" />
-          <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
-        </button>
-
-        {(query ||
-          categoryKey !== 'all' ||
-          status ||
-          genre ||
-          libraryFilter !== 'ALL' ||
-          librarySort !== 'recent' ||
-          sort !== 'POPULARITY_DESC') && (
           <button
             type="button"
-            onClick={() => {
-              setQuery('');
-              setDebouncedQuery('');
-              setCategoryKey('all');
-              setLibraryFilter('ALL');
-              setLibrarySort('recent');
-              setStatus('');
-              setGenre('');
-              setSort('POPULARITY_DESC');
-              setPage(1);
-            }}
-            className="min-h-[42px] px-3.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5"
+            onClick={() => setFiltersOpen(true)}
+            className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              activeFilterCount > 0
+                ? 'rx-pill-cta border-transparent text-white'
+                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
+            }`}
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset</span>
+            <Filter className="w-3.5 h-3.5" />
+            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
           </button>
-        )}
-      </div>
-      )}
 
-      {/* Row 4: Single Horizontal Scrollable Category Strip */}
-      {mainSection !== 'downloads' && (
-        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          {(query ||
+            categoryKey !== 'all' ||
+            status ||
+            genre ||
+            libraryFilter !== 'ALL' ||
+            librarySort !== 'recent' ||
+            sort !== 'POPULARITY_DESC') && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setDebouncedQuery('');
+                setCategoryKey('all');
+                setLibraryFilter('ALL');
+                setLibrarySort('recent');
+                setStatus('');
+                setGenre('');
+                setSort('POPULARITY_DESC');
+                setPage(1);
+              }}
+              className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset</span>
+            </button>
+          )}
+
           {MANGA_CATEGORY_TABS.map((tab) => (
             <button
               key={tab.key}
               type="button"
               onClick={() => setCategoryKey(tab.key)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 categoryKey === tab.key
                   ? 'rx-pill-cta text-white'
                   : 'bg-[var(--rx-surface)] text-[var(--rx-text-muted)] border border-[var(--rx-border)]'
@@ -1463,18 +2005,79 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
       {/* Content Grid / Offline Downloads View */}
       {mainSection === 'downloads' ? (
-        offlineGroups.length === 0 ? (
+        offlineGroups.length === 0 && offlineBooks.length === 0 ? (
           <div className="rx-glass-card rounded-2xl p-10 text-center space-y-2.5">
             <HardDrive className="w-8 h-8 text-[var(--rx-accent-bright)] mx-auto" />
             <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
-              No Offline Manga Saved
+              No Offline Manga or Books Saved
             </h3>
             <p className="text-xs text-[var(--rx-text-muted)]">
-              Tap the Download button on any manga card or chapter list to store chapters locally for airplane &amp; offline reading.
+              Tap the Download button on any manga card or import an .epub / .pdf book to store titles locally for offline reading.
             </p>
           </div>
         ) : (
           <div className="space-y-4">
+            {offlineBooks
+              .filter((b) => !query.trim() || b.title.toLowerCase().includes(query.trim().toLowerCase()))
+              .length > 0 && (
+              <div className="space-y-2">
+                <h3 className="font-display text-xs sm:text-sm font-bold text-[var(--rx-text-muted)] uppercase tracking-wider">
+                  Offline Books &amp; Light Novels
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {offlineBooks
+                    .filter((b) => !query.trim() || b.title.toLowerCase().includes(query.trim().toLowerCase()))
+                    .map((rec) => {
+                      const cat = offlineBookToCatalogItem(rec);
+                      const trackedPage = watchlist[rec.id]?.episodesWatched ?? rec.lastPage ?? 0;
+                      return (
+                        <div
+                          key={rec.id}
+                          className="rx-glass-card rounded-2xl p-3 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)]">
+                                {rec.format}
+                              </span>
+                              <span className="text-[10px] font-mono text-[var(--rx-text-muted)] truncate">
+                                {formatStorageBytes(rec.sizeBytes)}
+                              </span>
+                            </div>
+                            <h4 className="font-display text-xs sm:text-sm font-semibold text-[var(--rx-text)] truncate">
+                              {rec.title}
+                            </h4>
+                            <p className="text-[11px] font-mono text-emerald-400">
+                              {rec.totalPages
+                                ? `Page ${Math.max(1, trackedPage)} / ${rec.totalPages}`
+                                : trackedPage > 0
+                                ? `Page ${trackedPage}`
+                                : 'Ready Offline'}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setActiveBookReader({book: cat, offline: rec})}
+                              className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold whitespace-nowrap"
+                            >
+                              Read Now
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteOfflineBook(rec.id).then(reloadOfflineRecords)}
+                              aria-label={`Remove ${rec.title}`}
+                              className="min-h-[34px] w-[34px] rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-rose-400 flex items-center justify-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
             {offlineGroups
               .filter((g) => !query.trim() || g.mangaTitle.toLowerCase().includes(query.trim().toLowerCase()))
               .map((group) => {
@@ -1679,8 +2282,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {results.map((item) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+            {dedupedExploreResults.map((item) => (
               <MangaTrackerCard
                 key={item.id}
                 media={item}
@@ -1701,7 +2304,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             ))}
           </div>
 
-          {results.length >= 24 && (
+          {dedupedExploreResults.length >= 24 && (
             <div className="flex justify-center pt-2">
               <button
                 onClick={() => setPage((p) => p + 1)}
@@ -2157,56 +2760,94 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           document.body
         )}
 
-      {/* Built-in Manga Reader Overlay */}
+      {/* Built-in Manga Reader Overlay (Lazy-loaded) */}
       {readerPickerMedia && activeReaderIdx !== null && pickerChapters.length > 0 && (
-        <MangaReaderOverlay
-          anilistId={readerPickerMedia.id}
-          mangaTitle={getPreferredTitle(readerPickerMedia.title)}
-          mangaCover={
-            readerPickerMedia.coverImage?.extraLarge ||
-            readerPickerMedia.coverImage?.large ||
-            undefined
-          }
-          chapters={pickerChapters}
-          initialChapterIndex={activeReaderIdx}
-          dataSaver={preferences.dataSaver}
-          origin={readerPickerMedia.countryOfOrigin ?? null}
-          availableExtensions={compatibleExtensions}
-          availableSuwayomiSources={suwayomiSources}
-          sourceAvailability={sourceAvailability}
-          activeSourceLabel={
-            pickerSuwayomiSource?.displayName ||
-            pickerExtension?.name ||
-            (pickerSourceMode === 'mangadex_only'
-              ? 'MangaDex'
-              : pickerSourceMode === 'comick_only'
-              ? 'ComicK'
-              : pickerSourceMode === 'weebcentral_only'
-              ? 'WeebCentral'
-              : 'Auto')
-          }
-          onSwitchSource={(mode, ext, suwId) => {
-            if (mode === 'suwayomi' && suwId) {
-              const found = suwayomiSources.find((s) => s.id === suwId) ?? null;
-              setPickerSourceMode('suwayomi');
-              setPickerExtension(null);
-              setPickerSuwayomiSource(found);
-              void loadChaptersForPicker(readerPickerMedia, 'suwayomi', null, found);
-              return;
+        <React.Suspense fallback={null}>
+          <LazyMangaReaderOverlay
+            anilistId={readerPickerMedia.id}
+            mangaTitle={getPreferredTitle(readerPickerMedia.title)}
+            mangaCover={
+              readerPickerMedia.coverImage?.extraLarge ||
+              readerPickerMedia.coverImage?.large ||
+              undefined
             }
-            setPickerSourceMode(mode);
-            setPickerExtension(ext || null);
-            setPickerSuwayomiSource(null);
-            void loadChaptersForPicker(readerPickerMedia, mode, ext || null);
-          }}
-          onClose={() => {
-            setActiveReaderIdx(null);
-            reloadOfflineRecords();
-          }}
-          onAutoTrackChapter={(chNum) =>
-            trackMangaChapterCompletion(readerPickerMedia, chNum)
-          }
-        />
+            chapters={pickerChapters}
+            initialChapterIndex={activeReaderIdx}
+            dataSaver={preferences.dataSaver}
+            origin={readerPickerMedia.countryOfOrigin ?? null}
+            availableExtensions={compatibleExtensions}
+            availableSuwayomiSources={suwayomiSources}
+            sourceAvailability={sourceAvailability}
+            activeSourceLabel={
+              pickerSuwayomiSource?.displayName ||
+              pickerExtension?.name ||
+              (pickerSourceMode === 'mangadex_only'
+                ? 'MangaDex'
+                : pickerSourceMode === 'comick_only'
+                ? 'ComicK'
+                : pickerSourceMode === 'weebcentral_only'
+                ? 'WeebCentral'
+                : 'Auto')
+            }
+            onSwitchSource={(mode, ext, suwId) => {
+              if (mode === 'suwayomi' && suwId) {
+                const found = suwayomiSources.find((s) => s.id === suwId) ?? null;
+                setPickerSourceMode('suwayomi');
+                setPickerExtension(null);
+                setPickerSuwayomiSource(found);
+                void loadChaptersForPicker(readerPickerMedia, 'suwayomi', null, found);
+                return;
+              }
+              setPickerSourceMode(mode);
+              setPickerExtension(ext || null);
+              setPickerSuwayomiSource(null);
+              void loadChaptersForPicker(readerPickerMedia, mode, ext || null);
+            }}
+            onClose={() => {
+              setActiveReaderIdx(null);
+              reloadOfflineRecords();
+            }}
+            onAutoTrackChapter={(chNum) =>
+              trackMangaChapterCompletion(readerPickerMedia, chNum)
+            }
+          />
+        </React.Suspense>
+      )}
+        </>
+      )}
+
+      {/* Built-in Books EPUB/PDF Reader Modal (Lazy-loaded) */}
+      {activeBookReader && (
+        <React.Suspense fallback={null}>
+          <LazyBookReaderModal
+            open={Boolean(activeBookReader)}
+            book={activeBookReader.book}
+            offlineRecord={activeBookReader.offline}
+            initialPage={
+              watchlist[activeBookReader.book.id]?.episodesWatched ??
+              activeBookReader.offline?.lastPage ??
+              1
+            }
+            onClose={() => {
+              setActiveBookReader(null);
+              reloadOfflineRecords();
+            }}
+            onAttachLocalFile={(f) => void handleImportBookFile(f, activeBookReader.book)}
+            onSyncProgress={(pg, totalPg) => {
+              if (!user) return;
+              const target = activeBookReader.book;
+              const syncedBook = totalPg > 1 ? {...target, pageCount: totalPg} : target;
+              void upsertWatchlist(
+                bookToAnimeMedia(syncedBook),
+                {
+                  status: totalPg > 1 && pg >= totalPg ? 'completed' : 'watching',
+                  episodesWatched: pg,
+                },
+                !watchlist[target.id]
+              ).catch(() => undefined);
+            }}
+          />
+        </React.Suspense>
       )}
     </div>
   );

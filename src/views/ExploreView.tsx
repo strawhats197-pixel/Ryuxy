@@ -34,6 +34,9 @@ import {
   searchManga,
 } from '../services/anilist';
 import {addRecentSearch} from '../services/searchHistory';
+import {inferLocalDubMetadata} from '../services/dubMetadata';
+import {dedupeMediaPreserveLibrary} from '../services/mediaUtils';
+import {deriveLinkAudioTracks} from '../services/sheets';
 import {SWR_DEFAULT_TTL_MS} from '../services/swrCache';
 import {TMDB_GENRES, isCinemaMedia, searchCinema} from '../services/tmdb';
 import {AnimeMedia, MediaFormat, MediaStatus} from '../types/anime';
@@ -157,7 +160,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   initialStatusFilter = '',
   initialPanel = null,
 }) => {
-  const {user, watchlist, upsertWatchlist} = useVault();
+  const {user, watchlist, directLinks, upsertWatchlist} = useVault();
   const [exploreMode, setExploreMode] = useState<ExploreMode>('anime');
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -180,6 +183,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   // Shared pagination & panels
   const [page, setPage] = useState(1);
+  const [hindiDubOnly, setHindiDubOnly] = useState(false);
   const [showAi, setShowAi] = useState(initialPanel === 'picks');
   const [showWallpapers, setShowWallpapers] = useState(initialPanel === 'wallpapers');
   const [showSeasonal, setShowSeasonal] = useState(false);
@@ -299,13 +303,20 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   }, [initialPanel]);
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      const next = query;
-      setDebouncedQuery(next);
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setDebouncedQuery('');
       setPage(1);
-      if (next.trim().length >= 2) {
-        addRecentSearch(next);
-      }
+      return;
+    }
+    if (trimmed.length < 3) {
+      // Require 3+ chars for live search; keep existing results rendered without jitter
+      return;
+    }
+    const t = setTimeout(() => {
+      setDebouncedQuery(trimmed);
+      setPage(1);
+      addRecentSearch(trimmed);
     }, 350);
     return () => clearTimeout(t);
   }, [query]);
@@ -409,7 +420,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }
         });
     } else {
-      const perPage = isSearching ? 50 : 24;
+      const perPage = isSearching ? 20 : 24;
       const handleFreshPage1 = (freshItems: AnimeMedia[]) => {
         if (!active || controller.signal.aborted || page !== 1 || freshItems.length === 0) return;
         const deduped = dedupeAnimeResults(freshItems);
@@ -501,35 +512,102 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setCinemaKind('all');
     setCinemaGenreId('');
     setCinemaSort('trending');
+    setHindiDubOnly(false);
     setShowSeasonal(false);
     setCombineSeasons(false);
     setPage(1);
   };
 
+  const hindiTitleIdSet = useMemo(() => {
+    const set = new Set<number>();
+    for (const l of directLinks) {
+      if (l.platformType === 'website') continue;
+      const tracks = deriveLinkAudioTracks(l);
+      if (l.languageCategory === 'hindi_dub' || tracks.includes('hindi_dub')) {
+        if (l.targetAnilistId) set.add(l.targetAnilistId);
+        if (l.anilistId) set.add(l.anilistId);
+      }
+    }
+    return set;
+  }, [directLinks]);
+
   const visibleResults = useMemo(() => {
-    if (!displayPrefs.hideSaved) return results;
-    return results.filter((m) => !watchlist[m.id]);
-  }, [results, displayPrefs.hideSaved, watchlist]);
+    const q = query.trim().toLowerCase();
+    const localHits: AnimeMedia[] = [];
+    if (q.length >= 2 && q !== debouncedQuery.trim().toLowerCase()) {
+      for (const entry of Object.values(watchlist)) {
+        const entryIsCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+        const entryIsManga = isMangaMedia({type: entry.mediaType, format: entry.format});
+        if (exploreMode === 'cinema' && !entryIsCinema) continue;
+        if (exploreMode === 'anime' && (entryIsCinema || entryIsManga)) continue;
+        if (!entry.title.toLowerCase().includes(q)) continue;
+        localHits.push({
+          id: entry.anilistId,
+          idMal: entry.malId ?? null,
+          type: entry.mediaType || (exploreMode === 'cinema' ? 'CINEMA' : 'ANIME'),
+          countryOfOrigin: entry.countryOfOrigin ?? null,
+          title: {english: entry.title, romaji: entry.title, native: null},
+          coverImage: {
+            large: entry.coverImage ?? null,
+            extraLarge: entry.coverImage ?? null,
+            color: null,
+          },
+          bannerImage: null,
+          description: null,
+          genres: entry.genres ?? [],
+          averageScore: null,
+          popularity: null,
+          format: entry.format,
+          episodes: entry.totalEpisodes ?? null,
+          chapters: null,
+          volumes: null,
+          duration: entry.runtimeMinutes ?? null,
+          status: entry.mediaStatus ?? null,
+          startDate: null,
+          endDate: null,
+          season: null,
+          seasonYear: null,
+          nextAiringEpisode: null,
+        });
+      }
+    }
+
+    const merged = dedupeMediaPreserveLibrary([...localHits, ...results], watchlist);
+    return merged.filter((m) => {
+      if (displayPrefs.hideSaved && watchlist[m.id]) return false;
+      if (hindiDubOnly) {
+        if (hindiTitleIdSet.has(m.id)) return true;
+        if (!isCinemaMedia(m) && inferLocalDubMetadata(m, m.episodes ?? 0).hasHindiDub) {
+          return true;
+        }
+        return false;
+      }
+      return true;
+    });
+  }, [results, query, debouncedQuery, exploreMode, displayPrefs.hideSaved, watchlist, hindiDubOnly, hindiTitleIdSet]);
 
   const gridClass =
     displayPrefs.density === 'detailed'
-      ? 'grid grid-cols-1 md:grid-cols-2 gap-3'
+      ? 'grid grid-cols-1 md:grid-cols-2 gap-2.5'
       : displayPrefs.density === '3col'
-      ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3.5'
-      : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4';
+      ? 'grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 sm:gap-3'
+      : 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3';
+
+  const isActiveSearch = debouncedQuery.trim().length >= 3;
 
   const hasAnyActiveFilter = Boolean(
     query.trim() ||
       activeFilterCount > 0 ||
+      hindiDubOnly ||
       showSeasonal ||
       combineSeasons ||
       (exploreMode === 'anime' ? animeSort !== 'TRENDING_DESC' : cinemaSort !== 'trending')
   );
 
   return (
-    <div className="space-y-4 pb-28 lg:pb-8">
+    <div className="space-y-2.5 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
-      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-2 pb-2 bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-1.5 pb-1.5 bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
           <button
             type="button"
@@ -537,13 +615,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               setExploreMode('anime');
               setShowWallpapers(false);
             }}
-            className={`min-h-[38px] px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[34px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               exploreMode === 'anime'
                 ? 'rx-pill-cta text-white'
                 : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
             }`}
           >
-            <Tv className="w-4 h-4" />
+            <Tv className="w-3.5 h-3.5" />
             <span>Anime</span>
           </button>
           <button
@@ -553,13 +631,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               setShowSeasonal(false);
               setShowWallpapers(false);
             }}
-            className={`min-h-[38px] px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[34px] px-3.5 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               exploreMode === 'cinema'
                 ? 'rx-pill-cta text-white'
                 : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
             }`}
           >
-            <Clapperboard className="w-4 h-4" />
+            <Clapperboard className="w-3.5 h-3.5" />
             <span>Cinema</span>
           </button>
         </div>
@@ -569,7 +647,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <button
             type="button"
             onClick={() => setCustomizeOpen((v) => !v)}
-            className={`min-h-[40px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               customizeOpen || displayPrefs.hideSaved
                 ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)] text-[var(--rx-accent-text)]'
                 : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
@@ -582,7 +660,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </div>
 
       {/* Unified Search + Sort + Filter Button */}
-      <div className="flex flex-col sm:flex-row gap-2.5">
+      <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -597,7 +675,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && query.trim().length >= 2) {
                 addRecentSearch(query);
-                setDebouncedQuery(query);
+                setDebouncedQuery(query.trim());
                 setSearchFocused(false);
               }
             }}
@@ -606,7 +684,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 ? 'Search movies, TV series, K-dramas...'
                 : 'Search anime, movies, studios...'
             }
-            className="w-full min-h-[46px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+            className="w-full min-h-[40px] rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] pl-10 pr-10 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
           />
           {query && (
             <button
@@ -616,7 +694,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 setDebouncedQuery('');
               }}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
+              className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -634,16 +712,16 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-2 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3.5 min-h-[46px]">
-            <SlidersHorizontal className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 min-h-[40px]">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
             {exploreMode === 'anime' ? (
               <select
                 value={animeSort}
                 onChange={(e) => setAnimeSort(e.target.value as typeof animeSort)}
                 disabled={showSeasonal}
                 aria-label="Sort anime"
-                className="bg-transparent text-sm text-[var(--rx-text)] focus:outline-none disabled:opacity-50"
+                className="bg-transparent text-xs sm:text-sm text-[var(--rx-text)] focus:outline-none disabled:opacity-50"
               >
                 {ANIME_SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
@@ -656,7 +734,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 value={cinemaSort}
                 onChange={(e) => setCinemaSort(e.target.value as typeof cinemaSort)}
                 aria-label="Sort cinema"
-                className="bg-transparent text-sm text-[var(--rx-text)] focus:outline-none"
+                className="bg-transparent text-xs sm:text-sm text-[var(--rx-text)] focus:outline-none"
               >
                 {CINEMA_SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
@@ -670,7 +748,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <button
             type="button"
             onClick={() => setFiltersOpen(true)}
-            className={`min-h-[46px] px-3.5 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap ${
+            className={`min-h-[40px] px-3 rounded-2xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
               activeFilterCount > 0
                 ? 'rx-pill-cta border-transparent text-white'
                 : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
@@ -684,7 +762,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             <button
               type="button"
               onClick={clearFilters}
-              className="min-h-[46px] px-3 rounded-2xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[40px] px-3 rounded-2xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
@@ -693,89 +771,107 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         </div>
       </div>
 
-      {/* Mode Quick Action Chips (Single Horizontal Scrollable Row) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap pb-1">
-        <button
-          type="button"
-          onClick={() => {
-            setShowAi((v) => !v);
-            setShowWallpapers(false);
-          }}
-          className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-            showAi
-              ? 'rx-pill-cta border-transparent text-white'
-              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-          <span>AI Picks</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setDiceOpen(true);
-            void rollRandomPick(diceFilter);
-          }}
-          className="min-h-[38px] px-3.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-        >
-          <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-          <span>Random Pick</span>
-        </button>
-
-        {exploreMode === 'anime' ? (
+      {/* Mode Quick Action Chips (Auto-collapsed during active 3+ char search) */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+        {!isActiveSearch && (
           <>
             <button
               type="button"
               onClick={() => {
-                setShowSeasonal((v) => !v);
-                setShowAi(false);
+                setShowAi((v) => !v);
                 setShowWallpapers(false);
               }}
-              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                showSeasonal
+              className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                showAi
                   ? 'rx-pill-cta border-transparent text-white'
                   : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
               }`}
             >
-              <Calendar className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-              <span>Seasonal Chart</span>
+              <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+              <span>AI Picks</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setCombineSeasons((v) => !v)}
-              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                combineSeasons
-                  ? 'rx-pill-cta border-transparent text-white'
-                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
-              }`}
+              onClick={() => {
+                setDiceOpen(true);
+                void rollRandomPick(diceFilter);
+              }}
+              className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
-              <Layers className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-              <span>Combine Seasons</span>
+              <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+              <span>Random Pick</span>
             </button>
+
+            {exploreMode === 'anime' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSeasonal((v) => !v);
+                    setShowAi(false);
+                    setShowWallpapers(false);
+                  }}
+                  className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    showSeasonal
+                      ? 'rx-pill-cta border-transparent text-white'
+                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                  <span>Seasonal Chart</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCombineSeasons((v) => !v)}
+                  className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    combineSeasons
+                      ? 'rx-pill-cta border-transparent text-white'
+                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                  <span>Combine Seasons</span>
+                </button>
+              </>
+            ) : (
+              CINEMA_KIND_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => setCinemaKind(opt.value)}
+                  className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    cinemaKind === opt.value
+                      ? 'rx-pill-cta border-transparent text-white'
+                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))
+            )}
           </>
-        ) : (
-          CINEMA_KIND_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setCinemaKind(opt.value)}
-              className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap ${
-                cinemaKind === opt.value
-                  ? 'rx-pill-cta border-transparent text-white'
-                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))
         )}
 
-        {(query || activeFilterCount > 0 || showSeasonal || combineSeasons) && (
+        <button
+          type="button"
+          onClick={() => setHindiDubOnly((v) => !v)}
+          className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            hindiDubOnly
+              ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+              : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-amber-400/50 text-[var(--rx-text)]'
+          }`}
+        >
+          <span className="text-[10px] font-extrabold text-amber-400">HI</span>
+          <span>Hindi Dub</span>
+        </button>
+
+        {(query || activeFilterCount > 0 || hindiDubOnly || showSeasonal || combineSeasons) && (
           <button
+            type="button"
             onClick={clearFilters}
-            className="min-h-[38px] px-3 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/50 text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5 whitespace-nowrap"
+            className="min-h-[34px] px-3 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/50 text-xs font-medium text-[var(--rx-text-muted)] flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Reset</span>

@@ -34,6 +34,7 @@ import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
 import {addRecentSearch} from '../services/searchHistory';
+import {isBookMedia} from '../services/mediaUtils';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, WatchStatus, WatchlistEntry} from '../types/anime';
 
@@ -42,7 +43,7 @@ interface MyListsViewProps {
   onGoExplore: () => void;
 }
 
-type MediaFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA';
+type MediaFilter = 'ALL' | 'ANIME' | 'MANGA' | 'BOOK' | 'CINEMA';
 
 const QUICK_TAG_SUGGESTIONS = ['Peak Fiction', 'Rewatch', 'Hindi Dub Gems', 'Waiting for S2'];
 const CUSTOM_LIST_EMOJIS = ['🔥', '✨', '⚔️', '💀', '🌙', '🎭', '🏆'];
@@ -55,15 +56,20 @@ const CUSTOM_LIST_COLORS = [
   '#EC4899',
 ];
 
+function isEntryBook(entry: WatchlistEntry): boolean {
+  return isBookMedia({type: entry.mediaType, format: entry.format});
+}
+
 function isEntryManga(entry: WatchlistEntry): boolean {
-  return isMangaMedia({type: entry.mediaType, format: entry.format});
+  return !isEntryBook(entry) && isMangaMedia({type: entry.mediaType, format: entry.format});
 }
 
 function isEntryCinema(entry: WatchlistEntry): boolean {
-  return isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+  return !isEntryBook(entry) && isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
 }
 
 function entryToMedia(entry: WatchlistEntry): AnimeMedia {
+  const isBook = isEntryBook(entry);
   const isManga = isEntryManga(entry);
   const isCinema = isEntryCinema(entry);
   return {
@@ -74,7 +80,7 @@ function entryToMedia(entry: WatchlistEntry): AnimeMedia {
     imdbRating: entry.imdbRating ?? null,
     seasonsCount: entry.seasonsCount ?? null,
     runtimeMinutes: entry.runtimeMinutes ?? null,
-    type: entry.mediaType || (isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+    type: entry.mediaType || (isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
     countryOfOrigin: entry.countryOfOrigin ?? null,
     title: {romaji: entry.title, english: entry.title, native: null},
     coverImage: {
@@ -88,8 +94,8 @@ function entryToMedia(entry: WatchlistEntry): AnimeMedia {
     averageScore: null,
     popularity: null,
     format: entry.format,
-    episodes: isManga ? null : entry.totalEpisodes ?? null,
-    chapters: isManga ? entry.totalEpisodes ?? null : null,
+    episodes: isManga || isBook ? null : entry.totalEpisodes ?? null,
+    chapters: isManga || isBook ? entry.totalEpisodes ?? null : null,
     volumes: null,
     duration: null,
     status: entry.mediaStatus ?? null,
@@ -204,9 +210,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const mediaTypeCounts = useMemo<Record<MediaFilter, number>>(() => {
     let anime = 0;
     let manga = 0;
+    let book = 0;
     let cinema = 0;
     for (const item of watchlistArray) {
-      if (isEntryManga(item)) manga += 1;
+      if (isEntryBook(item)) book += 1;
+      else if (isEntryManga(item)) manga += 1;
       else if (isEntryCinema(item)) cinema += 1;
       else anime += 1;
     }
@@ -214,6 +222,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       ALL: watchlistArray.length,
       ANIME: anime,
       MANGA: manga,
+      BOOK: book,
       CINEMA: cinema,
     };
   }, [watchlistArray]);
@@ -223,9 +232,10 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     return watchlistArray.filter((item) => {
       if (q && !item.title.toLowerCase().includes(q)) return false;
       if (mediaFilter === 'ALL') return true;
+      if (mediaFilter === 'BOOK') return isEntryBook(item);
       if (mediaFilter === 'MANGA') return isEntryManga(item);
       if (mediaFilter === 'CINEMA') return isEntryCinema(item);
-      return !isEntryManga(item) && !isEntryCinema(item);
+      return !isEntryBook(item) && !isEntryManga(item) && !isEntryCinema(item);
     });
   }, [watchlistArray, mediaFilter, searchQuery]);
 
@@ -257,11 +267,16 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     () => [
       {
         value: 'watching',
-        label: mediaFilter === 'MANGA' ? 'Reading' : mediaFilter === 'ALL' ? 'Active' : 'Watching',
+        label:
+          mediaFilter === 'MANGA' || mediaFilter === 'BOOK'
+            ? 'Reading'
+            : mediaFilter === 'ALL'
+            ? 'Active'
+            : 'Watching',
       },
       {
         value: 'watch_later',
-        label: mediaFilter === 'MANGA' ? 'Read Later' : 'Watch Later',
+        label: mediaFilter === 'MANGA' || mediaFilter === 'BOOK' ? 'Read Later' : 'Watch Later',
       },
       {value: 'completed', label: 'Completed'},
       {value: 'dropped', label: 'Dropped'},
@@ -277,9 +292,12 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       list = watchlistArray.filter((item) => {
         if (!idSet.has(item.anilistId)) return false;
         if (q && !item.title.toLowerCase().includes(q)) return false;
+        if (mediaFilter === 'BOOK' && !isEntryBook(item)) return false;
         if (mediaFilter === 'MANGA' && !isEntryManga(item)) return false;
         if (mediaFilter === 'CINEMA' && !isEntryCinema(item)) return false;
-        if (mediaFilter === 'ANIME' && (isEntryManga(item) || isEntryCinema(item))) return false;
+        if (mediaFilter === 'ANIME' && (isEntryBook(item) || isEntryManga(item) || isEntryCinema(item))) {
+          return false;
+        }
         return true;
       });
     } else {
@@ -522,19 +540,27 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       )}
 
-      {/* Row 1: Category Filter (All | Anime | Manga | Cinema) + Icon-Only Share */}
+      {/* Row 1: Category Filter (All | Anime | Manga | Books | Cinema) + Icon-Only Share */}
       <div className="flex items-center justify-between flex-nowrap gap-2">
         <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0">
-          {(['ALL', 'ANIME', 'MANGA', 'CINEMA'] as MediaFilter[]).map((key) => {
+          {(['ALL', 'ANIME', 'MANGA', 'BOOK', 'CINEMA'] as MediaFilter[]).map((key) => {
             const isSelected = mediaFilter === key;
             const label =
-              key === 'ALL' ? 'All' : key === 'ANIME' ? 'Anime' : key === 'MANGA' ? 'Manga' : 'Cinema';
+              key === 'ALL'
+                ? 'All'
+                : key === 'ANIME'
+                ? 'Anime'
+                : key === 'MANGA'
+                ? 'Manga'
+                : key === 'BOOK'
+                ? 'Books'
+                : 'Cinema';
             return (
               <button
                 key={key}
                 type="button"
                 onClick={() => setMediaFilter(key)}
-                className={`px-3.5 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-2 text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                   isSelected
                     ? 'rx-pill-cta text-white'
                     : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
@@ -754,6 +780,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {filtered.map((entry) => {
+            const isBook = isEntryBook(entry);
             const isManga = isEntryManga(entry);
             const isCinema = isEntryCinema(entry);
             const isMovie = entry.format === 'MOVIE';
@@ -780,7 +807,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 ? watchedCount >= total
                 : false;
             const remaining = total && total > 0 ? Math.max(0, total - watchedCount) : 0;
-            const unit = isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
+            const unit = isBook ? 'Pg' : isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
             const tags = entry.customTags ?? [];
             const isEditingTag = editingTagEntryId === entry.anilistId;
 
@@ -933,7 +960,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     {/* Row 2: Progress Fraction & Status Chip + Genre / Badges */}
                     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--rx-text-muted)] tabular-nums">
                       <span className="whitespace-nowrap">
-                        {isManga
+                        {isBook
+                          ? entry.format === 'PDF'
+                            ? 'PDF'
+                            : entry.format === 'EPUB'
+                            ? 'EPUB'
+                            : 'Book'
+                          : isManga
                           ? getOriginLabel(entry.countryOfOrigin, entry.format)
                           : isCinema
                           ? isMovie
@@ -1028,7 +1061,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                         <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[10px] font-semibold font-mono text-[var(--rx-accent-text)]">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                           <span>
-                            {isManga
+                            {isBook
+                              ? `Page ${watchedCount}`
+                              : isManga
                               ? `Ch ${watchedCount} · Ongoing`
                               : `Ep ${watchedCount} · Ongoing`}
                           </span>
@@ -1116,18 +1151,18 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                           onSelectAnimeId(entry.anilistId, {scrollTo: 'launcher'})
                         }
                         title={
-                          isManga
+                          isManga || isBook
                             ? `Open reader for ${entry.title}`
                             : `Watch ${entry.title}`
                         }
                         aria-label={
-                          isManga
+                          isManga || isBook
                             ? `Open reader for ${entry.title}`
                             : `Watch ${entry.title}`
                         }
                         className="h-8 w-8 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-accent-bright)] hover:border-[var(--rx-accent)]/50 flex items-center justify-center transition-colors"
                       >
-                        {isManga ? (
+                        {isManga || isBook ? (
                           <BookOpen className="w-3.5 h-3.5" />
                         ) : (
                           <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
@@ -1184,7 +1219,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                               <span>Done</span>
                             </>
                           ) : (
-                            <span>{isManga ? '+1 Ch' : '+1 Ep'}</span>
+                            <span>{isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep'}</span>
                           )}
                         </button>
                       ) : (

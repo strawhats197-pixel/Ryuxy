@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   BarChart3,
@@ -39,8 +39,11 @@ import {
   StaffRoleBadge,
 } from '../components/AstralRankBadge';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
-import {TriviaArenaPanel} from '../components/TriviaArenaPanel';
 import {useVault} from '../context/VaultContext';
+
+const TriviaArenaPanel = React.lazy(() =>
+  import('../components/TriviaArenaPanel').then((m) => ({default: m.TriviaArenaPanel}))
+);
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {
   computeLifetimeLevel,
@@ -1346,7 +1349,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       )}
 
       {/* Daily Trivia Arena */}
-      {section === 'arena' && <TriviaArenaPanel />}
+      {section === 'arena' && (
+        <Suspense fallback={null}>
+          <TriviaArenaPanel />
+        </Suspense>
+      )}
 
       {/* Squad Leaderboard, Astral Ranks & Taste Match */}
       {section === 'leaderboard' && (

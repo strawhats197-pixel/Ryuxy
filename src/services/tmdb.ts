@@ -11,7 +11,8 @@ function buildTmdbSignal(externalSignal?: AbortSignal, timeoutMs = 9000): AbortS
   return externalSignal;
 }
 
-export const TMDB_MOVIE_OFFSET = 100_000_000;
+import {isCinemaMedia, TMDB_MOVIE_OFFSET} from './mediaUtils';
+export {isCinemaMedia, TMDB_MOVIE_OFFSET};
 export const TMDB_TV_OFFSET = 200_000_000;
 export const TVMAZE_SHOW_OFFSET = 300_000_000;
 export const IMDB_MOVIE_OFFSET = 1_000_000_000;
@@ -74,12 +75,6 @@ export function parseCinemaId(id: number): {
   }
   const rawId = id - TMDB_MOVIE_OFFSET;
   return {kind: 'movie', source: 'tmdb', rawId, tmdbId: rawId};
-}
-
-export function isCinemaMedia(media?: {id?: number; type?: MediaType} | null): boolean {
-  if (!media) return false;
-  if (media.type === 'CINEMA') return true;
-  return typeof media.id === 'number' && media.id >= TMDB_MOVIE_OFFSET;
 }
 
 export const TMDB_GENRES: {id: number; name: string}[] = [

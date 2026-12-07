@@ -30,7 +30,9 @@ import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PublicProfileModal} from './components/PublicProfileModal';
-import {RaphaelAssistantModal} from './components/RaphaelAssistantModal';
+const RaphaelAssistantModal = React.lazy(() =>
+  import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
+);
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
@@ -120,12 +122,17 @@ function decodeShareParam(raw: string): SharedListPayload | null {
 }
 
 function previewItemToAnimeMedia(item: SharedListItemPreview): AnimeMedia {
-  const isManga = item.mediaType === 'MANGA';
-  const isCinema = item.mediaType === 'CINEMA' || item.id >= 100_000_000;
+  const isBook =
+    item.mediaType === 'BOOK' ||
+    item.format === 'EPUB' ||
+    item.format === 'PDF' ||
+    item.format === 'BOOK';
+  const isManga = !isBook && item.mediaType === 'MANGA';
+  const isCinema = !isBook && (item.mediaType === 'CINEMA' || item.id >= 100_000_000);
   return {
     id: item.id,
     idMal: null,
-    type: item.mediaType || (isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+    type: item.mediaType || (isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
     title: {english: item.title, romaji: item.title, native: null},
     coverImage: {large: item.cover || null, extraLarge: item.cover || null, color: null},
     bannerImage: null,
@@ -976,8 +983,13 @@ const AppShell: React.FC = () => {
     setDetailScrollTarget(options?.scrollTo ?? null);
     const saved = watchlist[id];
     if (saved) {
-      const isCinema = saved.mediaType === 'CINEMA' || saved.anilistId >= 100_000_000;
-      const isManga = !isCinema && (saved.mediaType === 'MANGA' || saved.format === 'MANGA');
+      const isBook =
+        saved.mediaType === 'BOOK' ||
+        saved.format === 'EPUB' ||
+        saved.format === 'PDF' ||
+        saved.format === 'BOOK';
+      const isCinema = !isBook && (saved.mediaType === 'CINEMA' || saved.anilistId >= 100_000_000);
+      const isManga = !isBook && !isCinema && (saved.mediaType === 'MANGA' || saved.format === 'MANGA');
       setDetailInitial({
         id: saved.anilistId,
         idMal: saved.malId ?? null,
@@ -986,7 +998,7 @@ const AppShell: React.FC = () => {
         imdbRating: saved.imdbRating ?? null,
         seasonsCount: saved.seasonsCount ?? null,
         runtimeMinutes: saved.runtimeMinutes ?? null,
-        type: saved.mediaType || (isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
+        type: saved.mediaType || (isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME'),
         countryOfOrigin: saved.countryOfOrigin ?? null,
         title: {english: saved.title, romaji: saved.title, native: null},
         coverImage: {
@@ -1000,8 +1012,8 @@ const AppShell: React.FC = () => {
         averageScore: null,
         popularity: null,
         format: saved.format,
-        episodes: isManga ? null : saved.totalEpisodes ?? null,
-        chapters: isManga ? saved.totalEpisodes ?? null : null,
+        episodes: isBook || isManga ? null : saved.totalEpisodes ?? null,
+        chapters: isBook || isManga ? saved.totalEpisodes ?? null : null,
         volumes: null,
         duration: null,
         status: null,
@@ -1750,25 +1762,29 @@ const AppShell: React.FC = () => {
         onNavigateAnime={openMediaById}
         onRegisterReaderClose={registerReaderClose}
       />
-      <RaphaelAssistantModal
-        open={raphaelOpen}
-        onClose={() => setRaphaelOpen(false)}
-        onSelectAnime={openMedia}
-        onPlayMusic={handlePlayMusicTrack}
-        onLaunchMusicApp={handleLaunchPreferredMusicApp}
-        onSeekMusic={handleSeekMusic}
-        onPrevTrack={() => handleSkipMusic(-1)}
-        onNextTrack={() => handleSkipMusic(1)}
-        onToggleMute={handleToggleMusicMute}
-        activeMusicTrackId={activeMusicTrack?.id ?? null}
-        backgroundFallbackTrackId={externalFallbackTrackId}
-        isResolvingMusic={isResolvingMusic}
-        isMusicPlaying={isMusicPlaying}
-        musicCurrentTime={musicCurrentTime}
-        musicDuration={musicDuration}
-        isMusicMuted={isMusicMuted}
-        preferredMusicApp={preferredMusicApp}
-      />
+      {raphaelOpen && (
+        <React.Suspense fallback={null}>
+          <RaphaelAssistantModal
+            open={raphaelOpen}
+            onClose={() => setRaphaelOpen(false)}
+            onSelectAnime={openMedia}
+            onPlayMusic={handlePlayMusicTrack}
+            onLaunchMusicApp={handleLaunchPreferredMusicApp}
+            onSeekMusic={handleSeekMusic}
+            onPrevTrack={() => handleSkipMusic(-1)}
+            onNextTrack={() => handleSkipMusic(1)}
+            onToggleMute={handleToggleMusicMute}
+            activeMusicTrackId={activeMusicTrack?.id ?? null}
+            backgroundFallbackTrackId={externalFallbackTrackId}
+            isResolvingMusic={isResolvingMusic}
+            isMusicPlaying={isMusicPlaying}
+            musicCurrentTime={musicCurrentTime}
+            musicDuration={musicDuration}
+            isMusicMuted={isMusicMuted}
+            preferredMusicApp={preferredMusicApp}
+          />
+        </React.Suspense>
+      )}
       <PublicProfileModal onSelectAnimeId={openMediaById} />
       <OnboardingModal />
       <SignInModal />

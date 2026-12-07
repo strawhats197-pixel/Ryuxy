@@ -15,13 +15,11 @@ import {
   computeSeasonalRank,
   fetchWrappedPersona,
 } from '../services/appMeta';
-import {
+import {isBookMedia} from '../services/mediaUtils';
+import type {
   WrappedSlideParams,
   WrappedTopGenreItem,
   WrappedTopTitleItem,
-  generateWrappedSlideBlob,
-  saveCardBlobToDevice,
-  shareOrDownloadCardBlob,
 } from '../services/shareCard';
 import {isCinemaMedia} from '../services/tmdb';
 import {WatchlistEntry} from '../types/anime';
@@ -177,19 +175,23 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     let animeCount = 0;
     let mangaCount = 0;
     let cinemaCount = 0;
+    let booksLogged = 0;
     let episodesLogged = 0;
     let chaptersLogged = 0;
+    let pagesLogged = 0;
     let moviesLogged = 0;
     let titlesCompleted = 0;
     let totalMinutes = 0;
     const genreCounts = new Map<string, number>();
 
     for (const item of filteredEntries) {
-      const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
-      const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
+      const isBook = isBookMedia({type: item.mediaType, format: item.format});
+      const isCinema = !isBook && isCinemaMedia({id: item.anilistId, type: item.mediaType});
+      const isManga = !isBook && !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
       const isMovie = item.format === 'MOVIE';
 
-      if (isCinema) cinemaCount += 1;
+      if (isBook) booksLogged += 1;
+      else if (isCinema) cinemaCount += 1;
       else if (isManga) mangaCount += 1;
       else animeCount += 1;
 
@@ -206,7 +208,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
           ? extraDuration
           : 24;
 
-      if (isManga) {
+      if (isBook) {
+        pagesLogged += rawUnits;
+        totalMinutes += rawUnits * 3;
+      } else if (isManga) {
         chaptersLogged += rawUnits;
         totalMinutes += rawUnits * 6;
       } else {
@@ -253,9 +258,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     });
 
     const toWrappedItem = (entry: WatchlistEntry, idx: number): WrappedTopTitleItem => {
-      const isCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
-      const isManga = !isCinema && isMangaMedia({type: entry.mediaType, format: entry.format});
-      const unit = isManga ? 'CH' : 'EPS';
+      const isBook = isBookMedia({type: entry.mediaType, format: entry.format});
+      const isCinema = !isBook && isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+      const isManga = !isBook && !isCinema && isMangaMedia({type: entry.mediaType, format: entry.format});
+      const unit = isBook ? 'PG' : isManga ? 'CH' : 'EPS';
       const units = Math.max(0, Math.round(entry.episodesWatched ?? 0));
       const ratingLabel =
         typeof entry.rating === 'number' && entry.rating > 0
@@ -266,21 +272,23 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         title: entry.title,
         subtitle: `${units.toLocaleString()} ${unit}${ratingLabel}`,
         coverImage: entry.coverImage || null,
-        mediaType: isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME',
+        mediaType: isCinema ? 'CINEMA' : isManga || isBook ? 'MANGA' : 'ANIME',
       };
     };
 
     const topTitles = sortedEntries.slice(0, 5).map(toWrappedItem);
     const topAnimeTitles = sortedEntries
       .filter((e) => {
+        const isBook = isBookMedia({type: e.mediaType, format: e.format});
         const isCinema = isCinemaMedia({id: e.anilistId, type: e.mediaType});
-        return !isCinema && !isMangaMedia({type: e.mediaType, format: e.format});
+        return !isBook && !isCinema && !isMangaMedia({type: e.mediaType, format: e.format});
       })
       .slice(0, 5)
       .map(toWrappedItem);
     const topMangaCinemaTitles = sortedEntries
       .filter(
         (e) =>
+          isBookMedia({type: e.mediaType, format: e.format}) ||
           isCinemaMedia({id: e.anilistId, type: e.mediaType}) ||
           isMangaMedia({type: e.mediaType, format: e.format})
       )
@@ -292,7 +300,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       .slice(0, 5)
       .map(([name, count]) => ({name, count}));
 
-    const mix = computeExactMixPercentages(animeCount, mangaCount, cinemaCount);
+    const mix = computeExactMixPercentages(animeCount, mangaCount + booksLogged, cinemaCount);
 
     const rawHours = totalMinutes / 60;
     const estimatedHours =
@@ -307,6 +315,8 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       titlesCompleted,
       episodesLogged,
       chaptersLogged,
+      booksLogged,
+      pagesLogged,
       moviesLogged,
       avgRating: ratedCount > 0 ? (ratedSum / ratedCount).toFixed(1) : '—',
       topGenresList,
@@ -428,8 +438,14 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     let cancelled = false;
     setRenderingSlide(true);
 
-    void generateWrappedSlideBlob({...baseParams, slideIndex})
-      .then((blob) => {
+    void import('../services/shareCard')
+      .then(({generateWrappedSlideBlob}) =>
+        generateWrappedSlideBlob({...baseParams, slideIndex}).then((blob) => ({
+          blob,
+          generateWrappedSlideBlob,
+        }))
+      )
+      .then(({blob, generateWrappedSlideBlob}) => {
         if (cancelled) return;
         const url = URL.createObjectURL(blob);
         setSlideBlobs((prev) => ({...prev, [slideIndex]: blob}));
@@ -490,6 +506,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   const ensureCurrentBlob = async (): Promise<Blob> => {
     const cached = slideBlobs[slideIndex];
     if (cached) return cached;
+    const {generateWrappedSlideBlob} = await import('../services/shareCard');
     return generateWrappedSlideBlob({...baseParams, slideIndex});
   };
 
@@ -497,7 +514,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     setSharing(true);
     setFeedback(null);
     try {
-      const blob = await ensureCurrentBlob();
+      const [blob, {shareOrDownloadCardBlob}] = await Promise.all([
+        ensureCurrentBlob(),
+        import('../services/shareCard'),
+      ]);
       const res = await shareOrDownloadCardBlob({
         blob,
         fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-slide-${slideIndex + 1}.png`,
@@ -516,7 +536,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     setSaving(true);
     setFeedback(null);
     try {
-      const blob = await ensureCurrentBlob();
+      const [blob, {saveCardBlobToDevice}] = await Promise.all([
+        ensureCurrentBlob(),
+        import('../services/shareCard'),
+      ]);
       const saveRes = await saveCardBlobToDevice({
         blob,
         fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-slide-${slideIndex + 1}.png`,
@@ -697,6 +720,12 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
             )}
           </button>
         </div>
+
+        {periodSummary.booksLogged > 0 && (
+          <div className="text-center text-[11px] font-mono text-emerald-300/90">
+            Includes {periodSummary.booksLogged} {periodSummary.booksLogged === 1 ? 'book' : 'books'} ({periodSummary.pagesLogged.toLocaleString()} pages)
+          </div>
+        )}
 
         {feedback && (
           <div className="text-center text-xs font-semibold text-emerald-300">{feedback}</div>

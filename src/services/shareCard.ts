@@ -2014,6 +2014,111 @@ export async function generateWrappedShareCardBlob(params: WrappedSlideParams): 
   return generateWrappedSlideBlob({...params, slideIndex: params.slideIndex ?? 4});
 }
 
+export async function generateViralMilestoneShareCardBlob(params: {
+  animeTitle: string;
+  seasonEpisodeLabel: string;
+  rating: number;
+  ratingSource: 'IMDb' | 'MAL';
+  hypeTag?: string;
+  coverImage?: string;
+}): Promise<Blob> {
+  await ensureWrappedFontsReady();
+  const w = 1080;
+  const h = 1920;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable.');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  drawWrappedStoryBackdrop(ctx, w, h, 4);
+
+  const bgImg = await loadImageSafe(params.coverImage);
+  if (bgImg) {
+    try {
+      ctx.save();
+      ctx.globalAlpha = 0.56;
+      drawCoverFitImage(ctx, bgImg, 0, 0, w, h * 0.72);
+      ctx.restore();
+    } catch {
+      // ignore cover draw issue
+    }
+  }
+
+  const scrim = ctx.createLinearGradient(0, 180, 0, h);
+  scrim.addColorStop(0, 'rgba(6,6,10,0.2)');
+  scrim.addColorStop(0.45, 'rgba(6,6,10,0.75)');
+  scrim.addColorStop(0.75, 'rgba(6,6,10,0.97)');
+  scrim.addColorStop(1, 'rgba(6,6,10,1)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, w, h);
+
+  // Header brand badge
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#F5E6C4';
+  ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'RYUXY VIRAL MILESTONE', w / 2, 130, 5.4, 'center');
+
+  if (params.hypeTag) {
+    ctx.fillStyle = '#FB7185';
+    ctx.font = `700 24px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, params.hypeTag.toUpperCase().slice(0, 40), w / 2, 184, 3.6, 'center');
+  }
+
+  // Giant metallic rating flanked by golden laurel accents
+  const ratingY = 1120;
+  const ratingText = params.rating.toFixed(1);
+  const goldGrad = ctx.createLinearGradient(w / 2 - 220, ratingY - 220, w / 2 + 220, ratingY + 40);
+  goldGrad.addColorStop(0, '#FFF6D6');
+  goldGrad.addColorStop(0.45, '#F5C451');
+  goldGrad.addColorStop(1, '#B8860B');
+
+  ctx.fillStyle = goldGrad;
+  ctx.font = `800 250px ${DISPLAY_FONT_FAMILY}`;
+  ctx.fillText(ratingText, w / 2, ratingY);
+
+  // Gold laurel arcs around score
+  ctx.save();
+  ctx.strokeStyle = 'rgba(245, 196, 81, 0.85)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(w / 2 - 270, ratingY - 82, 92, Math.PI * 0.65, Math.PI * 1.38);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(w / 2 + 270, ratingY - 82, 92, -Math.PI * 0.38, Math.PI * 0.35);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.fillStyle = '#F5C451';
+  ctx.font = `800 26px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(
+    ctx,
+    `${params.ratingSource.toUpperCase()} EPISODE SCORE`,
+    w / 2,
+    ratingY + 62,
+    4.6,
+    'center'
+  );
+
+  // Title & Season/Episode line
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = `800 64px ${DISPLAY_FONT_FAMILY}`;
+  const textY = drawWrappedText(ctx, params.animeTitle, w / 2, 1320, w - 140, 76, 2);
+
+  ctx.fillStyle = '#C4B5FD';
+  ctx.font = `700 32px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, params.seasonEpisodeLabel.toUpperCase(), w / 2, textY + 34, 4.2, 'center');
+
+  // Footer
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+  ctx.font = `600 22px ${MONO_FONT_FAMILY}`;
+  drawTrackedText(ctx, 'TRACKED ON RYUXY', w / 2, h - 110, 4.0, 'center');
+
+  return canvasToBlob(canvas);
+}
+
 export async function saveCardBlobToDevice(params: {
   blob: Blob;
   fileName: string;

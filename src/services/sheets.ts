@@ -343,7 +343,7 @@ export function matchLinksForAnime(
   links: DirectLink[],
   anilistId: number,
   candidateTitles: (string | null | undefined)[],
-  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA'
+  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK'
 ): DirectLink[] {
   const targetIsCinema = mediaType === 'CINEMA' || anilistId >= 100_000_000;
   const normalizedCandidates = candidateTitles

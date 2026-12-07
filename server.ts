@@ -9,6 +9,7 @@ import {getApp, getApps, initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {GoogleGenAI, Type} from '@google/genai';
 import {createServer as createViteServer} from 'vite';
+import {isAllowlistedBookUrl} from './src/services/mediaUtils';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -5652,6 +5653,120 @@ async function startServer() {
       res.send(buffer);
     } catch {
       res.status(502).send('Image proxy error');
+    }
+  });
+
+  app.get('/api/books/proxy', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    const initialPub = isPublicHttpUrl(rawUrl);
+    const initialAllowed = isAllowlistedBookUrl(rawUrl);
+    if (!initialPub || !initialAllowed) {
+      res.status(400).send('Invalid or disallowed book URL');
+      return;
+    }
+
+    const MAX_BOOK_BYTES = 50 * 1024 * 1024;
+    let currentUrl = initialAllowed.toString();
+    let upstream: Response | null = null;
+
+    try {
+      for (let hop = 0; hop <= 3; hop += 1) {
+        const resp = await fetch(currentUrl, {
+          headers: {
+            'User-Agent': BROWSER_UA,
+            Accept: 'application/epub+zip,application/pdf,application/octet-stream,*/*;q=0.8',
+          },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(25000),
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers.get('location');
+          if (!location || hop === 3) {
+            res.status(502).send('Too many redirects from book host');
+            return;
+          }
+          let nextUrlStr: string;
+          try {
+            nextUrlStr = new URL(location, currentUrl).toString();
+          } catch {
+            res.status(400).send('Invalid redirect target');
+            return;
+          }
+          if (!isPublicHttpUrl(nextUrlStr) || !isAllowlistedBookUrl(nextUrlStr)) {
+            res.status(403).send('Disallowed redirect host');
+            return;
+          }
+          currentUrl = nextUrlStr;
+          continue;
+        }
+
+        upstream = resp;
+        break;
+      }
+
+      if (!upstream || !upstream.ok) {
+        res.status(upstream?.status || 502).send('Failed to fetch upstream book file');
+        return;
+      }
+
+      const contentLengthHeader = Number(upstream.headers.get('content-length') || '0');
+      if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_BOOK_BYTES) {
+        res.status(413).send('Book file exceeds 50MB limit');
+        return;
+      }
+
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_BOOK_BYTES) {
+            await reader.cancel().catch(() => {});
+            res.status(413).send('Book file exceeds 50MB limit');
+            return;
+          }
+          chunks.push(Buffer.from(value));
+        }
+      }
+
+      const buffer = Buffer.concat(chunks, totalBytes);
+      const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      const lowerUrl = currentUrl.toLowerCase();
+      const isPdfMagic =
+        buffer.length >= 4 &&
+        buffer[0] === 0x25 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x44 &&
+        buffer[3] === 0x46;
+      const isZipMagic =
+        buffer.length >= 4 &&
+        buffer[0] === 0x50 &&
+        buffer[1] === 0x4b &&
+        buffer[2] === 0x03 &&
+        buffer[3] === 0x04;
+
+      if (rawContentType.includes('text/html') && !isPdfMagic && !isZipMagic) {
+        res.status(415).send('Upstream response was HTML instead of an EPUB/PDF file');
+        return;
+      }
+
+      const resolvedType =
+        isPdfMagic || rawContentType.includes('pdf') || lowerUrl.endsWith('.pdf')
+          ? 'application/pdf'
+          : isZipMagic || rawContentType.includes('epub') || lowerUrl.includes('epub')
+          ? 'application/epub+zip'
+          : 'application/octet-stream';
+
+      res.setHeader('Content-Type', resolvedType);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.send(buffer);
+    } catch {
+      res.status(502).send('Book proxy error');
     }
   });
 

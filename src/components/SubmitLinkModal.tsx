@@ -9,7 +9,7 @@ export interface SubmitLinkPreset {
   anilistId?: number;
   animeTitle: string;
   coverImage?: string;
-  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA';
+  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK';
 }
 
 interface SubmitLinkModalProps {

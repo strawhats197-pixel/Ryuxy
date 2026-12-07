@@ -21,6 +21,12 @@ import {
 } from '../services/anilist';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {useAnimeAudioCounts} from '../services/dubMetadata';
+import {
+  getConciseMediaStatusLabel,
+  isBookMedia,
+  stripCinemaTrailingYear,
+} from '../services/mediaUtils';
+import {deriveLinkAudioTracks} from '../services/sheets';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, WatchStatus} from '../types/anime';
 
@@ -114,18 +120,35 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   const showSeasons = badgePrefs?.showSeasons !== false;
   const showAudio = badgePrefs?.showAudio !== false;
 
-  const isManga = isMangaMedia(anime);
-  const isCinema = isCinemaMedia(anime);
-  const title = getPreferredTitle(anime.title);
+  const isBook = isBookMedia(anime);
+  const isManga = !isBook && isMangaMedia(anime);
+  const isCinema = !isBook && isCinemaMedia(anime);
+  const rawTitle = getPreferredTitle(anime.title);
+  const title = isCinema ? stripCinemaTrailingYear(rawTitle) : rawTitle;
   // Prefer medium-sized card thumbnails for fast grid rendering & low memory use
   const coverUrl = preferences.dataSaver
     ? anime.coverImage?.large || anime.coverImage?.extraLarge || ''
     : anime.coverImage?.large || anime.coverImage?.extraLarge || '';
   const tracked = watchlist[anime.id];
 
+  const hasSavedHindiLink = Boolean(
+    directLinks?.some((l) => {
+      const matchesTitle =
+        l.exactSeasonOnly === true
+          ? (l.targetAnilistId || l.anilistId) === anime.id
+          : l.anilistId === anime.id || l.targetAnilistId === anime.id;
+      if (!matchesTitle) return false;
+      const tracks = deriveLinkAudioTracks(l);
+      return l.languageCategory === 'hindi_dub' || tracks.includes('hindi_dub');
+    })
+  );
+
   const unreleased = anime.status === 'NOT_YET_RELEASED';
   const effectiveSeasons = seasonsCount ?? anime.seasonsCount ?? 0;
-  const resolvedRating = useResolvedImdbRating(anime, showImdb && !isManga && !unreleased);
+  const resolvedRating = useResolvedImdbRating(
+    anime,
+    showImdb && !isManga && !isBook && !unreleased
+  );
   const unreleasedFallbackScore =
     unreleased && typeof anime.averageScore === 'number' && anime.averageScore > 0
       ? Math.round((anime.averageScore / 10) * 10) / 10
@@ -156,13 +179,15 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
         ? `★ ${displayScoreNum.toFixed(1)} TMDB`
         : `★ ${displayScoreNum.toFixed(1)}`
       : null;
-  const scoreText = isManga
+  const scoreText = isBook
+    ? null
+    : isManga
     ? !unreleased && anime.averageScore
       ? `★ ${(anime.averageScore / 10).toFixed(1)}`
       : null
     : ratingBadgeLabel;
 
-  const audioCounts = useAnimeAudioCounts(anime, directLinks, showAudio);
+  const audioCounts = useAnimeAudioCounts(anime, directLinks, showAudio && !isBook);
 
   useEffect(() => {
     if (!statusMenuOpen) return;
@@ -224,7 +249,13 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     void removeFromWatchlist(anime.id).catch(() => undefined);
   };
 
-  const formatText = isManga
+  const formatText = isBook
+    ? anime.format === 'PDF'
+      ? 'PDF'
+      : anime.format === 'EPUB'
+      ? 'EPUB'
+      : 'Book'
+    : isManga
     ? getOriginLabel(anime.countryOfOrigin, anime.format)
     : isCinema
     ? anime.cinemaKind === 'movie' || anime.format === 'MOVIE'
@@ -237,43 +268,44 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     : anime.format?.replace('_', ' ') || 'ANIME';
 
   const yearNum = anime.seasonYear ?? anime.startDate?.year ?? null;
-  const knownAnimeEpisodes = !isManga && !isCinema ? resolveKnownEpisodeCount(anime) : null;
-  const countText =
-    anime.status === 'NOT_YET_RELEASED'
-      ? yearNum
-        ? `Upcoming · ${yearNum}`
-        : 'Upcoming'
-      : isManga
-      ? anime.chapters
-        ? `${anime.chapters} Ch`
-        : anime.volumes
-        ? `${anime.volumes} Vol`
-        : anime.status === 'RELEASING'
-        ? 'Publishing'
-        : 'Ongoing'
-      : isCinema
-      ? yearNum
-        ? String(yearNum)
-        : anime.format === 'MOVIE'
-        ? 'Film'
-        : effectiveSeasons >= 2
-        ? `${effectiveSeasons} Seasons`
-        : 'Series'
-      : anime.format === 'MOVIE'
-      ? anime.runtimeMinutes
-        ? `${anime.runtimeMinutes}m`
-        : yearNum
-        ? String(yearNum)
-        : 'Movie'
+  const knownAnimeEpisodes = !isManga && !isBook && !isCinema ? resolveKnownEpisodeCount(anime) : null;
+  const countText = isBook
+    ? anime.chapters
+      ? `${anime.chapters} Pages`
+      : 'Book'
+    : anime.status === 'NOT_YET_RELEASED'
+    ? yearNum
+      ? `Upcoming · ${yearNum}`
+      : 'Upcoming'
+    : isManga
+    ? anime.chapters
+      ? `${anime.chapters} Ch`
+      : anime.volumes
+      ? `${anime.volumes} Vol`
+      : anime.status === 'RELEASING'
+      ? 'Publishing'
+      : 'Ongoing'
+    : isCinema
+    ? anime.cinemaKind === 'movie' || anime.format === 'MOVIE'
+      ? getConciseMediaStatusLabel(anime.status, 'MOVIE', 'CINEMA')
+      : yearNum
+      ? String(yearNum)
       : effectiveSeasons >= 2
       ? `${effectiveSeasons} Seasons`
-      : anime.episodes
-      ? `${anime.episodes} Eps`
-      : knownAnimeEpisodes
-      ? `${knownAnimeEpisodes}+ Eps`
-      : 'Ongoing';
+      : 'Series'
+    : anime.format === 'MOVIE'
+    ? anime.runtimeMinutes
+      ? `${anime.runtimeMinutes}m`
+      : getConciseMediaStatusLabel(anime.status, 'MOVIE', 'ANIME')
+    : effectiveSeasons >= 2
+    ? `${effectiveSeasons} Seasons`
+    : anime.episodes
+    ? `${anime.episodes} Eps`
+    : knownAnimeEpisodes
+    ? `${knownAnimeEpisodes}+ Eps`
+    : 'Ongoing';
 
-  const statusLabels = isManga ? MANGA_STATUS_LABEL : ANIME_STATUS_LABEL;
+  const statusLabels = isManga || isBook ? MANGA_STATUS_LABEL : ANIME_STATUS_LABEL;
   const statusText = tracked ? statusLabels[tracked.status] : '';
   const watchedProgress = tracked?.episodesWatched ?? 0;
 
@@ -304,7 +336,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              {isManga ? (
+              {isManga || isBook ? (
                 <BookOpen className="w-6 h-6 text-[var(--rx-accent)]" />
               ) : isCinema ? (
                 <Clapperboard className="w-6 h-6 text-[var(--rx-accent)]" />
@@ -362,7 +394,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/80 border border-emerald-300/60 text-[10px] font-bold text-white transition"
                 >
                   <Check className="w-3 h-3" />
-                  <span>{isManga ? 'Read Later' : 'Watch Later'}</span>
+                  <span>{isManga || isBook ? 'Read Later' : 'Watch Later'}</span>
                 </button>
               ) : (
                 <button
@@ -436,6 +468,8 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 <span className="font-mono text-[11px] font-semibold text-emerald-400">
                   {isCinema && anime.format === 'MOVIE'
                     ? 'Watched'
+                    : isBook
+                    ? `Pg ${watchedProgress}`
                     : isManga
                     ? `Ch ${watchedProgress}`
                     : `Ep ${watchedProgress}`}
@@ -474,9 +508,13 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                       <span
                         key={track}
                         aria-label="Hindi Dub"
+                        title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
                         className="inline-flex items-center h-3 text-[10px] font-extrabold text-amber-400 leading-none"
                       >
                         HI
+                        {hasSavedHindiLink && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-0.5 shrink-0" />
+                        )}
                       </span>
                     )
                   )}
@@ -522,7 +560,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-br from-[var(--rx-surface)] to-[var(--rx-bg)] text-center">
-            {isManga ? (
+            {isManga || isBook ? (
               <BookOpen className="w-7 h-7 text-[var(--rx-accent)] mb-2" />
             ) : isCinema ? (
               <Clapperboard className="w-7 h-7 text-[var(--rx-accent)] mb-2" />
@@ -579,7 +617,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             ) : optimisticAdded ? (
               <>
                 <Check className="w-3 h-3 shrink-0" />
-                <span>{isManga ? 'Read Later' : 'Watch Later'}</span>
+                <span>{isManga || isBook ? 'Read Later' : 'Watch Later'}</span>
               </>
             ) : (
               <>
@@ -661,9 +699,13 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                         <span
                           key={track}
                           aria-label="Hindi Dub"
+                          title={hasSavedHindiLink ? 'Hindi link saved in Ryuxy' : 'Hindi Dub'}
                           className="inline-flex items-center h-2.5 text-[8.5px] font-extrabold text-amber-400 leading-none"
                         >
                           HI
+                          {hasSavedHindiLink && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.95)] ml-0.5 shrink-0" />
+                          )}
                         </span>
                       )
                     )}
@@ -684,6 +726,8 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               <div className="shrink-0 px-1 py-[2px] rounded bg-black/80 backdrop-blur-md border border-emerald-400/40 text-[8.5px] leading-none font-mono font-semibold tabular-nums text-emerald-300 shadow-sm whitespace-nowrap">
                 {isCinema && anime.format === 'MOVIE'
                   ? 'Watched'
+                  : isBook
+                  ? `Pg ${watchedProgress}`
                   : isManga
                   ? `Ch ${watchedProgress}`
                   : `Ep ${watchedProgress}`}

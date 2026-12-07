@@ -1,4 +1,4 @@
-export type MediaType = 'ANIME' | 'MANGA' | 'CINEMA';
+export type MediaType = 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK';
 export type CountryCode = 'JP' | 'KR' | 'CN' | 'TW';
 export type MediaSeason = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
 
@@ -12,7 +12,10 @@ export type MediaFormat =
   | 'MUSIC'
   | 'MANGA'
   | 'NOVEL'
-  | 'ONE_SHOT';
+  | 'ONE_SHOT'
+  | 'EPUB'
+  | 'PDF'
+  | 'BOOK';
 
 export type MediaStatus = 'FINISHED' | 'RELEASING' | 'NOT_YET_RELEASED' | 'CANCELLED' | 'HIATUS';
 export type WatchStatus = 'watching' | 'watch_later' | 'completed' | 'dropped';
@@ -84,9 +87,11 @@ export interface ContentMix {
   animePct: number;
   mangaPct: number;
   cinemaPct: number;
+  bookPct?: number;
   animeCount?: number;
   mangaCount?: number;
   cinemaCount?: number;
+  bookCount?: number;
   moviePct?: number;
   seriesPct?: number;
   kdramaPct?: number;
@@ -1060,3 +1065,60 @@ export interface RankWidgetData {
 }
 
 export type PreferredVideoPlayer = 'mx_player' | 'vlc' | 'system' | 'browser';
+
+export interface BookCatalogItem {
+  id: number;
+  bookKey: string;
+  source: 'openlibrary' | 'gutendex' | 'local';
+  title: string;
+  authors: string[];
+  coverUrl: string | null;
+  publishYear: number | null;
+  pageCount: number | null;
+  subjects: string[];
+  description: string | null;
+  epubUrl: string | null;
+  pdfUrl?: string | null;
+  format: 'EPUB' | 'PDF' | 'BOOK';
+  openLibraryKey?: string;
+  gutenbergId?: number;
+}
+
+export interface OfflineBookRecord {
+  id: number;
+  bookKey: string;
+  title: string;
+  authors: string[];
+  coverUrl?: string;
+  format: 'EPUB' | 'PDF';
+  fileName: string;
+  blob: Blob;
+  sizeBytes: number;
+  lastCfi?: string;
+  lastPage?: number;
+  totalPages?: number;
+  updatedAt: number;
+}
+
+export interface ViralMilestoneItem {
+  id: string;
+  anilistId?: number;
+  animeTitle: string;
+  coverImage?: string;
+  bannerImage?: string;
+  episodeBanner?: string;
+  rating: number;
+  ratingSource?: 'IMDb' | 'MAL';
+  seasonEpisodeLabel: string;
+  hypeTag?: string;
+  instagramUrl?: string;
+  isStaffPinned?: boolean;
+  createdAt?: number;
+}
+
+export interface ViralMilestonesConfig {
+  items: ViralMilestoneItem[];
+  updatedBy: string;
+  updatedAt?: unknown;
+}
+

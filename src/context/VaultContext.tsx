@@ -64,7 +64,7 @@ import {
   removeUserCacheFromIdb,
   saveUserCacheToIdb,
 } from '../services/idbCache';
-import {isCinemaMedia} from '../services/tmdb';
+import {isBookMedia, isCinemaMedia} from '../services/mediaUtils';
 import {
   APP_VERSION,
   FONT_OPTIONS,
@@ -156,6 +156,7 @@ import {
   TriviaDailyState,
   UserPreferences,
   UserWatchlistSummaryItem,
+  ViralMilestoneItem,
   WatchPoll,
   WatchPollOption,
   WatchStatus,
@@ -212,12 +213,15 @@ export interface MonthlyWrappedStats {
   episodesLogged: number;
   chaptersLogged: number;
   moviesLogged: number;
+  booksLogged?: number;
+  pagesLogged?: number;
   topGenre: string;
   streak: number;
 }
 
 export function computeAvailableEpisodeCap(
   media: {
+    id?: number;
     type?: MediaType | null;
     mediaType?: MediaType | null;
     format?: MediaFormat | null;
@@ -232,19 +236,25 @@ export function computeAvailableEpisodeCap(
 ): number | null {
   const mType = media.type ?? media.mediaType;
   if (media.format === 'MOVIE') return 1;
+  const isBook =
+    mType === 'BOOK' ||
+    media.format === 'EPUB' ||
+    media.format === 'PDF' ||
+    media.format === 'BOOK';
   const isManga =
-    mType === 'MANGA' ||
-    media.format === 'MANGA' ||
-    media.format === 'NOVEL' ||
-    media.format === 'ONE_SHOT';
+    !isBook &&
+    (mType === 'MANGA' ||
+      media.format === 'MANGA' ||
+      media.format === 'NOVEL' ||
+      media.format === 'ONE_SHOT');
   const rawTotal =
-    (isManga ? media.chapters : media.episodes) ??
+    (isBook || isManga ? media.chapters : media.episodes) ??
     media.totalEpisodes ??
     fallbackTotal ??
     null;
   const cleanTotal =
     typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal > 0
-      ? Math.min(5000, Math.round(rawTotal))
+      ? Math.min(20000, Math.round(rawTotal))
       : null;
 
   const status = media.status ?? media.mediaStatus ?? null;
@@ -334,6 +344,8 @@ interface VaultContextValue {
   yearlyWrappedStats: MonthlyWrappedStats;
   allTimeWrappedStats: MonthlyWrappedStats;
   spotlightOverride: HeroSpotlightOverride | null;
+  viralMilestones: ViralMilestoneItem[];
+  saveViralMilestones: (items: ViralMilestoneItem[]) => Promise<void>;
   onboardingDone: boolean;
   publicProfileUid: string | null;
   openPublicProfile: (uid: string) => void;
@@ -525,6 +537,25 @@ const LOCAL_PUBLIC_SHELF_KEY = 'ryuxy_public_shelf_v1';
 const LOCAL_ONBOARDING_KEY = 'ryuxy_onboarding_seen';
 const LOCAL_FRIEND_PROFILES_CACHE_KEY = 'ryuxy_friend_profiles_v1';
 const LOCAL_FRIENDSHIPS_CACHE_KEY = 'ryuxy_friendships_v1';
+const LAST_UID_STORAGE_KEY = 'ryuxy_last_uid_v1';
+const LOCAL_VIRAL_MILESTONES_KEY = 'ryuxy_viral_milestones_v1';
+
+function readLastUid(): string {
+  try {
+    return (localStorage.getItem(LAST_UID_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function writeLastUid(uid: string | null): void {
+  try {
+    if (uid) localStorage.setItem(LAST_UID_STORAGE_KEY, uid);
+    else localStorage.removeItem(LAST_UID_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 function scopedStorageKey(base: string, uid?: string | null): string {
   return uid ? `${base}_${uid}` : '';
@@ -662,18 +693,23 @@ function inferSeasonNumber(title: string): number {
 function computeContentMix(entries: WatchlistEntry[]): ContentMix {
   let anime = 0;
   let manga = 0;
+  let book = 0;
   let movie = 0;
   let series = 0;
   let kdrama = 0;
   for (const e of entries) {
-    const isCinema = isCinemaMedia({id: e.anilistId, type: e.mediaType});
+    const isBook = isBookMedia({id: e.anilistId, type: e.mediaType, format: e.format});
+    const isCinema = !isBook && isCinemaMedia({id: e.anilistId, type: e.mediaType});
     const isManga =
+      !isBook &&
       !isCinema &&
       (e.mediaType === 'MANGA' ||
         e.format === 'MANGA' ||
         e.format === 'NOVEL' ||
         e.format === 'ONE_SHOT');
-    if (isManga) {
+    if (isBook) {
+      book += 1;
+    } else if (isManga) {
       manga += 1;
     } else if (isCinema) {
       if (e.countryOfOrigin === 'KR' && e.format !== 'MOVIE') {
@@ -694,9 +730,11 @@ function computeContentMix(entries: WatchlistEntry[]): ContentMix {
       animePct: 0,
       mangaPct: 0,
       cinemaPct: 0,
+      bookPct: 0,
       animeCount: 0,
       mangaCount: 0,
       cinemaCount: 0,
+      bookCount: 0,
       moviePct: 0,
       seriesPct: 0,
       kdramaPct: 0,
@@ -707,9 +745,11 @@ function computeContentMix(entries: WatchlistEntry[]): ContentMix {
     animePct: Math.round((anime / total) * 100),
     mangaPct: Math.round((manga / total) * 100),
     cinemaPct: Math.round((cinema / total) * 100),
+    bookPct: Math.round((book / total) * 100),
     animeCount: anime,
     mangaCount: manga,
     cinemaCount: cinema,
+    bookCount: book,
     moviePct: Math.round((movie / total) * 100),
     seriesPct: Math.round((series / total) * 100),
     kdramaPct: Math.round((kdrama / total) * 100),
@@ -769,12 +809,16 @@ const VALID_FORMATS: MediaFormat[] = [
   'MANGA',
   'NOVEL',
   'ONE_SHOT',
+  'EPUB',
+  'PDF',
+  'BOOK',
 ];
 
 const VALID_ORIGINS: CountryCode[] = ['JP', 'KR', 'CN', 'TW'];
 
 function sanitizeFormat(fmt?: MediaFormat | null, type?: MediaType): MediaFormat {
   if (fmt && VALID_FORMATS.includes(fmt)) return fmt;
+  if (type === 'BOOK') return 'BOOK';
   return type === 'MANGA' ? 'MANGA' : 'TV';
 }
 
@@ -978,9 +1022,10 @@ function persistWatchlistCache(
 
 export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
   const isOnline = useOnlineStatus();
+  const [bootUid] = useState<string>(() => readLastUid());
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const prevUidRef = useRef<string | null>(null);
+  const prevUidRef = useRef<string | null>(bootUid || null);
 
   const [staffSettings, setStaffSettings] = useState<StaffSettings>({
     sentinelUid: '',
@@ -1054,11 +1099,44 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return DEFAULT_PREFERENCES;
   });
 
-  const [localAvatarUrl, setLocalAvatarUrl] = useState<string>('');
-  const [localProfileMeta, setLocalProfileMeta] = useState<Partial<EditableProfileData>>({
-    topFavorites: [],
+  const [localAvatarUrl, setLocalAvatarUrl] = useState<string>(() => {
+    if (!bootUid) return '';
+    try {
+      return sanitizeAvatarString(localStorage.getItem(getUserAvatarStorageKey(bootUid)) || '');
+    } catch {
+      return '';
+    }
   });
-  const [localXpStats, setLocalXpStats] = useState<XpStats>(() => DEFAULT_XP_STATS());
+  const [localProfileMeta, setLocalProfileMeta] = useState<Partial<EditableProfileData>>(() => {
+    if (!bootUid) return {topFavorites: []};
+    try {
+      const raw = localStorage.getItem(scopedStorageKey(LOCAL_PROFILE_META_KEY, bootUid));
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<EditableProfileData>;
+        return {...parsed, topFavorites: toSafeArray<FavoriteSlot>(parsed.topFavorites)};
+      }
+    } catch {
+      // ignore
+    }
+    return {topFavorites: []};
+  });
+  const [localXpStats, setLocalXpStats] = useState<XpStats>(() => {
+    if (!bootUid) return DEFAULT_XP_STATS();
+    try {
+      const raw = localStorage.getItem(scopedStorageKey(LOCAL_XP_KEY, bootUid));
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<XpStats>;
+        return {
+          ...DEFAULT_XP_STATS(),
+          ...parsed,
+          pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsed.pastSeasonTrophies),
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_XP_STATS();
+  });
 
   const [mangaExtensions, setMangaExtensions] = useState<MangaExtension[]>(() => {
     try {
@@ -1073,11 +1151,33 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return DEFAULT_MANGA_EXTENSIONS;
   });
 
-  const [watchlist, setWatchlist] = useState<Record<number, WatchlistEntry>>({});
-  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const [watchlist, setWatchlist] = useState<Record<number, WatchlistEntry>>(() => {
+    if (!bootUid) return {};
+    try {
+      const raw = localStorage.getItem(scopedStorageKey(OFFLINE_WATCHLIST_CACHE_KEY, bootUid));
+      if (raw) {
+        return sanitizeWatchlistCacheMap(JSON.parse(raw) as Record<number, WatchlistEntry>);
+      }
+    } catch {
+      // ignore
+    }
+    return {};
+  });
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() =>
+    bootUid ? readOfflineQueue(bootUid).length : 0
+  );
 
   const [groupWatchlist, setGroupWatchlist] = useState<GroupWatchlistEntry[]>([]);
-  const [friendProfiles, setFriendProfiles] = useState<FriendProfile[]>([]);
+  const [friendProfiles, setFriendProfiles] = useState<FriendProfile[]>(() => {
+    if (!bootUid) return [];
+    try {
+      const raw = localStorage.getItem(scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, bootUid));
+      const parsed = raw ? (JSON.parse(raw) as FriendProfile[]) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [activityReactions, setActivityReactions] = useState<Record<string, ActivityReaction[]>>({});
   const [requests, setRequests] = useState<AnimeRequest[]>([]);
@@ -1095,6 +1195,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [communityLinks, setCommunityLinks] = useState<CommunityLinks>(DEFAULT_COMMUNITY_LINKS);
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
+  const [viralMilestones, setViralMilestones] = useState<ViralMilestoneItem[]>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_VIRAL_MILESTONES_KEY);
+      const parsed = raw ? (JSON.parse(raw) as ViralMilestoneItem[]) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>([]);
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
@@ -1113,12 +1222,59 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const [hasServerAiKey, setHasServerAiKey] = useState(false);
 
-  const [userSettings, setUserSettings] = useState<LocalUserAppSettingsState>(() =>
-    DEFAULT_USER_APP_SETTINGS()
-  );
+  const [userSettings, setUserSettings] = useState<LocalUserAppSettingsState>(() => {
+    const base = DEFAULT_USER_APP_SETTINGS();
+    if (!bootUid) return base;
+    try {
+      const seenOnboardingLocal =
+        localStorage.getItem(scopedStorageKey(LOCAL_ONBOARDING_KEY, bootUid)) === 'true';
+      const raw = localStorage.getItem(scopedStorageKey(LOCAL_USER_SETTINGS_KEY, bootUid));
+      if (!raw) return {...base, onboardingDone: seenOnboardingLocal};
+      const parsed = JSON.parse(raw) as Partial<LocalUserAppSettingsState>;
+      const repos = toSafeArray<SuwayomiExtensionRepo>(parsed.extensionRepos).map((r) => ({
+        ...r,
+        name:
+          !r.name || r.name === 'raw.githubusercontent.com'
+            ? deriveExtensionRepoName(r.url)
+            : r.name,
+      }));
+      return {
+        extensionRepos: repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
+          ? repos
+          : [DEFAULT_KEIYOUSHI_REPO, ...repos],
+        installedExtPkgs: toSafeArray<string>(parsed.installedExtPkgs),
+        optionalTmdbKey: typeof parsed.optionalTmdbKey === 'string' ? parsed.optionalTmdbKey : '',
+        optionalOmdbKey: typeof parsed.optionalOmdbKey === 'string' ? parsed.optionalOmdbKey : '',
+        xpLedger: parsed.xpLedger && typeof parsed.xpLedger === 'object' ? parsed.xpLedger : {},
+        triviaDaily: parsed.triviaDaily?.dateKey
+          ? parsed.triviaDaily
+          : {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
+        monthlyActivity:
+          parsed.monthlyActivity && typeof parsed.monthlyActivity === 'object'
+            ? parsed.monthlyActivity
+            : {},
+        hiddenStreamSites: toSafeArray<string>(parsed.hiddenStreamSites),
+        preferredMusicApp: normalizePreferredMusicApp(
+          parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
+        ),
+        onboardingDone: Boolean(parsed.onboardingDone || seenOnboardingLocal),
+      };
+    } catch {
+      return base;
+    }
+  });
 
   const [publicProfileUid, setPublicProfileUid] = useState<string | null>(null);
-  const [friendships, setFriendships] = useState<FriendshipRecord[]>([]);
+  const [friendships, setFriendships] = useState<FriendshipRecord[]>(() => {
+    if (!bootUid) return [];
+    try {
+      const raw = localStorage.getItem(scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, bootUid));
+      const parsed = raw ? (JSON.parse(raw) as FriendshipRecord[]) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const [friendRequests, setFriendRequests] = useState<FriendRequestRecord[]>([]);
   const activeUid = user?.uid ?? null;
   const userRef = useRef<User | null>(null);
@@ -1423,26 +1579,42 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setPublicProfileUid(null);
   }, []);
 
-  // Silent Render wake-up pings (API, Manga Suwayomi & Stream Resolver) & server AI key check on mount
+  // Silent Render wake-up pings & server AI key check deferred past Frame 1 / idle
   useEffect(() => {
-    fetch(apiUrl('/api/health'))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: {hasServerKey?: boolean} | null) => {
-        if (data && typeof data.hasServerKey === 'boolean') {
-          setHasServerAiKey(data.hasServerKey);
-        }
-      })
-      .catch(() => undefined);
+    const runStartupPings = () => {
+      fetch(apiUrl('/api/health'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: {hasServerKey?: boolean} | null) => {
+          if (data && typeof data.hasServerKey === 'boolean') {
+            setHasServerAiKey(data.hasServerKey);
+          }
+        })
+        .catch(() => undefined);
 
-    // Warm Render Manga (Suwayomi) container in background on launch
-    void fetch(apiUrl('/api/suwayomi/ping')).catch(() => undefined);
-    if (Capacitor.isNativePlatform()) {
-      void fetch('https://ryuxy-suwayomi.onrender.com/api/graphql', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({query: '{ __typename }'}),
-      }).catch(() => undefined);
+      // Warm Render Manga (Suwayomi) container in background after Home is interactive
+      void fetch(apiUrl('/api/suwayomi/ping')).catch(() => undefined);
+      if (Capacitor.isNativePlatform()) {
+        void fetch('https://ryuxy-suwayomi.onrender.com/api/graphql', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({query: '{ __typename }'}),
+        }).catch(() => undefined);
+      }
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const idleId = (window as Window & {requestIdleCallback: (cb: () => void, opts?: {timeout: number}) => number}).requestIdleCallback(
+        runStartupPings,
+        {timeout: 1800}
+      );
+      return () => {
+        if ('cancelIdleCallback' in window) {
+          (window as Window & {cancelIdleCallback: (id: number) => void}).cancelIdleCallback(idleId);
+        }
+      };
     }
+    const timer = globalThis.setTimeout(runStartupPings, 1500);
+    return () => globalThis.clearTimeout(timer);
   }, []);
 
   const updatePreferences = useCallback(
@@ -2175,6 +2347,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setLocalXpStats(DEFAULT_XP_STATS());
     setUserSettings(DEFAULT_USER_APP_SETTINGS());
     setPendingSyncCount(0);
+    writeLastUid(null);
   }, []);
 
   const signOut = useCallback(async () => {
@@ -2471,6 +2644,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           resetAllUserState();
         }
         prevUidRef.current = nextUid;
+        writeLastUid(nextUid);
 
         setUser(firebaseUser);
         setAuthReady(true);
@@ -2845,9 +3019,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       },
       () => undefined
     );
+    const unsubMilestones = onSnapshot(
+      doc(db, 'config', 'viralMilestones'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() as {items?: ViralMilestoneItem[]};
+          const list = toSafeArray<ViralMilestoneItem>(d.items).filter(
+            (m) => m && typeof m.id === 'string' && typeof m.animeTitle === 'string'
+          );
+          setViralMilestones(list);
+          try {
+            localStorage.setItem(LOCAL_VIRAL_MILESTONES_KEY, JSON.stringify(list));
+          } catch {
+            // ignore
+          }
+        } else {
+          setViralMilestones([]);
+        }
+      },
+      () => undefined
+    );
     return () => {
       unsub();
       unsubSpotlight();
+      unsubMilestones();
     };
   }, []);
 
@@ -3053,9 +3248,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       };
 
       for (const item of entries) {
-        const isManga = isMangaMedia({type: item.mediaType, format: item.format});
+        const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
+        const isManga = !isBook && isMangaMedia({type: item.mediaType, format: item.format});
         const epVal = Math.max(0, Number(item.episodesWatched) || 0);
-        if (isManga) {
+        if (isBook) {
+          // Tracked in completedCount + contentMix.bookCount without inflating anime/manga counters
+        } else if (isManga) {
           chaptersRead += epVal;
         } else if (item.format === 'MOVIE') {
           if (item.status === 'completed' || epVal >= 1) {
@@ -4389,7 +4587,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
           if (syncedExtsBootUidRef.current !== activeUid && installed.length > 0) {
             syncedExtsBootUidRef.current = activeUid;
-            void syncSavedExtensionsOnBoot(installed, normalizedRepos);
+            window.setTimeout(() => {
+              void syncSavedExtensionsOnBoot(installed, normalizedRepos);
+            }, 1800);
           }
         },
         () => undefined
@@ -4896,18 +5096,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       logActivity = false
     ) => {
       const existing = watchlistRef.current[anime.id];
-      const isCinema = isCinemaMedia(anime);
-      const isManga = !isCinema && isMangaMedia(anime);
-      const mediaType: MediaType = isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
+      const isBook = isBookMedia(anime);
+      const isCinema = !isBook && isCinemaMedia(anime);
+      const isManga = !isBook && !isCinema && isMangaMedia(anime);
+      const mediaType: MediaType = isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
       const format = sanitizeFormat(anime.format, mediaType);
       const origin = sanitizeOrigin(anime.countryOfOrigin) ?? existing?.countryOfOrigin;
       const rawTotalUnits =
-        (isManga ? anime.chapters : anime.episodes) ??
+        (isBook || isManga ? anime.chapters : anime.episodes) ??
         existing?.totalEpisodes ??
         (format === 'MOVIE' ? 1 : null);
       const totalUnits =
         rawTotalUnits !== null && rawTotalUnits !== undefined
-          ? Math.max(0, Math.min(5000, Math.round(rawTotalUnits)))
+          ? Math.max(0, Math.min(20000, Math.round(rawTotalUnits)))
           : null;
       const resolvedMediaStatus = anime.status ?? existing?.mediaStatus ?? null;
       if (resolvedMediaStatus === 'RELEASING') {
@@ -4943,7 +5144,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (effectiveCap !== null && nextEps > effectiveCap) {
         nextEps = effectiveCap;
       }
-      nextEps = Math.max(0, Math.min(5000, Math.round(nextEps)));
+      nextEps = Math.max(0, Math.min(20000, Math.round(nextEps)));
 
       const watchedNums = toSafeArray<number>(
         patch.watchedEpisodeNumbers ?? existing?.watchedEpisodeNumbers
@@ -5223,12 +5424,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       // Apply immediate optimistic local state update with snapshot lock guard
       const existing = watchlistRef.current[anime.id] ?? watchlist[anime.id];
-      const isCinema = isCinemaMedia(anime);
-      const isManga = !isCinema && isMangaMedia(anime);
-      const mediaType: MediaType = isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
+      const isBook = isBookMedia(anime);
+      const isCinema = !isBook && isCinemaMedia(anime);
+      const isManga = !isBook && !isCinema && isMangaMedia(anime);
+      const mediaType: MediaType = isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
       const format = sanitizeFormat(anime.format, mediaType);
       const rawTotal =
-        (isManga ? anime.chapters : anime.episodes) ??
+        (isBook || isManga ? anime.chapters : anime.episodes) ??
         existing?.totalEpisodes ??
         (format === 'MOVIE' ? 1 : null);
       const resolvedMediaStatus = anime.status ?? existing?.mediaStatus ?? null;
@@ -5259,7 +5461,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       let nextEps = patch.episodesWatched ?? existing?.episodesWatched ?? 0;
       if (nextStatus === 'completed' && rawTotal && nextEps < rawTotal && !isReleasing) nextEps = rawTotal;
       if (effectiveCap !== null && nextEps > effectiveCap) nextEps = effectiveCap;
-      nextEps = Math.max(0, Math.min(5000, Math.round(nextEps)));
+      nextEps = Math.max(0, Math.min(20000, Math.round(nextEps)));
 
       const optimisticEntry: WatchlistEntry = {
         uid: user.uid,
@@ -7999,6 +8201,44 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     void writeStaffLog('Cleared Featured Hero Spotlight');
   }, [user, isOwner, writeStaffLog]);
 
+  const saveViralMilestones = useCallback(
+    async (items: ViralMilestoneItem[]) => {
+      if (!user || !isStaff) {
+        throw new Error('Only Ryuxy Monarch or Sentinel staff can update Viral Milestones.');
+      }
+      const cleaned: ViralMilestoneItem[] = items
+        .slice(0, 50)
+        .map((m) => ({
+          id: String(m.id || `vm_${Date.now()}`).slice(0, 80),
+          ...(typeof m.anilistId === 'number' && m.anilistId > 0 ? {anilistId: Math.round(m.anilistId)} : {}),
+          animeTitle: String(m.animeTitle || '').trim().slice(0, 200),
+          ...(m.coverImage?.trim() ? {coverImage: m.coverImage.trim().slice(0, 500)} : {}),
+          rating: Math.max(0, Math.min(10, Math.round((Number(m.rating) || 0) * 10) / 10)),
+          ratingSource: (m.ratingSource === 'MAL' ? 'MAL' : 'IMDb') as 'IMDb' | 'MAL',
+          seasonEpisodeLabel: String(m.seasonEpisodeLabel || '').trim().slice(0, 80),
+          ...(m.hypeTag?.trim() ? {hypeTag: m.hypeTag.trim().slice(0, 80)} : {}),
+          ...(m.instagramUrl?.trim() ? {instagramUrl: m.instagramUrl.trim().slice(0, 500)} : {}),
+          isStaffPinned: m.isStaffPinned !== false,
+          ...(typeof m.createdAt === 'number' ? {createdAt: m.createdAt} : {createdAt: Date.now()}),
+        }))
+        .filter((m) => m.animeTitle && m.seasonEpisodeLabel);
+
+      await setDoc(doc(db, 'config', 'viralMilestones'), {
+        items: cleaned,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setViralMilestones(cleaned);
+      try {
+        localStorage.setItem(LOCAL_VIRAL_MILESTONES_KEY, JSON.stringify(cleaned));
+      } catch {
+        // ignore
+      }
+      void writeStaffLog('Updated Viral Episode Milestones', `${cleaned.length} items`);
+    },
+    [user, isStaff, writeStaffLog]
+  );
+
   const fetchMonarchTelemetry = useCallback(async (): Promise<MonarchTelemetry> => {
     const pendingBrokenLinks = brokenLinkReports.filter((r) => r.status === 'Open').length;
     if (!user || !isOwner) {
@@ -8485,15 +8725,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let epsFromItems = 0;
     let chaptersFromItems = 0;
     let moviesFromItems = 0;
+    let booksFromItems = 0;
+    let pagesFromItems = 0;
     let completedFromMonth = 0;
     const genreCounts = new Map<string, number>();
 
     for (const item of updatedThisMonth) {
-      const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
-      const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
+      const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
+      const isCinema = !isBook && isCinemaMedia({id: item.anilistId, type: item.mediaType});
+      const isManga = !isBook && !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
       const isMovie = item.format === 'MOVIE';
       if (item.status === 'completed') completedFromMonth += 1;
-      if (isMovie) {
+      if (isBook) {
+        booksFromItems += 1;
+        pagesFromItems += Math.max(0, item.episodesWatched || 0);
+      } else if (isMovie) {
         if (item.status === 'completed' || (item.episodesWatched || 0) >= 1) {
           moviesFromItems += 1;
         }
@@ -8523,6 +8769,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       episodesLogged: epsFromItems,
       chaptersLogged: chaptersFromItems,
       moviesLogged: moviesFromItems,
+      booksLogged: booksFromItems,
+      pagesLogged: pagesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
@@ -8545,15 +8793,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let epsFromItems = 0;
     let chFromItems = 0;
     let moviesFromItems = 0;
+    let booksFromItems = 0;
+    let pagesFromItems = 0;
     let completedFromYear = 0;
     const genreCounts = new Map<string, number>();
 
     for (const item of itemsInYear) {
-      const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
-      const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
+      const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
+      const isCinema = !isBook && isCinemaMedia({id: item.anilistId, type: item.mediaType});
+      const isManga = !isBook && !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
       const isMovie = item.format === 'MOVIE';
       if (item.status === 'completed') completedFromYear += 1;
-      if (isMovie) {
+      if (isBook) {
+        booksFromItems += 1;
+        pagesFromItems += Math.max(0, item.episodesWatched || 0);
+      } else if (isMovie) {
         if (item.status === 'completed' || (item.episodesWatched || 0) >= 1) {
           moviesFromItems += 1;
         }
@@ -8583,6 +8837,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       episodesLogged: epsFromItems,
       chaptersLogged: chFromItems,
       moviesLogged: moviesFromItems,
+      booksLogged: booksFromItems,
+      pagesLogged: pagesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
@@ -8592,15 +8848,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     let epsFromItems = 0;
     let chFromItems = 0;
     let moviesFromItems = 0;
+    let booksFromItems = 0;
+    let pagesFromItems = 0;
     let completedAll = 0;
     const genreCounts = new Map<string, number>();
 
     for (const item of watchlistArray) {
-      const isCinema = isCinemaMedia({id: item.anilistId, type: item.mediaType});
-      const isManga = !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
+      const isBook = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format});
+      const isCinema = !isBook && isCinemaMedia({id: item.anilistId, type: item.mediaType});
+      const isManga = !isBook && !isCinema && isMangaMedia({type: item.mediaType, format: item.format});
       const isMovie = item.format === 'MOVIE';
       if (item.status === 'completed') completedAll += 1;
-      if (isMovie) {
+      if (isBook) {
+        booksFromItems += 1;
+        pagesFromItems += Math.max(0, item.episodesWatched || 0);
+      } else if (isMovie) {
         if (item.status === 'completed' || (item.episodesWatched || 0) >= 1) {
           moviesFromItems += 1;
         }
@@ -8630,6 +8892,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       episodesLogged: epsFromItems,
       chaptersLogged: chFromItems,
       moviesLogged: moviesFromItems,
+      booksLogged: booksFromItems,
+      pagesLogged: pagesFromItems,
       topGenre,
       streak: xpStats.dailyStreak || 0,
     };
@@ -8702,12 +8966,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const nextLocal: Record<number, WatchlistEntry> = {...watchlist};
         for (const item of parsed.watchlist) {
           if (!item || typeof item.anilistId !== 'number' || !item.title) continue;
-          const cleanType: MediaType =
-            item.mediaType === 'CINEMA' || item.anilistId >= 100_000_000
-              ? 'CINEMA'
-              : item.mediaType === 'MANGA'
-              ? 'MANGA'
-              : 'ANIME';
+          const cleanType: MediaType = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format})
+            ? 'BOOK'
+            : item.mediaType === 'CINEMA' || item.anilistId >= 100_000_000
+            ? 'CINEMA'
+            : item.mediaType === 'MANGA'
+            ? 'MANGA'
+            : 'ANIME';
           const cleanEntry: WatchlistEntry = {
             uid: user?.uid || item.uid || 'local',
             anilistId: item.anilistId,
@@ -8726,7 +8991,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             status: ['watching', 'watch_later', 'completed', 'dropped'].includes(item.status)
               ? item.status
               : 'watching',
-            episodesWatched: Math.max(0, Math.min(5000, Math.round(item.episodesWatched || 0))),
+            episodesWatched: Math.max(0, Math.min(20000, Math.round(item.episodesWatched || 0))),
             watchedEpisodeNumbers: Array.isArray(item.watchedEpisodeNumbers)
               ? item.watchedEpisodeNumbers.slice(0, 2000)
               : [],
@@ -8861,6 +9126,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     yearlyWrappedStats,
     allTimeWrappedStats,
     spotlightOverride,
+    viralMilestones,
+    saveViralMilestones,
     onboardingDone: userSettings.onboardingDone,
     publicProfileUid,
     openPublicProfile,

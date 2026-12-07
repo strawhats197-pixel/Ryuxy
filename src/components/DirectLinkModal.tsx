@@ -34,7 +34,7 @@ export interface DirectLinkSubmissionPreset {
   url: string;
   anilistId?: number;
   coverImage?: string;
-  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA';
+  mediaType?: 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK';
   audioTracks?: AudioTrackOption[];
 }
 

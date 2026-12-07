@@ -112,7 +112,7 @@ service cloud.firestore {
 
     function isValidContentMix(m) {
       return m is map
-        && m.keys().hasOnly(['animePct', 'mangaPct', 'cinemaPct', 'animeCount', 'mangaCount', 'cinemaCount', 'moviePct', 'seriesPct', 'kdramaPct', 'totalTracked']);
+        && m.keys().hasOnly(['animePct', 'mangaPct', 'cinemaPct', 'bookPct', 'animeCount', 'mangaCount', 'cinemaCount', 'bookCount', 'moviePct', 'seriesPct', 'kdramaPct', 'totalTracked']);
     }
 
     function isValidTopGenres(g) {
@@ -294,13 +294,13 @@ service cloud.firestore {
         && (!('runtimeMinutes' in data) || data.runtimeMinutes == null || (data.runtimeMinutes is number && data.runtimeMinutes >= 0 && data.runtimeMinutes <= 2000))
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
-        && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT']
-        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA'])
+        && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT', 'EPUB', 'PDF', 'BOOK']
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA', 'BOOK'])
         && (!('mediaStatus' in data) || data.mediaStatus == null || data.mediaStatus in ['FINISHED', 'RELEASING', 'NOT_YET_RELEASED', 'CANCELLED', 'HIATUS'])
         && (!('countryOfOrigin' in data) || data.countryOfOrigin in ['JP', 'KR', 'CN', 'TW'])
-        && (!('totalEpisodes' in data) || data.totalEpisodes == null || (data.totalEpisodes is number && data.totalEpisodes >= 0 && data.totalEpisodes <= 5000))
+        && (!('totalEpisodes' in data) || data.totalEpisodes == null || (data.totalEpisodes is number && data.totalEpisodes >= 0 && data.totalEpisodes <= 20000))
         && data.status in ['watching', 'watch_later', 'completed', 'dropped']
-        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 5000
+        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 20000
         && (!('watchedEpisodeNumbers' in data) || (
           data.watchedEpisodeNumbers is list &&
           data.watchedEpisodeNumbers.size() <= 2000 &&
@@ -336,11 +336,11 @@ service cloud.firestore {
         && (!('imdbRating' in data) || data.imdbRating == null || (data.imdbRating is number && data.imdbRating >= 0 && data.imdbRating <= 10))
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
-        && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT']
-        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA'])
+        && data.format in ['TV', 'TV_SHORT', 'MOVIE', 'SPECIAL', 'OVA', 'ONA', 'MUSIC', 'MANGA', 'NOVEL', 'ONE_SHOT', 'EPUB', 'PDF', 'BOOK']
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA', 'BOOK'])
         && (!('countryOfOrigin' in data) || data.countryOfOrigin in ['JP', 'KR', 'CN', 'TW'])
         && data.status in ['watching', 'watch_later', 'completed', 'dropped']
-        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 5000
+        && data.episodesWatched is number && data.episodesWatched >= 0 && data.episodesWatched <= 20000
         && (!('rating' in data) || data.rating == null || (data.rating is number && data.rating >= 1 && data.rating <= 10))
         && data.mustWatch is bool
         && data.genres is list && data.genres.size() <= 10
@@ -523,7 +523,7 @@ service cloud.firestore {
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
         && data.buttonLabel is string && data.buttonLabel.size() >= 1 && data.buttonLabel.size() <= 120
         && data.platformType in ['telegram', 'website']
-        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA'])
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA', 'BOOK'])
         && data.languageCategory in ['hindi_dub', 'eng_dub', 'sub', 'multi']
         && (!('audioTracks' in data) || (data.audioTracks is list && data.audioTracks.size() >= 1 && data.audioTracks.size() <= 3))
         && data.url is string && data.url.size() >= 5 && data.url.size() <= 1000
@@ -557,7 +557,7 @@ service cloud.firestore {
         && data.uid is string && isValidId(data.uid)
         && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
         && (!('anilistId' in data) || (data.anilistId is number && data.anilistId > 0))
-        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA'])
+        && (!('mediaType' in data) || data.mediaType in ['ANIME', 'MANGA', 'CINEMA', 'BOOK'])
         && data.animeTitle is string && data.animeTitle.size() >= 1 && data.animeTitle.size() <= 240
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 500))
         && (!('audioTracks' in data) || (data.audioTracks is list && data.audioTracks.size() >= 1 && data.audioTracks.size() <= 3))
@@ -716,6 +716,25 @@ service cloud.firestore {
         && (!('activeStreamProviders' in data) || ((data.activeStreamProviders is list && data.activeStreamProviders.size() <= 20 && (data.activeStreamProviders.size() == 0 || data.activeStreamProviders[0] is string)) || (data.activeStreamProviders is string && data.activeStreamProviders.size() <= 500)))
         && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)))
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Validation blueprint: ViralMilestonesConfig
+    function isValidViralMilestonesConfig(data) {
+      return data.keys().hasAll(['items', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['items', 'updatedBy', 'updatedAt'])
+        && data.items is list
+        && data.items.size() <= 50
+        && (data.items.size() == 0 || (
+          data.items[0] is map
+          && data.items[0].keys().hasAll(['id', 'animeTitle', 'rating', 'seasonEpisodeLabel'])
+          && data.items[0].keys().hasOnly(['id', 'anilistId', 'animeTitle', 'coverImage', 'rating', 'ratingSource', 'seasonEpisodeLabel', 'hypeTag', 'instagramUrl', 'isStaffPinned', 'createdAt'])
+          && data.items[0].id is string && data.items[0].id.size() >= 1 && data.items[0].id.size() <= 80
+          && data.items[0].animeTitle is string && data.items[0].animeTitle.size() >= 1 && data.items[0].animeTitle.size() <= 200
+          && data.items[0].rating is number && data.items[0].rating >= 0 && data.items[0].rating <= 10
+          && data.items[0].seasonEpisodeLabel is string && data.items[0].seasonEpisodeLabel.size() >= 1 && data.items[0].seasonEpisodeLabel.size() <= 80
+        ))
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
     }
 
     // Validation blueprint: DeletedUsersRegistry
@@ -1306,6 +1325,20 @@ service cloud.firestore {
         isMonarch() ||
         (configId in ['streamResolver', 'streaming', 'general'] && isStaff())
       );
+    }
+
+    // /config/{configId} - Staff-managed Viral Episode Milestones showcase
+    match /config/{configId} {
+      allow get: if isValidId(configId) && configId == 'viralMilestones';
+      allow list: if isSentinelOrMonarch();
+      allow create, update: if isValidId(configId)
+        && configId == 'viralMilestones'
+        && isSentinelOrMonarch()
+        && isValidViralMilestonesConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(configId)
+        && configId == 'viralMilestones'
+        && isSentinelOrMonarch();
     }
 
     // /system/{docId} - Monarch-controlled tombstones for permanently deleted accounts

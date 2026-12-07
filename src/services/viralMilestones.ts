@@ -1,0 +1,429 @@
+import {AnimeMedia, FuzzyDate, JikanEpisode, ViralMilestoneItem} from '../types/anime';
+import {readSwrSync, swrFetch} from './swrCache';
+
+function inferSeasonNumber(title: string): number {
+  const m =
+    title.match(/(?:season|series)\s*(\d+)/i) ||
+    title.match(/(\d+)(?:st|nd|rd|th)\s+season/i) ||
+    title.match(/\bpart\s*(\d+)/i);
+  if (m && m[1]) {
+    const n = parseInt(m[1], 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 99) return n;
+  }
+  return 1;
+}
+
+const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
+const JIKAN_BASE = 'https://api.jikan.moe/v4';
+const VIRAL_MILESTONES_SWR_KEY = 'viral_milestones:recent_v1';
+const VIRAL_MILESTONES_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const JIKAN_EP_SWR_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const JIKAN_MIN_INTERVAL_MS = 450;
+
+export const OFFLINE_HALL_OF_FAME_MILESTONES: ViralMilestoneItem[] = [
+  {
+    id: 'offline-aot-hero',
+    anilistId: 104578,
+    animeTitle: 'Attack on Titan Season 3 Part 2',
+    seasonEpisodeLabel: 'SEASON 3 - EPISODE 17 · Hero',
+    rating: 9.9,
+    ratingSource: 'IMDb',
+    hypeTag: 'HALL OF FAME',
+    bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/104578-zG5b3hU6E4yX.jpg',
+    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx104578-LaKRzgf90n6v.jpg',
+    isStaffPinned: false,
+  },
+  {
+    id: 'offline-solo-arise',
+    anilistId: 176496,
+    animeTitle: 'Solo Leveling: Arise from the Shadow',
+    seasonEpisodeLabel: 'SEASON 2 - EPISODE 12 · Are You the King of Humans',
+    rating: 9.8,
+    ratingSource: 'IMDb',
+    hypeTag: 'HALL OF FAME',
+    bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/176496-c3P2M9d9fU2h.jpg',
+    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx176496-xCNtU4xR1N5n.png',
+    isStaffPinned: false,
+  },
+  {
+    id: 'offline-frieren-28',
+    anilistId: 154587,
+    animeTitle: "Frieren: Beyond Journey's End",
+    seasonEpisodeLabel: 'SEASON 1 - EPISODE 28 · It Would Be Embarrassing When We Met Again',
+    rating: 9.6,
+    ratingSource: 'IMDb',
+    hypeTag: 'HALL OF FAME',
+    bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/154587-ivnN8R5v2t4q.jpg',
+    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-n1fmjVs2N4b4.jpg',
+    isStaffPinned: false,
+  },
+];
+
+/**
+ * Normalizes Jikan per-episode score (1-5 scale on MAL/Jikan, or 1-10 if provided)
+ * onto Ryuxy's clean 10-point display scale (`8.8` - `9.9`), returning `null` if invalid.
+ */
+export function normalizeJikanEpisodeRating10(rawScore: number | null | undefined): number | null {
+  if (typeof rawScore !== 'number' || !Number.isFinite(rawScore) || rawScore <= 0) {
+    return null;
+  }
+  const scaled = rawScore <= 5 ? rawScore * 2 : rawScore;
+  if (scaled > 10.5) return null;
+  return Math.min(9.9, Math.round(scaled * 10) / 10);
+}
+
+function isGenericEpisodeTitle(title: string | null | undefined, epNum: number): boolean {
+  const clean = (title || '').trim();
+  if (!clean) return true;
+  if (/^(episode|ep\.?)\s*0*\d+$/i.test(clean)) return true;
+  return clean.toLowerCase() === `episode ${epNum}`;
+}
+
+export function formatSeasonEpisodeLabel(
+  animeTitle: string,
+  episodeNumber: number,
+  episodeTitle?: string | null
+): string {
+  const seasonNum = Math.max(1, inferSeasonNumber(animeTitle));
+  const safeEp = Math.max(1, Math.round(episodeNumber));
+  const cleanEpTitle = (episodeTitle || '').trim();
+  const base = `SEASON ${seasonNum} - EPISODE ${safeEp}`;
+  if (cleanEpTitle && !isGenericEpisodeTitle(cleanEpTitle, safeEp)) {
+    return `${base} · ${cleanEpTitle}`;
+  }
+  return base;
+}
+
+export function parseFuzzyDateMs(d?: FuzzyDate | null): number | null {
+  if (!d || typeof d.year !== 'number' || d.year <= 0) return null;
+  const month = typeof d.month === 'number' && d.month >= 1 && d.month <= 12 ? d.month - 1 : 0;
+  const day = typeof d.day === 'number' && d.day >= 1 && d.day <= 31 ? d.day : 1;
+  const ms = Date.UTC(d.year, month, day);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function isWithinLastDays(
+  dateMs: number | null,
+  days: number,
+  nowMs = Date.now()
+): boolean {
+  if (dateMs === null || !Number.isFinite(dateMs)) return false;
+  const diff = nowMs - dateMs;
+  return diff >= -2 * 24 * 60 * 60 * 1000 && diff <= days * 24 * 60 * 60 * 1000;
+}
+
+export function resolveMilestoneBackdrop(item: Pick<ViralMilestoneItem, 'episodeBanner' | 'bannerImage' | 'coverImage'>): string {
+  return (item.episodeBanner || item.bannerImage || item.coverImage || '').trim();
+}
+
+export function mergeViralMilestones(
+  staffPinned: ViralMilestoneItem[],
+  liveBreakouts: ViralMilestoneItem[],
+  offlineFallbacks: ViralMilestoneItem[],
+  isOffline: boolean,
+  limit = 10
+): ViralMilestoneItem[] {
+  const validPinned = staffPinned.filter((m) => m && m.animeTitle && m.seasonEpisodeLabel);
+  const seenKeys = new Set<string>();
+  const merged: ViralMilestoneItem[] = [];
+
+  for (const item of validPinned) {
+    if (merged.length >= limit) break;
+    const key = item.anilistId
+      ? `${item.anilistId}__${item.seasonEpisodeLabel.toLowerCase().trim()}`
+      : item.animeTitle.toLowerCase().trim();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    merged.push(item);
+  }
+
+  for (const item of liveBreakouts) {
+    if (merged.length >= limit) break;
+    const key = item.anilistId
+      ? `${item.anilistId}__${item.seasonEpisodeLabel.toLowerCase().trim()}`
+      : item.animeTitle.toLowerCase().trim();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    merged.push(item);
+  }
+
+  if (liveBreakouts.length === 0 && isOffline) {
+    for (const item of offlineFallbacks) {
+      if (merged.length >= limit) break;
+      const key = item.anilistId
+        ? `${item.anilistId}__${item.seasonEpisodeLabel.toLowerCase().trim()}`
+        : item.animeTitle.toLowerCase().trim();
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      merged.push(item);
+    }
+  }
+
+  return merged;
+}
+
+function findEpisodeThumbnail(
+  media: AnimeMedia,
+  epNum: number
+): string | undefined {
+  const streams = media.streamingEpisodes ?? [];
+  if (streams.length === 0) return undefined;
+  const epRegex = new RegExp(`(?:episode|ep\\.?)\\s*0*${epNum}(?:\\b|[^0-9])`, 'i');
+  const exact = streams.find((s) => s.title && s.thumbnail && epRegex.test(s.title));
+  if (exact?.thumbnail) return exact.thumbnail;
+  const byIdx = streams[epNum - 1];
+  if (byIdx?.thumbnail) return byIdx.thumbnail;
+  return undefined;
+}
+
+let jikanQueueTail: Promise<unknown> = Promise.resolve();
+let lastJikanCallAt = 0;
+
+async function fetchJikanPagedEpisodes(
+  malId: number,
+  page: number,
+  signal?: AbortSignal
+): Promise<{
+  episodes: JikanEpisode[];
+  lastVisiblePage: number;
+}> {
+  const key = `viral_jikan_eps_${malId}_p${page}`;
+  return swrFetch<{episodes: JikanEpisode[]; lastVisiblePage: number}>(
+    key,
+    (sig) => {
+      if (sig?.aborted || signal?.aborted) {
+        return Promise.reject(new DOMException('Aborted', 'AbortError'));
+      }
+      const task = jikanQueueTail.then(async () => {
+        if (sig?.aborted || signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const elapsed = Date.now() - lastJikanCallAt;
+        if (elapsed < JIKAN_MIN_INTERVAL_MS) {
+          await new Promise((r) => setTimeout(r, JIKAN_MIN_INTERVAL_MS - elapsed));
+        }
+        lastJikanCallAt = Date.now();
+        const url = `${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`;
+        const timeoutSig = AbortSignal.timeout(6000);
+        const combined =
+          typeof AbortSignal.any === 'function' && (sig || signal)
+            ? AbortSignal.any([sig ?? signal!, timeoutSig])
+            : sig ?? signal ?? timeoutSig;
+        const resp = await fetch(url, {
+          headers: {Accept: 'application/json'},
+          signal: combined,
+        });
+        if (!resp.ok) {
+          return {episodes: [], lastVisiblePage: 1};
+        }
+        const json = (await resp.json()) as {
+          data?: JikanEpisode[];
+          pagination?: {last_visible_page?: number};
+        };
+        return {
+          episodes: Array.isArray(json.data) ? json.data : [],
+          lastVisiblePage: Math.max(1, json.pagination?.last_visible_page ?? 1),
+        };
+      });
+      jikanQueueTail = task.catch(() => undefined);
+      return task;
+    },
+    {ttlMs: JIKAN_EP_SWR_TTL_MS, signal}
+  );
+}
+
+function getPreferredMediaTitle(media: AnimeMedia): string {
+  return (
+    media.title?.english?.trim() ||
+    media.title?.romaji?.trim() ||
+    media.title?.native?.trim() ||
+    'Untitled'
+  );
+}
+
+function computeDateIntDaysAgo(daysAgo: number): number {
+  const d = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return Number(`${yyyy}${mm}${dd}`);
+}
+
+const RECENT_CANDIDATES_QUERY = `
+  query ($sinceDateInt: FuzzyDateInt) {
+    releasing: Page(page: 1, perPage: 10) {
+      media(type: ANIME, status: RELEASING, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
+        id
+        idMal
+        type
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        averageScore
+        popularity
+        format
+        episodes
+        status
+        startDate { year month day }
+        endDate { year month day }
+        nextAiringEpisode { episode airingAt timeUntilAiring }
+        streamingEpisodes { title thumbnail url site }
+      }
+    }
+    recentFinished: Page(page: 1, perPage: 8) {
+      media(type: ANIME, status: FINISHED, endDate_greater: $sinceDateInt, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
+        id
+        idMal
+        type
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        averageScore
+        popularity
+        format
+        episodes
+        status
+        startDate { year month day }
+        endDate { year month day }
+        nextAiringEpisode { episode airingAt timeUntilAiring }
+        streamingEpisodes { title thumbnail url site }
+      }
+    }
+  }
+`;
+
+export function readCachedViralMilestonesSync(): ViralMilestoneItem[] | null {
+  const hit = readSwrSync<ViralMilestoneItem[]>(VIRAL_MILESTONES_SWR_KEY, {
+    ttlMs: VIRAL_MILESTONES_TTL_MS,
+    allowStale: true,
+  });
+  return Array.isArray(hit?.data) ? hit.data : null;
+}
+
+export async function fetchRecentViralMilestones(opts?: {
+  signal?: AbortSignal;
+  onUpdate?: (items: ViralMilestoneItem[]) => void;
+}): Promise<ViralMilestoneItem[]> {
+  return swrFetch<ViralMilestoneItem[]>(
+    VIRAL_MILESTONES_SWR_KEY,
+    async (sig) => {
+      const sinceDateInt = computeDateIntDaysAgo(30);
+      const timeoutSig = AbortSignal.timeout(7500);
+      const combinedSig =
+        typeof AbortSignal.any === 'function' && sig
+          ? AbortSignal.any([sig, timeoutSig])
+          : sig ?? timeoutSig;
+
+      const resp = await fetch(ANILIST_ENDPOINT, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+        body: JSON.stringify({
+          query: RECENT_CANDIDATES_QUERY,
+          variables: {sinceDateInt},
+        }),
+        signal: combinedSig,
+      });
+      if (!resp.ok) {
+        throw new Error(`AniList milestones lookup failed (${resp.status})`);
+      }
+      const json = (await resp.json()) as {
+        data?: {
+          releasing?: {media?: AnimeMedia[]};
+          recentFinished?: {media?: AnimeMedia[]};
+        };
+      };
+
+      const releasingList = json.data?.releasing?.media ?? [];
+      const finishedList = json.data?.recentFinished?.media ?? [];
+
+      const seenIds = new Set<number>();
+      const candidates: AnimeMedia[] = [];
+      for (const m of [...releasingList, ...finishedList]) {
+        if (!m?.id || seenIds.has(m.id)) continue;
+        if (!m.idMal || m.idMal <= 0) continue;
+        seenIds.add(m.id);
+        candidates.push(m);
+        if (candidates.length >= 12) break;
+      }
+
+      const breakoutItems: ViralMilestoneItem[] = [];
+      const nowMs = Date.now();
+
+      for (const media of candidates) {
+        if (sig?.aborted) break;
+        const malId = media.idMal!;
+        try {
+          const firstPage = await fetchJikanPagedEpisodes(malId, 1, sig);
+          let epsToInspect = firstPage.episodes;
+          if (firstPage.lastVisiblePage > 1) {
+            const lastPage = await fetchJikanPagedEpisodes(malId, firstPage.lastVisiblePage, sig);
+            if (lastPage.episodes.length > 0) {
+              epsToInspect = lastPage.episodes;
+            }
+          }
+          if (epsToInspect.length === 0) continue;
+
+          // Focus on latest aired episodes (check recent tail first)
+          const recentTail = epsToInspect.slice(-10).reverse();
+          let bestEp: JikanEpisode | null = null;
+          let bestScore = 0;
+
+          for (const ep of recentTail) {
+            const rating10 = normalizeJikanEpisodeRating10(ep.score);
+            if (rating10 === null || rating10 < 8.8) continue;
+            if (ep.aired) {
+              const airedMs = Date.parse(ep.aired);
+              if (Number.isFinite(airedMs) && !isWithinLastDays(airedMs, 45, nowMs)) {
+                continue;
+              }
+            }
+            if (rating10 > bestScore) {
+              bestScore = rating10;
+              bestEp = ep;
+            }
+          }
+
+          if (!bestEp || bestScore < 8.8) continue;
+
+          const animeTitle = getPreferredMediaTitle(media);
+          const epTitle = bestEp.title || bestEp.title_romanji || null;
+          const episodeBanner = findEpisodeThumbnail(media, bestEp.mal_id);
+          const bannerImage =
+            media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined;
+          const coverImage =
+            media.coverImage?.extraLarge || media.coverImage?.large || undefined;
+
+          breakoutItems.push({
+            id: `jikan-ep-${media.id}-${bestEp.mal_id}`,
+            anilistId: media.id,
+            animeTitle,
+            seasonEpisodeLabel: formatSeasonEpisodeLabel(animeTitle, bestEp.mal_id, epTitle),
+            rating: bestScore,
+            ratingSource: 'MAL',
+            hypeTag:
+              bestScore >= 9.5
+                ? '9.5+ VIRAL BREAKOUT'
+                : media.status === 'RELEASING'
+                ? 'TRENDING EPISODE'
+                : 'RECENT STANDOUT',
+            episodeBanner,
+            bannerImage,
+            coverImage,
+            isStaffPinned: false,
+            createdAt: bestEp.aired ? Date.parse(bestEp.aired) || nowMs : nowMs,
+          });
+        } catch {
+          // Continue remaining shows smoothly on single failure
+        }
+      }
+
+      breakoutItems.sort((a, b) => b.rating - a.rating || (b.createdAt || 0) - (a.createdAt || 0));
+      return breakoutItems;
+    },
+    {
+      ttlMs: VIRAL_MILESTONES_TTL_MS,
+      signal: opts?.signal,
+      onUpdate: opts?.onUpdate,
+    }
+  );
+}

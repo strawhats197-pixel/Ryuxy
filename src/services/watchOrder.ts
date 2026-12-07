@@ -16,12 +16,15 @@ export interface WatchOrderBaseItem {
   sortDateScore?: number;
 }
 
+export type WatchOrderCanonTier = 'canon' | 'recap' | 'optional';
+
 export interface WatchOrderEntry extends WatchOrderBaseItem {
   entryKey: string;
   watchHint?: string;
   episodeRangeStart?: number;
   episodeRangeEnd?: number;
   isCanon: boolean;
+  canonTier: WatchOrderCanonTier;
 }
 
 export type WatchOrderFilterMode = 'all' | 'canon';
@@ -962,14 +965,109 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
   },
 ];
 
+const RECAP_TITLE_RE =
+  /(?:recap|summary|omnibus|compilation|prologue recap|digest|picture drama|special edition|\bI\b:|\bII\b:|\bIII:)/i;
+
+export function isRecapRelationOrTitle(item: WatchOrderBaseItem): boolean {
+  if (item.relationType === 'SUMMARY' || item.relationType === 'ALTERNATIVE') return true;
+  return RECAP_TITLE_RE.test(item.label || '');
+}
+
 function isBaseFillerOrRecap(item: WatchOrderBaseItem): boolean {
-  const l = item.label.toLowerCase();
-  if (item.relationType === 'SUMMARY') return true;
-  if (/\b(recap|summary|omnibus|compilation|prologue recap|digest)\b/i.test(l)) return true;
-  if (item.relationType === 'SPIN_OFF' && /\b(chibi|sd |junior high|rock lee|mini|picture drama|4-koma)\b/i.test(l)) {
+  if (isRecapRelationOrTitle(item)) return true;
+  const l = (item.label || '').toLowerCase();
+  if (
+    item.relationType === 'SPIN_OFF' ||
+    item.relationType === 'SIDE_STORY' ||
+    item.format === 'SPECIAL' ||
+    item.format === 'ONA' ||
+    item.format === 'OVA'
+  ) {
+    return true;
+  }
+  if (item.relationType === 'SPIN_OFF' && /\b(chibi|sd |junior high|rock lee|mini|4-koma)\b/i.test(l)) {
     return true;
   }
   return false;
+}
+
+export function classifyWatchOrderTier(
+  item: WatchOrderBaseItem,
+  curatedCanonOverride?: boolean
+): {canonTier: WatchOrderCanonTier; isCanon: boolean} {
+  if (isRecapRelationOrTitle(item)) {
+    return {canonTier: 'recap', isCanon: false};
+  }
+  if (curatedCanonOverride === true) {
+    return {canonTier: 'canon', isCanon: true};
+  }
+  if (curatedCanonOverride === false) {
+    return {canonTier: 'optional', isCanon: false};
+  }
+  if (
+    item.relationType === 'SIDE_STORY' ||
+    item.relationType === 'SPIN_OFF' ||
+    item.format === 'SPECIAL' ||
+    item.format === 'ONA' ||
+    item.format === 'OVA'
+  ) {
+    return {canonTier: 'optional', isCanon: false};
+  }
+  if (item.format === 'MOVIE') {
+    const isDirectCanonMovie =
+      item.relationType === 'SEQUEL' ||
+      item.relationType === 'PREQUEL' ||
+      item.relationType === 'CURRENT' ||
+      item.relationType === 'PARENT' ||
+      item.isCurrent;
+    return isDirectCanonMovie
+      ? {canonTier: 'canon', isCanon: true}
+      : {canonTier: 'optional', isCanon: false};
+  }
+  return {canonTier: 'canon', isCanon: true};
+}
+
+function finalizeWatchOrderList(
+  entries: WatchOrderEntry[],
+  filterMode: WatchOrderFilterMode
+): WatchOrderEntry[] {
+  return filterMode === 'canon'
+    ? entries.filter((e) => e.canonTier === 'canon' && e.isCanon)
+    : entries;
+}
+
+export function resolveActiveWatchOrderEntryKey(
+  entries: WatchOrderEntry[],
+  currentMediaId: number,
+  currentProgress: number
+): string | null {
+  const matches = entries.filter((e) => e.id === currentMediaId || e.isCurrent);
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0].entryKey;
+
+  const ranged = matches.filter(
+    (m) => typeof m.episodeRangeStart === 'number' && typeof m.episodeRangeEnd === 'number'
+  );
+  if (ranged.length > 0) {
+    const targetEp = Math.max(1, Math.round(currentProgress) + 1);
+    const hit = ranged.find(
+      (m) => targetEp >= (m.episodeRangeStart ?? 1) && targetEp <= (m.episodeRangeEnd ?? 99999)
+    );
+    if (hit) return hit.entryKey;
+    const progressClamped = Math.max(1, Math.round(currentProgress));
+    const exactProgress = ranged.find(
+      (m) =>
+        progressClamped >= (m.episodeRangeStart ?? 1) &&
+        progressClamped <= (m.episodeRangeEnd ?? 99999)
+    );
+    if (exactProgress) return exactProgress.entryKey;
+    if (targetEp > (ranged[ranged.length - 1].episodeRangeEnd ?? 0)) {
+      return ranged[ranged.length - 1].entryKey;
+    }
+    return ranged[0].entryKey;
+  }
+
+  return matches[0].entryKey;
 }
 
 function buildSplitTvEntries(
@@ -988,11 +1086,13 @@ function buildSplitTvEntries(
 
   for (const bp of leadingBps) {
     for (const sub of bp.items) {
+      const cls = classifyWatchOrderTier(sub.item, sub.isCanon);
       out.push({
         ...sub.item,
         entryKey: `rel-${sub.item.id}`,
         watchHint: sub.watchHint,
-        isCanon: sub.isCanon,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
       });
     }
   }
@@ -1005,6 +1105,7 @@ function buildSplitTvEntries(
       episodeRangeStart: 1,
       episodeRangeEnd: totalEps,
       isCanon: true,
+      canonTier: 'canon',
     });
   } else {
     let cursor = 1;
@@ -1019,15 +1120,18 @@ function buildSplitTvEntries(
           episodeRangeEnd: endEp,
           episodes: endEp - cursor + 1,
           isCanon: true,
+          canonTier: 'canon',
         });
         cursor = endEp + 1;
       }
       for (const sub of bp.items) {
+        const cls = classifyWatchOrderTier(sub.item, sub.isCanon);
         out.push({
           ...sub.item,
           entryKey: `rel-${sub.item.id}`,
           watchHint: sub.watchHint,
-          isCanon: sub.isCanon,
+          isCanon: cls.isCanon,
+          canonTier: cls.canonTier,
         });
       }
     }
@@ -1041,17 +1145,20 @@ function buildSplitTvEntries(
         episodeRangeEnd: totalEps,
         episodes: totalEps - cursor + 1,
         isCanon: true,
+        canonTier: 'canon',
       });
     }
   }
 
   for (const bp of trailingBps) {
     for (const sub of bp.items) {
+      const cls = classifyWatchOrderTier(sub.item, sub.isCanon);
       out.push({
         ...sub.item,
         entryKey: `rel-${sub.item.id}`,
         watchHint: sub.watchHint,
-        isCanon: sub.isCanon,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
       });
     }
   }
@@ -1136,30 +1243,30 @@ export function buildWatchOrderEntries(
     );
     const mapped: WatchOrderEntry[] = sorted.map((item) => {
       const l = item.label.toLowerCase();
-      let isCanon = !isBaseFillerOrRecap(item);
+      let overrideCanon: boolean | undefined;
       if (curated) {
         for (const r of curated.tvRules) {
           for (const bp of r.breakpoints) {
             if (bp.match(l, item)) {
-              isCanon = bp.isCanon;
+              overrideCanon = bp.isCanon;
             }
           }
         }
         for (const sr of curated.standaloneCanonRules ?? []) {
           if (sr.match(l, item)) {
-            isCanon = sr.isCanon;
+            overrideCanon = sr.isCanon;
           }
         }
-      } else if (item.format === 'MOVIE' && item.relationType === 'SIDE_STORY') {
-        isCanon = false;
       }
+      const cls = classifyWatchOrderTier(item, overrideCanon);
       return {
         ...item,
         entryKey: `rel-${item.id}`,
-        isCanon,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
       };
     });
-    return filterMode === 'canon' ? mapped.filter((m) => m.isCanon) : mapped;
+    return finalizeWatchOrderList(mapped, filterMode);
   }
 
   // CHRONOLOGICAL INTERLEAVED MODE
@@ -1187,7 +1294,8 @@ export function buildWatchOrderEntries(
           (cand) => !usedIds.has(cand.id) && bp.match(cand.label.toLowerCase(), cand)
         );
         for (const cand of matchedItems) {
-          if (filterMode === 'canon' && !bp.isCanon) {
+          const candCls = classifyWatchOrderTier(cand, bp.isCanon);
+          if (filterMode === 'canon' && candCls.canonTier !== 'canon') {
             usedIds.add(cand.id);
             continue;
           }
@@ -1195,10 +1303,10 @@ export function buildWatchOrderEntries(
           const group = bpMap.get(bp.afterEp) ?? {
             afterEp: bp.afterEp,
             watchHint: bp.watchHint,
-            isCanon: bp.isCanon,
+            isCanon: candCls.isCanon,
             items: [],
           };
-          group.items.push({item: cand, watchHint: bp.watchHint, isCanon: bp.isCanon});
+          group.items.push({item: cand, watchHint: bp.watchHint, isCanon: candCls.isCanon});
           bpMap.set(bp.afterEp, group);
         }
       }
@@ -1217,7 +1325,8 @@ export function buildWatchOrderEntries(
       const matchedRule = (curated.standaloneCanonRules ?? []).find((sr) => sr.match(l, item));
       if (matchedRule) {
         usedIds.add(item.id);
-        if (filterMode === 'canon' && !matchedRule.isCanon) continue;
+        const cls = classifyWatchOrderTier(item, matchedRule.isCanon);
+        if (filterMode === 'canon' && cls.canonTier !== 'canon') continue;
         if (matchedRule.fixedEpisodeRanges && matchedRule.fixedEpisodeRanges.length > 0) {
           matchedRule.fixedEpisodeRanges.forEach((rng, idx) => {
             positionedBlocks.push({
@@ -1230,7 +1339,8 @@ export function buildWatchOrderEntries(
                 episodeRangeEnd: rng.end,
                 episodes: rng.end - rng.start + 1,
                 watchHint: matchedRule.watchHint,
-                isCanon: matchedRule.isCanon,
+                isCanon: cls.isCanon,
+                canonTier: cls.canonTier,
               },
             });
           });
@@ -1241,7 +1351,8 @@ export function buildWatchOrderEntries(
               ...item,
               entryKey: `cur-${item.id}`,
               watchHint: matchedRule.watchHint,
-              isCanon: matchedRule.isCanon,
+              isCanon: cls.isCanon,
+              canonTier: cls.canonTier,
             },
           });
         }
@@ -1251,8 +1362,8 @@ export function buildWatchOrderEntries(
     // Any remaining franchise entries (e.g. unlisted OVAs / newer specials) -> estimate placement
     const remaining = topo.filter((item) => !usedIds.has(item.id));
     for (const rem of remaining) {
-      const isCanon = !isBaseFillerOrRecap(rem) && rem.format !== 'MOVIE' && rem.format !== 'SPECIAL';
-      if (filterMode === 'canon' && !isCanon) continue;
+      const cls = classifyWatchOrderTier(rem);
+      if (filterMode === 'canon' && cls.canonTier !== 'canon') continue;
       const fallbackOrder = rem.sortDateScore ? rem.sortDateScore / 10000 : 9999;
       positionedBlocks.push({
         order: fallbackOrder,
@@ -1263,34 +1374,42 @@ export function buildWatchOrderEntries(
             rem.format === 'MOVIE' || rem.format === 'OVA' || rem.format === 'SPECIAL'
               ? `${rem.typeLabel}${rem.year ? ` (${rem.year})` : ''}`
               : undefined,
-          isCanon,
+          isCanon: cls.isCanon,
+          canonTier: cls.canonTier,
         },
       });
     }
 
     positionedBlocks.sort((a, b) => a.order - b.order);
-    return positionedBlocks.map((b) => b.entry);
+    return finalizeWatchOrderList(
+      positionedBlocks.map((b) => b.entry),
+      filterMode
+    );
   }
 
   // AUTO-ESTIMATED EPISODE-INTERLEAVED ORDER FOR ANY NON-CURATED FRANCHISE
   const topo = topologicalSortBase(seasonPills);
   const mainTvSeries = topo.filter(
     (item) =>
-      (item.format === 'TV' || item.format === 'TV_SHORT' || item.format === 'ONA') &&
+      (item.format === 'TV' || item.format === 'TV_SHORT') &&
       item.relationType !== 'SPIN_OFF' &&
-      item.relationType !== 'SUMMARY' &&
-      !isBaseFillerOrRecap(item)
+      item.relationType !== 'SIDE_STORY' &&
+      !isRecapRelationOrTitle(item)
   );
 
   const sideEntries = topo.filter((item) => !mainTvSeries.some((tv) => tv.id === item.id));
 
   if (mainTvSeries.length === 0) {
-    const mapped = topo.map((item) => ({
-      ...item,
-      entryKey: `auto-${item.id}`,
-      isCanon: !isBaseFillerOrRecap(item),
-    }));
-    return filterMode === 'canon' ? mapped.filter((m) => m.isCanon) : mapped;
+    const mapped: WatchOrderEntry[] = topo.map((item) => {
+      const cls = classifyWatchOrderTier(item);
+      return {
+        ...item,
+        entryKey: `auto-${item.id}`,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
+      };
+    });
+    return finalizeWatchOrderList(mapped, filterMode);
   }
 
   // Compute start & end timestamps for each main TV season so mid-run movies/OVAs split them cleanly
@@ -1323,12 +1442,8 @@ export function buildWatchOrderEntries(
   const afterLast: WatchOrderEntry[] = [];
 
   for (const side of sideEntries) {
-    const isFillerSide =
-      isBaseFillerOrRecap(side) ||
-      (side.format === 'MOVIE' && side.relationType === 'SIDE_STORY') ||
-      side.relationType === 'SPIN_OFF';
-    const isCanon = !isFillerSide;
-    if (filterMode === 'canon' && !isCanon) continue;
+    const cls = classifyWatchOrderTier(side);
+    if (filterMode === 'canon' && cls.canonTier !== 'canon') continue;
 
     const sideMs = toTimestampMs(side);
     if (sideMs === null || tvWindows.every((w) => w.startMs === null)) {
@@ -1336,7 +1451,8 @@ export function buildWatchOrderEntries(
         ...side,
         entryKey: `side-${side.id}`,
         watchHint: side.relationType === 'PREQUEL' ? 'Prequel' : side.typeLabel,
-        isCanon,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
       });
       continue;
     }
@@ -1355,7 +1471,8 @@ export function buildWatchOrderEntries(
           side.relationType === 'PREQUEL'
             ? 'Prequel · Watch first'
             : 'Pilot / Pre-Season Special · Watch first',
-        isCanon,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
       });
       continue;
     }
@@ -1376,9 +1493,14 @@ export function buildWatchOrderEntries(
         const watchHint = `Watch after Ep ~${estEp}`;
         const existingBp = list.find((b) => b.afterEp === estEp);
         if (existingBp) {
-          existingBp.items.push({item: side, watchHint, isCanon});
+          existingBp.items.push({item: side, watchHint, isCanon: cls.isCanon});
         } else {
-          list.push({afterEp: estEp, watchHint, isCanon, items: [{item: side, watchHint, isCanon}]});
+          list.push({
+            afterEp: estEp,
+            watchHint,
+            isCanon: cls.isCanon,
+            items: [{item: side, watchHint, isCanon: cls.isCanon}],
+          });
         }
         placed = true;
         break;
@@ -1393,9 +1515,14 @@ export function buildWatchOrderEntries(
         const watchHint = `Watch after ${w.tv.prefix} (${w.tv.label})`;
         const existingBp = list.find((b) => b.afterEp === w.eps);
         if (existingBp) {
-          existingBp.items.push({item: side, watchHint, isCanon});
+          existingBp.items.push({item: side, watchHint, isCanon: cls.isCanon});
         } else {
-          list.push({afterEp: w.eps, watchHint, isCanon, items: [{item: side, watchHint, isCanon}]});
+          list.push({
+            afterEp: w.eps,
+            watchHint,
+            isCanon: cls.isCanon,
+            items: [{item: side, watchHint, isCanon: cls.isCanon}],
+          });
         }
         placed = true;
         break;
@@ -1407,7 +1534,8 @@ export function buildWatchOrderEntries(
         ...side,
         entryKey: `side-${side.id}`,
         watchHint: `${side.typeLabel}${side.year ? ` (${side.year})` : ''}`,
-        isCanon,
+        isCanon: cls.isCanon,
+        canonTier: cls.canonTier,
       });
     }
   }
@@ -1420,5 +1548,5 @@ export function buildWatchOrderEntries(
     finalEntries.push(...buildSplitTvEntries(w.tv, w.eps, bps));
   }
   finalEntries.push(...afterLast);
-  return finalEntries;
+  return finalizeWatchOrderList(finalEntries, filterMode);
 }

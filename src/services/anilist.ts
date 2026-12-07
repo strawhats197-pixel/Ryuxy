@@ -52,7 +52,8 @@ async function fetchAniListNetwork<T>(
   query: string,
   variables: Record<string, unknown>,
   cacheKey: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  timeoutMs = 6500
 ): Promise<T> {
   try {
     const response = await fetch(ANILIST_ENDPOINT, {
@@ -62,7 +63,7 @@ async function fetchAniListNetwork<T>(
         Accept: 'application/json',
       },
       body: JSON.stringify({query, variables}),
-      signal: buildTimedSignal(signal, 6500),
+      signal: buildTimedSignal(signal, timeoutMs),
     });
 
     if (!response.ok) {
@@ -100,7 +101,7 @@ async function queryAniList<T>(
   query: string,
   variables: Record<string, unknown>,
   cacheKey: string,
-  opts?: {signal?: AbortSignal; onUpdate?: (fresh: T) => void}
+  opts?: {signal?: AbortSignal; timeoutMs?: number; onUpdate?: (fresh: T) => void}
 ): Promise<T> {
   const mem = memoryCache.get(cacheKey) as CacheEntry<T> | undefined;
   if (mem && Date.now() - mem.timestamp < CACHE_TTL_MS) {
@@ -109,7 +110,7 @@ async function queryAniList<T>(
 
   return swrFetch<T>(
     `anilist:${cacheKey}`,
-    (sig) => fetchAniListNetwork<T>(query, variables, cacheKey, sig),
+    (sig) => fetchAniListNetwork<T>(query, variables, cacheKey, sig, opts?.timeoutMs),
     {
       signal: opts?.signal,
       ttlMs: CACHE_TTL_MS,
@@ -117,6 +118,44 @@ async function queryAniList<T>(
     }
   );
 }
+
+const MEDIA_SEARCH_FRAGMENT = `
+  id
+  idMal
+  type
+  countryOfOrigin
+  title {
+    romaji
+    english
+    native
+  }
+  coverImage {
+    large
+    extraLarge
+    color
+  }
+  genres
+  averageScore
+  popularity
+  format
+  episodes
+  chapters
+  volumes
+  duration
+  status
+  startDate {
+    year
+    month
+    day
+  }
+  season
+  seasonYear
+  nextAiringEpisode {
+    episode
+    airingAt
+    timeUntilAiring
+  }
+`;
 
 const MEDIA_CARD_FRAGMENT = `
   id
@@ -833,7 +872,7 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
   } = params;
   const trimmedSearch = search?.trim() || '';
   const hasSearch = Boolean(trimmedSearch);
-  const effectivePerPage = perPage ?? (hasSearch ? 50 : 24);
+  const effectivePerPage = perPage ?? (hasSearch ? 20 : 24);
   const effectiveSort = hasSearch
     ? Array.from(
         new Set([
@@ -846,7 +885,7 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
 
   const variables: Record<string, unknown> = {
     page,
-    perPage: hasSearch ? Math.max(effectivePerPage, 50) : effectivePerPage,
+    perPage: effectivePerPage,
     sort: effectiveSort,
   };
   if (hasSearch) variables.search = trimmedSearch;
@@ -874,18 +913,19 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
           status: $status,
           sort: $sort
         ) {
-          ${MEDIA_CARD_FRAGMENT}
+          ${hasSearch ? MEDIA_SEARCH_FRAGMENT : MEDIA_CARD_FRAGMENT}
         }
       }
     }
   `;
 
-  const key = `search_anime_v2_${JSON.stringify(variables)}`;
+  const key = `search_anime_v3_${hasSearch ? 'slim' : 'full'}_${JSON.stringify(variables)}`;
   let primaryResults: AnimeMedia[] = [];
   let anilistFailed = false;
   try {
     const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
       signal,
+      timeoutMs: hasSearch ? 4000 : 6500,
       onUpdate: onUpdate
         ? (fresh) => onUpdate(dedupeAnimeResults(fresh.Page.media ?? []))
         : undefined,
@@ -901,8 +941,8 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
     anilistFailed = true;
   }
 
-  // Trigger Jikan + Kitsu fallback ONLY when text search on page 1 yields < 5 AniList results
-  if (hasSearch && page === 1 && primaryResults.length < 5 && !signal?.aborted) {
+  // Trigger Jikan + Kitsu fallback ONLY when text search on page 1 yields <= 2 AniList results
+  if (hasSearch && page === 1 && primaryResults.length <= 2 && !signal?.aborted) {
     try {
       const fallbackExtras = await fetchJikanAndKitsuAnimeFallback(
         trimmedSearch,

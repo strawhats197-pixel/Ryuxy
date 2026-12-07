@@ -138,7 +138,20 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   useEffect(() => {
     if (startupRanRef.current) return;
     startupRanRef.current = true;
-    void checkForUpdates({manual: false});
+    const run = () => void checkForUpdates({manual: false});
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const idleId = (window as Window & {requestIdleCallback: (cb: () => void, opts?: {timeout: number}) => number}).requestIdleCallback(
+        run,
+        {timeout: 2500}
+      );
+      return () => {
+        if ('cancelIdleCallback' in window) {
+          (window as Window & {cancelIdleCallback: (id: number) => void}).cancelIdleCallback(idleId);
+        }
+      };
+    }
+    const timer = globalThis.setTimeout(run, 2500);
+    return () => globalThis.clearTimeout(timer);
   }, [checkForUpdates]);
 
   const openModal = useCallback(() => {
