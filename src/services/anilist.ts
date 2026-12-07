@@ -33,9 +33,20 @@ function resolveAniListEndpoint(): string {
   return ANILIST_ENDPOINT;
 }
 
+function isAbortLikeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = 'name' in err ? String((err as {name?: unknown}).name || '') : '';
+  const msg = 'message' in err ? String((err as {message?: unknown}).message || '') : '';
+  return (
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    /signal is aborted|the user aborted a request|timed out/i.test(msg)
+  );
+}
+
 function buildTimedSignal(
   externalSignal?: AbortSignal,
-  timeoutMs = 6000
+  timeoutMs = 8000
 ): AbortSignal {
   const timeoutSig = AbortSignal.timeout(timeoutMs);
   if (!externalSignal) return timeoutSig;
@@ -43,12 +54,24 @@ function buildTimedSignal(
     return AbortSignal.any([externalSignal, timeoutSig]);
   }
   const ctrl = new AbortController();
-  const onAbort = () => ctrl.abort();
+  const onAbort = () =>
+    ctrl.abort(externalSignal.reason ?? new DOMException('Request cancelled', 'AbortError'));
+  let timer: ReturnType<typeof setTimeout> | null = null;
   if (externalSignal.aborted) {
-    ctrl.abort();
+    onAbort();
   } else {
     externalSignal.addEventListener('abort', onAbort, {once: true});
-    setTimeout(() => ctrl.abort(), timeoutMs);
+    timer = setTimeout(() => {
+      ctrl.abort(new DOMException('Request timed out', 'TimeoutError'));
+    }, timeoutMs);
+    ctrl.signal.addEventListener(
+      'abort',
+      () => {
+        if (timer) clearTimeout(timer);
+        externalSignal.removeEventListener('abort', onAbort);
+      },
+      {once: true}
+    );
   }
   return ctrl.signal;
 }
@@ -56,18 +79,28 @@ function buildTimedSignal(
 async function fetchAniListWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs = 6500,
+  timeoutMs = 10000,
   externalSignal?: AbortSignal
 ): Promise<Response> {
   const ctrl = new AbortController();
-  const onAbort = () => ctrl.abort();
+  let timedOut = false;
+  const onAbort = () =>
+    ctrl.abort(externalSignal?.reason ?? new DOMException('Request cancelled', 'AbortError'));
   if (externalSignal) {
-    if (externalSignal.aborted) ctrl.abort();
+    if (externalSignal.aborted) onAbort();
     else externalSignal.addEventListener('abort', onAbort, {once: true});
   }
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort(new DOMException('AniList request timed out', 'TimeoutError'));
+  }, timeoutMs);
   try {
     return await fetch(url, {...init, signal: ctrl.signal});
+  } catch (err) {
+    if (timedOut && !externalSignal?.aborted) {
+      throw new DOMException('AniList request timed out', 'TimeoutError');
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
     if (externalSignal) {
@@ -101,7 +134,7 @@ async function fetchAniListNetwork<T>(
   variables: Record<string, unknown>,
   cacheKey: string,
   signal?: AbortSignal,
-  timeoutMs = 6500
+  timeoutMs = 10000
 ): Promise<T> {
   try {
     const response = await fetchAniListWithTimeout(
@@ -138,12 +171,17 @@ async function fetchAniListNetwork<T>(
     });
     return json.data;
   } catch (err) {
-    if ((err as {name?: string})?.name === 'AbortError' && signal?.aborted) {
-      throw err;
+    if (signal?.aborted) {
+      throw err instanceof Error
+        ? err
+        : new DOMException('Request cancelled', 'AbortError');
     }
     const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
     if (stale !== null) {
       return stale;
+    }
+    if (isAbortLikeError(err)) {
+      throw new Error('AniList took too long to respond. Please try again.');
     }
     throw err;
   }
@@ -977,14 +1015,14 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
   try {
     const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
       signal,
-      timeoutMs: hasSearch ? 4000 : 6500,
+      timeoutMs: hasSearch ? 6500 : 10000,
       onUpdate: onUpdate
         ? (fresh) => onUpdate(dedupeAnimeResults(fresh.Page.media ?? []))
         : undefined,
     });
     primaryResults = dedupeAnimeResults(data.Page.media ?? []);
   } catch (err) {
-    if ((err as {name?: string})?.name === 'AbortError' && signal?.aborted) {
+    if (signal?.aborted || (err as {name?: string})?.name === 'AbortError') {
       throw err;
     }
     if (!hasSearch || page > 1) {

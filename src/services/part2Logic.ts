@@ -23,6 +23,39 @@ export type LeaderboardScope = 'friends' | 'global';
 export type LeaderboardTimeframe = 'seasonal' | 'alltime';
 export type GlobalBadgeCategory = 'overall' | 'anime' | 'manga' | 'books' | 'cinema' | 'arena';
 export type CoatMode = 'rank' | 'role';
+export type CanonicalUserRole = 'monarch' | 'sentinel' | 'member';
+
+export interface EffectiveRoleOptions {
+  isOwner?: boolean;
+  isAdmin?: boolean;
+  sentinelUids?: readonly string[] | null;
+  staffSettings?: {
+    sentinelUid?: string;
+    sentinelUids?: readonly string[];
+  } | null;
+}
+
+export function getEffectiveUserRole(
+  uid?: string | null,
+  rawRole?: StaffRole | string | null,
+  options?: EffectiveRoleOptions
+): CanonicalUserRole {
+  const normalized = (rawRole || '').trim().toLowerCase();
+  if (options?.isOwner === true || normalized === 'owner' || normalized === 'monarch') {
+    return 'monarch';
+  }
+  if (
+    options?.isAdmin === true ||
+    normalized === 'admin' ||
+    normalized === 'sentinel' ||
+    (Boolean(uid) && Boolean(options?.sentinelUids?.includes(uid as string))) ||
+    (Boolean(uid) && options?.staffSettings?.sentinelUid === uid) ||
+    (Boolean(uid) && Boolean(options?.staffSettings?.sentinelUids?.includes(uid as string)))
+  ) {
+    return 'sentinel';
+  }
+  return 'member';
+}
 
 export interface GlobalPrestigeBadge {
   category: GlobalBadgeCategory;
@@ -101,6 +134,7 @@ export interface RankedLeaderboardEntry {
   chaptersCount: number;
   booksCount: number;
   cinemaCount: number;
+  completedCount: number;
   arenaWins: number;
   astralRank: SeasonalRankName;
   level: number;
@@ -421,14 +455,16 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   chaptersCount: number;
   booksCount: number;
   cinemaCount: number;
+  completedCount: number;
   arenaWins: number;
   lifetimeXP: number;
   seasonalXP: number;
 } {
-  const episodesCount = Math.max(0, entry.episodesCount ?? entry.episodesWatched ?? 0);
-  const chaptersCount = Math.max(0, entry.chaptersCount ?? entry.chaptersRead ?? 0);
-  const cinemaCount = Math.max(0, entry.cinemaCount ?? entry.moviesWatched ?? 0);
+  let episodesCount = Math.max(0, entry.episodesCount ?? entry.episodesWatched ?? 0);
+  let chaptersCount = Math.max(0, entry.chaptersCount ?? entry.chaptersRead ?? 0);
+  let cinemaCount = Math.max(0, entry.cinemaCount ?? entry.moviesWatched ?? 0);
   let booksCount = Math.max(0, entry.booksCount ?? 0);
+  let completedCount = Math.max(0, entry.completedCount ?? 0);
   let fallbackAnimeXp = episodesCount * 15;
   let fallbackMangaXp = chaptersCount * 8;
   let fallbackBooksXp = booksCount * 150;
@@ -447,7 +483,14 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
     fallbackMangaXp = Math.max(fallbackMangaXp, computed.mangaXp);
     fallbackBooksXp = Math.max(fallbackBooksXp, computed.booksXp);
     fallbackCinemaXp = Math.max(fallbackCinemaXp, computed.cinemaXp);
+    episodesCount = Math.max(episodesCount, computed.episodesCount);
+    chaptersCount = Math.max(chaptersCount, computed.chaptersCount);
     booksCount = Math.max(booksCount, computed.booksCount);
+    cinemaCount = Math.max(cinemaCount, computed.cinemaCount);
+    completedCount = Math.max(
+      completedCount,
+      entry.watchlistItems.filter((w) => w.status === 'completed').length
+    );
   }
 
   const animeXp = (entry.animeXp ?? 0) > 0 ? (entry.animeXp as number) : fallbackAnimeXp;
@@ -456,7 +499,6 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   const cinemaXp = (entry.cinemaXp ?? 0) > 0 ? (entry.cinemaXp as number) : fallbackCinemaXp;
   const arenaXp = Math.max(0, entry.arenaXp ?? 0);
   const arenaWins = Math.max(0, entry.arenaWins ?? 0);
-  const completedCount = Math.max(0, entry.completedCount ?? 0);
 
   const statsFallback =
     episodesCount * 15 +
@@ -484,6 +526,7 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
     chaptersCount,
     booksCount,
     cinemaCount,
+    completedCount,
     arenaWins,
     lifetimeXP,
     seasonalXP,
@@ -532,6 +575,11 @@ export function sortAndRankLeaderboard(
     timeframe: LeaderboardTimeframe;
     category: LeaderboardCategory;
     limit?: number;
+    sentinelUids?: readonly string[] | null;
+    staffSettings?: {
+      sentinelUid?: string;
+      sentinelUids?: readonly string[];
+    } | null;
   }
 ): {
   topList: RankedLeaderboardEntry[];
@@ -554,18 +602,21 @@ export function sortAndRankLeaderboard(
     .map((entry) => {
       const stats = deriveParticipantCategoryStats(entry);
       const score = getLeaderboardCategoryScore(entry, options.category, options.timeframe);
-      const hasExplicitSeasonalXp = (entry.seasonalXP ?? 0) > 0;
       const computedLevel = computePureLifetimeLevel(stats.lifetimeXP);
       const resolvedLevel =
         (entry.lifetimeXP ?? entry.xp ?? 0) > 0 && (entry.level ?? 0) > 1
           ? Math.max(1, entry.level ?? 1)
           : computedLevel;
+      const effectiveRole = getEffectiveUserRole(entry.uid, entry.role, {
+        sentinelUids: options.sentinelUids,
+        staffSettings: options.staffSettings,
+      });
       return {
         uid: entry.uid,
         displayName: entry.displayName || 'Ryuxy Hunter',
         username: entry.username,
         avatar: entry.photoURL || entry.avatar,
-        role: entry.role || 'member',
+        role: effectiveRole,
         score,
         lifetimeXP: stats.lifetimeXP,
         seasonalXP: stats.seasonalXP,
@@ -578,12 +629,9 @@ export function sortAndRankLeaderboard(
         chaptersCount: stats.chaptersCount,
         booksCount: stats.booksCount,
         cinemaCount: stats.cinemaCount,
+        completedCount: stats.completedCount,
         arenaWins: stats.arenaWins,
-        astralRank: normalizeSeasonalRankName(
-          hasExplicitSeasonalXp
-            ? entry.astralRank || entry.rankTitle || computeRankFromSeasonalXpPure(stats.seasonalXP)
-            : computeRankFromSeasonalXpPure(stats.seasonalXP)
-        ),
+        astralRank: computeRankFromSeasonalXpPure(stats.seasonalXP),
         level: resolvedLevel,
         dailyStreak: Math.max(0, entry.dailyStreak ?? entry.streak ?? 0),
         rank: 0,
@@ -613,14 +661,7 @@ const BADGE_CATEGORY_META: {
   key: GlobalBadgeCategory;
   lbCategory: LeaderboardCategory;
   label: string;
-}[] = [
-  {key: 'overall', lbCategory: 'all', label: 'Global'},
-  {key: 'anime', lbCategory: 'anime', label: 'Anime'},
-  {key: 'manga', lbCategory: 'manga', label: 'Manga'},
-  {key: 'books', lbCategory: 'books', label: 'Books'},
-  {key: 'cinema', lbCategory: 'cinema', label: 'Cinema'},
-  {key: 'arena', lbCategory: 'arena', label: 'Arena'},
-];
+}[] = [{key: 'overall', lbCategory: 'all', label: 'Global'}];
 
 export function computeGlobalTop5Badges(
   allProfiles: LeaderboardParticipantInput[],

@@ -1,5 +1,7 @@
 import React, {Suspense, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {Capacitor} from '@capacitor/core';
+import {Share} from '@capacitor/share';
 import {
   BarChart3,
   Check,
@@ -12,10 +14,12 @@ import {
   EyeOff,
   Film,
   Flame,
+  Gift,
   Globe,
   HeartHandshake,
   Link2,
   ListPlus,
+  Loader2,
   MessageCircle,
   MessageSquarePlus,
   Plus,
@@ -34,6 +38,7 @@ import {
   Users,
   Vote,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   AstralRankPill,
@@ -42,7 +47,6 @@ import {
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from '../components/AstralRankBadge';
-import {RankCrest, normalizeRankCrestKey} from '../components/RankCrest';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
 import {useVault} from '../context/VaultContext';
 
@@ -59,6 +63,7 @@ import {
 import {
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
+  getEffectiveUserRole,
   GlobalPrestigeBadge,
   LeaderboardCategory,
   LeaderboardParticipantInput,
@@ -74,6 +79,7 @@ import {
   GroupWatchlistEntry,
   SeasonalRankName,
   StaffRole,
+  WatchlistEntry,
   WatchPollOption,
 } from '../types/anime';
 
@@ -112,6 +118,25 @@ function formatRelativeTime(ts: unknown): string {
   const diffHrs = Math.floor(diffMin / 60);
   if (diffHrs < 24) return `${diffHrs}h ago`;
   return `${Math.floor(diffHrs / 24)}d ago`;
+}
+
+function formatShortReferralTime(ts: unknown): string {
+  if (!ts) return 'Recent';
+  let ms = 0;
+  if (
+    typeof ts === 'object' &&
+    ts !== null &&
+    'toMillis' in ts &&
+    typeof (ts as {toMillis: () => number}).toMillis === 'function'
+  ) {
+    ms = (ts as {toMillis: () => number}).toMillis();
+  } else if (typeof ts === 'object' && ts !== null && 'seconds' in ts) {
+    ms = Number((ts as {seconds: number}).seconds) * 1000;
+  } else if (typeof ts === 'number') {
+    ms = ts;
+  }
+  if (!ms) return 'Recent';
+  return new Date(ms).toLocaleDateString();
 }
 
 function computeTasteMatch(
@@ -229,6 +254,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     deleteCommunityMessage,
     loadOlderChatMessages,
     friendCode,
+    referrals,
+    redeemedReferralCode,
+    referralCount,
+    referralXpEarned,
+    redeemReferralCode,
     myFriendUids,
     incomingFriendRequests,
     outgoingFriendRequests,
@@ -239,6 +269,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     removeFriend,
     openPublicProfile,
     staffSettings,
+    sentinelUids,
     deletedUids,
     xpStats,
     activeAvatarUrl,
@@ -247,7 +278,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const [section, setSection] = useState<FriendsSection>('friends');
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
-  const [lbScope, setLbScope] = useState<LeaderboardScope>('friends');
+  const [lbScope, setLbScope] = useState<LeaderboardScope>('global');
   const [lbTimeframe, setLbTimeframe] = useState<LeaderboardTimeframe>('seasonal');
   const [lbCategory, setLbCategory] = useState<LeaderboardCategory>('all');
 
@@ -256,6 +287,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const [copiedFriendCode, setCopiedFriendCode] = useState(false);
   const [friendBusyUid, setFriendBusyUid] = useState<string | null>(null);
   const [friendMsg, setFriendMsg] = useState<{ok: boolean; text: string} | null>(null);
+
+  // Referral Hub state
+  const [referralCodeDraft, setReferralCodeDraft] = useState('');
+  const [applyingReferral, setApplyingReferral] = useState(false);
+  const [referralMsg, setReferralMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Requests & Community Link Submission state
   const [reqSearch, setReqSearch] = useState('');
@@ -293,8 +329,21 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const [chatAttachedMedia, setChatAttachedMedia] =
     useState<CommunityMessage['attachedMedia']>(undefined);
   const [sendingChat, setSendingChat] = useState(false);
+  const [chatSendError, setChatSendError] = useState<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
+
+  const chatQuickPickMedia = useMemo(
+    () =>
+      [...watchlistArray]
+        .sort(
+          (a, b) =>
+            (b.rating ?? 0) - (a.rating ?? 0) ||
+            (b.episodesWatched ?? 0) - (a.episodesWatched ?? 0)
+        )
+        .slice(0, 6),
+    [watchlistArray]
+  );
 
   useEffect(() => {
     const q = reqSearch.trim();
@@ -524,6 +573,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     e.preventDefault();
     if (!chatText.trim() && !chatAttachedMedia) return;
     setSendingChat(true);
+    setChatSendError(null);
     try {
       const ok = await sendCommunityMessage({
         text: chatText.trim() || (chatAttachedMedia ? `Check out ${chatAttachedMedia.title}` : ''),
@@ -537,6 +587,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         setChatShowMediaPicker(false);
         setTimeout(() => chatBottomRef.current?.scrollIntoView({behavior: 'smooth'}), 120);
       }
+    } catch (err) {
+      setChatSendError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to send message right now. Please try again.'
+      );
     } finally {
       setSendingChat(false);
     }
@@ -676,7 +732,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             displayName: currentUserProfile.displayName || user.displayName || fp.displayName,
             username: currentUserProfile.username || fp.username,
             photoURL: activeAvatarUrl || undefined,
-            role: userRole,
+            role: getEffectiveUserRole(user.uid, userRole, {
+              sentinelUids,
+              staffSettings,
+            }),
             seasonalXP: selfEff.seasonalXp,
             lifetimeXP: selfEff.lifetimeXp,
             dailyStreak: xpStats.dailyStreak,
@@ -699,7 +758,41 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           };
         }
         const safe = withSafeAvatar(fp);
-        const fpEff = computeEffectiveXp(fp);
+        const fpRole = getEffectiveUserRole(fp.uid, fp.role, {
+          sentinelUids,
+          staffSettings,
+        });
+        const fpGroupItems = friendGroupEntriesByUid.get(fp.uid) ?? [];
+        const fpGroupBreakdown =
+          fpGroupItems.length > 0
+            ? computeCategoryBreakdown(
+                fpGroupItems.map((w) => ({
+                  mediaType: (w.mediaType as WatchlistEntry['mediaType']) || 'ANIME',
+                  format: (w.format as WatchlistEntry['format']) || 'TV',
+                  status: (w.status as WatchlistEntry['status']) || 'watching',
+                  episodesWatched: w.episodesWatched || 0,
+                }))
+              )
+            : null;
+        const fpGroupCompleted = fpGroupItems.filter((w) => w.status === 'completed').length;
+        const mergedEpisodes = Math.max(fp.episodesWatched ?? 0, fpGroupBreakdown?.episodesCount ?? 0);
+        const mergedChapters = Math.max(fp.chaptersRead ?? 0, fpGroupBreakdown?.chaptersCount ?? 0);
+        const mergedMovies = Math.max(fp.moviesWatched ?? 0, fpGroupBreakdown?.cinemaCount ?? 0);
+        const mergedCompleted = Math.max(fp.completedCount ?? 0, fpGroupCompleted);
+        const mergedBooks = fpGroupBreakdown?.booksCount ?? 0;
+
+        const fpEff = computeEffectiveXp({
+          ...fp,
+          episodesWatched: mergedEpisodes,
+          chaptersRead: mergedChapters,
+          moviesWatched: mergedMovies,
+          booksCount: mergedBooks,
+          completedCount: mergedCompleted,
+          animeXp: fpGroupBreakdown?.animeXp,
+          mangaXp: fpGroupBreakdown?.mangaXp,
+          booksXp: fpGroupBreakdown?.booksXp,
+          cinemaXp: fpGroupBreakdown?.cinemaXp,
+        });
         const fpRank = computeEffectiveSeasonalRank({
           ...fp,
           seasonalXP: fpEff.seasonalXp,
@@ -707,8 +800,22 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         });
         return {
           ...safe,
+          role: fpRole,
           seasonalXP: fpEff.seasonalXp,
           lifetimeXP: fpEff.lifetimeXp,
+          episodesCount: mergedEpisodes,
+          chaptersCount: mergedChapters,
+          cinemaCount: mergedMovies,
+          booksCount: mergedBooks,
+          completedCount: mergedCompleted,
+          episodesWatched: mergedEpisodes,
+          chaptersRead: mergedChapters,
+          moviesWatched: mergedMovies,
+          animeXp: fpGroupBreakdown?.animeXp,
+          mangaXp: fpGroupBreakdown?.mangaXp,
+          booksXp: fpGroupBreakdown?.booksXp,
+          cinemaXp: fpGroupBreakdown?.cinemaXp,
+          watchlistItems: fpGroupItems,
           astralRank: fpRank.rank,
           level: computeLifetimeLevel(fpEff.lifetimeXp).level,
         };
@@ -725,7 +832,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         displayName: currentUserProfile.displayName || user.displayName || 'Ryuxy Member',
         username: currentUserProfile.username || undefined,
         photoURL: activeAvatarUrl || undefined,
-        role: userRole,
+        role: getEffectiveUserRole(user.uid, userRole, {
+          sentinelUids,
+          staffSettings,
+        }),
         seasonalXP: selfEff.seasonalXp,
         lifetimeXP: selfEff.lifetimeXp,
         dailyStreak: xpStats.dailyStreak,
@@ -751,8 +861,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     return mapped;
   }, [
     friendProfiles,
+    friendGroupEntriesByUid,
     user,
     userRole,
+    sentinelUids,
+    staffSettings,
     arenaScores,
     watchlistArray,
     bannedUidSet,
@@ -785,7 +898,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       });
       const lvl = computeLifetimeLevel(eff.lifetimeXp).level;
       map.set(p.uid, {
-        role: p.role,
+        role: getEffectiveUserRole(p.uid, p.role, {
+          sentinelUids,
+          staffSettings,
+        }),
         seasonalRank: seasonal.rank,
         level: lvl,
         displayName: p.displayName,
@@ -793,7 +909,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       });
     }
     return map;
-  }, [leaderboardParticipants]);
+  }, [leaderboardParticipants, sentinelUids, staffSettings]);
 
   const rankedLeaderboard = useMemo(
     () =>
@@ -804,8 +920,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         timeframe: lbTimeframe,
         category: lbCategory,
         limit: lbScope === 'global' ? 50 : 100,
+        sentinelUids,
+        staffSettings,
       }),
-    [leaderboardParticipants, lbScope, myFriendUids, user?.uid, lbTimeframe, lbCategory]
+    [
+      leaderboardParticipants,
+      lbScope,
+      myFriendUids,
+      user?.uid,
+      lbTimeframe,
+      lbCategory,
+      sentinelUids,
+      staffSettings,
+    ]
   );
 
   const globalTop5ByUid = useMemo(() => {
@@ -889,6 +1016,63 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       }
     } catch {
       // ignore cancelled share
+    }
+  };
+
+  const handleShareReferralInvite = async () => {
+    const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
+    if (!code) return;
+    const shareUrl = 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/latest';
+    const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${code} to claim +100 XP welcome bonus: ${shareUrl}`;
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await Share.share({
+          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          text: shareText,
+          url: shareUrl,
+          dialogTitle: 'Invite a Friend to Ryuxy',
+        });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          text: shareText,
+          url: shareUrl,
+        });
+        return;
+      }
+    } catch {
+      // fall through to clipboard copy if share canceled or unsupported
+    }
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setReferralMsg({ok: true, text: 'Invite message & code copied to clipboard!'});
+    } catch {
+      setReferralMsg({ok: false, text: 'Copy failed — share your Friend ID manually above.'});
+    }
+  };
+
+  const handleRedeemReferral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = referralCodeDraft.trim().toUpperCase();
+    if (!clean) return;
+    setApplyingReferral(true);
+    setReferralMsg(null);
+    try {
+      const res = await redeemReferralCode(clean);
+      setReferralCodeDraft('');
+      setReferralMsg({
+        ok: true,
+        text: `Applied! +100 XP welcome bonus unlocked (${res.referrerName} earned +200 XP).`,
+      });
+    } catch (err) {
+      setReferralMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unable to apply referral code.',
+      });
+    } finally {
+      setApplyingReferral(false);
     }
   };
 
@@ -1085,6 +1269,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       const matchPct = friendMatchScores.get(fp.uid) ?? null;
                       const busy = friendBusyUid === fp.uid;
                       const matchSeasonal = computeEffectiveSeasonalRank(fp);
+                      const resolvedFpRole = getEffectiveUserRole(fp.uid, fp.role, {
+                        sentinelUids,
+                        staffSettings,
+                      });
                       return (
                         <div
                           key={fp.uid}
@@ -1098,7 +1286,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             <div
                               className={`rx-avatar-halo ${getAvatarHaloClass(
                                 matchSeasonal.rank,
-                                fp.role
+                                resolvedFpRole
                               )} shrink-0`}
                             >
                               {fp.photoURL ? (
@@ -1119,7 +1307,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 <span className="text-xs font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
                                   {fp.displayName}
                                 </span>
-                                <RoleBadge role={fp.role} />
+                                <RoleBadge role={resolvedFpRole} />
                                 {fp.username && (
                                   <span className="text-[11px] font-mono text-slate-400">
                                     @{fp.username}
@@ -1379,7 +1567,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     lifetimeXP: fpEff.lifetimeXp,
                   });
                   const {level} = computeLifetimeLevel(fpEff.lifetimeXp);
-                  const frameKey = getLuxuryFrameKey(seasonal.rank, fp.role);
+                  const resolvedFpRole = getEffectiveUserRole(fp.uid, fp.role, {
+                    sentinelUids,
+                    staffSettings,
+                  });
+                  const frameKey = getLuxuryFrameKey(seasonal.rank, resolvedFpRole);
                   const auraHex =
                     frameKey === 'monarch'
                       ? '#FACC15'
@@ -1406,7 +1598,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         <div
                           className={`rx-avatar-halo ${getAvatarHaloClass(
                             seasonal.rank,
-                            fp.role
+                            resolvedFpRole
                           )} shrink-0`}
                         >
                           {fp.photoURL ? (
@@ -1432,7 +1624,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 @{fp.username}
                               </span>
                             )}
-                            <RoleBadge role={fp.role} />
+                            <RoleBadge role={resolvedFpRole} />
                             <AstralRankPill
                               rank={seasonal.rank}
                               color={seasonal.color}
@@ -1486,6 +1678,172 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
             )}
           </div>
+
+          {/* Referral Hub: Invite Friends & Earn +200 XP */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center shrink-0">
+                  <Gift className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                </div>
+                <div>
+                  <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                    Invite Friends &amp; Earn +200 XP
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Friends claim +100 XP when joining with your code, and you receive +200 XP per invite.
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-300">
+                +200 XP / Friend
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5">
+                <div className="space-y-0.5">
+                  <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
+                    Your Unique Referral Code
+                  </div>
+                  <div className="font-mono text-base sm:text-lg font-bold tracking-wider text-white">
+                    {myFriendCode}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyFriendCode()}
+                    className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    {copiedFriendCode ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiedFriendCode ? 'Copied' : 'Copy Code'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleShareReferralInvite()}
+                    className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Share Invite</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
+                  <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                    <span>Friends Invited</span>
+                  </div>
+                  <div className="font-mono text-xl font-bold text-white tabular-nums mt-1">
+                    {referralCount}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
+                  <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Referral XP Earned</span>
+                  </div>
+                  <div className="font-mono text-xl font-bold text-emerald-300 tabular-nums mt-1">
+                    +{referralXpEarned.toLocaleString()} XP
+                  </div>
+                </div>
+              </div>
+
+              {referrals.length > 0 && (
+                <div className="rounded-xl bg-[var(--rx-bg)]/55 border border-white/8 p-3 space-y-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Recent Invited Friends
+                  </div>
+                  <div className="space-y-1.5">
+                    {referrals.slice(0, 3).map((rec) => (
+                      <div
+                        key={rec.inviteeUid}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-slate-200 font-medium truncate">
+                          {rec.inviteeName || 'Ryuxy Member'}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] text-slate-500">
+                            {formatShortReferralTime(rec.createdAt)}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 font-mono text-[11px] font-bold text-emerald-300">
+                            +{rec.referrerBonusXp || 200} XP
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {redeemedReferralCode ? (
+                <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-200">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Referral code <strong className="font-mono">{redeemedReferralCode}</strong>{' '}
+                    applied (+100 XP welcome bonus unlocked).
+                  </span>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => void handleRedeemReferral(e)}
+                  className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-2"
+                >
+                  <label
+                    htmlFor="friends-referral-code-input"
+                    className="text-xs font-semibold text-white block"
+                  >
+                    Have a Referral Code?
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="friends-referral-code-input"
+                      type="text"
+                      value={referralCodeDraft}
+                      onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
+                      placeholder="Enter friend code (e.g., RYX-4A92)"
+                      maxLength={16}
+                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white uppercase tracking-wider focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={applyingReferral || !referralCodeDraft.trim()}
+                      className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
+                    >
+                      {applyingReferral ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Gift className="w-3.5 h-3.5" />
+                      )}
+                      <span>{applyingReferral ? 'Applying...' : 'Claim +100 XP'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {referralMsg && (
+                <p
+                  className={`text-xs flex items-center gap-1.5 ${
+                    referralMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+                  }`}
+                >
+                  {referralMsg.ok ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{referralMsg.text}</span>
+                </p>
+              )}
+            </div>
+          </section>
         </div>
       )}
 
@@ -1499,8 +1857,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       {/* Multi-Scope Squad & Global Vault Leaderboard */}
       {section === 'leaderboard' && (
         <div className="rx-glass-card rounded-2xl overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-white/8 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="p-4 sm:p-5 border-b border-white/8 space-y-3">
+            <div className="flex flex-col gap-3">
               <div>
                 <h2 className="font-display text-base font-semibold text-white flex items-center gap-2">
                   {lbScope === 'global' ? (
@@ -1515,17 +1873,17 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   </span>
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Tap any member to inspect their Astral Rank, Global badges &amp; favorites
+                  Tap any member to inspect their Astral Rank, Global badge &amp; favorites
                 </p>
               </div>
 
-              {/* Scope + Timeframe Toggles */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 gap-1">
+              {/* Balanced Equal-Height Scope + Timeframe Segmented Bars */}
+              <div className="grid grid-cols-2 gap-2 items-stretch">
+                <div className="grid grid-cols-2 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 gap-1 h-full">
                   <button
                     type="button"
                     onClick={() => setLbScope('friends')}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`min-h-[34px] h-full px-1.5 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-colors ${
                       lbScope === 'friends'
                         ? 'rx-pill-cta text-white'
                         : 'text-slate-400 hover:text-white'
@@ -1536,7 +1894,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   <button
                     type="button"
                     onClick={() => setLbScope('global')}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`min-h-[34px] h-full px-1.5 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-colors ${
                       lbScope === 'global'
                         ? 'rx-pill-cta text-white'
                         : 'text-slate-400 hover:text-white'
@@ -1546,11 +1904,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   </button>
                 </div>
 
-                <div className="inline-flex items-center p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 gap-1">
+                <div className="grid grid-cols-2 p-1 rounded-xl bg-[var(--rx-bg)] border border-white/10 gap-1 h-full">
                   <button
                     type="button"
                     onClick={() => setLbTimeframe('seasonal')}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`min-h-[34px] h-full px-1.5 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-colors ${
                       lbTimeframe === 'seasonal'
                         ? 'bg-white/14 text-white'
                         : 'text-slate-400 hover:text-white'
@@ -1561,7 +1919,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   <button
                     type="button"
                     onClick={() => setLbTimeframe('alltime')}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                    className={`min-h-[34px] h-full px-1.5 py-1 rounded-lg text-[10.5px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-colors ${
                       lbTimeframe === 'alltime'
                         ? 'bg-white/14 text-white'
                         : 'text-slate-400 hover:text-white'
@@ -1574,7 +1932,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             </div>
 
             {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-4">
               {(
                 [
                   {key: 'all', label: 'All'},
@@ -1606,261 +1964,279 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               Watch episodes, read chapters, or play Daily Trivia Arena to rank here.
             </div>
           ) : (
-            <div className="p-3 sm:p-4 space-y-3">
-              {/* Luxury 3-Tier Visual Podium */}
-              {rankedLeaderboard.topList.length >= 2 && (
-                <div className="grid grid-cols-3 gap-2 sm:gap-3.5 items-end pt-4 pb-2">
-                  {(rankedLeaderboard.topList.length >= 3
-                    ? [
-                        rankedLeaderboard.topList[1],
-                        rankedLeaderboard.topList[0],
-                        rankedLeaderboard.topList[2],
-                      ]
-                    : rankedLeaderboard.topList.slice(0, 2)
-                  ).map((podiumEntry) => {
-                    const pRank = podiumEntry.rank;
-                    const seasonal = computeEffectiveSeasonalRank(podiumEntry);
-                    const crestKey = normalizeRankCrestKey(
-                      podiumEntry.role === 'owner'
-                        ? 'monarch'
-                        : podiumEntry.role === 'admin'
-                        ? 'sentinel'
-                        : seasonal.rank
-                    );
+            <div className="p-3 sm:p-4 space-y-3.5">
+              {/* Top-3 Olympic Podium Stage (#2 Left, #1 Elevated Center, #3 Right) */}
+              {(() => {
+                const podiumTop3 = rankedLeaderboard.topList.slice(0, 3);
+                const first = podiumTop3[0];
+                const second = podiumTop3[1];
+                const third = podiumTop3[2];
+                const podiumOrdered: {entry: RankedLeaderboardEntry; spot: 1 | 2 | 3}[] = [];
+                if (second) podiumOrdered.push({entry: second, spot: 2});
+                if (first) podiumOrdered.push({entry: first, spot: 1});
+                if (third) podiumOrdered.push({entry: third, spot: 3});
+
+                const gridColsClass =
+                  podiumTop3.length >= 3
+                    ? 'grid-cols-3 gap-2 sm:gap-3 items-end'
+                    : podiumTop3.length === 2
+                    ? 'grid-cols-2 gap-2.5 max-w-md mx-auto items-end'
+                    : 'grid-cols-1 max-w-[240px] mx-auto items-end';
+
+                return (
+                  <div className={`grid ${gridColsClass} pt-2`}>
+                    {podiumOrdered.map(({entry, spot}) => {
+                      const seasonal = computeEffectiveSeasonalRank(entry);
+                      const resolvedRole = getEffectiveUserRole(entry.uid, entry.role, {
+                        sentinelUids,
+                        staffSettings,
+                      });
+                      const globalBadges = globalTop5ByUid.get(entry.uid) ?? [];
+                      const isFirst = spot === 1;
+                      const isSecond = spot === 2;
+
+                      const podiumCardClass = isFirst
+                        ? 'rx-keep-white relative rounded-2xl border border-[#D4AF37]/80 bg-gradient-to-b from-[#2b1c07]/95 via-[#181014]/95 to-[#090d16]/98 px-2 py-3 sm:px-3.5 sm:py-4 flex flex-col items-center text-center shadow-[0_12px_30px_rgba(251,191,36,0.22)] hover:brightness-110 transition overflow-hidden min-h-[192px] sm:min-h-[214px]'
+                        : isSecond
+                        ? 'rx-keep-white relative rounded-2xl border border-slate-300/60 bg-gradient-to-b from-slate-200/15 via-[#111726]/95 to-[#090d16]/98 px-2 py-2.5 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_8px_22px_rgba(203,213,225,0.14)] hover:brightness-110 transition overflow-hidden min-h-[172px] sm:min-h-[190px]'
+                        : 'rx-keep-white relative rounded-2xl border border-amber-600/55 bg-gradient-to-b from-[#27140c]/95 via-[#171014]/95 to-[#090d16]/98 px-2 py-2.5 sm:px-3 sm:py-3.5 flex flex-col items-center text-center shadow-[0_8px_22px_rgba(217,119,6,0.14)] hover:brightness-110 transition overflow-hidden min-h-[160px] sm:min-h-[176px]';
+
+                      const rankBadgeClass = isFirst
+                        ? 'bg-gradient-to-r from-amber-300/25 via-amber-500/25 to-rose-500/20 border-amber-400/70 text-[#FDE047]'
+                        : isSecond
+                        ? 'bg-slate-200/15 border-slate-300/55 text-slate-100'
+                        : 'bg-amber-600/20 border-amber-500/50 text-amber-300';
+
+                      const xpColorClass = isFirst
+                        ? 'text-[#FDE047]'
+                        : isSecond
+                        ? 'text-slate-100'
+                        : 'text-amber-300';
+
+                      return (
+                        <button
+                          type="button"
+                          key={entry.uid}
+                          onClick={() => openPublicProfile(entry.uid)}
+                          className={podiumCardClass}
+                        >
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              background: isFirst
+                                ? 'radial-gradient(circle at 50% 8%, rgba(251,191,36,0.22) 0%, transparent 62%)'
+                                : isSecond
+                                ? 'radial-gradient(circle at 50% 8%, rgba(226,232,240,0.14) 0%, transparent 62%)'
+                                : 'radial-gradient(circle at 50% 8%, rgba(217,119,6,0.16) 0%, transparent 62%)',
+                            }}
+                          />
+                          <div className="relative z-10 flex flex-col items-center gap-1.5 w-full min-w-0">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-mono text-[10px] sm:text-[11px] font-extrabold tabular-nums ${rankBadgeClass}`}
+                            >
+                              {isFirst && <Crown className="w-3 h-3 text-[#FBBF24] shrink-0" />}
+                              <span>#{entry.rank}</span>
+                            </span>
+
+                            <div
+                              className={`rx-avatar-halo ${getAvatarHaloClass(
+                                seasonal.rank,
+                                resolvedRole
+                              )} shrink-0`}
+                            >
+                              {entry.avatar ? (
+                                <img
+                                  src={entry.avatar}
+                                  alt={entry.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className={`${
+                                    isFirst ? 'w-12 h-12 sm:w-14 sm:h-14' : 'w-10 h-10 sm:w-12 sm:h-12'
+                                  } rounded-full object-cover border border-white/25 bg-[var(--rx-bg)]`}
+                                />
+                              ) : (
+                                <div
+                                  className={`${
+                                    isFirst
+                                      ? 'w-12 h-12 sm:w-14 sm:h-14 text-base'
+                                      : 'w-10 h-10 sm:w-12 sm:h-12 text-sm'
+                                  } rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-bold flex items-center justify-center`}
+                                >
+                                  {entry.displayName.charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="w-full min-w-0">
+                              <div className="text-xs sm:text-sm font-bold text-white truncate">
+                                {entry.displayName}
+                              </div>
+                              {entry.uid === user.uid && (
+                                <div className="text-[9.5px] font-semibold text-[var(--rx-accent-bright)]">
+                                  (You)
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-center gap-1 max-w-full">
+                              <RoleBadge role={resolvedRole} />
+                              <AstralRankPill
+                                rank={seasonal.rank}
+                                color={seasonal.color}
+                                suffix={`Lv.${entry.level}`}
+                                size="xs"
+                              />
+                              {globalBadges.slice(0, 1).map((gb) => (
+                                <Top5GlobalBadgePill
+                                  key={`${entry.uid}-${gb.category}-${gb.rank}`}
+                                  rank={gb.rank}
+                                  label={gb.label}
+                                  size="xs"
+                                />
+                              ))}
+                            </div>
+
+                            <div className="pt-0.5 tabular-nums">
+                              <div className={`font-mono text-xs sm:text-sm font-extrabold ${xpColorClass}`}>
+                                {entry.score.toLocaleString()} XP
+                              </div>
+                              <div className="text-[10px] text-slate-400">
+                                {formatEntryMetric(entry)}
+                              </div>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {/* Compact #4+ Horizontal 2-Line Rows */}
+              {rankedLeaderboard.topList.length > 3 && (
+                <div className="space-y-2">
+                  {rankedLeaderboard.topList.slice(3).map((entry) => {
                     const matchPct =
-                      podiumEntry.uid !== user.uid
-                        ? (friendMatchScores.get(podiumEntry.uid) ?? null)
-                        : null;
-                    const isFirst = pRank === 1;
-                    const isSecond = pRank === 2;
-                    const medalStyle = isFirst
-                      ? 'border-[#D4AF37]/75 bg-gradient-to-b from-[#D4AF37]/24 via-[#181308]/95 to-[#090b12] shadow-[0_14px_38px_rgba(212,175,55,0.28)] min-h-[192px] sm:min-h-[214px] sm:-translate-y-1.5'
-                      : isSecond
-                      ? 'border-slate-300/50 bg-gradient-to-b from-slate-200/18 via-[#101521]/95 to-[#090b12] shadow-[0_10px_24px_rgba(148,163,184,0.14)] min-h-[168px] sm:min-h-[186px]'
-                      : 'border-rose-400/45 bg-gradient-to-b from-rose-500/16 via-[#181016]/95 to-[#090b12] shadow-[0_10px_24px_rgba(244,63,94,0.12)] min-h-[158px] sm:min-h-[176px]';
-                    const rankColor = isFirst
-                      ? 'text-[#F5D77A]'
-                      : isSecond
-                      ? 'text-slate-200'
-                      : 'text-rose-300';
-                    const topBadges = globalTop5ByUid.get(podiumEntry.uid) ?? [];
+                      entry.uid !== user.uid ? (friendMatchScores.get(entry.uid) ?? null) : null;
+                    const seasonal = computeEffectiveSeasonalRank(entry);
+                    const resolvedRole = getEffectiveUserRole(entry.uid, entry.role, {
+                      sentinelUids,
+                      staffSettings,
+                    });
+                    const frameKey = getLuxuryFrameKey(seasonal.rank, resolvedRole);
+                    const auraHex =
+                      frameKey === 'monarch'
+                        ? '#FACC15'
+                        : frameKey === 'sentinel'
+                        ? '#22D3EE'
+                        : seasonal.color;
+                    const globalBadges = globalTop5ByUid.get(entry.uid) ?? [];
 
                     return (
                       <button
-                        key={`podium-${podiumEntry.uid}`}
                         type="button"
-                        onClick={() => openPublicProfile(podiumEntry.uid)}
-                        className={`rx-keep-white relative rounded-2xl border p-2.5 sm:p-4 flex flex-col items-center justify-between text-center gap-1.5 transition hover:brightness-110 overflow-hidden ${medalStyle}`}
+                        key={entry.uid}
+                        onClick={() => openPublicProfile(entry.uid)}
+                        className={`rx-friend-card rx-friend-${frameKey} w-full py-2.5 px-3 text-left flex flex-col gap-1.5`}
                       >
-                        <div className="w-full flex items-center justify-between gap-1">
-                          <span className={`inline-flex items-center gap-1 text-[11px] font-mono font-extrabold ${rankColor}`}>
-                            {isFirst && <Crown className="w-3.5 h-3.5 text-[#F5D77A]" />}
-                            <span>#{pRank}</span>
-                          </span>
-                          <RankCrest
-                            rank={crestKey}
-                            className={isFirst ? 'w-6 h-6' : 'w-5 h-5'}
-                            animated={false}
-                          />
-                        </div>
-
                         <div
-                          className={`rx-avatar-halo ${getAvatarHaloClass(
-                            seasonal.rank,
-                            podiumEntry.role
-                          )} shrink-0`}
-                        >
-                          {podiumEntry.avatar ? (
-                            <img
-                              src={podiumEntry.avatar}
-                              alt={podiumEntry.displayName}
-                              referrerPolicy="no-referrer"
-                              className={`${
-                                isFirst ? 'w-12 h-12 sm:w-15 sm:h-15' : 'w-10 h-10 sm:w-12 sm:h-12'
-                              } rounded-full object-cover border border-white/25 bg-[var(--rx-bg)]`}
-                            />
-                          ) : (
-                            <div
-                              className={`${
-                                isFirst ? 'w-12 h-12 sm:w-15 sm:h-15' : 'w-10 h-10 sm:w-12 sm:h-12'
-                              } rounded-full bg-[var(--rx-accent-soft)] text-white text-sm font-bold flex items-center justify-center`}
-                            >
-                              {podiumEntry.displayName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                        </div>
+                          aria-hidden="true"
+                          className="absolute inset-0 pointer-events-none"
+                          style={{
+                            background: `radial-gradient(circle at 96% 12%, ${auraHex}1c 0%, transparent 56%)`,
+                          }}
+                        />
 
-                        <div className="w-full min-w-0 space-y-0.5">
-                          <div className="text-xs sm:text-sm font-bold text-white truncate">
-                            {podiumEntry.displayName}
-                          </div>
-                          <div className="flex flex-wrap items-center justify-center gap-1">
-                            <RoleBadge role={podiumEntry.role} />
-                            <span
-                              className="text-[10px] font-semibold"
-                              style={{color: seasonal.color}}
-                            >
-                              {seasonal.rank}
+                        {/* Line 1: #Rank + 36px Avatar + Name + Role + Rank•Lv.X + Global badge + right-aligned XP */}
+                        <div className="relative z-10 flex items-center justify-between gap-2 min-w-0 w-full">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className="inline-flex items-center justify-center min-w-[30px] px-1.5 py-0.5 rounded-lg bg-white/[0.04] border border-white/10 font-mono text-[11px] font-bold text-slate-300 tabular-nums shrink-0">
+                              #{entry.rank}
                             </span>
+
+                            <div
+                              className={`rx-avatar-halo ${getAvatarHaloClass(
+                                seasonal.rank,
+                                resolvedRole
+                              )} shrink-0`}
+                            >
+                              {entry.avatar ? (
+                                <img
+                                  src={entry.avatar}
+                                  alt={entry.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-9 h-9 rounded-full object-cover border border-white/15 bg-[var(--rx-bg)]"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
+                                  {entry.displayName.charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
+                              <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[140px] sm:max-w-[210px]">
+                                {entry.displayName}
+                              </span>
+                              {entry.uid === user.uid && (
+                                <span className="text-[10px] font-semibold text-[var(--rx-accent-bright)] shrink-0">
+                                  (You)
+                                </span>
+                              )}
+                              <RoleBadge role={resolvedRole} />
+                              <AstralRankPill
+                                rank={seasonal.rank}
+                                color={seasonal.color}
+                                suffix={`Lv.${entry.level}`}
+                                size="xs"
+                              />
+                              {globalBadges.slice(0, 1).map((gb) => (
+                                <Top5GlobalBadgePill
+                                  key={`${entry.uid}-${gb.category}-${gb.rank}`}
+                                  rank={gb.rank}
+                                  label={gb.label}
+                                  size="xs"
+                                />
+                              ))}
+                            </div>
                           </div>
-                          <div className={`font-mono text-xs font-extrabold tabular-nums ${rankColor}`}>
-                            {podiumEntry.score.toLocaleString()} XP
-                          </div>
-                          <div className="text-[10px] font-mono text-slate-300/85 truncate tabular-nums">
-                            {formatEntryMetric(podiumEntry)}
-                            {matchPct !== null ? ` · ${matchPct}% Match` : ''}
-                          </div>
-                          <div className="hidden sm:block text-[9px] font-mono text-slate-400 truncate tabular-nums">
-                            {podiumEntry.episodesCount}ep · {podiumEntry.chaptersCount}ch · {podiumEntry.cinemaCount}c · {podiumEntry.booksCount}b · {podiumEntry.arenaWins}w
-                          </div>
+
+                          <span className="font-mono text-xs sm:text-sm font-extrabold text-white tabular-nums shrink-0">
+                            {entry.score.toLocaleString()} XP
+                          </span>
                         </div>
 
-                        {topBadges.length > 0 && (
-                          <div className="flex justify-center">
-                            <Top5GlobalBadgePill
-                              rank={topBadges[0].rank}
-                              label={topBadges[0].label}
-                              size="xs"
-                            />
+                        {/* Line 2: Compact inline metadata + right-aligned Astral Rank label */}
+                        <div className="relative z-10 flex items-center justify-between gap-2 pl-[38px] text-[11px] text-slate-400 tabular-nums">
+                          <div className="flex items-center gap-1.5 min-w-0 truncate">
+                            <span>{formatEntryMetric(entry)}</span>
+                            {entry.uid !== user.uid && matchPct !== null && (
+                              <>
+                                <span aria-hidden="true">•</span>
+                                <span className="text-[var(--rx-accent-text)] font-medium">
+                                  Match {matchPct}%
+                                </span>
+                              </>
+                            )}
+                            {entry.dailyStreak > 0 && (
+                              <>
+                                <span aria-hidden="true">•</span>
+                                <span className="inline-flex items-center gap-0.5 text-orange-300 font-semibold">
+                                  <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                                  <span>{entry.dailyStreak}d</span>
+                                </span>
+                              </>
+                            )}
                           </div>
-                        )}
+                          <span className="font-semibold shrink-0" style={{color: seasonal.color}}>
+                            {seasonal.rank}
+                          </span>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               )}
-
-              {/* Ranked Rows (#4+ when Podium is shown, otherwise full list) */}
-              <div className="space-y-2">
-                {(rankedLeaderboard.topList.length >= 2
-                  ? rankedLeaderboard.topList.slice(
-                      rankedLeaderboard.topList.length >= 3 ? 3 : 2
-                    )
-                  : rankedLeaderboard.topList
-                ).map((entry) => {
-                  const matchPct = friendMatchScores.get(entry.uid) ?? null;
-                  const seasonal = computeEffectiveSeasonalRank(entry);
-                  const entryCrest = normalizeRankCrestKey(
-                    entry.role === 'owner'
-                      ? 'monarch'
-                      : entry.role === 'admin'
-                      ? 'sentinel'
-                      : seasonal.rank
-                  );
-                  const frameKey = getLuxuryFrameKey(seasonal.rank, entry.role);
-                  const auraHex =
-                    frameKey === 'monarch'
-                      ? '#FACC15'
-                      : frameKey === 'sentinel'
-                      ? '#22D3EE'
-                      : seasonal.color;
-                  const globalBadges = globalTop5ByUid.get(entry.uid) ?? [];
-
-                  return (
-                    <button
-                      type="button"
-                      key={entry.uid}
-                      onClick={() => openPublicProfile(entry.uid)}
-                      className={`rx-friend-card rx-friend-${frameKey} w-full p-3.5 sm:p-4 flex items-center justify-between gap-3 text-left`}
-                    >
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `radial-gradient(circle at 96% 12%, ${auraHex}22 0%, transparent 56%)`,
-                        }}
-                      />
-                      <div className="relative z-10 flex items-center gap-3 min-w-0">
-                        <span
-                          className={`font-mono text-sm font-bold w-7 text-center tabular-nums shrink-0 ${
-                            entry.rank === 1
-                              ? 'text-amber-300'
-                              : entry.rank <= 5
-                              ? 'text-slate-200'
-                              : 'text-slate-500'
-                          }`}
-                        >
-                          #{entry.rank}
-                        </span>
-                        <div
-                          className={`rx-avatar-halo ${getAvatarHaloClass(
-                            seasonal.rank,
-                            entry.role
-                          )} shrink-0`}
-                        >
-                          {entry.avatar ? (
-                            <img
-                              src={entry.avatar}
-                              alt={entry.displayName}
-                              referrerPolicy="no-referrer"
-                              className="w-10 h-10 rounded-full object-cover border border-white/15 bg-[var(--rx-bg)]"
-                            />
-                          ) : (
-                            <div className="w-10 h-10 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-sm font-bold flex items-center justify-center">
-                              {entry.displayName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-semibold text-white truncate">
-                              {entry.displayName}
-                            </span>
-                            <RankCrest rank={entryCrest} className="w-[18px] h-[18px]" animated={false} />
-                            <RoleBadge role={entry.role} />
-                            <AstralRankPill
-                              rank={seasonal.rank}
-                              color={seasonal.color}
-                              suffix={`Lv.${entry.level}`}
-                              size="xs"
-                            />
-                            {globalBadges.slice(0, 2).map((gb) => (
-                              <Top5GlobalBadgePill
-                                key={`${entry.uid}-${gb.category}-${gb.rank}`}
-                                rank={gb.rank}
-                                label={gb.label}
-                                size="xs"
-                              />
-                            ))}
-                            {entry.uid === user.uid && (
-                              <span className="text-xs font-normal text-[var(--rx-accent-bright)]">
-                                (You)
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums">
-                            <span>{formatEntryMetric(entry)}</span>
-                            <span className="hidden sm:inline text-[10px] font-mono text-slate-500">
-                              · {entry.episodesCount}ep {entry.chaptersCount}ch {entry.cinemaCount}c {entry.booksCount}b {entry.arenaWins}w
-                            </span>
-                            {entry.uid !== user.uid && matchPct !== null && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] font-mono text-[11px] font-semibold">
-                                <HeartHandshake className="w-3 h-3" />
-                                Match {matchPct}%
-                              </span>
-                            )}
-                            {entry.dailyStreak > 0 && (
-                              <span className="inline-flex items-center gap-0.5 text-orange-300 text-[11px]">
-                                <Flame className="w-3 h-3" />
-                                {entry.dailyStreak}d
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="relative z-10 text-right shrink-0 tabular-nums">
-                        <div className="font-mono text-sm font-bold text-white">
-                          {entry.score.toLocaleString()} XP
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-400">
-                          {entry.rank <= 5 && lbScope === 'global' ? 'Global Top 5' : seasonal.rank}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
 
               {/* Sticky Your Position Summary Bar */}
               {rankedLeaderboard.currentUserEntry && (
@@ -2620,14 +2996,31 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 const isOwn = msg.uid === user.uid;
                 const canDelete = isStaff || isOwn;
                 const liveMember = liveMemberByUid.get(msg.uid);
-                const resolvedRole = liveMember?.role ?? msg.userRole;
+                const resolvedRole = getEffectiveUserRole(msg.uid, liveMember?.role ?? msg.userRole, {
+                  isOwner: isOwn && userRole === 'owner',
+                  isAdmin: isOwn && isAdmin,
+                  sentinelUids,
+                  staffSettings,
+                });
                 const resolvedRank = liveMember?.seasonalRank ?? msg.seasonalRank;
                 const resolvedLevel = liveMember?.level ?? msg.lifetimeLevel;
                 const resolvedPhoto = liveMember?.photoURL || msg.userPhoto;
                 const prevMsg = idx > 0 ? orderedChatMessages[idx - 1] : null;
                 const isGroupedWithPrev = Boolean(prevMsg && prevMsg.uid === msg.uid);
                 const attached = msg.attachedMedia;
-                const isAttachedSaved = Boolean(attached && watchlist[attached.anilistId]);
+                const localAttachedEntry = attached ? watchlist[attached.anilistId] : undefined;
+                const isAttachedSaved = Boolean(localAttachedEntry);
+                const resolvedAttachedType =
+                  attached?.mediaType || localAttachedEntry?.mediaType || 'ANIME';
+                const resolvedAttachedFormat =
+                  attached?.format || localAttachedEntry?.format || resolvedAttachedType;
+                const resolvedAttachedScore =
+                  typeof attached?.averageScore === 'number' && attached.averageScore > 0
+                    ? attached.averageScore
+                    : typeof localAttachedEntry?.rating === 'number' &&
+                        localAttachedEntry.rating > 0
+                      ? Math.round(localAttachedEntry.rating * 10)
+                      : null;
 
                 return (
                   <div
@@ -2719,14 +3112,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 {attached.title}
                               </div>
                               <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-mono tabular-nums mt-0.5">
-                                <span>
-                                  {attached.format ||
-                                    (attached.mediaType === 'MANGA' ? 'MANGA' : 'ANIME')}
-                                </span>
-                                {typeof attached.averageScore === 'number' &&
-                                  attached.averageScore > 0 && (
+                                <span>{resolvedAttachedFormat}</span>
+                                {typeof resolvedAttachedScore === 'number' &&
+                                  resolvedAttachedScore > 0 && (
                                     <span className="inline-flex items-center gap-0.5 text-amber-300">
-                                      · ★ {(attached.averageScore / 10).toFixed(1)}
+                                      · ★ {(resolvedAttachedScore / 10).toFixed(1)}
                                     </span>
                                   )}
                               </div>
@@ -2735,7 +3125,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const isManga = attached.mediaType === 'MANGA';
+                                  const isManga = resolvedAttachedType === 'MANGA';
                                   const stubMedia: AnimeMedia = {
                                     id: attached.anilistId,
                                     idMal: null,
@@ -2752,10 +3142,17 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                     bannerImage: null,
                                     description: null,
                                     genres: [],
-                                    type: isManga ? 'MANGA' : 'ANIME',
+                                    type: resolvedAttachedType,
                                     format:
-                                      attached.format || (isManga ? 'MANGA' : 'TV'),
-                                    averageScore: attached.averageScore ?? null,
+                                      attached.format ||
+                                      (isManga
+                                        ? 'MANGA'
+                                        : resolvedAttachedType === 'CINEMA'
+                                          ? 'MOVIE'
+                                          : resolvedAttachedType === 'BOOK'
+                                            ? 'BOOK'
+                                            : 'TV'),
+                                    averageScore: resolvedAttachedScore ?? null,
                                     popularity: null,
                                     episodes: null,
                                     duration: null,
@@ -2871,6 +3268,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
             )}
 
+            {chatSendError && (
+              <div className="rounded-xl bg-rose-500/15 border border-rose-400/35 px-3 py-1.5 text-xs text-rose-200 flex items-center justify-between gap-2">
+                <span>{chatSendError}</span>
+                <button
+                  type="button"
+                  onClick={() => setChatSendError(null)}
+                  className="text-rose-200 hover:text-white shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {chatShowMediaPicker && (
               <div className="rounded-xl bg-[#0b101b] border border-white/15 p-2.5 space-y-2">
                 <div className="relative">
@@ -2883,7 +3293,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     className="w-full min-h-[38px] rounded-lg bg-[#070a11] border border-white/12 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
                   />
                 </div>
-                {chatMediaMatches.length > 0 && (
+                {chatMediaMatches.length > 0 ? (
                   <div className="divide-y divide-white/8 max-h-40 overflow-y-auto rounded-lg border border-white/10">
                     {chatMediaMatches.map((m) => (
                       <button
@@ -2895,7 +3305,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             title: getPreferredTitle(m.title),
                             coverImage:
                               m.coverImage?.large || m.coverImage?.extraLarge || undefined,
-                            mediaType: m.type === 'MANGA' ? 'MANGA' : 'ANIME',
+                            mediaType: m.type || 'ANIME',
                             format: m.format || null,
                             averageScore:
                               typeof m.averageScore === 'number' ? m.averageScore : null,
@@ -2923,7 +3333,52 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       </button>
                     ))}
                   </div>
-                )}
+                ) : chatMediaQuery.trim().length < 2 && chatQuickPickMedia.length > 0 ? (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-1">
+                      Quick picks from your vault
+                    </div>
+                    <div className="divide-y divide-white/8 max-h-36 overflow-y-auto rounded-lg border border-white/10">
+                      {chatQuickPickMedia.map((item) => (
+                        <button
+                          key={item.anilistId}
+                          type="button"
+                          onClick={() => {
+                            setChatAttachedMedia({
+                              anilistId: item.anilistId,
+                              title: item.title,
+                              coverImage: item.coverImage || undefined,
+                              mediaType: item.mediaType,
+                              format: item.format || null,
+                              averageScore:
+                                typeof item.rating === 'number' && item.rating > 0
+                                  ? Math.round(item.rating * 10)
+                                  : null,
+                            });
+                            setChatShowMediaPicker(false);
+                            setChatMediaQuery('');
+                          }}
+                          className="w-full px-2.5 py-2 flex items-center gap-2 text-left hover:bg-white/5"
+                        >
+                          {item.coverImage && (
+                            <img
+                              src={item.coverImage}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              className="w-6 h-8 rounded object-cover shrink-0"
+                            />
+                          )}
+                          <span className="text-xs text-white truncate flex-1">
+                            {item.title}
+                          </span>
+                          <span className="text-[10px] text-[var(--rx-accent-text)] font-semibold shrink-0">
+                            Attach
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
             )}
 
@@ -2999,6 +3454,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   lifetimeXP: sfEff.lifetimeXp,
                 });
                 const sfLevel = computeLifetimeLevel(sfEff.lifetimeXp).level;
+                const sfRole = getEffectiveUserRole(selectedFriend.uid, selectedFriend.role, {
+                  sentinelUids,
+                  staffSettings,
+                });
                 const sfAvatar = resolveSafeMemberAvatar(
                   selectedFriend.uid,
                   selectedFriend.avatar || selectedFriend.photoURL,
@@ -3010,7 +3469,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     <div
                       className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
                         sfSeasonal.rank,
-                        selectedFriend.role
+                        sfRole
                       )} shrink-0`}
                     >
                       {sfAvatar ? (
@@ -3031,7 +3490,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         <h3 className="font-display text-lg font-bold text-white truncate">
                           {selectedFriend.displayName}
                         </h3>
-                        <RoleBadge role={selectedFriend.role} />
+                        <RoleBadge role={sfRole} />
                         <AstralRankPill
                           rank={sfSeasonal.rank}
                           color={sfSeasonal.color}

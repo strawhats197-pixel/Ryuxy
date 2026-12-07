@@ -1544,29 +1544,29 @@ const AppShell: React.FC = () => {
         {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
       </main>
 
-      {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar with 60x60 Wave-Border Pentagon & Traveling Top Waves */}
+      {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar with 58x58 Wave-Border Pentagon & Flowing Top Energy Ribbons */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed inset-x-2 bottom-0 z-40 w-auto max-w-[calc(100%-16px)] sm:max-w-md mx-auto pt-[22px] overflow-x-clip box-border pointer-events-none"
+        className="lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[22px] box-border pointer-events-none"
         style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className="pointer-events-auto relative w-full max-w-full h-[62px] px-2 box-border rx-keep-white transition-all duration-300 ease-out"
+          className="pointer-events-auto relative w-full max-w-full h-[62px] px-1.5 box-border rx-keep-white transition-all duration-300 ease-out"
           style={{
             filter: energyWaveEnabled
               ? 'drop-shadow(0 16px 28px rgba(0, 0, 0, 0.88))'
               : 'drop-shadow(0 14px 24px rgba(0, 0, 0, 0.8))',
           }}
         >
-          {/* Solid dark-obsidian stadium-pill bar + 2 vibrant horizontal traveling top energy waves */}
+          {/* Solid dark-obsidian stadium-pill bar + luminous multi-strand flowing top energy waves */}
           <NavPerimeterEnergyWave
             coatKey={navCoatKey}
             enabled={energyWaveEnabled}
           />
 
-          {/* Single shared GPU spring-gliding 60x60 rotated pentagon indicator with elastic scale pop */}
+          {/* Single shared GPU spring-gliding 58x58 rotated pentagon indicator with elastic scale pop */}
           {hasPrimaryTab && (
-            <div className="pointer-events-none absolute inset-x-2 -top-[18px] z-10 h-[60px]">
+            <div className="pointer-events-none absolute inset-x-1.5 -top-[16px] z-10 h-[58px]">
               <div
                 className="w-1/5 h-full flex justify-center items-start will-change-transform"
                 style={{
@@ -1937,8 +1937,7 @@ const AppShell: React.FC = () => {
       <UpdateAvailableModal />
       <OfflineIndicator />
       <WaterRippleOverlay />
-      {authReady &&
-        !appLocked &&
+      {!appLocked &&
         !launchCrestDismissed &&
         preferences.launchCrestEnabled !== false &&
         !preferences.dataSaver && (

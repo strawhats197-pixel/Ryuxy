@@ -393,7 +393,11 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       })
         .then((res) => {
           if (!active || controller.signal.aborted) return;
-          if (res.error && !(cachedPage1 && cachedPage1.length > 0)) {
+          if (
+            res.error &&
+            !/signal is aborted|request cancelled/i.test(res.error) &&
+            !(cachedPage1 && cachedPage1.length > 0)
+          ) {
             setError(res.error);
           }
           if (page === 1) {
@@ -409,13 +413,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }
         })
         .catch((err) => {
-          if (!active || controller.signal.aborted) return;
+          const msg = err instanceof Error ? err.message : '';
+          const name = err && typeof err === 'object' && 'name' in err ? String((err as {name?: unknown}).name || '') : '';
+          if (
+            !active ||
+            controller.signal.aborted ||
+            name === 'AbortError' ||
+            /signal is aborted|the user aborted a request|request cancelled/i.test(msg)
+          ) {
+            return;
+          }
           if (!(cachedPage1 && cachedPage1.length > 0)) {
-            setError(err instanceof Error ? err.message : 'Unable to load Cinema.');
+            setError(msg || 'Unable to load Cinema.');
           }
         })
         .finally(() => {
-          if (active && !controller.signal.aborted) {
+          if (active) {
             setLoading(false);
             setLoadingMore(false);
           }
@@ -464,13 +477,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           }
         })
         .catch((err) => {
-          if (!active || controller.signal.aborted) return;
+          const msg = err instanceof Error ? err.message : '';
+          const name = err && typeof err === 'object' && 'name' in err ? String((err as {name?: unknown}).name || '') : '';
+          if (
+            !active ||
+            controller.signal.aborted ||
+            name === 'AbortError' ||
+            /signal is aborted|the user aborted a request|request cancelled/i.test(msg)
+          ) {
+            return;
+          }
           if (!(cachedPage1 && cachedPage1.length > 0)) {
-            setError(err instanceof Error ? err.message : 'Search failed.');
+            setError(msg || 'Unable to load Anime.');
           }
         })
         .finally(() => {
-          if (active && !controller.signal.aborted) {
+          if (active) {
             setLoading(false);
             setLoadingMore(false);
           }
@@ -479,7 +501,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
     return () => {
       active = false;
-      controller.abort();
+      controller.abort(new DOMException('Explore query superseded', 'AbortError'));
     };
   }, [
     exploreCacheKey,

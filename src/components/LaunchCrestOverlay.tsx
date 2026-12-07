@@ -1,5 +1,10 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {computeEffectiveSeasonalRank, computeEffectiveXp, computeLifetimeLevel} from '../services/appMeta';
+import {
+  computeEffectiveSeasonalRank,
+  computeEffectiveXp,
+  computeLifetimeLevel,
+  readCachedLaunchCrest,
+} from '../services/appMeta';
 import {StaffRole, XpStats} from '../types/anime';
 import {RankCrest, RankCrestKey, normalizeRankCrestKey} from './RankCrest';
 
@@ -74,7 +79,7 @@ const RANK_CREST_ACCENTS: Record<
 };
 
 export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
-  authReady = true,
+  authReady = false,
   appLocked = false,
   enabled = true,
   dataSaver = false,
@@ -85,6 +90,7 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   onComplete,
   watchlistStats,
 }) => {
+  const [cachedCrest] = useState(() => readCachedLaunchCrest());
   const [visible, setVisible] = useState(true);
   const [fading, setFading] = useState(false);
   const dismissedRef = useRef(false);
@@ -105,7 +111,8 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (!enabled || dataSaver || prefersReduced) {
+    const cachedDisabled = cachedCrest && (!cachedCrest.launchCrestEnabled || cachedCrest.dataSaver);
+    if (!enabled || dataSaver || cachedDisabled || prefersReduced) {
       dismissNow();
       return;
     }
@@ -127,13 +134,10 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       window.clearTimeout(doneTimer);
       window.clearTimeout(watchdogTimer);
     };
-  }, []);
+  }, [cachedCrest, dataSaver, dismissNow, enabled]);
 
-  if (!visible || !authReady || appLocked || !enabled || dataSaver) return null;
-
-  const isMonarch = Boolean(isOwner || userRole === 'owner' || userRole === 'monarch');
-  const isSentinel =
-    !isMonarch && Boolean(isAdmin || userRole === 'admin' || userRole === 'sentinel');
+  if (!visible || appLocked || !enabled || dataSaver) return null;
+  if (cachedCrest && (!cachedCrest.launchCrestEnabled || cachedCrest.dataSaver)) return null;
 
   const xpInput = {
     ...xpStats,
@@ -143,27 +147,50 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
     completedCount: watchlistStats?.completedCount,
     arenaXp: watchlistStats?.arenaXp,
   };
-  const effectiveXp = computeEffectiveXp(xpInput);
-  const seasonalRank = computeEffectiveSeasonalRank(xpInput);
-  const levelInfo = computeLifetimeLevel(effectiveXp.lifetimeXp);
+  const liveXp = computeEffectiveXp(xpInput);
+  const liveRank = computeEffectiveSeasonalRank(xpInput);
+  const liveLevel = computeLifetimeLevel(liveXp.lifetimeXp);
+
+  // Use live state once Firebase auth resolves; at 0ms boot use synchronous ryuxy_cached_crest
+  const useLive = authReady || !cachedCrest;
+  const isMonarch = useLive
+    ? Boolean(isOwner || userRole === 'owner' || userRole === 'monarch')
+    : Boolean(
+        cachedCrest?.isOwner ||
+          cachedCrest?.role === 'owner' ||
+          cachedCrest?.role === 'monarch'
+      );
+  const isSentinel =
+    !isMonarch &&
+    (useLive
+      ? Boolean(isAdmin || userRole === 'admin' || userRole === 'sentinel')
+      : Boolean(
+          cachedCrest?.isAdmin ||
+            cachedCrest?.role === 'admin' ||
+            cachedCrest?.role === 'sentinel'
+        ));
+
+  const resolvedRankName = useLive ? liveRank.rank : cachedCrest?.rank || 'Spark';
+  const resolvedLevel = useLive ? liveLevel.level : cachedCrest?.level || 1;
+  const resolvedSeasonalXp = useLive ? liveXp.seasonalXp : cachedCrest?.seasonalXp || 0;
 
   const crestKey: RankCrestKey = isMonarch
     ? 'monarch'
     : isSentinel
     ? 'sentinel'
-    : normalizeRankCrestKey(seasonalRank.rank);
+    : normalizeRankCrestKey(resolvedRankName);
 
   const palette = RANK_CREST_ACCENTS[crestKey];
   const engravedTitle = isMonarch
     ? 'SOVEREIGN MONARCH'
     : isSentinel
     ? 'ASTRAL SENTINEL'
-    : `${seasonalRank.rank.toUpperCase()} • LEVEL ${levelInfo.level}`;
+    : `${resolvedRankName.toUpperCase()} • LEVEL ${resolvedLevel}`;
   const subtitle = isMonarch
     ? 'RYUXY • SUPREME AUTHORITY'
     : isSentinel
     ? 'RYUXY • GUARDIAN PROTOCOL'
-    : `SEASONAL TIER • ${effectiveXp.seasonalXp.toLocaleString()} XP`;
+    : `SEASONAL TIER • ${resolvedSeasonalXp.toLocaleString()} XP`;
 
   return (
     <div
@@ -175,11 +202,11 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100 cursor-pointer'
       }`}
     >
-      {/* Obsidian-glass backdrop */}
+      {/* Pure GPU dark obsidian radial backdrop (zero backdrop-blur for 0ms 60fps cold boot) */}
       <div
-        className="absolute inset-0 bg-[#05070e]/88 backdrop-blur-md"
+        className="absolute inset-0 bg-[#05070e]"
         style={{
-          backgroundImage: `radial-gradient(circle at 50% 48%, ${palette.primary}22 0%, ${palette.secondary}12 32%, rgba(5,7,14,0.94) 72%)`,
+          backgroundImage: `radial-gradient(circle at 50% 48%, ${palette.primary}22 0%, ${palette.secondary}14 34%, rgba(5,7,14,0.97) 72%)`,
         }}
       />
 
@@ -190,7 +217,6 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
           className="rx-launch-shockwave absolute w-40 h-40 rounded-full border-2 pointer-events-none"
           style={{
             borderColor: `${palette.primary}AA`,
-            boxShadow: `0 0 36px ${palette.primary}66, inset 0 0 20px ${palette.secondary}44`,
           }}
         />
 
@@ -225,9 +251,9 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
         <div
           className="rx-launch-crest-in relative w-28 h-28 rounded-full flex items-center justify-center overflow-hidden"
           style={{
-            background: `radial-gradient(circle at 35% 30%, ${palette.primary}30, rgba(9, 12, 21, 0.96) 76%)`,
+            background: `radial-gradient(circle at 35% 30%, ${palette.primary}30, rgba(9, 12, 21, 0.98) 76%)`,
             border: `1.5px solid ${palette.primary}88`,
-            boxShadow: `0 0 42px -6px ${palette.primary}90, inset 0 1px 0 rgba(255,255,255,0.28)`,
+            boxShadow: `0 0 28px -6px ${palette.primary}80, inset 0 1px 0 rgba(255,255,255,0.28)`,
           }}
         >
           <RankCrest rank={crestKey} className="w-[76px] h-[76px]" animated />
@@ -242,7 +268,6 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
               backgroundImage: `linear-gradient(135deg, #FFFFFF 12%, ${palette.primary} 55%, ${palette.secondary} 100%)`,
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
-              filter: `drop-shadow(0 2px 14px ${palette.primary}55)`,
             }}
           >
             {engravedTitle}

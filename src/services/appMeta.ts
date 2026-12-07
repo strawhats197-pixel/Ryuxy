@@ -4429,3 +4429,51 @@ export async function fetchAiWallpapers(params: {
     );
   }
 }
+
+export const RYUXY_CACHED_CREST_KEY = 'ryuxy_cached_crest';
+
+export interface CachedLaunchCrest {
+  rank: SeasonalRankName;
+  level: number;
+  seasonalXp: number;
+  role: 'owner' | 'admin' | 'member' | 'monarch' | 'sentinel';
+  isOwner: boolean;
+  isAdmin: boolean;
+  launchCrestEnabled: boolean;
+  dataSaver: boolean;
+}
+
+export function readCachedLaunchCrest(): CachedLaunchCrest | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(RYUXY_CACHED_CREST_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedLaunchCrest>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      rank: (parsed.rank as SeasonalRankName) || 'Spark',
+      level: typeof parsed.level === 'number' && parsed.level >= 1 ? Math.round(parsed.level) : 1,
+      seasonalXp:
+        typeof parsed.seasonalXp === 'number' && parsed.seasonalXp >= 0
+          ? Math.round(parsed.seasonalXp)
+          : 0,
+      role: parsed.role || 'member',
+      isOwner: Boolean(parsed.isOwner),
+      isAdmin: Boolean(parsed.isAdmin),
+      launchCrestEnabled: parsed.launchCrestEnabled !== false,
+      dataSaver: Boolean(parsed.dataSaver),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedLaunchCrest(payload: CachedLaunchCrest): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(RYUXY_CACHED_CREST_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+

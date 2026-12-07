@@ -30,7 +30,11 @@ import {
   computeLifetimeLevel,
   resolveSafeMemberAvatar,
 } from '../services/appMeta';
-import {computeGlobalTop5Badges} from '../services/part2Logic';
+import {
+  computeCategoryBreakdown,
+  computeGlobalTop5Badges,
+  getEffectiveUserRole,
+} from '../services/part2Logic';
 import {
   AnimeMedia,
   ContentMix,
@@ -380,20 +384,36 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
 
   const publicTop5Badges = useMemo(() => {
     if (!publicProfileUid) return [];
-    const participants = friendProfiles.map((fp) =>
-      fp.uid === publicProfileUid && userProfileDoc
-        ? {
-            ...fp,
-            seasonalXP: userProfileDoc.seasonalXP ?? fp.seasonalXP,
-            lifetimeXP: userProfileDoc.lifetimeXP ?? userProfileDoc.xp ?? fp.lifetimeXP,
-            watchlistItems: Array.isArray(userProfileDoc.watchlistItems)
-              ? userProfileDoc.watchlistItems
-              : fp.watchlistItems,
-          }
-        : fp
-    );
+    const byUid = new Map<string, GroupWatchlistEntry[]>();
+    for (const item of groupWatchlist) {
+      if (!item?.uid) continue;
+      const list = byUid.get(item.uid) ?? [];
+      list.push(item);
+      byUid.set(item.uid, list);
+    }
+    const participants = friendProfiles.map((fp) => {
+      const fpGroup = byUid.get(fp.uid) ?? [];
+      const docMatch = fp.uid === publicProfileUid ? userProfileDoc : null;
+      const watchlistItems =
+        Array.isArray(docMatch?.watchlistItems) && docMatch.watchlistItems.length > 0
+          ? docMatch.watchlistItems
+          : fpGroup.length > 0
+          ? fpGroup
+          : fp.watchlistItems;
+      return {
+        ...fp,
+        role: getEffectiveUserRole(fp.uid, docMatch?.role || fp.role, {
+          isOwner: docMatch?.isOwner === true,
+          sentinelUids,
+          staffSettings,
+        }),
+        seasonalXP: Math.max(docMatch?.seasonalXP ?? 0, fp.seasonalXP ?? 0),
+        lifetimeXP: Math.max(docMatch?.lifetimeXP ?? 0, docMatch?.xp ?? 0, fp.lifetimeXP ?? 0, fp.xp ?? 0),
+        watchlistItems,
+      };
+    });
     return computeGlobalTop5Badges(participants, publicProfileUid);
-  }, [friendProfiles, publicProfileUid, userProfileDoc]);
+  }, [friendProfiles, groupWatchlist, publicProfileUid, userProfileDoc, sentinelUids, staffSettings]);
 
   if (!publicProfileUid) return null;
 
@@ -441,46 +461,76 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const incomingReq = incomingFriendRequests.find((r) => r.fromUid === publicProfileUid) ?? null;
   const outgoingReq = outgoingFriendRequests.find((r) => r.toUid === publicProfileUid) ?? null;
 
-  const episodesCount =
-    userProfileDoc?.episodesWatched ??
-    userProfileDoc?.episodesCount ??
-    profile?.episodesWatched ??
-    profile?.episodesCount ??
-    0;
-  const fallbackChaptersFromEntries = isListPublic
-    ? userEntries
-        .filter(
-          (e) =>
-            e.mediaType === 'MANGA' ||
-            e.format === 'MANGA' ||
-            e.format === 'NOVEL' ||
-            e.format === 'ONE_SHOT'
+  const userGroupRawEntries = useMemo(
+    () =>
+      publicProfileUid
+        ? groupWatchlist.filter((w) => w.uid === publicProfileUid)
+        : [],
+    [groupWatchlist, publicProfileUid]
+  );
+
+  const mergedEntriesForStats = userEntries.length > 0 ? userEntries : userGroupRawEntries;
+  const entriesBreakdown =
+    mergedEntriesForStats.length > 0
+      ? computeCategoryBreakdown(
+          mergedEntriesForStats.map((w) => ({
+            mediaType: (w.mediaType as WatchlistEntry['mediaType']) || 'ANIME',
+            format: (w.format as WatchlistEntry['format']) || 'TV',
+            status: (w.status as WatchlistEntry['status']) || 'watching',
+            episodesWatched: w.episodesWatched || 0,
+          }))
         )
-        .reduce((sum, e) => sum + (e.episodesWatched || 0), 0)
-    : 0;
-  const chaptersCount =
-    userProfileDoc?.chaptersRead ??
-    userProfileDoc?.chaptersCount ??
-    profile?.chaptersRead ??
-    profile?.chaptersCount ??
-    fallbackChaptersFromEntries;
-  const moviesCount =
-    userProfileDoc?.moviesWatched ??
-    userProfileDoc?.cinemaCount ??
-    profile?.moviesWatched ??
-    profile?.cinemaCount ??
-    0;
-  const completedCount =
-    userProfileDoc?.completedCount ?? profile?.completedCount ?? 0;
+      : null;
+
+  const episodesCount = Math.max(
+    userProfileDoc?.episodesWatched ?? 0,
+    userProfileDoc?.episodesCount ?? 0,
+    profile?.episodesWatched ?? 0,
+    profile?.episodesCount ?? 0,
+    entriesBreakdown?.episodesCount ?? 0
+  );
+  const chaptersCount = Math.max(
+    userProfileDoc?.chaptersRead ?? 0,
+    userProfileDoc?.chaptersCount ?? 0,
+    profile?.chaptersRead ?? 0,
+    profile?.chaptersCount ?? 0,
+    entriesBreakdown?.chaptersCount ?? 0
+  );
+  const moviesCount = Math.max(
+    userProfileDoc?.moviesWatched ?? 0,
+    userProfileDoc?.cinemaCount ?? 0,
+    profile?.moviesWatched ?? 0,
+    profile?.cinemaCount ?? 0,
+    entriesBreakdown?.cinemaCount ?? 0
+  );
+  const booksCount = Math.max(
+    profile?.booksCount ?? 0,
+    entriesBreakdown?.booksCount ?? 0
+  );
+  const completedCount = Math.max(
+    userProfileDoc?.completedCount ?? 0,
+    profile?.completedCount ?? 0,
+    mergedEntriesForStats.filter((w) => w.status === 'completed').length
+  );
 
   const xpInput = {
-    seasonalXP: userProfileDoc?.seasonalXP ?? profile?.seasonalXP ?? 0,
-    lifetimeXP: userProfileDoc?.lifetimeXP ?? userProfileDoc?.xp ?? profile?.lifetimeXP ?? profile?.xp ?? 0,
+    seasonalXP: Math.max(userProfileDoc?.seasonalXP ?? 0, profile?.seasonalXP ?? 0),
+    lifetimeXP: Math.max(
+      userProfileDoc?.lifetimeXP ?? 0,
+      userProfileDoc?.xp ?? 0,
+      profile?.lifetimeXP ?? 0,
+      profile?.xp ?? 0
+    ),
     episodesWatched: episodesCount,
     chaptersRead: chaptersCount,
     moviesWatched: moviesCount,
+    booksCount,
     completedCount,
-    arenaXp: userProfileDoc?.arenaXp ?? profile?.arenaXp ?? 0,
+    animeXp: Math.max(profile?.animeXp ?? 0, entriesBreakdown?.animeXp ?? 0),
+    mangaXp: Math.max(profile?.mangaXp ?? 0, entriesBreakdown?.mangaXp ?? 0),
+    booksXp: Math.max(profile?.booksXp ?? 0, entriesBreakdown?.booksXp ?? 0),
+    cinemaXp: Math.max(profile?.cinemaXp ?? 0, entriesBreakdown?.cinemaXp ?? 0),
+    arenaXp: Math.max(userProfileDoc?.arenaXp ?? 0, profile?.arenaXp ?? 0),
   };
   const effectiveXp = computeEffectiveXp(xpInput);
   const seasonalRank = computeEffectiveSeasonalRank(xpInput);
@@ -524,10 +574,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const favCharacter =
     profile?.favoriteCharacter || userProfileDoc?.favoriteCharacter || '';
   const resolvedRole = profile?.role || userProfileDoc?.role;
-  const isMonarchProfile =
-    resolvedRole === 'owner' ||
-    resolvedRole === 'monarch' ||
-    userProfileDoc?.isOwner === true;
+  const effectiveRole = getEffectiveUserRole(publicProfileUid, resolvedRole, {
+    isOwner: userProfileDoc?.isOwner === true,
+    sentinelUids,
+    staffSettings,
+  });
+  const isMonarchProfile = effectiveRole === 'monarch';
+  const isSentinelProfile = effectiveRole === 'sentinel';
   const friendCodeLabel =
     profile?.friendCode || `RYX-${publicProfileUid.slice(0, 4).toUpperCase()}`;
 
@@ -577,19 +630,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     }
   };
 
-  const isSentinelProfile =
-    resolvedRole === 'admin' ||
-    resolvedRole === 'sentinel' ||
-    sentinelUids.includes(publicProfileUid) ||
-    staffSettings.sentinelUid === publicProfileUid ||
-    (staffSettings.sentinelUids ?? []).includes(publicProfileUid);
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const friendWaveCoatKey = energyWaveEnabled
     ? resolveUserWaveCoatKey({
         rank: seasonalRank.rank,
         coatMode: isSelf ? preferences.navCoatMode || 'role' : 'role',
         uid: publicProfileUid,
-        role: isMonarchProfile ? 'owner' : isSentinelProfile ? 'admin' : 'member',
+        role: effectiveRole,
         isOwner: isMonarchProfile,
         isAdmin: isMonarchProfile || isSentinelProfile,
         sentinelUids,
@@ -728,7 +775,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <StaffRoleBadge
-                role={resolvedRole}
+                role={effectiveRole}
                 isOwnerFlag={isMonarchProfile}
                 size="xs"
               />
@@ -738,7 +785,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 suffix={`Lv.${levelNumber}`}
                 size="xs"
               />
-              {publicTop5Badges.slice(0, 5).map((badge) => (
+              {publicTop5Badges.slice(0, 1).map((badge) => (
                 <Top5GlobalBadgePill
                   key={`${badge.category}-${badge.rank}`}
                   rank={badge.rank}
@@ -866,7 +913,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       <span>Recommend Title</span>
                     </button>
 
-                    {profile?.role !== 'owner' && profile?.role !== 'monarch' && (
+                    {effectiveRole !== 'monarch' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -918,6 +965,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                           title: mediaTitle,
                                           coverImage: cover || undefined,
                                           mediaType: media.type || 'ANIME',
+                                          format: media.format || undefined,
+                                          averageScore:
+                                            typeof media.averageScore === 'number'
+                                              ? media.averageScore
+                                              : undefined,
                                         },
                                       });
                                       if (ok) {
@@ -925,6 +977,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                         setRecommendQuery('');
                                         setRecommendFeedback(`Recommended "${mediaTitle}" to ${displayName}!`);
                                       }
+                                    } catch (err) {
+                                      setRecommendFeedback(
+                                        err instanceof Error && err.message
+                                          ? err.message
+                                          : 'Could not send recommendation right now.'
+                                      );
                                     } finally {
                                       setSendingRecommend(false);
                                     }
@@ -971,12 +1029,23 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                                         title: item.title,
                                         coverImage: item.coverImage || undefined,
                                         mediaType: item.mediaType,
+                                        format: item.format || undefined,
+                                        averageScore:
+                                          typeof item.rating === 'number' && item.rating > 0
+                                            ? Math.round(item.rating * 10)
+                                            : undefined,
                                       },
                                     });
                                     if (ok) {
                                       setRecommendOpen(false);
                                       setRecommendFeedback(`Recommended "${item.title}" to ${displayName}!`);
                                     }
+                                  } catch (err) {
+                                    setRecommendFeedback(
+                                      err instanceof Error && err.message
+                                        ? err.message
+                                        : 'Could not send recommendation right now.'
+                                    );
                                   } finally {
                                     setSendingRecommend(false);
                                   }

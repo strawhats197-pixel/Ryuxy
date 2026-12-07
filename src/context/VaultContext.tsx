@@ -70,6 +70,7 @@ import {
   GlobalPrestigeBadge,
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
+  getEffectiveUserRole,
   getSeasonalRankIndex,
   parseAndValidateVaultBackup,
   resolveInitialCelebratedMilestoneLevel,
@@ -94,6 +95,7 @@ import {
   getThemeMeta,
   normalizeThemeId,
   saveStoredCinemaKeys,
+  writeCachedLaunchCrest,
 } from '../services/appMeta';
 import {
   DEFAULT_KEIYOUSHI_REPO,
@@ -8763,11 +8765,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const {rank} = computeEffectiveSeasonalRank(xpStats);
       const photo = sanitizeAvatarString(currentUserProfile.photoURL);
 
+      const effectiveChatRole = getEffectiveUserRole(user.uid, userRole, {
+        isOwner,
+        isAdmin,
+        sentinelUids,
+        staffSettings,
+      });
+
+      const attachedMediaPayload = input.attachedMedia
+        ? {
+            anilistId: Math.max(1, Math.floor(Number(input.attachedMedia.anilistId) || 1)),
+            title: String(input.attachedMedia.title || 'Recommended Title').trim().slice(0, 180),
+            ...(input.attachedMedia.coverImage
+              ? {coverImage: String(input.attachedMedia.coverImage).slice(0, 500)}
+              : {}),
+            ...(input.attachedMedia.mediaType
+              ? {mediaType: input.attachedMedia.mediaType}
+              : {}),
+          }
+        : undefined;
+
       await setDoc(doc(db, 'community_chat', id), {
         uid: user.uid,
         userName: currentUserProfile.displayName.slice(0, 80),
         ...(photo ? {userPhoto: photo} : {}),
-        userRole,
+        userRole: effectiveChatRole,
         seasonalRank: rank,
         lifetimeLevel: level,
         text: cleanText,
@@ -8777,32 +8799,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               replyPreview: `${input.replyTo.userName}: ${input.replyTo.text}`.slice(0, 180),
             }
           : {}),
-        ...(input.attachedMedia
-          ? {
-              attachedMedia: {
-                anilistId: input.attachedMedia.anilistId,
-                title: input.attachedMedia.title.slice(0, 180),
-                ...(input.attachedMedia.coverImage
-                  ? {coverImage: input.attachedMedia.coverImage.slice(0, 500)}
-                  : {}),
-                ...(input.attachedMedia.mediaType
-                  ? {mediaType: input.attachedMedia.mediaType}
-                  : {}),
-                ...(input.attachedMedia.format
-                  ? {format: input.attachedMedia.format}
-                  : {}),
-                ...(typeof input.attachedMedia.averageScore === 'number'
-                  ? {averageScore: input.attachedMedia.averageScore}
-                  : {}),
-              },
-            }
-          : {}),
+        ...(attachedMediaPayload ? {attachedMedia: attachedMediaPayload} : {}),
         visibility: 'friends',
         createdAt: serverTimestamp(),
       });
       return true;
     },
-    [user, isBanned, requestSignIn, xpStats, currentUserProfile, userRole]
+    [
+      user,
+      isBanned,
+      requestSignIn,
+      xpStats,
+      currentUserProfile,
+      userRole,
+      isOwner,
+      isAdmin,
+      sentinelUids,
+      staffSettings,
+    ]
   );
 
   const deleteCommunityMessage = useCallback(
@@ -9230,6 +9244,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const seasonalRankName = computeEffectiveSeasonalRank(xpStats).rank;
 
   useEffect(() => {
+    if (!authReady) return;
+    const effXp = computeEffectiveXp(xpStats);
+    const effRank = computeEffectiveSeasonalRank(xpStats);
+    const effLevel = computeLifetimeLevel(effXp.lifetimeXp);
+    writeCachedLaunchCrest({
+      rank: effRank.rank,
+      level: effLevel.level,
+      seasonalXp: effXp.seasonalXp,
+      role: userRole,
+      isOwner,
+      isAdmin,
+      launchCrestEnabled: preferences.launchCrestEnabled !== false,
+      dataSaver: Boolean(preferences.dataSaver),
+    });
+  }, [
+    authReady,
+    xpStats,
+    userRole,
+    isOwner,
+    isAdmin,
+    preferences.launchCrestEnabled,
+    preferences.dataSaver,
+  ]);
+
+  useEffect(() => {
     const root = document.documentElement;
     delete root.dataset.appCoat;
     root.style.removeProperty('--coat-primary');
@@ -9417,10 +9456,31 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     [xpStats, seasonalRankName]
   );
 
-  const globalTop5Badges = useMemo(
-    () => (activeUid ? computeGlobalTop5Badges(friendProfiles, activeUid) : []),
-    [friendProfiles, activeUid]
-  );
+  const globalTop5Badges = useMemo(() => {
+    if (!activeUid) return [];
+    const groupByUid = new Map<string, GroupWatchlistEntry[]>();
+    for (const gw of groupWatchlist) {
+      if (!gw?.uid) continue;
+      const list = groupByUid.get(gw.uid) ?? [];
+      list.push(gw);
+      groupByUid.set(gw.uid, list);
+    }
+    const participants = friendProfiles.map((fp) => {
+      if (fp.uid === activeUid) {
+        return {
+          ...fp,
+          seasonalXP: Math.max(xpStats.seasonalXP, fp.seasonalXP ?? 0),
+          lifetimeXP: Math.max(xpStats.lifetimeXP, fp.lifetimeXP ?? 0, fp.xp ?? 0),
+          watchlistItems: watchlistArray.length > 0 ? watchlistArray : fp.watchlistItems,
+        };
+      }
+      return {
+        ...fp,
+        watchlistItems: groupByUid.get(fp.uid) ?? fp.watchlistItems,
+      };
+    });
+    return computeGlobalTop5Badges(participants, activeUid);
+  }, [friendProfiles, groupWatchlist, activeUid, xpStats.seasonalXP, xpStats.lifetimeXP, watchlistArray]);
 
   const exportBackupJson = useCallback((): string => {
     const {aiApiKey: _omit, ...safePrefs} = preferences;

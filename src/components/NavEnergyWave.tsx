@@ -18,35 +18,35 @@ export interface NavWavePalette {
 }
 
 const DEFAULT_CRIMSON_WAVE: NavWavePalette = {
-  c0: '#FDE047',
+  c0: '#FEF08A',
   c1: '#FBBF24',
   c2: '#F43F5E',
   c3: '#E11D48',
   glow: 'rgba(251, 191, 36, 0.45)',
   coreBg: 'radial-gradient(circle at 50% 30%, rgba(244, 63, 94, 0.24), rgba(9, 12, 20, 0.98) 74%)',
-  ringBorder: 'rgba(244, 63, 94, 0.72)',
+  ringBorder: 'rgba(244, 63, 94, 0.78)',
 };
 
 const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
   monarch: {
-    c0: '#FDE047',
+    c0: '#FEF08A',
     c1: '#FBBF24',
     c2: '#F43F5E',
     c3: '#E11D48',
     glow: 'rgba(251, 191, 36, 0.45)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.24), rgba(244, 63, 94, 0.18) 50%, rgba(9, 12, 20, 0.98) 78%)',
-    ringBorder: 'rgba(251, 191, 36, 0.78)',
+    ringBorder: 'rgba(251, 191, 36, 0.84)',
   },
   sentinel: {
-    c0: '#BAE6FD',
+    c0: '#E0F2FE',
     c1: '#38BDF8',
     c2: '#A855F7',
     c3: '#818CF8',
     glow: 'rgba(56, 189, 248, 0.56)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(56, 189, 248, 0.24), rgba(168, 85, 247, 0.16) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(56, 189, 248, 0.7)',
+    ringBorder: 'rgba(56, 189, 248, 0.74)',
   },
   transcendent: {
     c0: '#FEF08A',
@@ -56,7 +56,7 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
     glow: 'rgba(52, 211, 153, 0.54)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(56, 189, 248, 0.22), rgba(52, 211, 153, 0.16) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(254, 240, 138, 0.68)',
+    ringBorder: 'rgba(254, 240, 138, 0.72)',
   },
   celestial: {
     c0: '#E0F2FE',
@@ -66,7 +66,7 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
     glow: 'rgba(56, 189, 248, 0.52)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(56, 189, 248, 0.24), rgba(99, 102, 241, 0.15) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(56, 189, 248, 0.66)',
+    ringBorder: 'rgba(56, 189, 248, 0.68)',
   },
   eclipse: {
     c0: '#F3E8FF',
@@ -76,7 +76,7 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
     glow: 'rgba(168, 85, 247, 0.52)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(192, 132, 252, 0.24), rgba(99, 102, 241, 0.15) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(192, 132, 252, 0.66)',
+    ringBorder: 'rgba(192, 132, 252, 0.68)',
   },
   nova: {
     c0: '#FFE4E6',
@@ -86,27 +86,27 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
     glow: 'rgba(244, 63, 94, 0.52)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(244, 63, 94, 0.24), rgba(217, 70, 239, 0.14) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(251, 113, 133, 0.66)',
+    ringBorder: 'rgba(251, 113, 133, 0.68)',
   },
   flame: {
-    c0: '#FEF08A',
+    c0: '#FDE047',
     c1: '#FBBF24',
     c2: '#F97316',
     c3: '#EF4444',
     glow: 'rgba(249, 115, 22, 0.52)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.24), rgba(249, 115, 22, 0.15) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(251, 146, 60, 0.66)',
+    ringBorder: 'rgba(251, 146, 60, 0.68)',
   },
   ember: {
-    c0: '#FEF08A',
+    c0: '#FDE047',
     c1: '#FBBF24',
     c2: '#FB923C',
     c3: '#EA580C',
     glow: 'rgba(251, 146, 60, 0.48)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(251, 191, 36, 0.2), rgba(234, 88, 12, 0.14) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(251, 146, 60, 0.62)',
+    ringBorder: 'rgba(251, 146, 60, 0.64)',
   },
   spark: {
     c0: '#FDF2F8',
@@ -116,7 +116,7 @@ const COAT_WAVE_PALETTES: Record<LuxuryFrameKey, NavWavePalette> = {
     glow: 'rgba(244, 114, 182, 0.45)',
     coreBg:
       'radial-gradient(circle at 50% 30%, rgba(244, 114, 182, 0.2), rgba(251, 113, 133, 0.12) 50%, rgba(12, 15, 24, 0.98) 78%)',
-    ringBorder: 'rgba(244, 114, 182, 0.58)',
+    ringBorder: 'rgba(244, 114, 182, 0.6)',
   },
 };
 
@@ -176,39 +176,39 @@ export function resolveUserWaveCoatKey(params: {
 
 const NAV_BAR_HEIGHT = 62;
 const NAV_BAR_CORNER_R = 31;
-const NAV_WAVE_TOP_PAD = 8;
+const NAV_WAVE_TOP_PAD = 10;
 const NAV_WAVE_SIDE_PAD = 0;
 
-function clampVal(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
 /**
- * Evaluates the stadium-pill top contour y(x) and outward unit normal (nx, ny)
- * from the midpoint of the left corner curve (45° arc) across the flat top edge (y = 0)
- * to the midpoint of the right corner curve (45° arc).
+ * 3 independent electric filament specs (normalized to 60fps per-frame phase increments):
+ * - Strand 1: amp = 1.4px, freq = 3, speed = +0.055 (clockwise / left-to-right)
+ * - Strand 2: amp = 1.6px, freq = 4, speed = -0.042 (counter-flowing)
+ * - Strand 3: amp = 1.1px, freq = 5, speed = +0.075 (fine outer highlight filament)
  */
-function evalStadiumTopPoint(
-  x: number,
-  width: number,
-  cornerR: number
-): {x: number; y: number; nx: number; ny: number} {
-  const r = Math.min(cornerR, width / 2);
-  if (x < r) {
-    const dx = x - r; // negative
-    const dy = -Math.sqrt(Math.max(0, r * r - dx * dx));
-    return {x, y: r + dy, nx: dx / r, ny: dy / r};
-  }
-  if (x > width - r) {
-    const dx = x - (width - r); // positive
-    const dy = -Math.sqrt(Math.max(0, r * r - dx * dx));
-    return {x, y: r + dy, nx: dx / r, ny: dy / r};
-  }
-  return {x, y: 0, nx: 0, ny: -1};
+const STRAND_SPECS = [
+  {amp: 1.4, freq: 3, speed: 0.055, basePhase: 0.35},
+  {amp: 1.6, freq: 4, speed: -0.042, basePhase: 1.9},
+  {amp: 1.1, freq: 5, speed: 0.075, basePhase: 3.25},
+] as const;
+
+interface WaveBaseSample {
+  x: number;
+  y: number;
+  nx: number;
+  ny: number;
+}
+
+function shouldPauseWaveMotion(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return true;
+  const prefersReduced =
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+  const isDataSaver =
+    document.documentElement.getAttribute('data-data-saver') === 'true';
+  return prefersReduced || isDataSaver;
 }
 
 /**
- * Closed stadium-pill path shifted by (offsetX, offsetY).
+ * Rigid closed stadium-pill path shifted by (offsetX, offsetY).
  */
 function buildStadiumPillPath(
   width: number,
@@ -235,70 +235,104 @@ function buildStadiumPillPath(
 }
 
 /**
- * Smooth, horizontally flat multi-strand traveling sine wave along the stadium pill's top edge,
- * extending cleanly into the middle (45°) of both the left and right rounded corner curves.
- * Uses Math.sin(frequency * xDist - phaseRad) so positive phase flows smoothly left-to-right.
+ * Evaluates position and unit outward normal along the top half of the stadium capsule,
+ * parameterized by arc-length fraction u in [0, 1] from the left 50% height midpoint (0, r)
+ * across the top straight edge to the right 50% height midpoint (w, r).
  */
-function buildFlatStadiumWaveStrand(
+function evalCapsuleTopHalfSample(
+  u: number,
   width: number,
+  height: number,
+  cornerR: number
+): WaveBaseSample {
+  const w = Math.max(120, width);
+  const h = Math.max(40, height);
+  const r = Math.min(cornerR, Math.min(w, h) / 2);
+  const arcLen = (Math.PI / 2) * r;
+  const topLen = Math.max(0, w - 2 * r);
+  const totalArc = 2 * arcLen + topLen;
+  const s = Math.max(0, Math.min(totalArc, u * totalArc));
+
+  if (s <= arcLen) {
+    const alpha = arcLen > 0 ? s / arcLen : 0;
+    const theta = Math.PI + alpha * (Math.PI / 2);
+    const nx = Math.cos(theta);
+    const ny = Math.sin(theta);
+    return {
+      x: r + r * nx,
+      y: r + r * ny,
+      nx,
+      ny,
+    };
+  }
+
+  if (s <= arcLen + topLen) {
+    return {
+      x: r + (s - arcLen),
+      y: 0,
+      nx: 0,
+      ny: -1,
+    };
+  }
+
+  const alpha = arcLen > 0 ? (s - arcLen - topLen) / arcLen : 1;
+  const theta = -Math.PI / 2 + alpha * (Math.PI / 2);
+  const nx = Math.cos(theta);
+  const ny = Math.sin(theta);
+  return {
+    x: w - r + r * nx,
+    y: r + r * ny,
+    nx,
+    ny,
+  };
+}
+
+/**
+ * Single independent electric sine-wave strand spanning from the 50% vertical midpoint
+ * of the left corner curve over the top edge to the 50% vertical midpoint of the right
+ * corner curve, tapering its normal wave displacement smoothly to 0 at both midpoints.
+ */
+function buildTopSineWavePath(
+  width: number,
+  height: number,
   cornerR: number,
+  phase: number,
   amplitude: number,
   cycles: number,
-  phaseRad: number,
+  radialBias = 0,
   offsetX = NAV_WAVE_SIDE_PAD,
   offsetY = NAV_WAVE_TOP_PAD
 ): string {
   const w = Math.max(120, width);
-  const r = Math.min(cornerR, Math.min(w, NAV_BAR_HEIGHT) / 2);
-  // Start & end at the exact 45° midpoint of the left & right top-corner curves
-  const cornerMidInset = r * (1 - Math.SQRT1_2);
-  const xMin = cornerMidInset;
-  const xMax = w - cornerMidInset;
-  const span = Math.max(1, xMax - xMin);
-  const frequency = (2 * Math.PI * cycles) / span;
-  const steps = 150;
-  const pts: string[] = [];
+  const h = Math.max(40, height);
+  const r = Math.min(cornerR, Math.min(w, h) / 2);
+  const steps = 108;
+  const parts: string[] = [];
 
   for (let i = 0; i <= steps; i += 1) {
-    const t = i / steps;
-    const xDist = t * span;
-    const x = xMin + xDist;
-    const {y, nx, ny} = evalStadiumTopPoint(x, w, r);
-
-    // Gentle taper right at the 45° corner endpoints so waves merge cleanly into the rim
-    const edgeDist = Math.min(x - xMin, xMax - x);
-    const taper = clampVal(edgeDist / 16, 0, 1);
-    const smoothTaper = taper * taper * (3 - 2 * taper);
-
-    const wave =
-      smoothTaper * amplitude * Math.sin(frequency * xDist - phaseRad);
-    const px = x + nx * wave + offsetX;
-    const py = y + ny * wave + offsetY;
-    pts.push(`${i === 0 ? 'M' : 'L'}${px.toFixed(2)} ${py.toFixed(2)}`);
+    const u = i / steps;
+    const sample = evalCapsuleTopHalfSample(u, w, h, r);
+    const envelope = Math.pow(Math.sin(Math.PI * u), 0.72);
+    const normalOffset =
+      envelope * (radialBias + amplitude * Math.sin(u * Math.PI * 2 * cycles - phase));
+    const px = sample.x + offsetX + sample.nx * normalOffset;
+    const py = sample.y + offsetY + sample.ny * normalOffset;
+    parts.push(`${i === 0 ? 'M' : 'L'} ${px.toFixed(2)} ${py.toFixed(2)}`);
   }
-  return pts.join(' ');
-}
 
-interface PerimeterSample {
-  x: number;
-  y: number;
-  nx: number;
-  ny: number;
-  s: number;
+  return parts.join(' ');
 }
 
 /**
- * Samples N equidistant points (with outward unit normals and clockwise arc-length s)
- * around a softly rounded regular 5-sided pentagon rotated so its bottom vertex points
- * downward just slightly left of the vertical centerline (~96° in SVG space).
+ * Precomputes the exact crisp rounded 5-sided pentagon sample points AND smooth outward normals
+ * so outer electric filaments ripple cleanly without ever distorting the core pentagon silhouette.
  */
-function sampleRoundedPentagonPerimeter(
+function buildPentagonWaveSamples(
   cx: number,
   cy: number,
   radius: number,
-  cornerRadius: number,
-  totalSamples = 180
-): {basePath: string; samples: PerimeterSample[]; perimeterLength: number} {
+  cornerRadius: number
+): WaveBaseSample[] {
   const bottomVertexDeg = 96;
   const vertices: {x: number; y: number}[] = [];
   for (let k = 0; k < 5; k += 1) {
@@ -310,7 +344,7 @@ function sampleRoundedPentagonPerimeter(
   }
 
   const rawPoints: {x: number; y: number}[] = [];
-  const edgeSubSteps = 20;
+  const edgeSubSteps = 14;
   const cornerSubSteps = 14;
 
   for (let i = 0; i < 5; i += 1) {
@@ -335,7 +369,6 @@ function sampleRoundedPentagonPerimeter(
       y: curr.y + (vOutY / lenOut) * trim,
     };
 
-    // Quadratic Bézier corner from pStart -> curr -> pEnd
     for (let s = 0; s < cornerSubSteps; s += 1) {
       const t = s / cornerSubSteps;
       const mt = 1 - t;
@@ -345,7 +378,6 @@ function sampleRoundedPentagonPerimeter(
       });
     }
 
-    // Straight edge from current corner's pEnd to next corner's pStart
     const afterNext = vertices[(i + 2) % 5];
     const nInX = curr.x - next.x;
     const nInY = curr.y - next.y;
@@ -368,109 +400,73 @@ function sampleRoundedPentagonPerimeter(
     }
   }
 
-  // Compute cumulative arc length around closed loop
-  const nRaw = rawPoints.length;
-  const cumLen = new Float64Array(nRaw + 1);
-  for (let i = 0; i < nRaw; i += 1) {
-    const a = rawPoints[i];
-    const b = rawPoints[(i + 1) % nRaw];
-    cumLen[i + 1] = cumLen[i] + Math.hypot(b.x - a.x, b.y - a.y);
-  }
-  const totalLen = cumLen[nRaw] || 1;
-
-  const equidistant: {x: number; y: number}[] = [];
-  let rawIdx = 0;
-  for (let i = 0; i < totalSamples; i += 1) {
-    const targetD = (i / totalSamples) * totalLen;
-    while (rawIdx < nRaw - 1 && cumLen[rawIdx + 1] < targetD) {
-      rawIdx += 1;
-    }
-    const segStart = cumLen[rawIdx];
-    const segEnd = cumLen[rawIdx + 1];
-    const segSpan = segEnd - segStart || 1;
-    const alpha = clampVal((targetD - segStart) / segSpan, 0, 1);
-    const a = rawPoints[rawIdx];
-    const b = rawPoints[(rawIdx + 1) % nRaw];
-    equidistant.push({
-      x: a.x + (b.x - a.x) * alpha,
-      y: a.y + (b.y - a.y) * alpha,
-    });
-  }
-
-  const samples: PerimeterSample[] = equidistant.map((pt, i) => {
-    const prev = equidistant[(i - 1 + totalSamples) % totalSamples];
-    const next = equidistant[(i + 1) % totalSamples];
+  const total = rawPoints.length;
+  return rawPoints.map((pt, idx) => {
+    const prev = rawPoints[(idx - 1 + total) % total];
+    const next = rawPoints[(idx + 1) % total];
     const tx = next.x - prev.x;
     const ty = next.y - prev.y;
     const tLen = Math.hypot(tx, ty) || 1;
-    // Clockwise traversal in SVG (+y down): outward unit normal is (ty, -tx) / tLen
-    return {
-      x: pt.x,
-      y: pt.y,
-      nx: ty / tLen,
-      ny: -tx / tLen,
-      s: (i / totalSamples) * totalLen,
-    };
+    let nx = ty / tLen;
+    let ny = -tx / tLen;
+    const rx = pt.x - cx;
+    const ry = pt.y - cy;
+    if (nx * rx + ny * ry < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    return {x: pt.x, y: pt.y, nx, ny};
   });
+}
 
-  const basePath =
+function samplesToClosedPath(samples: WaveBaseSample[]): string {
+  return (
     samples
       .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`)
-      .join(' ') + ' Z';
-
-  return {basePath, samples, perimeterLength: totalLen};
+      .join(' ') + ' Z'
+  );
 }
 
-/**
- * Builds a single smooth, traveling sine-wave path along the clockwise arc-length s
- * of the sampled 5-sided pentagon perimeter: offset = amplitude * Math.sin(freq * s - phase).
- */
-function buildPentagonPerimeterWavePath(
-  samples: PerimeterSample[],
-  perimeterLength: number,
-  amplitude: number,
-  lobes: number,
-  phaseRad: number
+function buildClosedWaveStrandPath(
+  samples: WaveBaseSample[],
+  amp: number,
+  freq: number,
+  phase: number,
+  radialBias = 0
 ): string {
-  const n = samples.length;
-  if (n === 0) return '';
-  const frequency = (2 * Math.PI * lobes) / Math.max(1, perimeterLength);
-  const pts: string[] = new Array(n);
-  for (let i = 0; i < n; i += 1) {
-    const sample = samples[i];
-    const offset = amplitude * Math.sin(frequency * sample.s - phaseRad);
-    const px = sample.x + sample.nx * offset;
-    const py = sample.y + sample.ny * offset;
-    pts[i] = `${i === 0 ? 'M' : 'L'}${px.toFixed(2)} ${py.toFixed(2)}`;
+  const total = samples.length;
+  const parts: string[] = [];
+  for (let i = 0; i < total; i += 1) {
+    const u = i / total;
+    const s = samples[i];
+    const offset = radialBias + amp * Math.sin(u * Math.PI * 2 * freq - phase);
+    const px = s.x + s.nx * offset;
+    const py = s.y + s.ny * offset;
+    parts.push(`${i === 0 ? 'M' : 'L'}${px.toFixed(2)} ${py.toFixed(2)}`);
   }
-  return pts.join(' ') + ' Z';
+  parts.push('Z');
+  return parts.join(' ');
 }
 
-/**
- * Builds a single smooth, traveling circular wave path along clockwise arc-length s:
- * r = baseRadius + amplitude * Math.sin(frequency * s - phaseRad).
- */
-function buildAvatarCircularWavePath(
+function buildCircleWaveSamples(
   cx: number,
   cy: number,
-  baseRadius: number,
-  amplitude: number,
-  lobes: number,
-  phaseRad: number
-): string {
-  const steps = 128;
-  const circumference = 2 * Math.PI * baseRadius;
-  const frequency = (2 * Math.PI * lobes) / Math.max(1, circumference);
-  const pts: string[] = new Array(steps);
+  radius: number,
+  steps = 120
+): WaveBaseSample[] {
+  const out: WaveBaseSample[] = [];
   for (let i = 0; i < steps; i += 1) {
-    const theta = (2 * Math.PI * i) / steps;
-    const s = theta * baseRadius;
-    const r = baseRadius + amplitude * Math.sin(frequency * s - phaseRad);
-    const x = cx + r * Math.cos(theta);
-    const y = cy + r * Math.sin(theta);
-    pts[i] = `${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${y.toFixed(2)}`;
+    const theta = (i / steps) * Math.PI * 2;
+    const nx = Math.cos(theta);
+    const ny = Math.sin(theta);
+    out.push({
+      x: cx + radius * nx,
+      y: cy + radius * ny,
+      nx,
+      ny,
+    });
   }
-  return pts.join(' ') + ' Z';
+  return out;
 }
 
 export const PentagonActiveMedallion: React.FC<{
@@ -479,137 +475,176 @@ export const PentagonActiveMedallion: React.FC<{
 }> = ({coatKey, enabled}) => {
   const uid = useId().replace(/:/g, '');
   const palette = resolveNavWavePalette(coatKey);
-  const bloomARef = useRef<SVGPathElement | null>(null);
-  const bloomBRef = useRef<SVGPathElement | null>(null);
-  const waveARef = useRef<SVGPathElement | null>(null);
-  const waveBRef = useRef<SVGPathElement | null>(null);
+  const strand1Ref = useRef<SVGPathElement | null>(null);
+  const strand2Ref = useRef<SVGPathElement | null>(null);
+  const strand3Ref = useRef<SVGPathElement | null>(null);
 
-  const {basePath, samples, perimeterLength} = useMemo(
-    () => sampleRoundedPentagonPerimeter(30, 30, 24.4, 5.2, 160),
+  const pentagonSamples = useMemo(
+    () => buildPentagonWaveSamples(29, 29, 23.4, 5.0),
     []
   );
 
-  // Continuous 60fps RAF traveling phase loop driving 2 clockwise perimeter sine waves
+  const rigidPath = useMemo(
+    () => samplesToClosedPath(pentagonSamples),
+    [pentagonSamples]
+  );
+
+  const initialStrand1 = useMemo(
+    () =>
+      buildClosedWaveStrandPath(
+        pentagonSamples,
+        STRAND_SPECS[0].amp,
+        STRAND_SPECS[0].freq,
+        STRAND_SPECS[0].basePhase
+      ),
+    [pentagonSamples]
+  );
+  const initialStrand2 = useMemo(
+    () =>
+      buildClosedWaveStrandPath(
+        pentagonSamples,
+        STRAND_SPECS[1].amp,
+        STRAND_SPECS[1].freq,
+        STRAND_SPECS[1].basePhase
+      ),
+    [pentagonSamples]
+  );
+  const initialStrand3 = useMemo(
+    () =>
+      buildClosedWaveStrandPath(
+        pentagonSamples,
+        STRAND_SPECS[2].amp,
+        STRAND_SPECS[2].freq,
+        STRAND_SPECS[2].basePhase,
+        0.55
+      ),
+    [pentagonSamples]
+  );
+
   useEffect(() => {
     if (!enabled) return;
-
-    const applyPhase = (phase: number) => {
-      const dA = buildPentagonPerimeterWavePath(samples, perimeterLength, 1.6, 2, phase);
-      const dB = buildPentagonPerimeterWavePath(samples, perimeterLength, 1.25, 3, phase * 1.22 - 1.65);
-
-      bloomARef.current?.setAttribute('d', dA);
-      bloomBRef.current?.setAttribute('d', dB);
-      waveARef.current?.setAttribute('d', dA);
-      waveBRef.current?.setAttribute('d', dB);
-    };
-
-    applyPhase(0);
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    if (shouldPauseWaveMotion()) {
+      strand1Ref.current?.setAttribute('d', initialStrand1);
+      strand2Ref.current?.setAttribute('d', initialStrand2);
+      strand3Ref.current?.setAttribute('d', initialStrand3);
+      return;
+    }
 
     let rafId = 0;
-    let lastTime = performance.now();
-    let phase = 0;
+    const startTs = performance.now();
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
-      phase = (phase + 0.06 * Math.min(2, dt * 60)) % (Math.PI * 200);
-      applyPhase(phase);
+      const frames60 = (now - startTs) / 16.6667;
+      strand1Ref.current?.setAttribute(
+        'd',
+        buildClosedWaveStrandPath(
+          pentagonSamples,
+          STRAND_SPECS[0].amp,
+          STRAND_SPECS[0].freq,
+          STRAND_SPECS[0].basePhase + frames60 * STRAND_SPECS[0].speed
+        )
+      );
+      strand2Ref.current?.setAttribute(
+        'd',
+        buildClosedWaveStrandPath(
+          pentagonSamples,
+          STRAND_SPECS[1].amp,
+          STRAND_SPECS[1].freq,
+          STRAND_SPECS[1].basePhase + frames60 * STRAND_SPECS[1].speed
+        )
+      );
+      strand3Ref.current?.setAttribute(
+        'd',
+        buildClosedWaveStrandPath(
+          pentagonSamples,
+          STRAND_SPECS[2].amp,
+          STRAND_SPECS[2].freq,
+          STRAND_SPECS[2].basePhase + frames60 * STRAND_SPECS[2].speed,
+          0.55
+        )
+      );
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [enabled, coatKey, samples, perimeterLength]);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [enabled, pentagonSamples, initialStrand1, initialStrand2, initialStrand3]);
 
   return (
-    <div className="relative w-[60px] h-[60px] pointer-events-none select-none">
+    <div className="relative w-[58px] h-[58px] pointer-events-none select-none">
       <svg
         key={coatKey || 'default'}
-        viewBox="0 0 60 60"
+        viewBox="0 0 58 58"
         fill="none"
         className="w-full h-full overflow-visible"
         style={{
           filter: enabled
-            ? `drop-shadow(0 0 8px ${palette.glow}) drop-shadow(0 6px 14px rgba(0,0,0,0.88))`
+            ? `drop-shadow(0 0 6px ${palette.glow}) drop-shadow(0 6px 12px rgba(0,0,0,0.88))`
             : 'drop-shadow(0 6px 12px rgba(0,0,0,0.8))',
         }}
       >
         <defs>
-          <linearGradient id={`rx-pent-foil-a-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <linearGradient id={`rx-pent-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor={palette.c1} />
-            <stop offset="32%" stopColor={palette.c2} />
-            <stop offset="56%" stopColor={palette.c0} />
-            <stop offset="80%" stopColor={palette.c3} />
+            <stop offset="48%" stopColor={palette.c2} />
             <stop offset="100%" stopColor={palette.c1} />
           </linearGradient>
-          <linearGradient id={`rx-pent-foil-b-${uid}`} x1="100%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor={palette.c2} />
-            <stop offset="32%" stopColor={palette.c1} />
-            <stop offset="60%" stopColor={palette.c0} />
-            <stop offset="84%" stopColor={palette.c3} />
-            <stop offset="100%" stopColor={palette.c2} />
-          </linearGradient>
           <radialGradient id={`rx-pent-core-${uid}`} cx="50%" cy="42%" r="58%">
-            <stop offset="0%" stopColor={palette.c1} stopOpacity={enabled ? '0.16' : '0.07'} />
+            <stop offset="0%" stopColor={palette.c1} stopOpacity={enabled ? '0.18' : '0.07'} />
             <stop offset="52%" stopColor={palette.c2} stopOpacity={enabled ? '0.1' : '0.03'} />
             <stop offset="100%" stopColor="#090c14" stopOpacity="0" />
           </radialGradient>
         </defs>
 
-        {/* Solid dark obsidian pentagon fill (#090c14/98) with subtle inner tint (no inner stroke) */}
-        <path d={basePath} fill="#090c14" fillOpacity="0.98" />
-        <path d={basePath} fill={`url(#rx-pent-core-${uid})`} />
+        {/* Crisp, un-distorted solid dark obsidian 5-sided pentagon core */}
+        <path d={rigidPath} fill="#090c14" fillOpacity="0.98" />
+        <path d={rigidPath} fill={`url(#rx-pent-core-${uid})`} />
 
-        {enabled ? (
+        {/* Subtle crisp metallic rim locking the 5-sided geometry */}
+        <path
+          d={rigidPath}
+          stroke={enabled ? `url(#rx-pent-rim-${uid})` : 'rgba(255, 255, 255, 0.28)'}
+          strokeWidth={enabled ? '1.2' : '1.2'}
+          strokeOpacity={enabled ? '0.52' : '0.88'}
+          strokeLinejoin="round"
+        />
+
+        {/* 3 delicate, independently flowing electric wave strands around the pentagon perimeter */}
+        {enabled && (
           <>
-            {/* Soft outer luminous ambient bloom following the 2 sine-wave strands */}
             <path
-              ref={bloomARef}
-              stroke={`url(#rx-pent-foil-a-${uid})`}
-              strokeWidth="3.4"
-              strokeOpacity="0.22"
+              ref={strand1Ref}
+              d={initialStrand1}
+              fill="none"
+              stroke={palette.c1}
+              strokeWidth="1.2"
+              strokeOpacity="0.95"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
             <path
-              ref={bloomBRef}
-              stroke={`url(#rx-pent-foil-b-${uid})`}
-              strokeWidth="2.8"
-              strokeOpacity="0.17"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-
-            {/* 2 delicate, smooth, intertwining sine-wave light strands as the sole pentagon border */}
-            <path
-              ref={waveARef}
-              stroke={`url(#rx-pent-foil-a-${uid})`}
-              strokeWidth="1.4"
-              strokeOpacity="0.98"
+              ref={strand2Ref}
+              d={initialStrand2}
+              fill="none"
+              stroke={palette.c2}
+              strokeWidth="1.2"
+              strokeOpacity="0.92"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
             <path
-              ref={waveBRef}
-              stroke={`url(#rx-pent-foil-b-${uid})`}
-              strokeWidth="1.4"
-              strokeOpacity="0.86"
+              ref={strand3Ref}
+              d={initialStrand3}
+              fill="none"
+              stroke={palette.c0}
+              strokeWidth="1.2"
+              strokeOpacity="0.75"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </>
-        ) : (
-          <path
-            d={basePath}
-            stroke="rgba(255, 255, 255, 0.24)"
-            strokeWidth="1.4"
-            strokeLinejoin="round"
-          />
         )}
       </svg>
     </div>
@@ -622,10 +657,9 @@ export const NavPerimeterEnergyWave: React.FC<{
 }> = ({coatKey, enabled}) => {
   const uid = useId().replace(/:/g, '');
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const bloomARef = useRef<SVGPathElement | null>(null);
-  const bloomBRef = useRef<SVGPathElement | null>(null);
-  const strandARef = useRef<SVGPathElement | null>(null);
-  const strandBRef = useRef<SVGPathElement | null>(null);
+  const strand1Ref = useRef<SVGPathElement | null>(null);
+  const strand2Ref = useRef<SVGPathElement | null>(null);
+  const strand3Ref = useRef<SVGPathElement | null>(null);
 
   const [size, setSize] = useState<{width: number; height: number}>({
     width: 344,
@@ -656,42 +690,116 @@ export const NavPerimeterEnergyWave: React.FC<{
     [size.width, size.height]
   );
 
-  // Continuous 60fps RAF horizontal traveling phase shift (Math.sin(freq * x - phase)) across 2 ribbons
+  const initialStrand1 = useMemo(
+    () =>
+      buildTopSineWavePath(
+        size.width,
+        size.height,
+        NAV_BAR_CORNER_R,
+        STRAND_SPECS[0].basePhase,
+        STRAND_SPECS[0].amp,
+        STRAND_SPECS[0].freq,
+        0,
+        0,
+        NAV_WAVE_TOP_PAD
+      ),
+    [size.width, size.height]
+  );
+  const initialStrand2 = useMemo(
+    () =>
+      buildTopSineWavePath(
+        size.width,
+        size.height,
+        NAV_BAR_CORNER_R,
+        STRAND_SPECS[1].basePhase,
+        STRAND_SPECS[1].amp,
+        STRAND_SPECS[1].freq,
+        0,
+        0,
+        NAV_WAVE_TOP_PAD
+      ),
+    [size.width, size.height]
+  );
+  const initialStrand3 = useMemo(
+    () =>
+      buildTopSineWavePath(
+        size.width,
+        size.height,
+        NAV_BAR_CORNER_R,
+        STRAND_SPECS[2].basePhase,
+        STRAND_SPECS[2].amp,
+        STRAND_SPECS[2].freq,
+        0.55,
+        0,
+        NAV_WAVE_TOP_PAD
+      ),
+    [size.width, size.height]
+  );
+
   useEffect(() => {
     if (!enabled) return;
-
-    const applyPhase = (phase: number) => {
-      const dA = buildFlatStadiumWaveStrand(size.width, NAV_BAR_CORNER_R, 2.2, 2.0, phase, 0, NAV_WAVE_TOP_PAD);
-      const dB = buildFlatStadiumWaveStrand(size.width, NAV_BAR_CORNER_R, 1.65, 2.8, phase * 1.18 - 1.75, 0, NAV_WAVE_TOP_PAD);
-
-      bloomARef.current?.setAttribute('d', dA);
-      bloomBRef.current?.setAttribute('d', dB);
-      strandARef.current?.setAttribute('d', dA);
-      strandBRef.current?.setAttribute('d', dB);
-    };
-
-    applyPhase(0);
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    if (shouldPauseWaveMotion()) {
+      strand1Ref.current?.setAttribute('d', initialStrand1);
+      strand2Ref.current?.setAttribute('d', initialStrand2);
+      strand3Ref.current?.setAttribute('d', initialStrand3);
+      return;
+    }
 
     let rafId = 0;
-    let lastTime = performance.now();
-    let phase = 0;
+    const startTs = performance.now();
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
-      phase = (phase + 0.06 * Math.min(2, dt * 60)) % (Math.PI * 200);
-      applyPhase(phase);
+      const frames60 = (now - startTs) / 16.6667;
+      strand1Ref.current?.setAttribute(
+        'd',
+        buildTopSineWavePath(
+          size.width,
+          size.height,
+          NAV_BAR_CORNER_R,
+          STRAND_SPECS[0].basePhase + frames60 * STRAND_SPECS[0].speed,
+          STRAND_SPECS[0].amp,
+          STRAND_SPECS[0].freq,
+          0,
+          0,
+          NAV_WAVE_TOP_PAD
+        )
+      );
+      strand2Ref.current?.setAttribute(
+        'd',
+        buildTopSineWavePath(
+          size.width,
+          size.height,
+          NAV_BAR_CORNER_R,
+          STRAND_SPECS[1].basePhase + frames60 * STRAND_SPECS[1].speed,
+          STRAND_SPECS[1].amp,
+          STRAND_SPECS[1].freq,
+          0,
+          0,
+          NAV_WAVE_TOP_PAD
+        )
+      );
+      strand3Ref.current?.setAttribute(
+        'd',
+        buildTopSineWavePath(
+          size.width,
+          size.height,
+          NAV_BAR_CORNER_R,
+          STRAND_SPECS[2].basePhase + frames60 * STRAND_SPECS[2].speed,
+          STRAND_SPECS[2].amp,
+          STRAND_SPECS[2].freq,
+          0.55,
+          0,
+          NAV_WAVE_TOP_PAD
+        )
+      );
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [enabled, coatKey, size.width]);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [enabled, size.width, size.height, initialStrand1, initialStrand2, initialStrand3]);
 
   return (
     <div
@@ -699,86 +807,87 @@ export const NavPerimeterEnergyWave: React.FC<{
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-visible"
     >
-      {/* Solid Dark Obsidian Stadium-Pill Interior (#090c14/98 + backdrop-blur-2xl) */}
-      <div
-        className="absolute inset-0 rounded-full overflow-hidden bg-[#090c14]/98 backdrop-blur-2xl"
-      >
+      {/* Solid Dark Obsidian Stadium-Pill Interior */}
+      <div className="absolute inset-0 rounded-full overflow-hidden bg-[#090c14]/98 backdrop-blur-2xl">
         {enabled && <div className="rx-nav-glint" />}
       </div>
 
-      {/* Stadium-Pill Metallic Rim + 2 Wide Continuously Traveling Sine-Wave Ribbons */}
+      {/* Luminous Metallic Rim + 3 Independent Interweaving Top Electric Strands */}
       <svg
         key={coatKey || 'default'}
         viewBox={`0 0 ${svgW} ${svgH}`}
         fill="none"
         preserveAspectRatio="none"
-        className="absolute -top-[8px] left-0 w-full overflow-visible"
+        className="absolute -top-[10px] left-0 w-full overflow-visible"
         style={{
           height: `${svgH}px`,
-          filter: enabled ? `drop-shadow(0 0 8px ${palette.glow})` : undefined,
+          filter: enabled ? `drop-shadow(0 0 6px ${palette.glow})` : undefined,
         }}
       >
         <defs>
           <linearGradient id={`rx-pill-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor={palette.c1} />
             <stop offset="32%" stopColor={palette.c2} />
-            <stop offset="58%" stopColor={palette.c0} />
+            <stop offset="56%" stopColor={palette.c0} />
             <stop offset="82%" stopColor={palette.c3} />
             <stop offset="100%" stopColor={palette.c1} />
           </linearGradient>
-          <linearGradient id={`rx-top-foil-a-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={palette.c1} />
-            <stop offset="28%" stopColor={palette.c2} />
-            <stop offset="56%" stopColor={palette.c0} />
-            <stop offset="80%" stopColor={palette.c3} />
-            <stop offset="100%" stopColor={palette.c1} />
+          <linearGradient id={`rx-top-strand1-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={palette.c1} stopOpacity="0" />
+            <stop offset="8%" stopColor={palette.c1} stopOpacity="1" />
+            <stop offset="92%" stopColor={palette.c1} stopOpacity="1" />
+            <stop offset="100%" stopColor={palette.c1} stopOpacity="0" />
           </linearGradient>
-          <linearGradient id={`rx-top-foil-b-${uid}`} x1="100%" y1="0%" x2="0%" y2="0%">
-            <stop offset="0%" stopColor={palette.c2} />
-            <stop offset="32%" stopColor={palette.c1} />
-            <stop offset="58%" stopColor={palette.c0} />
-            <stop offset="84%" stopColor={palette.c3} />
-            <stop offset="100%" stopColor={palette.c2} />
+          <linearGradient id={`rx-top-strand2-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={palette.c2} stopOpacity="0" />
+            <stop offset="8%" stopColor={palette.c2} stopOpacity="1" />
+            <stop offset="92%" stopColor={palette.c2} stopOpacity="1" />
+            <stop offset="100%" stopColor={palette.c2} stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id={`rx-top-strand3-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor={palette.c0} stopOpacity="0" />
+            <stop offset="8%" stopColor={palette.c0} stopOpacity="1" />
+            <stop offset="92%" stopColor={palette.c0} stopOpacity="1" />
+            <stop offset="100%" stopColor={palette.c0} stopOpacity="0" />
           </linearGradient>
         </defs>
 
-        {/* Crisp stadium-pill perimeter rim */}
+        {/* Stadium-pill metallic base rim */}
         <path
           d={stadiumPath}
-          stroke={enabled ? `url(#rx-pill-rim-${uid})` : 'rgba(255, 255, 255, 0.16)'}
-          strokeWidth={enabled ? '1.2' : '1'}
-          strokeOpacity={enabled ? '0.52' : '1'}
+          stroke={enabled ? `url(#rx-pill-rim-${uid})` : 'rgba(255, 255, 255, 0.22)'}
+          strokeWidth={enabled ? '1.35' : '1.1'}
+          strokeOpacity={enabled ? '0.68' : '0.85'}
         />
 
-        {/* 2 wide, graceful RAF traveling horizontal sine ribbons with soft glowing bloom */}
+        {/* 3 delicate, independently flowing electric wave strands across top edge */}
         {enabled && (
           <>
             <path
-              ref={bloomARef}
-              stroke={`url(#rx-top-foil-a-${uid})`}
-              strokeWidth="3.6"
-              strokeOpacity="0.22"
+              ref={strand1Ref}
+              d={initialStrand1}
+              fill="none"
+              stroke={`url(#rx-top-strand1-${uid})`}
+              strokeWidth="1.2"
+              strokeOpacity="0.96"
               strokeLinecap="round"
             />
             <path
-              ref={bloomBRef}
-              stroke={`url(#rx-top-foil-b-${uid})`}
-              strokeWidth="3.0"
-              strokeOpacity="0.17"
+              ref={strand2Ref}
+              d={initialStrand2}
+              fill="none"
+              stroke={`url(#rx-top-strand2-${uid})`}
+              strokeWidth="1.2"
+              strokeOpacity="0.92"
               strokeLinecap="round"
             />
             <path
-              ref={strandARef}
-              stroke={`url(#rx-top-foil-a-${uid})`}
-              strokeWidth="1.5"
-              strokeOpacity="0.98"
-              strokeLinecap="round"
-            />
-            <path
-              ref={strandBRef}
-              stroke={`url(#rx-top-foil-b-${uid})`}
-              strokeWidth="1.5"
-              strokeOpacity="0.88"
+              ref={strand3Ref}
+              d={initialStrand3}
+              fill="none"
+              stroke={`url(#rx-top-strand3-${uid})`}
+              strokeWidth="1.2"
+              strokeOpacity="0.75"
               strokeLinecap="round"
             />
           </>
@@ -811,53 +920,101 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const palette = resolveNavWavePalette(coatKey);
-  const bloomARef = useRef<SVGPathElement | null>(null);
-  const bloomBRef = useRef<SVGPathElement | null>(null);
-  const waveARef = useRef<SVGPathElement | null>(null);
-  const waveBRef = useRef<SVGPathElement | null>(null);
+  const strand1Ref = useRef<SVGPathElement | null>(null);
+  const strand2Ref = useRef<SVGPathElement | null>(null);
+  const strand3Ref = useRef<SVGPathElement | null>(null);
 
   const isSmall = size === 'sm';
+  const ringRadius = isSmall ? 45.2 : 47.0;
+  const ampScale = isSmall ? 1.85 : 1.1;
 
-  // Continuous 60fps RAF traveling 2-strand sine-wave ring (r + A * Math.sin(freq * s - phase))
+  const circleSamples = useMemo(
+    () => buildCircleWaveSamples(50, 50, ringRadius, 120),
+    [ringRadius]
+  );
+
+  const initialStrand1 = useMemo(
+    () =>
+      buildClosedWaveStrandPath(
+        circleSamples,
+        STRAND_SPECS[0].amp * ampScale,
+        STRAND_SPECS[0].freq,
+        STRAND_SPECS[0].basePhase
+      ),
+    [circleSamples, ampScale]
+  );
+  const initialStrand2 = useMemo(
+    () =>
+      buildClosedWaveStrandPath(
+        circleSamples,
+        STRAND_SPECS[1].amp * ampScale,
+        STRAND_SPECS[1].freq,
+        STRAND_SPECS[1].basePhase
+      ),
+    [circleSamples, ampScale]
+  );
+  const initialStrand3 = useMemo(
+    () =>
+      buildClosedWaveStrandPath(
+        circleSamples,
+        STRAND_SPECS[2].amp * ampScale,
+        STRAND_SPECS[2].freq,
+        STRAND_SPECS[2].basePhase,
+        0.55 * ampScale
+      ),
+    [circleSamples, ampScale]
+  );
+
   useEffect(() => {
     if (!enabled) return;
-
-    const baseR = isSmall ? 44.5 : 47.0;
-    const ampA = isSmall ? 2.8 : 2.05;
-    const ampB = isSmall ? 2.1 : 1.55;
-
-    const applyPhase = (phase: number) => {
-      const dA = buildAvatarCircularWavePath(50, 50, baseR, ampA, 3, phase);
-      const dB = buildAvatarCircularWavePath(50, 50, baseR, ampB, 4, phase * 1.2 - 1.65);
-
-      bloomARef.current?.setAttribute('d', dA);
-      bloomBRef.current?.setAttribute('d', dB);
-      waveARef.current?.setAttribute('d', dA);
-      waveBRef.current?.setAttribute('d', dB);
-    };
-
-    applyPhase(0);
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    if (shouldPauseWaveMotion()) {
+      strand1Ref.current?.setAttribute('d', initialStrand1);
+      strand2Ref.current?.setAttribute('d', initialStrand2);
+      strand3Ref.current?.setAttribute('d', initialStrand3);
+      return;
+    }
 
     let rafId = 0;
-    let lastTime = performance.now();
-    let phase = 0;
+    const startTs = performance.now();
 
     const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
-      phase = (phase + 0.06 * Math.min(2, dt * 60)) % (Math.PI * 200);
-      applyPhase(phase);
+      const frames60 = (now - startTs) / 16.6667;
+      strand1Ref.current?.setAttribute(
+        'd',
+        buildClosedWaveStrandPath(
+          circleSamples,
+          STRAND_SPECS[0].amp * ampScale,
+          STRAND_SPECS[0].freq,
+          STRAND_SPECS[0].basePhase + frames60 * STRAND_SPECS[0].speed
+        )
+      );
+      strand2Ref.current?.setAttribute(
+        'd',
+        buildClosedWaveStrandPath(
+          circleSamples,
+          STRAND_SPECS[1].amp * ampScale,
+          STRAND_SPECS[1].freq,
+          STRAND_SPECS[1].basePhase + frames60 * STRAND_SPECS[1].speed
+        )
+      );
+      strand3Ref.current?.setAttribute(
+        'd',
+        buildClosedWaveStrandPath(
+          circleSamples,
+          STRAND_SPECS[2].amp * ampScale,
+          STRAND_SPECS[2].freq,
+          STRAND_SPECS[2].basePhase + frames60 * STRAND_SPECS[2].speed,
+          0.55 * ampScale
+        )
+      );
       rafId = window.requestAnimationFrame(tick);
     };
 
     rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [enabled, coatKey, isSmall]);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [enabled, circleSamples, ampScale, initialStrand1, initialStrand2, initialStrand3]);
 
   return (
     <div
@@ -866,86 +1023,82 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
         enabled
           ? {
               boxShadow: isSmall
-                ? `0 0 10px -2px ${palette.glow}`
-                : `0 0 18px -3px ${palette.glow}`,
+                ? `0 0 8px -1px ${palette.glow}`
+                : `0 0 14px -2px ${palette.glow}`,
             }
           : undefined
       }
     >
-      {enabled ? (
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute z-0 ${
-            isSmall ? '-inset-[4px]' : '-inset-[6px]'
-          } flex items-center justify-center`}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute z-0 ${
+          isSmall ? '-inset-[4px]' : '-inset-[5px]'
+        } flex items-center justify-center`}
+      >
+        <svg
+          key={coatKey || 'default'}
+          viewBox="0 0 100 100"
+          fill="none"
+          className="w-full h-full overflow-visible"
+          style={{
+            filter: enabled ? `drop-shadow(0 0 6px ${palette.glow})` : undefined,
+          }}
         >
-          <svg
-            key={coatKey || 'default'}
-            viewBox="0 0 100 100"
-            fill="none"
-            className="w-full h-full overflow-visible"
-            style={{filter: `drop-shadow(0 0 ${isSmall ? '3px' : '5px'} ${palette.glow})`}}
-          >
-            <defs>
-              <linearGradient id={`rx-av-a-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor={palette.c1} />
-                <stop offset="34%" stopColor={palette.c2} />
-                <stop offset="60%" stopColor={palette.c0} />
-                <stop offset="84%" stopColor={palette.c3} />
-                <stop offset="100%" stopColor={palette.c1} />
-              </linearGradient>
-              <linearGradient id={`rx-av-b-${uid}`} x1="100%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor={palette.c2} />
-                <stop offset="36%" stopColor={palette.c1} />
-                <stop offset="62%" stopColor={palette.c0} />
-                <stop offset="86%" stopColor={palette.c3} />
-                <stop offset="100%" stopColor={palette.c2} />
-              </linearGradient>
-            </defs>
+          <defs>
+            <linearGradient id={`rx-av-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor={palette.c1} />
+              <stop offset="50%" stopColor={palette.c2} />
+              <stop offset="100%" stopColor={palette.c1} />
+            </linearGradient>
+          </defs>
 
-            {/* Soft luminous outer bloom following the 2 traveling wave strands */}
-            <path
-              ref={bloomARef}
-              stroke={`url(#rx-av-a-${uid})`}
-              strokeWidth={isSmall ? 6.2 : 3.6}
-              strokeOpacity="0.22"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              ref={bloomBRef}
-              stroke={`url(#rx-av-b-${uid})`}
-              strokeWidth={isSmall ? 5.0 : 2.8}
-              strokeOpacity="0.16"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+          {/* Subtle circular metallic base rim */}
+          <circle
+            cx="50"
+            cy="50"
+            r={ringRadius}
+            stroke={enabled ? `url(#rx-av-rim-${uid})` : 'rgba(255, 255, 255, 0.24)'}
+            strokeWidth={isSmall ? 2.0 : 1.25}
+            strokeOpacity={enabled ? 0.52 : 0.85}
+          />
 
-            {/* 2 delicate, smooth, clockwise traveling sine-wave light strands */}
-            <path
-              ref={waveARef}
-              stroke={`url(#rx-av-a-${uid})`}
-              strokeWidth={isSmall ? 3.5 : 1.65}
-              strokeOpacity="0.98"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              ref={waveBRef}
-              stroke={`url(#rx-av-b-${uid})`}
-              strokeWidth={isSmall ? 3.1 : 1.45}
-              strokeOpacity="0.86"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </div>
-      ) : (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -inset-[1px] rounded-full border border-white/20"
-        />
-      )}
+          {/* 3 independent electric wave strands orbiting the avatar ring */}
+          {enabled && (
+            <>
+              <path
+                ref={strand1Ref}
+                d={initialStrand1}
+                fill="none"
+                stroke={palette.c1}
+                strokeWidth="1.2"
+                vectorEffect="non-scaling-stroke"
+                strokeOpacity="0.96"
+                strokeLinecap="round"
+              />
+              <path
+                ref={strand2Ref}
+                d={initialStrand2}
+                fill="none"
+                stroke={palette.c2}
+                strokeWidth="1.2"
+                vectorEffect="non-scaling-stroke"
+                strokeOpacity="0.92"
+                strokeLinecap="round"
+              />
+              <path
+                ref={strand3Ref}
+                d={initialStrand3}
+                fill="none"
+                stroke={palette.c0}
+                strokeWidth="1.2"
+                vectorEffect="non-scaling-stroke"
+                strokeOpacity="0.75"
+                strokeLinecap="round"
+              />
+            </>
+          )}
+        </svg>
+      </div>
 
       <div className="relative z-10 rounded-full">{children}</div>
 

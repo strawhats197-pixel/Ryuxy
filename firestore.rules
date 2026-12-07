@@ -647,7 +647,9 @@ service cloud.firestore {
         && (!('attachedMedia' in data) || (
           data.attachedMedia is map &&
           data.attachedMedia.keys().hasAll(['anilistId', 'title']) &&
-          data.attachedMedia.keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
+          data.attachedMedia.keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType', 'format', 'averageScore']) &&
+          (!('format' in data.attachedMedia) || data.attachedMedia.format == null || (data.attachedMedia.format is string && data.attachedMedia.format.size() <= 32)) &&
+          (!('averageScore' in data.attachedMedia) || data.attachedMedia.averageScore == null || (data.attachedMedia.averageScore is number && data.attachedMedia.averageScore >= 0 && data.attachedMedia.averageScore <= 100))
         ))
         && data.visibility is string && data.visibility == 'friends'
         && data.createdAt is timestamp;

@@ -5,6 +5,7 @@ import {
   compareSemverPure,
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
+  getEffectiveUserRole,
   isRemoteReleaseNewer,
   parseAndValidateVaultBackup,
   resolveAppCoatingTokens,
@@ -109,15 +110,29 @@ test('sortAndRankLeaderboard & computeGlobalTop5Badges filter scope, compute Top
     {uid: 'u6', displayName: 'Six', animeXp: 4000, mangaXp: 9500, booksXp: 50, cinemaXp: 100, arenaXp: 50, lifetimeXP: 13700, seasonalXP: 1000},
   ];
 
-  // Global Top 50 overall all-time: u6 is #1 overall (13700) and #1 Manga (9500), #6 Anime (4000 -> excluded from Anime badge!)
+  // Global Top 5 overall all-time ONLY (no per-category badges):
+  // u6 is #1 overall (13700), u1..u4 are #2..#5, and u5 (5750) is #6 -> excluded!
   const badgesU6 = computeGlobalTop5Badges(profiles, 'u6');
-  assert.equal(badgesU6.some((b) => b.category === 'overall' && b.rank === 1), true);
-  assert.equal(badgesU6.some((b) => b.category === 'manga' && b.rank === 1), true);
-  assert.equal(badgesU6.some((b) => b.category === 'anime'), false); // #6 excluded!
+  assert.deepEqual(badgesU6, [{category: 'overall', label: 'Global', rank: 1}]);
 
-  // u5 is #5 in Anime -> included!
+  const badgesU4 = computeGlobalTop5Badges(profiles, 'u4');
+  assert.deepEqual(badgesU4, [{category: 'overall', label: 'Global', rank: 5}]);
+
+  // u5 is #6 overall -> excluded even though #5 in Anime!
   const badgesU5 = computeGlobalTop5Badges(profiles, 'u5');
-  assert.equal(badgesU5.some((b) => b.category === 'anime' && b.rank === 5), true);
+  assert.deepEqual(badgesU5, []);
+
+  // Normalized role resolution detects Monarch & Sentinel from raw roles or sentinelUids
+  assert.equal(getEffectiveUserRole('u1', 'owner'), 'monarch');
+  assert.equal(
+    getEffectiveUserRole('sid', 'member', {sentinelUids: ['sid']}),
+    'sentinel'
+  );
+  assert.equal(
+    getEffectiveUserRole('sid', 'member', {staffSettings: {sentinelUids: ['sid']}}),
+    'sentinel'
+  );
+  assert.equal(getEffectiveUserRole('u3', 'member'), 'member');
 
   // Friends Squad scope only includes self + friends
   const friendsBoard = sortAndRankLeaderboard(profiles, {
@@ -126,9 +141,11 @@ test('sortAndRankLeaderboard & computeGlobalTop5Badges filter scope, compute Top
     currentUid: 'u5',
     timeframe: 'seasonal',
     category: 'all',
+    sentinelUids: ['u3'],
   });
   assert.equal(friendsBoard.totalParticipants, 2);
   assert.equal(friendsBoard.topList[0].uid, 'u3');
+  assert.equal(friendsBoard.topList[0].role, 'sentinel');
   assert.equal(friendsBoard.topList[1].uid, 'u5');
   assert.equal(friendsBoard.currentUserEntry?.rank, 2);
 });

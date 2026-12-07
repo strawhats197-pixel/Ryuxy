@@ -26,7 +26,6 @@ import {
   Film,
   Flag,
   Flame,
-  Gift,
   Globe,
   HardDriveDownload,
   Headphones,
@@ -71,8 +70,6 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import {Capacitor} from '@capacitor/core';
-import {Share} from '@capacitor/share';
 import {
   AstralRankBadge,
   AstralRankPill,
@@ -148,6 +145,7 @@ import {openExternalReaderUrl} from '../services/mangaReader';
 import {
   CoatMode,
   computeGlobalTop5Badges,
+  getEffectiveUserRole,
 } from '../services/part2Logic';
 import {
   MUSIC_APP_OPTIONS,
@@ -322,6 +320,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     brokenLinkReports,
     profileReports,
     friendProfiles,
+    groupWatchlist,
     searchTemplates,
     cinemaSearchTemplates,
     communityLinks,
@@ -337,12 +336,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     activeAvatarUrl,
     hasServerAiKey,
     friendCode,
-    referrals,
-    redeemedReferralCode,
-    referralCount,
     arenaScores,
-    referralXpEarned,
-    redeemReferralCode,
     contentMix,
     monthlyWrappedStats,
     yearlyWrappedStats,
@@ -414,13 +408,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     });
   }, [guideCategory, guideQuery]);
 
-  // Profile editor modal & referral hub state
+  // Profile editor modal state
   const [editingProfile, setEditingProfile] = useState(false);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ok: boolean; text: string} | null>(null);
-  const [referralCodeDraft, setReferralCodeDraft] = useState('');
-  const [applyingReferral, setApplyingReferral] = useState(false);
-  const [referralMsg, setReferralMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Spotify background playback OAuth PKCE state
   const [spotifyClientIdDraft, setSpotifyClientIdDraft] = useState(() => getSpotifyClientId());
@@ -987,62 +978,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     window.addEventListener('ryuxy:trigger-rank-card', onTriggerShare);
     return () => window.removeEventListener('ryuxy:trigger-rank-card', onTriggerShare);
   }, []);
-
-  const handleShareReferralInvite = async () => {
-    if (!friendCode) return;
-    const shareUrl = 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/latest';
-    const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${friendCode} to claim +100 XP welcome bonus: ${shareUrl}`;
-    try {
-      if (Capacitor.isNativePlatform()) {
-        await Share.share({
-          title: 'Join me on Ryuxy (+100 XP Bonus)',
-          text: shareText,
-          url: shareUrl,
-          dialogTitle: 'Invite a Friend to Ryuxy',
-        });
-        return;
-      }
-      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-        await navigator.share({
-          title: 'Join me on Ryuxy (+100 XP Bonus)',
-          text: shareText,
-          url: shareUrl,
-        });
-        return;
-      }
-    } catch {
-      // fall through to clipboard copy if share canceled or unsupported
-    }
-    try {
-      await navigator.clipboard.writeText(shareText);
-      setReferralMsg({ok: true, text: 'Invite message & code copied to clipboard!'});
-    } catch {
-      setReferralMsg({ok: false, text: 'Copy failed — share your Friend ID manually above.'});
-    }
-  };
-
-  const handleRedeemReferral = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = referralCodeDraft.trim().toUpperCase();
-    if (!clean) return;
-    setApplyingReferral(true);
-    setReferralMsg(null);
-    try {
-      const res = await redeemReferralCode(clean);
-      setReferralCodeDraft('');
-      setReferralMsg({
-        ok: true,
-        text: `Applied! +100 XP welcome bonus unlocked (${res.referrerName} earned +200 XP).`,
-      });
-    } catch (err) {
-      setReferralMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : 'Unable to apply referral code.',
-      });
-    } finally {
-      setApplyingReferral(false);
-    }
-  };
 
   const handleConnectSpotify = async () => {
     const cleanClientId = spotifyClientIdDraft.trim();
@@ -1924,6 +1859,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       .filter((s) => s.uid === user.uid)
       .reduce((acc, s) => acc + (s.xpEarned || 0), 0);
 
+    const groupByUid = new Map<string, typeof groupWatchlist>();
+    for (const gw of groupWatchlist || []) {
+      if (!gw?.uid) continue;
+      const list = groupByUid.get(gw.uid) ?? [];
+      list.push(gw);
+      groupByUid.set(gw.uid, list);
+    }
+
     const hasMe = safeFriendProfiles.some((fp) => fp.uid === user.uid);
     const mergedParticipants = [
       ...safeFriendProfiles.map((fp) =>
@@ -1933,7 +1876,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               displayName,
               username: currentUserProfile.username || fp.username,
               photoURL: activeAvatarUrl || fp.photoURL,
-              role: userRole,
+              role: getEffectiveUserRole(user.uid, userRole, {
+                isOwner,
+                isAdmin,
+                sentinelUids: safeSentinelUids,
+                staffSettings,
+              }),
               seasonalXP: xpStats.seasonalXP,
               lifetimeXP: xpStats.lifetimeXP,
               episodesCount: stats.episodes,
@@ -1944,7 +1892,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               arenaXp: myArenaXp,
               watchlistItems: watchlistArray,
             }
-          : fp
+          : {
+              ...fp,
+              role: getEffectiveUserRole(fp.uid, fp.role, {
+                sentinelUids: safeSentinelUids,
+                staffSettings,
+              }),
+              watchlistItems: groupByUid.get(fp.uid) ?? fp.watchlistItems,
+            }
       ),
       ...(hasMe
         ? []
@@ -1954,7 +1909,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               displayName,
               username: currentUserProfile.username || undefined,
               photoURL: activeAvatarUrl || undefined,
-              role: userRole,
+              role: getEffectiveUserRole(user.uid, userRole, {
+                isOwner,
+                isAdmin,
+                sentinelUids: safeSentinelUids,
+                staffSettings,
+              }),
               seasonalXP: xpStats.seasonalXP,
               lifetimeXP: xpStats.lifetimeXP,
               episodesCount: stats.episodes,
@@ -1971,10 +1931,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [
     user?.uid,
     safeFriendProfiles,
+    groupWatchlist,
     displayName,
     currentUserProfile.username,
     activeAvatarUrl,
     userRole,
+    isOwner,
+    isAdmin,
+    safeSentinelUids,
+    staffSettings,
     xpStats.seasonalXP,
     xpStats.lifetimeXP,
     stats.episodes,
@@ -2015,9 +1980,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       {/* SECTION 1: ACCOUNT, ASTRAL RANKS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div className="space-y-6">
+          <div className="flex items-center gap-2 px-1">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
+              01 • COLLECTOR IDENTITY &amp; VAULT
+            </span>
+            <div className="flex-1 h-px bg-white/10" />
+          </div>
+
           <section className="rx-glass-card rounded-2xl overflow-hidden">
             {/* Cinematic Cover Banner */}
             {(() => {
+              const hasBanner = Boolean(currentUserProfile.bannerUrl);
               const isSentinelProfile =
                 !isMonarchAccount &&
                 (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
@@ -2033,7 +2006,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 : normalizeRankCrestKey(seasonalInfo.rank);
               return (
                 <div className="relative">
-                  <div className="relative h-28 sm:h-36 overflow-hidden bg-[#060911]">
+                  <div
+                    className={`relative overflow-hidden bg-[#060911] ${
+                      hasBanner ? 'h-28 sm:h-36' : 'h-16 sm:h-20'
+                    }`}
+                  >
                     {currentUserProfile.bannerUrl ? (
                       <>
                         <img
@@ -2075,11 +2052,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </svg>
                     <div
                       aria-hidden="true"
-                      className="absolute right-5 top-3.5 opacity-25 pointer-events-none"
+                      className={`absolute right-5 opacity-25 pointer-events-none ${
+                        hasBanner ? 'top-3.5' : 'top-2'
+                      }`}
                     >
-                      <RankCrest rank={bannerCrestKey} className="w-[68px] h-[68px]" animated={false} />
+                      <RankCrest
+                        rank={bannerCrestKey}
+                        className={hasBanner ? 'w-[68px] h-[68px]' : 'w-12 h-12'}
+                        animated={false}
+                      />
                     </div>
-                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent" />
+                    <div
+                      className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent ${
+                        hasBanner ? 'h-16' : 'h-10'
+                      }`}
+                    />
 
                     {!user && authReady ? (
                       <button
@@ -2087,7 +2074,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         onClick={() =>
                           requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
                         }
-                        className="absolute top-3.5 right-3.5 z-10 min-h-[38px] px-4 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-colors"
+                        className="absolute top-3 right-3.5 z-10 min-h-[36px] px-4 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-colors"
                       >
                         Sign In
                       </button>
@@ -2095,7 +2082,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setEditingProfile(true)}
-                        className="absolute top-3.5 right-3.5 z-10 min-h-[36px] px-3 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 backdrop-blur-md transition-colors"
+                        className="absolute top-3 right-3.5 z-10 min-h-[34px] px-3 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 backdrop-blur-md transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                         <span>Edit Profile</span>
@@ -2104,7 +2091,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
 
                   {/* Overlapping Circular Avatar + Executive Identity */}
-                  <div className="px-4 sm:px-6 -mt-11 sm:-mt-12 relative z-10 flex flex-wrap items-end justify-between gap-3">
+                  <div
+                    className={`px-4 sm:px-6 relative z-10 flex flex-wrap items-end justify-between gap-3 ${
+                      hasBanner ? '-mt-11 sm:-mt-12' : '-mt-8 sm:-mt-9'
+                    }`}
+                  >
                     <div className="flex items-end gap-3.5 min-w-0 w-full">
                       <AvatarEnergyWaveFrame
                         coatKey={profileWaveCoatKey}
@@ -2137,7 +2128,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <StaffRoleBadge role={userRole} size="sm" />
+                          <StaffRoleBadge
+                            role={getEffectiveUserRole(user?.uid, userRole, {
+                              isOwner: isMonarchAccount,
+                              isAdmin,
+                              sentinelUids: safeSentinelUids,
+                              staffSettings,
+                            })}
+                            isOwnerFlag={isMonarchAccount}
+                            size="sm"
+                          />
                           <AstralRankPill
                             rank={seasonalInfo.rank}
                             color={seasonalInfo.color}
@@ -2148,7 +2148,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         </div>
                         {myGlobalTop5Badges.length > 0 && (
                           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
-                            {myGlobalTop5Badges.slice(0, 5).map((badge) => (
+                            {myGlobalTop5Badges.slice(0, 1).map((badge) => (
                               <Top5GlobalBadgePill
                                 key={badge.category}
                                 rank={badge.rank}
@@ -2280,69 +2280,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </p>
               )}
 
-              {/* 4 Elevated Collector Vault Stat Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className="w-6 h-6 rounded-lg bg-rose-500/15 border border-rose-400/30 flex items-center justify-center text-rose-300 shrink-0">
-                      <Tv className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="truncate">Episodes</span>
-                  </div>
-                  <div className="font-mono text-xl font-bold text-white tabular-nums">
-                    {stats.episodes.toLocaleString()}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className="w-6 h-6 rounded-lg bg-violet-500/15 border border-violet-400/30 flex items-center justify-center text-violet-300 shrink-0">
-                      <BookOpen className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="truncate">Chapters</span>
-                  </div>
-                  <div className="font-mono text-xl font-bold text-[var(--rx-accent-text)] tabular-nums">
-                    {stats.chapters.toLocaleString()}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className="w-6 h-6 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-300 shrink-0">
-                      <Film className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="truncate">Movies</span>
-                  </div>
-                  <div className="font-mono text-xl font-bold text-white tabular-nums">
-                    {stats.movies.toLocaleString()}
-                  </div>
-                </div>
-                <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-1.5">
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="truncate">Completed</span>
-                  </div>
-                  <div className="font-mono text-xl font-bold text-emerald-300 tabular-nums">
-                    {stats.completed.toLocaleString()}
-                  </div>
-                </div>
-              </div>
-
-              {/* Balanced 2x2 Quick-Action Grid + AI Wallpaper Studio */}
+              {/* Clean 2-Column Action Row + AI Wallpaper Studio */}
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setWrappedOpen(true)}
-                    className="rx-keep-white min-h-[44px] px-3.5 rounded-xl border border-amber-400/40 bg-gradient-to-r from-[#1c1308] via-[#2a1810] to-[#1a0b12] hover:brightness-110 text-xs font-semibold text-amber-200 shadow-[inset_0_1px_0_rgba(254,240,138,0.22),0_8px_20px_-8px_rgba(245,158,11,0.35)] inline-flex items-center justify-center gap-2 transition"
-                  >
-                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                    <span className="truncate">Ryuxy Wrapped</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => setRanksGuideOpen(true)}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
                   >
                     <Award className="w-4 h-4 text-amber-400 shrink-0" />
                     <span className="truncate">Ranks &amp; XP Guide</span>
@@ -2351,7 +2295,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     type="button"
                     disabled={sharingRankCard}
                     onClick={() => void handleShareRankCard()}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
                   >
                     {sharingRankCard ? (
                       <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
@@ -2361,14 +2305,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <span className="truncate">
                       {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
                     </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImporterOpen(true)}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2"
-                  >
-                    <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                    <span className="truncate">Import Watchlist</span>
                   </button>
                 </div>
 
@@ -2445,6 +2381,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
             </div>
           </section>
+
+          <div className="flex items-center gap-2 px-1 pt-1">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
+              02 • TASTE ANALYTICS &amp; WRAPPED
+            </span>
+            <div className="flex-1 h-px bg-white/10" />
+          </div>
 
           {/* Vault Breakdown, Season Trophies & Wrapped Highlights */}
           <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
@@ -2536,240 +2479,189 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setWrappedOpen(true)}
-                        className="min-h-[34px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                        className="rx-keep-white min-h-[36px] px-3.5 rounded-xl border border-amber-400/40 bg-gradient-to-r from-[#1c1308] via-[#2a1810] to-[#1a0b12] hover:brightness-110 text-xs font-semibold text-amber-200 shadow-[inset_0_1px_0_rgba(254,240,138,0.22),0_8px_20px_-8px_rgba(245,158,11,0.35)] inline-flex items-center justify-center gap-1.5 transition"
                       >
-                        <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
-                        <span>Share Wrapped</span>
+                        <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>Ryuxy Wrapped</span>
                       </button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                  {/* 3-Column Wrapped Stat Grid */}
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="rounded-xl bg-black/30 border border-white/8 px-3 py-2.5 text-center space-y-0.5">
+                      <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+                        {activeWrapped.titlesCompleted.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] font-medium text-slate-400 leading-tight">
                         Titles Completed
                       </div>
-                      <div className="font-mono text-lg font-bold text-emerald-300 tabular-nums mt-0.5">
-                        {activeWrapped.titlesCompleted}
-                      </div>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    <div className="rounded-xl bg-black/30 border border-white/8 px-3 py-2.5 text-center space-y-0.5">
+                      <div className="font-mono text-base sm:text-lg font-bold text-white tabular-nums">
+                        {activeWrapped.episodesLogged.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] font-medium text-slate-400 leading-tight">
                         Episodes Logged
                       </div>
-                      <div className="font-mono text-lg font-bold text-rose-300 tabular-nums mt-0.5">
-                        {activeWrapped.episodesLogged}
-                      </div>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    <div className="rounded-xl bg-black/30 border border-white/8 px-3 py-2.5 text-center space-y-0.5">
+                      <div className="font-mono text-base sm:text-lg font-bold text-[var(--rx-accent-text)] tabular-nums">
+                        {activeWrapped.chaptersLogged.toLocaleString()}
+                      </div>
+                      <div className="text-[10px] font-medium text-slate-400 leading-tight">
                         Chapters Read
                       </div>
-                      <div className="font-mono text-lg font-bold text-violet-300 tabular-nums mt-0.5">
-                        {activeWrapped.chaptersLogged}
-                      </div>
                     </div>
-                    <div className="rounded-xl bg-black/30 border border-white/8 p-2.5">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                        Top Genre · Streak
-                      </div>
-                      <div className="text-xs font-bold text-amber-200 truncate mt-1">
-                        {activeWrapped.topGenre} · {activeWrapped.streak}d
-                      </div>
-                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-black/30 border border-white/8 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <span className="text-[11px] uppercase tracking-wider font-semibold text-slate-400">
+                      Top Genre · Active Streak
+                    </span>
+                    <span className="text-xs font-bold text-amber-200 truncate tabular-nums">
+                      {activeWrapped.topGenre} · {activeWrapped.streak}d streak
+                    </span>
                   </div>
                 </div>
               );
             })()}
           </section>
 
-          {/* Referral Hub: Invite Friends & Earn +200 XP */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 px-1 pt-1">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
+              03 • COMMUNITY &amp; APP GUIDE
+            </span>
+            <div className="flex-1 h-px bg-white/10" />
+          </div>
+
+          {/* Native App Card */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="font-display text-base font-semibold text-white">
+                  Ryuxy Native App Experience
+                </h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0">
+              <PWAInstallButton compact />
+            </div>
+          </section>
+
+          {/* Community & Support Links Card */}
+          {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
+            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 flex items-center justify-center shrink-0">
-                  <Gift className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                </div>
+                <Users className="w-5 h-5 text-[var(--rx-accent-bright)]" />
                 <div>
-                  <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                    Invite Friends &amp; Earn +200 XP
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Community &amp; Support
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Friends claim +100 XP when joining with your code, and you receive +200 XP per invite.
+                    Connect with the Ryuxy community for release alerts, link requests, and support
                   </p>
                 </div>
               </div>
-              {user && (
-                <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-[11px] font-bold text-emerald-300">
-                  +200 XP / Friend
-                </span>
-              )}
-            </div>
 
-            {user ? (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--rx-bg)]/75 border border-white/10 p-3.5">
-                  <div className="space-y-0.5">
-                    <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-400">
-                      Your Unique Referral Code
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {communityLinks.instagram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
+                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-pink-500/15 border border-white/10 hover:border-pink-400/45 flex items-center justify-between gap-3 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-300 flex items-center justify-center shrink-0">
+                        <Camera className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">Instagram</div>
+                        <div className="text-[10px] text-slate-400 truncate">Follow updates</div>
+                      </div>
                     </div>
-                    <div className="font-mono text-base sm:text-lg font-bold tracking-wider text-white">
-                      {friendCode || 'Generating...'}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!friendCode}
-                      onClick={() => void handleCopyFriendId()}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {copiedFriendId ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
-                      )}
-                      <span>{copiedFriendId ? 'Copied' : 'Copy Code'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!friendCode}
-                      onClick={() => void handleShareReferralInvite()}
-                      className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>Share Invite</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                      <span>Friends Invited</span>
-                    </div>
-                    <div className="font-mono text-xl font-bold text-white tabular-nums mt-1">
-                      {referralCount}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/8 p-3">
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Referral XP Earned</span>
-                    </div>
-                    <div className="font-mono text-xl font-bold text-emerald-300 tabular-nums mt-1">
-                      +{referralXpEarned.toLocaleString()} XP
-                    </div>
-                  </div>
-                </div>
-
-                {referrals.length > 0 && (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/55 border border-white/8 p-3 space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Recent Invited Friends
-                    </div>
-                    <div className="space-y-1.5">
-                      {referrals.slice(0, 3).map((rec) => (
-                        <div
-                          key={rec.inviteeUid}
-                          className="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="text-slate-200 font-medium truncate">
-                            {rec.inviteeName || 'Ryuxy Member'}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="text-[11px] text-slate-500">
-                              {formatShortTime(rec.createdAt)}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/30 font-mono text-[11px] font-bold text-emerald-300">
-                              +{rec.referrerBonusXp || 200} XP
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
                 )}
 
-                {redeemedReferralCode ? (
-                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-400/30 px-3.5 py-2.5 flex items-center gap-2 text-xs text-emerald-200">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>
-                      Referral code <strong className="font-mono">{redeemedReferralCode}</strong>{' '}
-                      applied (+100 XP welcome bonus unlocked).
-                    </span>
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={(e) => void handleRedeemReferral(e)}
-                    className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-2"
+                {communityLinks.discord && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
+                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-indigo-500/15 border border-white/10 hover:border-indigo-400/45 flex items-center justify-between gap-3 transition-colors text-left"
                   >
-                    <label
-                      htmlFor="profile-referral-code-input"
-                      className="text-xs font-semibold text-white block"
-                    >
-                      Have a Referral Code?
-                    </label>
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        id="profile-referral-code-input"
-                        type="text"
-                        value={referralCodeDraft}
-                        onChange={(e) => setReferralCodeDraft(e.target.value.toUpperCase())}
-                        placeholder="Enter friend code (e.g., RYX-4A92)"
-                        maxLength={16}
-                        className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white uppercase tracking-wider focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={applyingReferral || !referralCodeDraft.trim()}
-                        className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 disabled:opacity-50 shrink-0"
-                      >
-                        {applyingReferral ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Gift className="w-3.5 h-3.5" />
-                        )}
-                        <span>{applyingReferral ? 'Applying...' : 'Claim +100 XP'}</span>
-                      </button>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
+                        <MessageCircle className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">Discord</div>
+                        <div className="text-[10px] text-slate-400 truncate">Join server</div>
+                      </div>
                     </div>
-                  </form>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
                 )}
 
-                {referralMsg && (
-                  <p
-                    className={`text-xs flex items-center gap-1.5 ${
-                      referralMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                    }`}
+                {communityLinks.telegram && (
+                  <button
+                    type="button"
+                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
+                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/45 flex items-center justify-between gap-3 transition-colors text-left"
                   >
-                    {referralMsg.ok ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                    ) : (
-                      <XCircle className="w-3.5 h-3.5 shrink-0" />
-                    )}
-                    <span>{referralMsg.text}</span>
-                  </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+                        <Send className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white">Telegram</div>
+                        <div className="text-[10px] text-slate-400 truncate">Channel &amp; alerts</div>
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </button>
                 )}
               </div>
-            ) : (
-              <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="text-xs text-slate-300">
-                  Sign in to generate your unique referral code, invite friends, and claim +200 XP
-                  rewards.
+            </section>
+          )}
+
+          {/* Compact Ryuxy Feature Handbook Card */}
+          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+                <BookOpenCheck className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5 min-w-0">
+                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
+                  Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
+                </h2>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Complete handbook covering every feature, shortcut &amp; tool in Ryuxy.
                 </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    requestSignIn('Sign in to unlock your Ryuxy referral code and earn +200 XP per invite.')
-                  }
-                  className="rx-pill-cta min-h-[42px] px-4 rounded-xl text-xs font-semibold text-white shrink-0"
-                >
-                  Sign In to Unlock
-                </button>
               </div>
-            )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setFullGuideOpen(true)}
+              className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+            >
+              <BookOpenCheck className="w-4 h-4" />
+              <span>Open Full Handbook ({APP_GUIDE_FEATURES.length} Features)</span>
+            </button>
           </section>
+
+          <div className="flex items-center gap-2 px-1 pt-1">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
+              04 • ACCOUNT, SECURITY &amp; SESSION
+            </span>
+            <div className="flex-1 h-px bg-white/10" />
+          </div>
 
           {/* Account Linking Card (Collapsed by default with compact status summary) */}
           {user && (
@@ -3015,128 +2907,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </section>
           )}
 
-          {/* Native App Card */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                <Smartphone className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="font-display text-base font-semibold text-white">
-                  Ryuxy Native App Experience
-                </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
-                </p>
-              </div>
-            </div>
-            <div className="shrink-0">
-              <PWAInstallButton compact />
-            </div>
-          </section>
-
-          {/* Community & Support Links Card */}
-          {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
-            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center gap-2.5">
-                <Users className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Community &amp; Support
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Connect with the Ryuxy community for release alerts, link requests, and support
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {communityLinks.instagram && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-pink-500/15 border border-white/10 hover:border-pink-400/45 flex items-center justify-between gap-3 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-pink-500/20 text-pink-300 flex items-center justify-center shrink-0">
-                        <Camera className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white">Instagram</div>
-                        <div className="text-[10px] text-slate-400 truncate">Follow updates</div>
-                      </div>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  </button>
-                )}
-
-                {communityLinks.discord && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-indigo-500/15 border border-white/10 hover:border-indigo-400/45 flex items-center justify-between gap-3 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
-                        <MessageCircle className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white">Discord</div>
-                        <div className="text-[10px] text-slate-400 truncate">Join server</div>
-                      </div>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  </button>
-                )}
-
-                {communityLinks.telegram && (
-                  <button
-                    type="button"
-                    onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                    className="min-h-[46px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/45 flex items-center justify-between gap-3 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
-                        <Send className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white">Telegram</div>
-                        <div className="text-[10px] text-slate-400 truncate">Channel &amp; alerts</div>
-                      </div>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
-
-          {/* Compact Ryuxy Feature Handbook Card */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                <BookOpenCheck className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5 min-w-0">
-                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
-                </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Complete handbook covering every feature, shortcut &amp; tool in Ryuxy.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFullGuideOpen(true)}
-              className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
-            >
-              <BookOpenCheck className="w-4 h-4" />
-              <span>Open Full Handbook ({APP_GUIDE_FEATURES.length} Features)</span>
-            </button>
-          </section>
-
-          {/* Security, App Lock, Airing Alerts & Backup Card (Cleanly above Delete Account) */}
+          {/* Security, App Lock, Airing Alerts & Backup Card (Cleanly above Sign Out & Delete Account) */}
           <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center gap-2.5">
               <Lock className="w-5 h-5 text-[var(--rx-accent-bright)]" />
@@ -3254,43 +3025,59 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 )}
               </div>
 
-              {/* Action Row: Change PIN, Change Password, Export JSON Backup */}
-              <div className="flex flex-wrap gap-2.5 pt-1">
-                {user && linkedProviderStatus.phonePinLinked && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowChangePinForm((v) => !v);
-                      setShowChangePasswordForm(false);
-                    }}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                    <span>Change 6-Digit PIN</span>
-                  </button>
+              {/* Security Credential Actions + Balanced 2-Column Import/Export Row */}
+              {user &&
+                (linkedProviderStatus.phonePinLinked ||
+                  linkedProviderStatus.emailPasswordLinked) && (
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    {linkedProviderStatus.phonePinLinked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowChangePinForm((v) => !v);
+                          setShowChangePasswordForm(false);
+                        }}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
+                        <span>Change 6-Digit PIN</span>
+                      </button>
+                    )}
+
+                    {linkedProviderStatus.emailPasswordLinked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowChangePasswordForm((v) => !v);
+                          setShowChangePinForm(false);
+                        }}
+                        className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                        <span>Change Password</span>
+                      </button>
+                    )}
+                  </div>
                 )}
 
-                {user && linkedProviderStatus.emailPasswordLinked && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowChangePasswordForm((v) => !v);
-                      setShowChangePinForm(false);
-                    }}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                    <span>Change Password</span>
-                  </button>
-                )}
-
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setImporterOpen(true)}
+                  className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  <FileCode2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <span className="truncate">Import Watchlist</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleExportJson}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  title="Export Watchlist Backup (.json)"
+                  aria-label="Export Watchlist Backup (.json)"
+                  className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Export Watchlist Backup (.json)</span>
+                  <Download className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="truncate">Export Backup</span>
                 </button>
               </div>
 
@@ -3433,7 +3220,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </div>
           </section>
 
-          {/* Danger Zone: Delete Account */}
+          {/* Account Session: Sign Out */}
+          {user && (
+            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <h2 className="font-display text-sm font-semibold text-white">
+                  Sign Out of Ryuxy
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Switch accounts or sign back in anytime — your cloud vault stays safely synced.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-slate-200 inline-flex items-center justify-center gap-2 shrink-0"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            </section>
+          )}
+
+          {/* Danger Zone: Delete Account (Single instance directly above Creator Credit) */}
           {user && (
             <section className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
@@ -3456,28 +3265,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               >
                 <Trash2 className="w-4 h-4" />
                 <span>Delete Account</span>
-              </button>
-            </section>
-          )}
-
-          {/* Account Session Footer: Sign Out */}
-          {user && (
-            <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <h2 className="font-display text-sm font-semibold text-white">
-                  Sign Out of Ryuxy
-                </h2>
-                <p className="text-xs text-slate-400">
-                  Switch accounts or sign back in anytime — your cloud vault stays safely synced.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="min-h-[42px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-slate-200 inline-flex items-center justify-center gap-2 shrink-0"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>Sign Out</span>
               </button>
             </section>
           )}

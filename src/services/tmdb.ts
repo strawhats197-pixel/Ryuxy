@@ -2,7 +2,18 @@ import {apiUrl, getStoredCinemaKeys} from './appMeta';
 import {SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
 import {AnimeMedia, CountryCode, MediaFormat, MediaStatus, MediaType} from '../types/anime';
 
-function buildTmdbSignal(externalSignal?: AbortSignal, timeoutMs = 9000): AbortSignal {
+function isTmdbAbortLikeError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = 'name' in err ? String((err as {name?: unknown}).name || '') : '';
+  const msg = 'message' in err ? String((err as {message?: unknown}).message || '') : '';
+  return (
+    name === 'AbortError' ||
+    name === 'TimeoutError' ||
+    /signal is aborted|the user aborted a request|timed out/i.test(msg)
+  );
+}
+
+function buildTmdbSignal(externalSignal?: AbortSignal, timeoutMs = 9500): AbortSignal {
   const timeoutSig = AbortSignal.timeout(timeoutMs);
   if (!externalSignal) return timeoutSig;
   if (typeof AbortSignal.any === 'function') {
@@ -232,9 +243,10 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
   const format: MediaFormat = kind === 'movie' ? 'MOVIE' : 'TV';
   const titleText = (raw.title || raw.name || raw.original_title || raw.original_name || 'Untitled').trim();
   const originalTitle = (raw.original_title || raw.original_name || '').trim() || null;
-  const posterCard = resolveCinemaImageUrl(raw.poster_path, 'w342');
-  const posterLarge = resolveCinemaImageUrl(raw.poster_path, 'w500');
-  const backdrop = resolveCinemaImageUrl(raw.backdrop_path, 'w1280');
+  const posterSource = raw.poster_path || raw.backdrop_path || null;
+  const posterCard = resolveCinemaImageUrl(posterSource, 'w342');
+  const posterLarge = resolveCinemaImageUrl(posterSource, 'w500');
+  const backdrop = resolveCinemaImageUrl(raw.backdrop_path || raw.poster_path, 'w1280');
   const dateStr = raw.release_date || raw.first_air_date || '';
   const year = dateStr ? Number(dateStr.slice(0, 4)) || null : null;
   const month = dateStr && dateStr.length >= 7 ? Number(dateStr.slice(5, 7)) || null : null;
@@ -793,7 +805,7 @@ export async function fetchTrendingCinema(
           }
         }
       } catch (err) {
-        if ((err as {name?: string})?.name === 'AbortError' && sig?.aborted) throw err;
+        if (sig?.aborted) throw err;
         // Fallback to direct public APIs below
       }
 
@@ -805,9 +817,14 @@ export async function fetchTrendingCinema(
         });
         return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
       } catch (err) {
+        if (sig?.aborted) throw err;
         return {
           items: [],
-          error: err instanceof Error ? err.message : 'Unable to fetch trending cinema.',
+          error: isTmdbAbortLikeError(err)
+            ? 'Cinema catalog timed out. Please try again.'
+            : err instanceof Error
+            ? err.message
+            : 'Unable to fetch trending cinema.',
         };
       }
     },
@@ -915,7 +932,7 @@ export async function searchCinema(params: {
           }
         }
       } catch (err) {
-        if ((err as {name?: string})?.name === 'AbortError' && sig?.aborted) throw err;
+        if (sig?.aborted) throw err;
         // Fallback to direct public APIs below
       }
 
@@ -923,9 +940,14 @@ export async function searchCinema(params: {
         const fallbackItems = await fetchDirectClientFallback(params);
         return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
       } catch (err) {
+        if (sig?.aborted) throw err;
         return {
           items: [],
-          error: err instanceof Error ? err.message : 'Unable to search Cinema.',
+          error: isTmdbAbortLikeError(err)
+            ? 'Cinema search timed out. Please try again.'
+            : err instanceof Error
+            ? err.message
+            : 'Unable to search Cinema.',
         };
       }
     },

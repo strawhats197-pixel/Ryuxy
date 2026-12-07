@@ -201,6 +201,10 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   }, [statusMenuOpen]);
 
   useEffect(() => {
+    setImgError(false);
+  }, [coverUrl]);
+
+  useEffect(() => {
     if (tracked && optimisticAdded) {
       setOptimisticAdded(false);
     }
@@ -556,10 +560,10 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
             decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            className="absolute inset-0 block w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-br from-[var(--rx-surface)] to-[var(--rx-bg)] text-center">
+          <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-br from-[var(--rx-surface)] to-[var(--rx-bg)] text-center">
             {isManga || isBook ? (
               <BookOpen className="w-7 h-7 text-[var(--rx-accent)] mb-2" />
             ) : isCinema ? (
@@ -571,7 +575,9 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
           </div>
         )}
 
-        <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 via-black/45 to-transparent pointer-events-none" />
+        {(groupedAudioPills.length > 0 || watchedProgress > 0) && (
+          <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/75 via-black/25 to-transparent pointer-events-none" />
+        )}
 
         {showSeasons && effectiveSeasons >= 2 && (
           <div className="absolute top-2 left-2 rounded-md bg-black/80 border border-[var(--rx-accent)]/60 px-1.5 py-0.5 text-[10px] font-bold text-white shadow">

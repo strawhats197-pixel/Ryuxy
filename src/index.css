@@ -1366,84 +1366,215 @@
 
 @keyframes rx-ceremony-title-slam {
   0% {
-    transform: translate3d(0, 18px, 0) scale(1.24);
+    transform: translate3d(0, 14px, 0) scale(1.18);
     opacity: 0;
-    filter: blur(8px);
   }
   100% {
     transform: translate3d(0, 0, 0) scale(1);
     opacity: 1;
-    filter: blur(0px);
   }
 }
 
 .rx-ceremony-shockwave {
-  animation: rx-ceremony-shockwave 750ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  animation: rx-ceremony-shockwave 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-ceremony-streak {
+  will-change: transform, opacity;
   animation: rx-ceremony-streak-in 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-ceremony-crest-lock {
-  animation: rx-ceremony-crest-lock 640ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  animation: rx-ceremony-crest-lock 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-ceremony-title-slam {
-  animation: rx-ceremony-title-slam 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  animation: rx-ceremony-title-slam 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Bespoke SVG Crest Orbital & Layered Assembly Animations */
+/* 9 Distinct 60fps GPU-Only Rank & Role Ceremony Choreographies (transform + opacity only) */
+@keyframes rx-ceremony-spark-diamond-kf {
+  0% { transform: scale(0.72) rotate(45deg); opacity: 0; }
+  50% { transform: scale(1.08) rotate(0deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes rx-ceremony-ember-rise-kf {
+  0% { transform: translate3d(0, 26px, 0) scale(0.5); opacity: 0; }
+  30% { opacity: 0.95; }
+  100% { transform: translate3d(var(--rx-ex, 0px), -54px, 0) scale(1.05); opacity: 0; }
+}
+
+@keyframes rx-ceremony-flame-surge-kf {
+  0% { transform: translate3d(0, 22px, 0) scaleX(0.86) scaleY(1.24); opacity: 0; }
+  60% { transform: translate3d(0, -4px, 0) scaleX(1.04) scaleY(0.96); opacity: 1; }
+  100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+
+@keyframes rx-ceremony-nova-snap-kf {
+  0% { transform: scale(0.32) rotate(-32deg); opacity: 0; }
+  52% { transform: scale(1.16) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes rx-ceremony-nova-slash-kf {
+  0% { transform: scaleX(0.15) rotate(var(--rx-deg, 45deg)); opacity: 0; }
+  45% { transform: scaleX(1.15) rotate(var(--rx-deg, 45deg)); opacity: 0.92; }
+  100% { transform: scaleX(1.5) rotate(var(--rx-deg, 45deg)); opacity: 0; }
+}
+
+@keyframes rx-ceremony-eclipse-cw-kf {
+  0% { transform: rotate(-120deg) scale(1.28); opacity: 0; }
+  65% { transform: rotate(8deg) scale(0.98); opacity: 0.95; }
+  100% { transform: rotate(0deg) scale(1); opacity: 0.85; }
+}
+
+@keyframes rx-ceremony-eclipse-ccw-kf {
+  0% { transform: rotate(120deg) scale(0.72); opacity: 0; }
+  65% { transform: rotate(-6deg) scale(1.03); opacity: 0.9; }
+  100% { transform: rotate(0deg) scale(1); opacity: 0.78; }
+}
+
+@keyframes rx-ceremony-celestial-prism-kf {
+  0% { transform: rotate(-60deg) scale(1.2); opacity: 0; }
+  60% { transform: rotate(4deg) scale(0.97); opacity: 1; }
+  100% { transform: rotate(0deg) scale(1); opacity: 1; }
+}
+
+@keyframes rx-ceremony-aurora-curtain-kf {
+  0% { transform: translate3d(-35%, 10px, 0) skewX(-18deg) scaleY(0.8); opacity: 0; }
+  45% { opacity: 0.88; }
+  100% { transform: translate3d(35%, -8px, 0) skewX(-18deg) scaleY(1.06); opacity: 0.32; }
+}
+
+@keyframes rx-ceremony-crown-drop-kf {
+  0% { transform: translate3d(0, -34px, 0) scale(1.22); opacity: 0; }
+  58% { transform: translate3d(0, 3px, 0) scale(0.96); opacity: 1; }
+  100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+
+@keyframes rx-ceremony-aegis-scan-kf {
+  0% { transform: translate3d(0, -56px, 0) scaleX(0.45); opacity: 0; }
+  30% { opacity: 0.95; }
+  70% { transform: translate3d(0, 56px, 0) scaleX(1); opacity: 0.9; }
+  100% { transform: translate3d(0, 72px, 0) scaleX(0.6); opacity: 0; }
+}
+
+.rx-ceremony-anim-spark {
+  will-change: transform, opacity;
+  animation: rx-ceremony-spark-diamond-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-anim-flame {
+  will-change: transform, opacity;
+  animation: rx-ceremony-flame-surge-kf 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-anim-nova {
+  will-change: transform, opacity;
+  animation: rx-ceremony-nova-snap-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-anim-celestial {
+  will-change: transform, opacity;
+  animation: rx-ceremony-celestial-prism-kf 680ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-anim-monarch {
+  will-change: transform, opacity;
+  animation: rx-ceremony-crown-drop-kf 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-ember-spark {
+  will-change: transform, opacity;
+  animation: rx-ceremony-ember-rise-kf 1150ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.rx-ceremony-nova-slash {
+  will-change: transform, opacity;
+  animation: rx-ceremony-nova-slash-kf 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-eclipse-cw {
+  will-change: transform, opacity;
+  animation: rx-ceremony-eclipse-cw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-eclipse-ccw {
+  will-change: transform, opacity;
+  animation: rx-ceremony-eclipse-ccw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-aurora-beam {
+  will-change: transform, opacity;
+  animation: rx-ceremony-aurora-curtain-kf 1200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ceremony-aegis-scan {
+  will-change: transform, opacity;
+  animation: rx-ceremony-aegis-scan-kf 820ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Bespoke SVG Crest Orbital & Layered Assembly Animations (GPU transform + opacity only) */
 @keyframes rx-crest-orbit-reverse-kf {
   0% { transform: rotate(360deg); }
   100% { transform: rotate(0deg); }
 }
 
 @keyframes rx-crest-core-breathe-kf {
-  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.16)); }
-  50% { transform: scale(1.035); filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.36)); }
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.035); }
 }
 
 @keyframes rx-ceremony-outer-ring-in {
-  0% { transform: scale(1.65) rotate(-42deg); opacity: 0; }
+  0% { transform: scale(1.55) rotate(-42deg); opacity: 0; }
   65% { transform: scale(0.96) rotate(4deg); opacity: 1; }
   100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 
 @keyframes rx-ceremony-wings-in {
-  0% { transform: scaleX(1.55) scaleY(0.7); opacity: 0; filter: blur(4px); }
-  70% { transform: scaleX(0.97) scaleY(1.03); opacity: 1; filter: blur(0px); }
-  100% { transform: scaleX(1) scaleY(1); opacity: 1; filter: blur(0px); }
+  0% { transform: scaleX(1.48) scaleY(0.74); opacity: 0; }
+  70% { transform: scaleX(0.97) scaleY(1.03); opacity: 1; }
+  100% { transform: scaleX(1) scaleY(1); opacity: 1; }
 }
 
 @keyframes rx-ceremony-core-in {
-  0% { transform: scale(0.32) rotate(20deg); opacity: 0; }
-  65% { transform: scale(1.12) rotate(-3deg); opacity: 1; }
+  0% { transform: scale(0.36) rotate(18deg); opacity: 0; }
+  65% { transform: scale(1.1) rotate(-3deg); opacity: 1; }
   100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 
 .rx-crest-orbit-slow {
+  will-change: transform;
   animation: rx-conic-spin 18s linear infinite;
 }
 
 .rx-crest-orbit-reverse {
+  will-change: transform;
   animation: rx-crest-orbit-reverse-kf 13s linear infinite;
 }
 
 .rx-crest-core-pulse {
+  will-change: transform;
   animation: rx-crest-core-breathe-kf 3.8s ease-in-out infinite;
 }
 
 .rx-ceremony-part-ring {
-  animation: rx-ceremony-outer-ring-in 620ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+  animation: rx-ceremony-outer-ring-in 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-ceremony-part-wings {
-  animation: rx-ceremony-wings-in 600ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+  will-change: transform, opacity;
+  animation: rx-ceremony-wings-in 560ms cubic-bezier(0.16, 1, 0.3, 1) 140ms both;
 }
 
 .rx-ceremony-part-core {
-  animation: rx-ceremony-core-in 620ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both;
+  will-change: transform, opacity;
+  animation: rx-ceremony-core-in 580ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
 }
 
 /* Guilloche engraved concentric micro-texture for Sovereign Collector Plaques */
@@ -1523,34 +1654,37 @@
 @keyframes rx-launch-title-in-anim {
   0% {
     opacity: 0;
-    transform: translateY(8px);
-    letter-spacing: 0.32em;
+    transform: translate3d(0, 10px, 0) scale(0.96);
   }
   100% {
     opacity: 1;
-    transform: translateY(0);
-    letter-spacing: 0.22em;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .rx-launch-shockwave {
+  will-change: transform, opacity;
   animation: rx-launch-shockwave-anim 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-launch-astrolabe {
+  will-change: transform, opacity;
   animation: rx-launch-astrolabe-anim 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-launch-crest-in {
+  will-change: transform, opacity;
   animation: rx-launch-crest-in-anim 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .rx-launch-glint {
+  will-change: transform;
   animation: rx-launch-glint-anim 620ms ease-out 220ms forwards;
 }
 
 .rx-launch-title-in {
-  animation: rx-launch-title-in-anim 420ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+  will-change: transform, opacity;
+  animation: rx-launch-title-in-anim 420ms cubic-bezier(0.16, 1, 0.3, 1) 160ms both;
 }
 
 /* Rank / Role-Coated Luxury Bottom Navigation Bar (scoped strictly to Mobile Pill Dock) */
@@ -1731,6 +1865,37 @@
   animation: rx-milestone-foil-kf 3.6s ease-in-out infinite;
 }
 
+@keyframes rx-streak-flow-185 {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -185;
+  }
+}
+
+.rx-streak-cw-fast {
+  will-change: stroke-dashoffset;
+  animation: rx-streak-flow-185 2.7s linear infinite;
+}
+
+.rx-streak-cw-med {
+  will-change: stroke-dashoffset;
+  animation: rx-streak-flow-185 3.6s linear infinite;
+  animation-delay: -1.45s;
+}
+
+.rx-streak-top-a {
+  will-change: stroke-dashoffset;
+  animation: rx-streak-flow-185 2.9s linear infinite;
+}
+
+.rx-streak-top-b {
+  will-change: stroke-dashoffset;
+  animation: rx-streak-flow-185 3.8s linear infinite;
+  animation-delay: -1.7s;
+}
+
 .rx-perimeter-flow-cw {
   animation: rx-perimeter-flow-cw 5.4s linear infinite;
 }
@@ -1887,7 +2052,22 @@
 [data-data-saver="true"] .rx-ceremony-part-ring,
 [data-data-saver="true"] .rx-ceremony-part-wings,
 [data-data-saver="true"] .rx-ceremony-part-core,
+[data-data-saver="true"] .rx-ceremony-anim-spark,
+[data-data-saver="true"] .rx-ceremony-anim-flame,
+[data-data-saver="true"] .rx-ceremony-anim-nova,
+[data-data-saver="true"] .rx-ceremony-anim-celestial,
+[data-data-saver="true"] .rx-ceremony-anim-monarch,
+[data-data-saver="true"] .rx-ceremony-ember-spark,
+[data-data-saver="true"] .rx-ceremony-nova-slash,
+[data-data-saver="true"] .rx-ceremony-eclipse-cw,
+[data-data-saver="true"] .rx-ceremony-eclipse-ccw,
+[data-data-saver="true"] .rx-ceremony-aurora-beam,
+[data-data-saver="true"] .rx-ceremony-aegis-scan,
 [data-data-saver="true"] .rx-nav-glint,
+[data-data-saver="true"] .rx-streak-cw-fast,
+[data-data-saver="true"] .rx-streak-cw-med,
+[data-data-saver="true"] .rx-streak-top-a,
+[data-data-saver="true"] .rx-streak-top-b,
 [data-data-saver="true"] .rx-perimeter-flow-cw,
 [data-data-saver="true"] .rx-pentagon-beam-cw,
 [data-data-saver="true"] .rx-perimeter-flow-ccw,
@@ -1940,7 +2120,22 @@
   .rx-ceremony-part-ring,
   .rx-ceremony-part-wings,
   .rx-ceremony-part-core,
+  .rx-ceremony-anim-spark,
+  .rx-ceremony-anim-flame,
+  .rx-ceremony-anim-nova,
+  .rx-ceremony-anim-celestial,
+  .rx-ceremony-anim-monarch,
+  .rx-ceremony-ember-spark,
+  .rx-ceremony-nova-slash,
+  .rx-ceremony-eclipse-cw,
+  .rx-ceremony-eclipse-ccw,
+  .rx-ceremony-aurora-beam,
+  .rx-ceremony-aegis-scan,
   .rx-nav-glint,
+  .rx-streak-cw-fast,
+  .rx-streak-cw-med,
+  .rx-streak-top-a,
+  .rx-streak-top-b,
   .rx-perimeter-flow-cw,
   .rx-pentagon-beam-cw,
   .rx-perimeter-flow-ccw,
