@@ -59,11 +59,35 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
     };
   }, [pendingRankUpCeremony, reducedMotion]);
 
+  useEffect(() => {
+    if (!pendingRankUpCeremony) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        dismissRankUpCeremony();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingRankUpCeremony, dismissRankUpCeremony]);
+
   if (!pendingRankUpCeremony) return null;
 
-  const {prevRank, newRank, seasonalXP, lifetimeXP} = pendingRankUpCeremony;
-  const accentColor = resolveRankColor(newRank);
+  const {prevRank, newRank, seasonalXP, lifetimeXP, isPreview} = pendingRankUpCeremony;
+  const isMonarch = newRank === 'Monarch';
+  const isSentinel = newRank === 'Sentinel';
   const isTranscendent = newRank === 'Transcendent';
+  const accentColor = isMonarch
+    ? '#F5C451'
+    : isSentinel
+    ? '#38BDF8'
+    : resolveRankColor(newRank);
+  const secondaryCeremonyColor = isMonarch
+    ? '#E11D48'
+    : isSentinel
+    ? '#818CF8'
+    : isTranscendent
+    ? '#F472B6'
+    : accentColor;
 
   const handleContinue = () => {
     dismissRankUpCeremony();
@@ -79,7 +103,12 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
       className="fixed inset-0 z-[130] flex items-center justify-center p-4 overflow-hidden select-none"
       role="dialog"
       aria-modal="true"
-      aria-label={`Rank Ascended to ${newRank}`}
+      aria-label={`${isPreview ? 'Preview Ceremony' : 'Rank Ascended'}: ${newRank}`}
+      onClick={(e) => {
+        if (isPreview && e.target === e.currentTarget) {
+          dismissRankUpCeremony();
+        }
+      }}
       style={{
         background:
           'radial-gradient(circle at 50% 42%, rgba(18, 22, 38, 0.94) 0%, rgba(4, 6, 12, 0.98) 72%)',
@@ -93,7 +122,7 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
             className="rx-ceremony-shockwave w-56 h-56 rounded-full border-2"
             style={{
               borderColor: isTranscendent ? '#38BDF8' : accentColor,
-              boxShadow: `0 0 42px ${isTranscendent ? 'rgba(244,114,182,0.5)' : `${accentColor}75`}`,
+              boxShadow: `0 0 42px ${isTranscendent ? 'rgba(244,114,182,0.5)' : `${secondaryCeremonyColor}75`}`,
             }}
           />
           <div
@@ -105,7 +134,7 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
           <div
             className="rx-ceremony-streak absolute w-[2px] h-72 -bottom-6 opacity-40"
             style={{
-              background: `linear-gradient(0deg, transparent, ${isTranscendent ? '#F472B6' : accentColor}, transparent)`,
+              background: `linear-gradient(0deg, transparent, ${secondaryCeremonyColor}, transparent)`,
             }}
           />
         </div>
@@ -122,9 +151,11 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
             }`}
             style={{
               border: `1.5px solid ${isTranscendent ? 'rgba(56,189,248,0.5)' : `${accentColor}65`}`,
-              boxShadow: `0 0 54px -8px ${isTranscendent ? 'rgba(56,189,248,0.55)' : `${accentColor}85`}`,
+              boxShadow: `0 0 54px -8px ${isTranscendent ? 'rgba(56,189,248,0.55)' : `${secondaryCeremonyColor}85`}`,
               background: isTranscendent
                 ? 'radial-gradient(circle, rgba(56,189,248,0.18) 0%, rgba(244,114,182,0.14) 55%, transparent 78%)'
+                : isMonarch
+                ? 'radial-gradient(circle, rgba(225,29,72,0.22) 0%, rgba(245,196,81,0.16) 55%, transparent 78%)'
                 : `radial-gradient(circle, ${accentColor}26 0%, transparent 74%)`,
             }}
           />
@@ -144,11 +175,8 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
                   key={deg}
                   className="absolute left-1/2 top-1/2 w-1.5 h-1.5 rounded-full"
                   style={{
-                    backgroundColor: isTranscendent
-                      ? deg % 60 === 0
-                        ? '#38BDF8'
-                        : '#F472B6'
-                      : accentColor,
+                    backgroundColor:
+                      deg % 60 === 0 ? accentColor : secondaryCeremonyColor,
                     boxShadow: `0 0 10px ${isTranscendent ? '#FEF08A' : accentColor}`,
                     transform: `translate(-50%, -50%) rotate(${deg}deg) translateY(-82px)`,
                     opacity: 0.85,
@@ -166,8 +194,12 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
             style={{
               background: isTranscendent
                 ? 'linear-gradient(145deg, #0b1024 0%, #171333 100%)'
+                : isMonarch
+                ? 'linear-gradient(145deg, #1b050b 0%, #2a0812 100%)'
+                : isSentinel
+                ? 'linear-gradient(145deg, #070d20 0%, #111838 100%)'
                 : 'linear-gradient(145deg, #090b13 0%, #131826 100%)',
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 34px -4px ${accentColor}`,
+              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.28), 0 0 34px -4px ${secondaryCeremonyColor}`,
             }}
           >
             <RankCrest
@@ -190,7 +222,13 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/8 border border-white/15 text-[11px] font-mono font-bold uppercase tracking-[0.22em] text-slate-200">
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              <span>RANK ASCENDED</span>
+              <span>
+                {isPreview
+                  ? isMonarch || isSentinel
+                    ? 'CEREMONY PREVIEW • SOVEREIGN ROLE'
+                    : 'CEREMONY PREVIEW • ASTRAL RANK'
+                  : 'RANK ASCENDED'}
+              </span>
             </div>
 
             <h2
@@ -199,10 +237,14 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
               } ${
                 isTranscendent
                   ? 'bg-gradient-to-r from-slate-50 via-sky-300 via-pink-300 to-amber-200 bg-clip-text text-transparent'
+                  : isMonarch
+                  ? 'bg-gradient-to-r from-amber-100 via-amber-300 via-rose-200 to-rose-400 bg-clip-text text-transparent'
+                  : isSentinel
+                  ? 'bg-gradient-to-r from-cyan-100 via-sky-300 to-indigo-300 bg-clip-text text-transparent'
                   : 'bg-gradient-to-r from-white via-amber-100 to-slate-200 bg-clip-text text-transparent'
               }`}
               style={
-                isTranscendent
+                isTranscendent || isMonarch || isSentinel
                   ? undefined
                   : {
                       textShadow: `0 0 28px ${accentColor}65`,
@@ -232,9 +274,9 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
               onClick={handleContinue}
               className="rx-pill-cta w-full sm:w-auto min-h-[44px] px-6 rounded-xl text-sm font-bold text-white cursor-pointer"
             >
-              Continue
+              {isPreview ? 'Close Preview' : 'Continue'}
             </button>
-            {onShareRankCard && (
+            {!isPreview && onShareRankCard && (
               <button
                 type="button"
                 onClick={handleShare}

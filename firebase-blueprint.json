@@ -38,6 +38,10 @@
           "type": "string",
           "maxLength": 150000
         },
+        "bannerUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
         "mood": {
           "type": "string",
           "maxLength": 120
@@ -240,6 +244,10 @@
         "photoURL": {
           "type": "string",
           "maxLength": 150000
+        },
+        "bannerUrl": {
+          "type": "string",
+          "maxLength": 500
         },
         "mood": {
           "type": "string",

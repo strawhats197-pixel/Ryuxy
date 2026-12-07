@@ -4,10 +4,7 @@ import {App as CapApp} from '@capacitor/app';
 import {Capacitor} from '@capacitor/core';
 import {doc, getDoc} from 'firebase/firestore';
 import {
-  Bookmark,
-  BookOpen,
   Check,
-  Compass,
   Film,
   KeyRound,
   Lock,
@@ -18,16 +15,21 @@ import {
   ShieldBan,
   ShieldCheck,
   Sparkles,
-  Tv,
   UserCircle2,
-  Users,
   X,
 } from 'lucide-react';
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
-import {AstralRankBadge, getAvatarHaloClass} from './components/AstralRankBadge';
+import {
+  AstralRankBadge,
+  getAstralRankTierKey,
+  getAvatarHaloClass,
+  getLuxuryFrameKey,
+  LuxuryFrameKey,
+} from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {LaunchCrestOverlay} from './components/LaunchCrestOverlay';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
+import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PublicProfileModal} from './components/PublicProfileModal';
@@ -83,16 +85,15 @@ interface SharedListPayload {
 }
 
 const PRIMARY_NAV_ITEMS: {
-  key: Exclude<TabKey, 'profile'>;
+  key: NavTabKey;
   label: string;
   mobileLabel: string;
-  icon: React.ComponentType<{className?: string}>;
 }[] = [
-  {key: 'anime', label: 'Anime', mobileLabel: 'Anime', icon: Tv},
-  {key: 'manga', label: 'Manga', mobileLabel: 'Manga', icon: BookOpen},
-  {key: 'explore', label: 'Explore', mobileLabel: 'Explore', icon: Compass},
-  {key: 'lists', label: 'My Lists', mobileLabel: 'My Lists', icon: Bookmark},
-  {key: 'friends', label: 'Friends', mobileLabel: 'Friends', icon: Users},
+  {key: 'anime', label: 'Anime', mobileLabel: 'Anime'},
+  {key: 'manga', label: 'Manga', mobileLabel: 'Manga'},
+  {key: 'explore', label: 'Explore', mobileLabel: 'Explore'},
+  {key: 'lists', label: 'My Lists', mobileLabel: 'My Lists'},
+  {key: 'friends', label: 'Friends', mobileLabel: 'Friends'},
 ];
 
 function decodeShareParam(raw: string): SharedListPayload | null {
@@ -196,6 +197,7 @@ const AppShell: React.FC = () => {
   const [addingAllShared, setAddingAllShared] = useState(false);
 
   const [appLocked, setAppLocked] = useState(false);
+  const [launchCrestDismissed, setLaunchCrestDismissed] = useState(false);
   const [appLockPinInput, setAppLockPinInput] = useState('');
   const [appLockError, setAppLockError] = useState('');
   const [verifyingAppLock, setVerifyingAppLock] = useState(false);
@@ -781,6 +783,15 @@ const AppShell: React.FC = () => {
     [xpStats]
   );
 
+  const navCoatEnabled = preferences.navCoatEnabled !== false;
+  const navCoatMode = preferences.navCoatMode || 'role';
+  const effectiveNavRole = isOwner ? 'owner' : isAdmin ? 'admin' : userRole;
+  const navCoatKey: LuxuryFrameKey | null = !navCoatEnabled
+    ? null
+    : navCoatMode === 'role'
+    ? getLuxuryFrameKey(seasonalRankInfo.rank, effectiveNavRole)
+    : getAstralRankTierKey(seasonalRankInfo.rank);
+
   // Parse ?share= link on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1221,7 +1232,6 @@ const AppShell: React.FC = () => {
 
           <nav className="space-y-1.5" aria-label="Primary Navigation">
             {PRIMARY_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
               const isActive = activeTab === item.key;
               return (
                 <button
@@ -1234,7 +1244,14 @@ const AppShell: React.FC = () => {
                   }`}
                 >
                   <span className="flex items-center gap-3">
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <NavTabIcon
+                      tab={item.key}
+                      active={isActive}
+                      coatKey={navCoatKey}
+                      className={`w-[20px] h-[20px] shrink-0 transition-transform duration-200 ${
+                        isActive ? 'scale-105' : 'opacity-80 scale-100'
+                      }`}
+                    />
                     <span>{item.label}</span>
                   </span>
                   {item.key === 'lists' && watchlistArray.length > 0 && (
@@ -1461,19 +1478,36 @@ const AppShell: React.FC = () => {
         {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
       </main>
 
-      {/* Floating Frosted Pill Dock Navigation Bar */}
+      {/* Unified Obsidian-Glass Capsule Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed left-5 right-5 max-w-[400px] mx-auto z-40 pointer-events-none overflow-visible"
-        style={{bottom: 'calc(12px + env(safe-area-inset-bottom))'}}
+        className="lg:hidden fixed left-3.5 right-3.5 max-w-[430px] mx-auto z-40 pointer-events-none"
+        style={{bottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className="pointer-events-auto w-full px-2.5 h-[58px] rounded-full overflow-visible backdrop-blur-md border border-[rgba(0,0,0,0.08)] dark:border-[rgba(255,255,255,0.12)] shadow-[0_14px_30px_-10px_rgba(0,0,0,0.65)]"
-          style={{backgroundColor: 'var(--rx-dock-bg)'}}
+          className={`pointer-events-auto relative w-full h-16 px-1.5 rounded-[24px] overflow-hidden backdrop-blur-xl rx-nav-capsule transition-[border-color,box-shadow] duration-300 ${
+            navCoatKey ? `rx-nav-coat rx-nav-coat-${navCoatKey} rx-keep-white` : ''
+          }`}
         >
-          <div className="grid grid-cols-5 items-center h-full overflow-visible">
+          {/* Refined Metallic Top Rim */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 inset-x-4 h-[1.5px] opacity-90"
+            style={{background: 'var(--rx-nav-top-rim)'}}
+          />
+
+          {/* Subtle Metallic Sheen Glint (coated mode only) */}
+          {navCoatKey && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+            >
+              <div className="rx-nav-glint" />
+            </div>
+          )}
+
+          <div className="relative z-10 grid grid-cols-5 items-center h-full">
             {PRIMARY_NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
               const isActive = activeTab === item.key;
               return (
                 <button
@@ -1481,37 +1515,62 @@ const AppShell: React.FC = () => {
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => handleSelectTab(item.key)}
-                  className="relative z-10 h-[58px] w-full flex flex-col items-center justify-end pb-[6px] select-none touch-manipulation focus:outline-none overflow-visible"
+                  className="h-full w-full flex items-center justify-center select-none touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl"
                 >
                   <span
-                    className={`pointer-events-none relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center transform-gpu will-change-transform transition-transform duration-200 ease-out ${
-                      isActive ? '-translate-y-4' : 'translate-y-0'
+                    className={`relative flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-2xl border transition-[transform,background-color,border-color,box-shadow] duration-200 ease-out ${
+                      isActive ? 'scale-[1.02]' : 'border-transparent bg-transparent'
                     }`}
+                    style={
+                      isActive
+                        ? {
+                            background: 'var(--rx-nav-pill-bg)',
+                            borderColor: 'var(--rx-nav-pill-border)',
+                            boxShadow: 'var(--rx-nav-pill-shadow)',
+                          }
+                        : undefined
+                    }
                   >
+                    {/* Subtle Top Light-Bar Indicator */}
                     <span
                       aria-hidden="true"
-                      className={`pointer-events-none absolute inset-0 rounded-full transform-gpu will-change-transform transition-[transform,opacity] duration-200 ease-out border-[4px] border-[var(--bg-base)] shadow-[0_6px_20px_rgba(var(--accent-rgb),0.45)] ${
-                        isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
+                      className={`w-5 h-0.5 rounded-full transition-opacity duration-200 ${
+                        isActive ? 'opacity-100' : 'opacity-0'
                       }`}
-                      style={{
-                        background:
-                          'linear-gradient(135deg, var(--rx-accent), var(--rx-accent-hover, var(--rx-accent)))',
-                      }}
+                      style={
+                        isActive
+                          ? {
+                              background: 'var(--rx-nav-lightbar)',
+                              boxShadow: 'var(--rx-nav-lightbar-glow)',
+                            }
+                          : undefined
+                      }
                     />
-                    <Icon
-                      className={`pointer-events-none relative z-10 w-[19px] h-[19px] shrink-0 transition-opacity duration-200 ease-out ${
-                        isActive ? 'text-white opacity-100' : 'text-[var(--rx-text-muted)] opacity-85'
+                    <NavTabIcon
+                      tab={item.key}
+                      active={isActive}
+                      coatKey={navCoatKey}
+                      className={`shrink-0 transition-[transform,opacity] duration-200 ease-out ${
+                        isActive
+                          ? 'w-[21px] h-[21px] text-white opacity-100 scale-105'
+                          : navCoatKey
+                          ? 'w-[20px] h-[20px] text-slate-200 opacity-65'
+                          : 'w-[20px] h-[20px] text-[var(--rx-text-muted)] opacity-65'
                       }`}
                     />
-                  </span>
-                  <span
-                    className={`pointer-events-none -mt-2.5 text-[11px] leading-none tracking-tight whitespace-nowrap transition-opacity duration-200 ease-out ${
-                      isActive
-                        ? 'font-bold text-[var(--rx-text)] opacity-100'
-                        : 'font-medium text-[var(--rx-text-muted)] opacity-80'
-                    }`}
-                  >
-                    {item.mobileLabel}
+                    <span
+                      className={`text-[10px] leading-none tracking-tight whitespace-nowrap transition-opacity duration-200 ${
+                        isActive
+                          ? navCoatKey
+                            ? 'font-bold text-white opacity-100'
+                            : 'font-bold text-[var(--rx-text)] opacity-100'
+                          : navCoatKey
+                          ? 'font-medium text-slate-200 opacity-65'
+                          : 'font-medium text-[var(--rx-text-muted)] opacity-65'
+                      }`}
+                    >
+                      {item.mobileLabel}
+                    </span>
                   </span>
                 </button>
               );
@@ -1820,16 +1879,23 @@ const AppShell: React.FC = () => {
       <UpdateAvailableModal />
       <OfflineIndicator />
       <WaterRippleOverlay />
-      <LaunchCrestOverlay
-        authReady={authReady}
-        appLocked={appLocked}
-        enabled={preferences.launchCrestEnabled !== false}
-        dataSaver={Boolean(preferences.dataSaver)}
-        userRole={userRole}
-        isOwner={isOwner}
-        isAdmin={isAdmin}
-        xpStats={xpStats}
-      />
+      {authReady &&
+        !appLocked &&
+        !launchCrestDismissed &&
+        preferences.launchCrestEnabled !== false &&
+        !preferences.dataSaver && (
+          <LaunchCrestOverlay
+            authReady={authReady}
+            appLocked={appLocked}
+            enabled
+            dataSaver={Boolean(preferences.dataSaver)}
+            userRole={userRole}
+            isOwner={isOwner}
+            isAdmin={isAdmin}
+            xpStats={xpStats}
+            onComplete={() => setLaunchCrestDismissed(true)}
+          />
+        )}
     </div>
   );
 };

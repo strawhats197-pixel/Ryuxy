@@ -429,6 +429,7 @@ export interface FriendProfile {
   username?: string;
   avatar?: string;
   photoURL?: string;
+  bannerUrl?: string;
   mood?: string;
   bio?: string;
   favoriteCharacter?: string;
@@ -481,6 +482,7 @@ export interface PublicUserDoc {
   username?: string;
   avatar?: string;
   photoURL?: string;
+  bannerUrl?: string;
   mood?: string;
   bio?: string;
   favoriteCharacter?: string;
@@ -880,6 +882,8 @@ export interface UserPreferences {
   launchCrestEnabled?: boolean;
   appCoatEnabled?: boolean;
   coatMode?: 'rank' | 'role';
+  navCoatEnabled?: boolean;
+  navCoatMode?: 'rank' | 'role';
 }
 
 export interface HeroSpotlightOverride {

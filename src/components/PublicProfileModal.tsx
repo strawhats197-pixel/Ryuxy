@@ -602,6 +602,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         {/* Cinematic Cover Banner + Overlapping Circular Avatar */}
         <div className="relative">
           <div className="relative h-28 sm:h-32 overflow-hidden rounded-t-2xl bg-[#060911]">
+            {(profile?.bannerUrl || userProfileDoc?.bannerUrl) && (
+              <img
+                src={profile?.bannerUrl || userProfileDoc?.bannerUrl}
+                alt={`${displayName} cover`}
+                referrerPolicy="no-referrer"
+                className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
+              />
+            )}
             <div
               aria-hidden="true"
               className="absolute inset-0 pointer-events-none"
@@ -632,7 +640,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             >
               <RankCrest rank={heroCrestKey} className="w-14 h-14" animated={false} />
             </div>
-            <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#090d16] via-[#090d16]/70 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent" />
 
             <button
               type="button"

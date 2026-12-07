@@ -1,6 +1,7 @@
 import React, {useEffect} from 'react';
 import {createPortal} from 'react-dom';
-import {Award, Crown, Flame, Shield, Sparkles, Star, Trophy, X, Zap} from 'lucide-react';
+import {Award, Crown, Flame, Play, Shield, Sparkles, Star, Trophy, X, Zap} from 'lucide-react';
+import {useVault} from '../context/VaultContext';
 import {
   computeEffectiveSeasonalRank,
   computeLifetimeLevel,
@@ -191,6 +192,8 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   onClose,
   xpStats,
 }) => {
+  const {triggerRankCeremonyPreview} = useVault();
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -389,6 +392,15 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     <p className="text-xs text-slate-200 leading-relaxed max-w-xs">
                       Supreme founder authority governing Sentinel appointments, global Hero Spotlights, broadcast announcements, and system architecture.
                     </p>
+
+                    <button
+                      type="button"
+                      onClick={() => triggerRankCeremonyPreview('Monarch')}
+                      className="min-h-[34px] px-3.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/45 text-[11px] font-bold text-amber-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>Preview</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -454,6 +466,15 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     <p className="text-xs text-slate-200 leading-relaxed max-w-xs">
                       Appointed Astral Guardian entrusted with resolving link reports, curating stream templates, safeguarding community spaces, and maintaining vault fidelity.
                     </p>
+
+                    <button
+                      type="button"
+                      onClick={() => triggerRankCeremonyPreview('Sentinel')}
+                      className="min-h-[34px] px-3.5 rounded-xl bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/45 text-[11px] font-bold text-sky-200 inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Play className="w-3 h-3 fill-current" />
+                      <span>Preview</span>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -561,6 +582,15 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                           <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-md">
                             {meta.subtitle}
                           </p>
+
+                          <button
+                            type="button"
+                            onClick={() => triggerRankCeremonyPreview('Transcendent')}
+                            className="min-h-[34px] px-4 rounded-xl bg-sky-400/15 hover:bg-sky-400/25 border border-sky-300/50 text-[11px] font-bold text-sky-100 inline-flex items-center gap-1.5 transition cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>Preview</span>
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -667,9 +697,20 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                               )}
                             </div>
 
-                            <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-white/15 text-[10px] font-mono font-bold tracking-wider tabular-nums shrink-0 text-slate-200">
-                              {meta.tagLabel}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-white/15 text-[10px] font-mono font-bold tracking-wider tabular-nums text-slate-200">
+                                {meta.tagLabel}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => triggerRankCeremonyPreview(tier.name)}
+                                aria-label={`Preview ${tier.name} rank ceremony`}
+                                className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition cursor-pointer"
+                              >
+                                <Play className="w-3 h-3 fill-current" style={{color: meta.accentHex}} />
+                                <span>Preview</span>
+                              </button>
+                            </div>
                           </div>
 
                           <p className="text-xs text-slate-300 leading-relaxed max-w-lg">

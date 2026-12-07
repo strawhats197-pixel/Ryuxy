@@ -79,6 +79,7 @@ import {
 import {
   APP_VERSION,
   FONT_OPTIONS,
+  SEASONAL_RANK_TIERS,
   apiUrl,
   applyThemeToDocument,
   computeEffectiveSeasonalRank,
@@ -194,10 +195,13 @@ interface BackupPayload {
   watchlist: WatchlistEntry[];
 }
 
+export type CeremonyRankTarget = SeasonalRankName | 'Monarch' | 'Sentinel';
+
 export interface EditableProfileData {
   displayName: string;
   username: string;
   photoURL: string;
+  bannerUrl?: string;
   mood: string;
   favoriteCharacter: string;
   topFavorites: FavoriteSlot[];
@@ -298,12 +302,14 @@ interface VaultContextValue {
   isAuthResolved: boolean;
   isCloudProfileSynced: boolean;
   pendingRankUpCeremony: {
-    prevRank: SeasonalRankName;
-    newRank: SeasonalRankName;
+    prevRank: string;
+    newRank: CeremonyRankTarget;
     seasonalXP: number;
     lifetimeXP: number;
+    isPreview?: boolean;
   } | null;
   dismissRankUpCeremony: () => void;
+  triggerRankCeremonyPreview: (targetRankOrRole: CeremonyRankTarget) => void;
   globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
@@ -803,6 +809,8 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   githubRepo: '',
   customAvatarUrl: '',
   launchCrestEnabled: true,
+  navCoatEnabled: true,
+  navCoatMode: 'role',
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -879,6 +887,15 @@ function sanitizeAvatarString(raw?: string | null): string {
   if (!trimmed) return '';
   if (/^(https?:\/\/|data:image\/)/i.test(trimmed)) {
     return trimmed.slice(0, 145000);
+  }
+  return '';
+}
+
+function sanitizeBannerUrl(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\/\S+/i.test(trimmed)) {
+    return trimmed.slice(0, 500);
   }
   return '';
 }
@@ -1055,10 +1072,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [userDocLoaded, setUserDocLoaded] = useState(false);
   const [appSettingsLoaded, setAppSettingsLoaded] = useState(false);
   const [pendingRankUpCeremony, setPendingRankUpCeremony] = useState<{
-    prevRank: SeasonalRankName;
-    newRank: SeasonalRankName;
+    prevRank: string;
+    newRank: CeremonyRankTarget;
     seasonalXP: number;
     lifetimeXP: number;
+    isPreview?: boolean;
   } | null>(null);
   const rankCeremonyInitUidRef = useRef<string>('');
   const prevUidRef = useRef<string | null>(bootUid || null);
@@ -1100,6 +1118,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     name?: string;
     photoURL?: string;
     avatar?: string;
+    bannerUrl?: string;
     mood?: string;
     favoriteCharacter?: string;
     topFavorites?: FavoriteSlot[];
@@ -1141,6 +1160,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
           customAvatarUrl: '',
           launchCrestEnabled: parsed.launchCrestEnabled !== false,
+          navCoatEnabled: parsed.navCoatEnabled !== false,
+          navCoatMode: parsed.navCoatMode === 'rank' ? 'rank' : 'role',
         };
       }
     } catch {
@@ -1851,6 +1872,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       ).slice(0, 80),
       username: myFriendDoc?.username || localProfileMeta.username || userPrivateDoc?.username || '',
       photoURL: activeAvatarUrl,
+      bannerUrl: sanitizeBannerUrl(
+        myFriendDoc?.bannerUrl || userPrivateDoc?.bannerUrl || localProfileMeta.bannerUrl
+      ),
       mood: myFriendDoc?.mood || userPrivateDoc?.mood || localProfileMeta.mood || '',
       favoriteCharacter:
         myFriendDoc?.favoriteCharacter ||
@@ -2032,6 +2056,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         patch.photoURL !== undefined
           ? sanitizeAvatarString(patch.photoURL)
           : currentUserProfile.photoURL;
+      const nextBanner =
+        patch.bannerUrl !== undefined
+          ? sanitizeBannerUrl(patch.bannerUrl)
+          : sanitizeBannerUrl(currentUserProfile.bannerUrl);
       const nextMood =
         patch.mood !== undefined ? patch.mood.trim().slice(0, 240) : currentUserProfile.mood;
       const nextFavChar =
@@ -2065,6 +2093,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         displayName: nextDisplayName,
         username: nextUsername,
         photoURL: nextPhoto,
+        bannerUrl: nextBanner,
         mood: nextMood,
         favoriteCharacter: nextFavChar,
         topFavorites: nextTopFavorites,
@@ -2123,6 +2152,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           linkedProviders,
           avatar: nextPhoto || '',
           photoURL: nextPhoto || '',
+          bannerUrl: nextBanner || '',
           mood: nextMood || '',
           bio: nextMood || '',
           favoriteCharacter: nextFavChar || '',
@@ -2177,6 +2207,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         username: nextUsername,
         avatar: nextPhoto || '',
         photoURL: nextPhoto || '',
+        bannerUrl: nextBanner || '',
         mood: nextMood || '',
         bio: nextMood || '',
         favoriteCharacter: nextFavChar || '',
@@ -2192,6 +2223,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 displayName: nextDisplayName,
                 username: nextUsername,
                 ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
+                bannerUrl: nextBanner || '',
                 mood: nextMood || '',
                 favoriteCharacter: nextFavChar || '',
                 topFavorites: nextTopFavorites,
@@ -2226,6 +2258,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             username: nextUsername,
             avatar: nextPhoto || '',
             photoURL: nextPhoto || '',
+            bannerUrl: nextBanner || '',
             mood: nextMood || '',
             bio: nextMood || '',
             favoriteCharacter: nextFavChar || '',
@@ -2255,6 +2288,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             displayName: nextDisplayName,
             username: nextUsername,
             ...(nextPhoto ? {avatar: nextPhoto, photoURL: nextPhoto} : {}),
+            ...(nextBanner ? {bannerUrl: nextBanner} : {}),
             mood: nextMood || '',
             bio: nextMood || '',
             favoriteCharacter: nextFavChar || '',
@@ -3169,6 +3203,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               name?: string;
               photoURL?: string;
               avatar?: string;
+              bannerUrl?: string;
               mood?: string;
               favoriteCharacter?: string;
               topFavorites?: FavoriteSlot[];
@@ -9196,13 +9231,54 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const dismissRankUpCeremony = useCallback(() => {
     if (pendingRankUpCeremony) {
+      if (pendingRankUpCeremony.isPreview) {
+        setPendingRankUpCeremony(null);
+        return;
+      }
       const nextRank = pendingRankUpCeremony.newRank;
       setPendingRankUpCeremony(null);
-      void persistUserSettings({...userSettings, lastCelebratedRank: nextRank}, user);
+      if (nextRank !== 'Monarch' && nextRank !== 'Sentinel') {
+        void persistUserSettings({...userSettings, lastCelebratedRank: nextRank}, user);
+      }
     } else {
       setPendingRankUpCeremony(null);
     }
   }, [pendingRankUpCeremony, userSettings, user, persistUserSettings]);
+
+  const triggerRankCeremonyPreview = useCallback(
+    (targetRankOrRole: CeremonyRankTarget) => {
+      if (targetRankOrRole === 'Monarch' || targetRankOrRole === 'Sentinel') {
+        setPendingRankUpCeremony({
+          prevRank: targetRankOrRole === 'Monarch' ? 'Transcendent' : 'Celestial',
+          newRank: targetRankOrRole,
+          seasonalXP: Math.max(
+            xpStats.seasonalXP,
+            targetRankOrRole === 'Monarch' ? 15000 : 11200
+          ),
+          lifetimeXP: Math.max(
+            xpStats.lifetimeXP,
+            targetRankOrRole === 'Monarch' ? 25000 : 15000
+          ),
+          isPreview: true,
+        });
+        return;
+      }
+      const idx = SEASONAL_RANK_TIERS.findIndex((t) => t.name === targetRankOrRole);
+      const tier = idx >= 0 ? SEASONAL_RANK_TIERS[idx] : SEASONAL_RANK_TIERS[0];
+      const prevRankLabel = idx > 0 ? SEASONAL_RANK_TIERS[idx - 1].name : 'Initiate';
+      setPendingRankUpCeremony({
+        prevRank: prevRankLabel,
+        newRank: tier.name,
+        seasonalXP: Math.max(
+          tier.minXp,
+          tier.name === seasonalRankName ? xpStats.seasonalXP : tier.minXp
+        ),
+        lifetimeXP: Math.max(xpStats.lifetimeXP, tier.minXp),
+        isPreview: true,
+      });
+    },
+    [seasonalRankName, xpStats.seasonalXP, xpStats.lifetimeXP]
+  );
 
   const globalTop5Badges = useMemo(
     () => (activeUid ? computeGlobalTop5Badges(friendProfiles, activeUid) : []),
@@ -9467,6 +9543,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     isCloudProfileSynced: userDocLoaded,
     pendingRankUpCeremony,
     dismissRankUpCeremony,
+    triggerRankCeremonyPreview,
     globalTop5Badges,
     isOnline,
     pendingSyncCount,

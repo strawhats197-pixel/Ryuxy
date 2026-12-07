@@ -1546,6 +1546,192 @@
   animation: rx-launch-title-in-anim 420ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
 }
 
+/* Rank / Role-Coated Luxury Bottom Navigation Bar (scoped strictly to Mobile Pill Dock) */
+@keyframes rx-nav-glint-sweep {
+  0%, 72% {
+    transform: translate3d(-140%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  82% {
+    opacity: 0.72;
+  }
+  96%, 100% {
+    transform: translate3d(380%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.rx-nav-capsule {
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.34) 50%, rgba(255, 255, 255, 0.08) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(var(--accent-rgb), 0.22) 0%, rgba(var(--accent-rgb), 0.1) 100%);
+  --rx-nav-pill-border: rgba(var(--accent-rgb), 0.38);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 6px 18px -6px rgba(var(--accent-rgb), 0.42);
+  --rx-nav-lightbar: linear-gradient(90deg, var(--rx-accent-bright, #FB7185), var(--rx-accent, #E11D48));
+  --rx-nav-lightbar-glow: 0 0 10px rgba(var(--accent-rgb), 0.72);
+  --rx-nav-glint-color: rgba(255, 255, 255, 0.16);
+  background: linear-gradient(180deg, rgba(16, 22, 36, 0.92) 0%, rgba(8, 11, 20, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 18px 38px -12px rgba(0, 0, 0, 0.78);
+}
+
+[data-bg-mode="light"] .rx-nav-capsule:not(.rx-nav-coat) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(241, 245, 249, 0.96) 100%);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 16px 34px -14px rgba(15, 23, 42, 0.24);
+  --rx-nav-top-rim: linear-gradient(90deg, transparent 0%, rgba(var(--accent-rgb), 0.45) 50%, transparent 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(var(--accent-rgb), 0.16) 0%, rgba(var(--accent-rgb), 0.08) 100%);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 4px 12px -4px rgba(var(--accent-rgb), 0.25);
+}
+
+.rx-nav-coat {
+  background: linear-gradient(180deg, rgba(13, 17, 29, 0.94) 0%, rgba(7, 9, 16, 0.97) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 18px 38px -10px rgba(0, 0, 0, 0.82);
+}
+
+.rx-nav-glint {
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 34%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--rx-nav-glint-color, rgba(255, 255, 255, 0.18)) 50%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: rx-nav-glint-sweep 6.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rx-nav-coat-spark {
+  background: linear-gradient(180deg, rgba(18, 22, 34, 0.94) 0%, rgba(10, 13, 22, 0.97) 100%);
+  border-color: rgba(203, 213, 225, 0.28);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(203, 213, 225, 0.12) 0%, rgba(248, 250, 252, 0.72) 45%, rgba(244, 180, 198, 0.72) 65%, rgba(203, 213, 225, 0.12) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(244, 180, 198, 0.2) 0%, rgba(148, 163, 184, 0.12) 100%);
+  --rx-nav-pill-border: rgba(244, 180, 198, 0.38);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.28), 0 6px 18px -6px rgba(244, 180, 198, 0.34);
+  --rx-nav-lightbar: linear-gradient(90deg, #E2E8F0, #F4B4C6);
+  --rx-nav-lightbar-glow: 0 0 10px rgba(244, 180, 198, 0.7);
+  --rx-nav-glint-color: rgba(244, 180, 198, 0.18);
+}
+
+.rx-nav-coat-ember {
+  background: linear-gradient(180deg, rgba(28, 16, 8, 0.95) 0%, rgba(14, 8, 5, 0.97) 100%);
+  border-color: rgba(251, 146, 60, 0.36);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(217, 119, 6, 0.15) 0%, rgba(254, 243, 199, 0.78) 45%, rgba(251, 146, 60, 0.8) 65%, rgba(217, 119, 6, 0.15) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(251, 146, 60, 0.22) 0%, rgba(217, 119, 6, 0.11) 100%);
+  --rx-nav-pill-border: rgba(251, 146, 60, 0.42);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(254, 243, 199, 0.28), 0 6px 18px -6px rgba(251, 146, 60, 0.42);
+  --rx-nav-lightbar: linear-gradient(90deg, #FDE68A, #FB923C);
+  --rx-nav-lightbar-glow: 0 0 10px rgba(251, 146, 60, 0.75);
+  --rx-nav-glint-color: rgba(253, 186, 116, 0.2);
+}
+
+.rx-nav-coat-flame {
+  background: linear-gradient(180deg, rgba(31, 15, 7, 0.95) 0%, rgba(16, 8, 4, 0.97) 100%);
+  border-color: rgba(249, 115, 22, 0.4);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(234, 88, 12, 0.15) 0%, rgba(253, 224, 71, 0.82) 44%, rgba(249, 115, 22, 0.82) 66%, rgba(234, 88, 12, 0.15) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(249, 115, 22, 0.24) 0%, rgba(234, 88, 12, 0.12) 100%);
+  --rx-nav-pill-border: rgba(251, 146, 60, 0.46);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(253, 224, 71, 0.3), 0 6px 18px -6px rgba(249, 115, 22, 0.48);
+  --rx-nav-lightbar: linear-gradient(90deg, #FEF08A, #F97316);
+  --rx-nav-lightbar-glow: 0 0 10px rgba(249, 115, 22, 0.78);
+  --rx-nav-glint-color: rgba(253, 224, 71, 0.2);
+}
+
+.rx-nav-coat-nova {
+  background: linear-gradient(180deg, rgba(30, 10, 21, 0.95) 0%, rgba(16, 5, 12, 0.97) 100%);
+  border-color: rgba(244, 63, 94, 0.4);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(225, 29, 72, 0.16) 0%, rgba(253, 164, 175, 0.84) 44%, rgba(236, 72, 153, 0.82) 66%, rgba(225, 29, 72, 0.16) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(244, 63, 94, 0.24) 0%, rgba(225, 29, 72, 0.12) 100%);
+  --rx-nav-pill-border: rgba(251, 113, 133, 0.46);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(255, 228, 230, 0.28), 0 6px 18px -6px rgba(225, 29, 72, 0.48);
+  --rx-nav-lightbar: linear-gradient(90deg, #FDA4AF, #EC4899);
+  --rx-nav-lightbar-glow: 0 0 10px rgba(244, 63, 94, 0.8);
+  --rx-nav-glint-color: rgba(253, 164, 175, 0.22);
+}
+
+.rx-nav-coat-eclipse {
+  background: linear-gradient(180deg, rgba(20, 12, 42, 0.95) 0%, rgba(10, 6, 22, 0.97) 100%);
+  border-color: rgba(139, 92, 246, 0.42);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(99, 102, 241, 0.18) 0%, rgba(233, 213, 255, 0.84) 45%, rgba(139, 92, 246, 0.84) 68%, rgba(99, 102, 241, 0.18) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(139, 92, 246, 0.24) 0%, rgba(99, 102, 241, 0.12) 100%);
+  --rx-nav-pill-border: rgba(167, 139, 250, 0.48);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(233, 213, 255, 0.28), 0 6px 18px -6px rgba(139, 92, 246, 0.5);
+  --rx-nav-lightbar: linear-gradient(90deg, #E9D5FF, #818CF8);
+  --rx-nav-lightbar-glow: 0 0 10px rgba(139, 92, 246, 0.8);
+  --rx-nav-glint-color: rgba(192, 132, 252, 0.22);
+}
+
+.rx-nav-coat-celestial {
+  background: linear-gradient(180deg, rgba(10, 24, 46, 0.95) 0%, rgba(6, 13, 26, 0.97) 100%);
+  border-color: rgba(56, 189, 248, 0.42);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(56, 189, 248, 0.18) 0%, rgba(224, 242, 254, 0.86) 44%, rgba(99, 102, 241, 0.82) 68%, rgba(56, 189, 248, 0.18) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(79, 70, 229, 0.12) 100%);
+  --rx-nav-pill-border: rgba(56, 189, 248, 0.48);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.3), 0 6px 18px -6px rgba(56, 189, 248, 0.48);
+  --rx-nav-lightbar: linear-gradient(90deg, #E0F2FE, #38BDF8, #818CF8);
+  --rx-nav-lightbar-glow: 0 0 10px rgba(56, 189, 248, 0.8);
+  --rx-nav-glint-color: rgba(186, 230, 253, 0.22);
+}
+
+.rx-nav-coat-transcendent {
+  background: linear-gradient(180deg, rgba(14, 16, 36, 0.95) 0%, rgba(7, 9, 21, 0.97) 100%);
+  border-color: rgba(248, 250, 252, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(248, 250, 252, 0.26),
+    0 18px 40px -10px rgba(0, 0, 0, 0.85),
+    0 0 24px -8px rgba(56, 189, 248, 0.34);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(56, 189, 248, 0.2) 0%, rgba(248, 250, 252, 0.9) 28%, rgba(244, 114, 182, 0.85) 54%, rgba(254, 240, 138, 0.88) 78%, rgba(56, 189, 248, 0.2) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(244, 114, 182, 0.14) 100%);
+  --rx-nav-pill-border: rgba(244, 114, 182, 0.46);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.32), 0 6px 20px -6px rgba(56, 189, 248, 0.44);
+  --rx-nav-lightbar: linear-gradient(90deg, #38BDF8, #F472B6, #FEF08A);
+  --rx-nav-lightbar-glow: 0 0 11px rgba(244, 114, 182, 0.78);
+  --rx-nav-glint-color: rgba(248, 250, 252, 0.22);
+}
+
+.rx-nav-coat-monarch {
+  background: linear-gradient(180deg, rgba(34, 8, 15, 0.96) 0%, rgba(16, 4, 8, 0.98) 100%);
+  border-color: rgba(245, 196, 81, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, 0.28),
+    0 18px 40px -10px rgba(0, 0, 0, 0.86),
+    0 0 24px -6px rgba(225, 29, 72, 0.42);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(245, 196, 81, 0.18) 0%, rgba(254, 240, 138, 0.92) 32%, rgba(245, 196, 81, 0.88) 50%, rgba(225, 29, 72, 0.88) 72%, rgba(245, 196, 81, 0.18) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(245, 196, 81, 0.2) 0%, rgba(225, 29, 72, 0.16) 100%);
+  --rx-nav-pill-border: rgba(245, 196, 81, 0.48);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(254, 240, 138, 0.34), 0 6px 20px -6px rgba(225, 29, 72, 0.48);
+  --rx-nav-lightbar: linear-gradient(90deg, #FEF08A, #F5C451, #FB7185);
+  --rx-nav-lightbar-glow: 0 0 11px rgba(245, 196, 81, 0.85);
+  --rx-nav-glint-color: rgba(254, 240, 138, 0.22);
+}
+
+.rx-nav-coat-sentinel {
+  background: linear-gradient(180deg, rgba(12, 17, 44, 0.96) 0%, rgba(6, 9, 24, 0.98) 100%);
+  border-color: rgba(56, 189, 248, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.26),
+    0 18px 40px -10px rgba(0, 0, 0, 0.86),
+    0 0 24px -6px rgba(56, 189, 248, 0.38);
+  --rx-nav-top-rim: linear-gradient(90deg, rgba(56, 189, 248, 0.18) 0%, rgba(224, 242, 254, 0.9) 34%, rgba(56, 189, 248, 0.88) 54%, rgba(129, 140, 248, 0.86) 74%, rgba(56, 189, 248, 0.18) 100%);
+  --rx-nav-pill-bg: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(129, 140, 248, 0.14) 100%);
+  --rx-nav-pill-border: rgba(56, 189, 248, 0.48);
+  --rx-nav-pill-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.32), 0 6px 20px -6px rgba(56, 189, 248, 0.46);
+  --rx-nav-lightbar: linear-gradient(90deg, #E0F2FE, #38BDF8, #818CF8);
+  --rx-nav-lightbar-glow: 0 0 11px rgba(56, 189, 248, 0.84);
+  --rx-nav-glint-color: rgba(186, 230, 253, 0.22);
+}
+
 [data-data-saver="true"] .rx-foil-sheen::after,
 [data-data-saver="true"] .rx-foil-aurora::after,
 [data-data-saver="true"] .rx-foil-gold::after,
@@ -1570,7 +1756,8 @@
 [data-data-saver="true"] .rx-crest-core-pulse,
 [data-data-saver="true"] .rx-ceremony-part-ring,
 [data-data-saver="true"] .rx-ceremony-part-wings,
-[data-data-saver="true"] .rx-ceremony-part-core {
+[data-data-saver="true"] .rx-ceremony-part-core,
+[data-data-saver="true"] .rx-nav-glint {
   animation: none !important;
 }
 
@@ -1605,7 +1792,8 @@
   .rx-crest-core-pulse,
   .rx-ceremony-part-ring,
   .rx-ceremony-part-wings,
-  .rx-ceremony-part-core {
+  .rx-ceremony-part-core,
+  .rx-nav-glint {
     animation: none !important;
   }
 }

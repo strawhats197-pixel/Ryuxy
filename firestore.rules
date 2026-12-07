@@ -136,7 +136,7 @@ service cloud.firestore {
     // Validation blueprint: UserPrivateProfile (strictly non-PII)
     function isValidUserPrivateProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'redeemedReferralCode', 'referredByUid', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'name', 'username', 'linkedProviders', 'avatar', 'photoURL', 'bannerUrl', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'isOwner', 'isMonarch', 'isDeleted', 'isListPublic', 'hasCompletedOnboarding', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'redeemedReferralCode', 'referredByUid', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'watchlistItems', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 80))
@@ -148,6 +148,7 @@ service cloud.firestore {
         ))
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 500000))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500000))
+        && (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 500))
         && (!('mood' in data) || (data.mood is string && data.mood.size() <= 240))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
         && (!('favoriteCharacter' in data) || (data.favoriteCharacter is string && data.favoriteCharacter.size() <= 80))
@@ -222,12 +223,13 @@ service cloud.firestore {
     // Validation blueprint: FriendProfile
     function isValidFriendProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'episodesWatched', 'moviesWatched', 'completedCount', 'visibility', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'username', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'username', 'avatar', 'photoURL', 'bannerUrl', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'visibility', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && (!('username' in data) || data.username == '' || isValidUsername(data.username))
         && (!('avatar' in data) || (data.avatar is string && data.avatar.size() <= 500000))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500000))
+        && (!('bannerUrl' in data) || (data.bannerUrl is string && data.bannerUrl.size() <= 500))
         && (!('mood' in data) || (data.mood is string && data.mood.size() <= 240))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
         && (!('favoriteCharacter' in data) || (data.favoriteCharacter is string && data.favoriteCharacter.size() <= 80))

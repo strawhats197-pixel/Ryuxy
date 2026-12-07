@@ -4,12 +4,14 @@ import {
   Camera,
   Check,
   Crop,
+  Image as ImageIcon,
   Link2,
   Loader2,
   Plus,
   RotateCcw,
   Save,
   Search,
+  Sparkles,
   Trash2,
   X,
   ZoomIn,
@@ -21,6 +23,7 @@ export interface EditProfilePayload {
   displayName: string;
   username: string;
   photoURL: string;
+  bannerUrl?: string;
   mood: string;
   favoriteCharacter: string;
   topFavorites: FavoriteSlot[];
@@ -29,6 +32,7 @@ export interface EditProfilePayload {
 interface EditProfileModalProps {
   open: boolean;
   initialProfile: EditProfilePayload;
+  bannerSuggestionTitles?: string[];
   onClose: () => void;
   onSave: (payload: EditProfilePayload) => Promise<void>;
   checkUsernameAvailable: (
@@ -115,6 +119,7 @@ function renderCroppedAvatarDataUrl(
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   open,
   initialProfile,
+  bannerSuggestionTitles,
   onClose,
   onSave,
   checkUsernameAvailable,
@@ -122,6 +127,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [nameDraft, setNameDraft] = useState(initialProfile.displayName);
   const [usernameDraft, setUsernameDraft] = useState(initialProfile.username);
   const [avatarDraft, setAvatarDraft] = useState(initialProfile.photoURL);
+  const [bannerDraft, setBannerDraft] = useState(initialProfile.bannerUrl || '');
+  const [bannerUrlInput, setBannerUrlInput] = useState(initialProfile.bannerUrl || '');
+  const [showBannerUrlInput, setShowBannerUrlInput] = useState(false);
+  const [bannerSearch, setBannerSearch] = useState('');
+  const [bannerOptions, setBannerOptions] = useState<
+    {id: number; title: string; bannerUrl: string}[]
+  >([]);
+  const [loadingBanners, setLoadingBanners] = useState(false);
   const [moodDraft, setMoodDraft] = useState(initialProfile.mood);
   const [favCharDraft, setFavCharDraft] = useState(initialProfile.favoriteCharacter);
   const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(initialProfile.topFavorites);
@@ -158,6 +171,10 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setNameDraft(initialProfile.displayName);
     setUsernameDraft(initialProfile.username);
     setAvatarDraft(initialProfile.photoURL);
+    setBannerDraft(initialProfile.bannerUrl || '');
+    setBannerUrlInput(initialProfile.bannerUrl || '');
+    setShowBannerUrlInput(false);
+    setBannerSearch('');
     setMoodDraft(initialProfile.mood);
     setFavCharDraft(initialProfile.favoriteCharacter);
     setTopFavsDraft(
@@ -221,6 +238,57 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     return () => clearTimeout(timer);
   }, [open, favSearch]);
 
+  useEffect(() => {
+    if (!open) return;
+    const query = bannerSearch.trim();
+    let cancelled = false;
+    setLoadingBanners(true);
+    const seedQueries =
+      query.length >= 2
+        ? [query]
+        : (bannerSuggestionTitles || []).filter(Boolean).slice(0, 3);
+    const timer = setTimeout(() => {
+      const calls =
+        seedQueries.length > 0
+          ? seedQueries.map((s) =>
+              searchAnime({
+                search: s,
+                perPage: query.length >= 2 ? 8 : 3,
+                sort: 'POPULARITY_DESC',
+              }).catch(() => [] as AnimeMedia[])
+            )
+          : [
+              searchAnime({
+                perPage: 10,
+                sort: 'TRENDING_DESC',
+              }).catch(() => [] as AnimeMedia[]),
+            ];
+      void Promise.all(calls)
+        .then((lists) => {
+          if (cancelled) return;
+          const seen = new Set<string>();
+          const resolved: {id: number; title: string; bannerUrl: string}[] = [];
+          lists.flat().forEach((m) => {
+            if (!m?.bannerImage || seen.has(m.bannerImage)) return;
+            seen.add(m.bannerImage);
+            resolved.push({
+              id: m.id,
+              title: getPreferredTitle(m.title),
+              bannerUrl: m.bannerImage,
+            });
+          });
+          setBannerOptions(resolved.slice(0, 8));
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingBanners(false);
+        });
+    }, query.length >= 2 ? 280 : 60);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, bannerSearch, bannerSuggestionTitles]);
+
   if (!open) return null;
 
   const openCropperWithSrc = (src: string) => {
@@ -279,6 +347,22 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setShowUrlInput(false);
   };
 
+  const handleApplyBannerUrl = () => {
+    const trimmed = bannerUrlInput.trim();
+    if (!trimmed) {
+      setBannerDraft('');
+      setShowBannerUrlInput(false);
+      return;
+    }
+    if (!/^https?:\/\/\S+/i.test(trimmed)) {
+      setErrorMsg('Enter a valid https:// or http:// banner image URL.');
+      return;
+    }
+    setErrorMsg(null);
+    setBannerDraft(trimmed.slice(0, 500));
+    setShowBannerUrlInput(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nameDraft.trim()) {
@@ -292,6 +376,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         displayName: nameDraft.trim(),
         username: usernameDraft.trim(),
         photoURL: avatarDraft,
+        bannerUrl: bannerDraft.trim(),
         mood: moodDraft.trim(),
         favoriteCharacter: favCharDraft.trim(),
         topFavorites: topFavsDraft,
@@ -574,6 +659,141 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                     </button>
                   </div>
                 )}
+              </div>
+
+              {/* Profile Cover Banner Studio */}
+              <div className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Profile Cover Banner</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Pick a widescreen anime banner or paste a custom image URL (defaults to crimson-gold aurora).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowBannerUrlInput((v) => !v)}
+                      className="min-h-[34px] px-2.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1"
+                    >
+                      <Link2 className="w-3 h-3" />
+                      <span>Paste URL</span>
+                    </button>
+                    {bannerDraft && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBannerDraft('');
+                          setBannerUrlInput('');
+                        }}
+                        className="min-h-[34px] px-2.5 rounded-xl bg-rose-500/12 hover:bg-rose-500/22 border border-rose-400/30 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>Default Aurora</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Live Cover Preview */}
+                <div className="relative h-20 rounded-xl overflow-hidden border border-white/12 bg-[#060911]">
+                  {bannerDraft ? (
+                    <img
+                      src={bannerDraft}
+                      alt="Cover banner preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center"
+                    />
+                  ) : (
+                    <div
+                      className="w-full h-full"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse 90% 100% at 80% 15%, rgba(251,191,36,0.34) 0%, transparent 62%), radial-gradient(ellipse 75% 95% at 18% 28%, rgba(225,29,72,0.28) 0%, transparent 60%)',
+                      }}
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#090d16]/85 via-transparent to-black/25 pointer-events-none" />
+                  <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-md bg-black/60 border border-white/15 text-[10px] font-mono text-slate-200 inline-flex items-center gap-1">
+                    <Sparkles className="w-2.5 h-2.5 text-amber-300" />
+                    <span>{bannerDraft ? 'Custom Cover Active' : 'Crimson-Gold Obsidian Aurora'}</span>
+                  </span>
+                </div>
+
+                {showBannerUrlInput && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="url"
+                      value={bannerUrlInput}
+                      onChange={(e) => setBannerUrlInput(e.target.value)}
+                      placeholder="https://example.com/anime-banner.jpg"
+                      className="flex-1 min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleApplyBannerUrl}
+                      className="min-h-[36px] px-3 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-semibold text-white"
+                    >
+                      Apply
+                    </button>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={bannerSearch}
+                      onChange={(e) => setBannerSearch(e.target.value)}
+                      placeholder="Search anime artwork banners (e.g. Solo Leveling, Demon Slayer)..."
+                      className="w-full min-h-[36px] rounded-xl bg-[var(--rx-surface)] border border-white/12 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
+                    />
+                  </div>
+                  {loadingBanners && bannerOptions.length === 0 ? (
+                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span>Loading anime cover banners...</span>
+                    </div>
+                  ) : bannerOptions.length > 0 ? (
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                      {bannerOptions.map((opt) => {
+                        const selected = bannerDraft === opt.bannerUrl;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setBannerDraft(opt.bannerUrl);
+                              setBannerUrlInput(opt.bannerUrl);
+                            }}
+                            title={opt.title}
+                            className={`relative shrink-0 w-32 h-14 rounded-lg overflow-hidden border transition ${
+                              selected
+                                ? 'border-amber-300 ring-2 ring-amber-400/50'
+                                : 'border-white/12 hover:border-white/35'
+                            }`}
+                          >
+                            <img
+                              src={opt.bannerUrl}
+                              alt={opt.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 py-0.5">
+                              <div className="text-[9px] font-semibold text-white truncate">
+                                {opt.title}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
               </div>
 
               {/* Identity Fields */}

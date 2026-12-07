@@ -1,17 +1,18 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {computeEffectiveSeasonalRank, computeEffectiveXp, computeLifetimeLevel} from '../services/appMeta';
 import {StaffRole, XpStats} from '../types/anime';
 import {RankCrest, RankCrestKey, normalizeRankCrestKey} from './RankCrest';
 
 interface LaunchCrestOverlayProps {
-  authReady: boolean;
-  appLocked: boolean;
-  enabled: boolean;
-  dataSaver: boolean;
+  authReady?: boolean;
+  appLocked?: boolean;
+  enabled?: boolean;
+  dataSaver?: boolean;
   userRole: StaffRole;
   isOwner?: boolean;
   isAdmin?: boolean;
   xpStats: XpStats;
+  onComplete?: () => void;
   watchlistStats?: {
     episodesWatched?: number;
     chaptersRead?: number;
@@ -73,47 +74,62 @@ const RANK_CREST_ACCENTS: Record<
 };
 
 export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
-  authReady,
-  appLocked,
-  enabled,
-  dataSaver,
+  authReady = true,
+  appLocked = false,
+  enabled = true,
+  dataSaver = false,
   userRole,
   isOwner,
   isAdmin,
   xpStats,
+  onComplete,
   watchlistStats,
 }) => {
-  const [phase, setPhase] = useState<'idle' | 'active' | 'fading' | 'done'>('idle');
+  const [visible, setVisible] = useState(true);
+  const [fading, setFading] = useState(false);
+  const dismissedRef = useRef(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const dismissNow = useCallback(() => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    setFading(true);
+    setVisible(false);
+    onCompleteRef.current?.();
+  }, []);
 
   useEffect(() => {
-    if (phase !== 'idle') return;
-    if (!authReady || appLocked) return;
-
     const prefersReduced =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (!enabled || dataSaver || prefersReduced) {
-      setPhase('done');
+      dismissNow();
       return;
     }
 
-    setPhase('active');
     const fadeTimer = window.setTimeout(() => {
-      setPhase('fading');
-    }, 800);
+      setFading(true);
+    }, 900);
+
     const doneTimer = window.setTimeout(() => {
-      setPhase('done');
-    }, 1100);
+      dismissNow();
+    }, 1250);
+
+    const watchdogTimer = window.setTimeout(() => {
+      dismissNow();
+    }, 1600);
 
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
+      window.clearTimeout(watchdogTimer);
     };
-  }, [phase, authReady, appLocked, enabled, dataSaver]);
+  }, []);
 
-  if (phase === 'idle' || phase === 'done') return null;
+  if (!visible || !authReady || appLocked || !enabled || dataSaver) return null;
 
   const isMonarch = Boolean(isOwner || userRole === 'owner' || userRole === 'monarch');
   const isSentinel =
@@ -151,9 +167,12 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
 
   return (
     <div
-      aria-hidden="true"
-      className={`fixed inset-0 z-[120] pointer-events-none flex items-center justify-center overflow-hidden transition-opacity duration-300 ease-out ${
-        phase === 'fading' ? 'opacity-0' : 'opacity-100'
+      role="button"
+      tabIndex={-1}
+      aria-label="Skip launch animation"
+      onClick={dismissNow}
+      className={`fixed inset-0 z-[120] flex items-center justify-center overflow-hidden transition-opacity duration-300 ease-out ${
+        fading ? 'opacity-0 pointer-events-none' : 'opacity-100 cursor-pointer'
       }`}
     >
       {/* Obsidian-glass backdrop */}
