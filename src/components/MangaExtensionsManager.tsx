@@ -5,10 +5,12 @@ import {
   Download,
   Globe,
   Loader2,
+  MessageCircle,
   Plus,
   Puzzle,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
@@ -46,7 +48,13 @@ const ExtensionIcon: React.FC<{src?: string; name: string}> = ({src, name}) => {
   );
 };
 
-export const MangaExtensionsManager: React.FC = () => {
+interface MangaExtensionsManagerProps {
+  onAskInSquadLounge?: () => void;
+}
+
+export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
+  onAskInSquadLounge,
+}) => {
   const {
     mangaExtensions,
     addMangaExtension,
@@ -267,8 +275,54 @@ export const MangaExtensionsManager: React.FC = () => {
     setUrlTemplate('https://example.com/search?q={query}');
   };
 
+  const handleAskInSquadLounge = () => {
+    if (onAskInSquadLounge) {
+      onAskInSquadLounge();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ryuxy:open-squad-lounge'));
+    }
+  };
+
   return (
     <div className="space-y-4">
+      {/* Obsidian-Gold Repo Discovery Guide Card */}
+      <div
+        className="relative overflow-hidden rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#141008] via-[#0f131f] to-[#0a0c14] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(251,191,36,0.22),0_16px_38px_-20px_rgba(245,158,11,0.35)]"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-amber-400/15 blur-2xl"
+        />
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="space-y-1.5 min-w-0">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/12 border border-amber-300/35 text-[10.5px] font-bold uppercase tracking-wider text-amber-200">
+              <Sparkles className="w-3 h-3 text-amber-300" />
+              <span>Repo Discovery Guide</span>
+            </div>
+            <h3 className="font-display text-sm sm:text-base font-bold text-amber-50">
+              Where to find valid Extension Repo URLs
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Paste any valid Mihon, Tachiyomi, or Aniyomi JSON repository link (ending in{' '}
+              <span className="font-mono text-amber-200">index.min.json</span> or{' '}
+              <span className="font-mono text-amber-200">owner/repo</span>) from community lists on{' '}
+              <span className="text-amber-100 font-medium">GitHub / online</span> — or ask fellow readers for trusted repo URLs in{' '}
+              <span className="text-amber-100 font-medium">Squad Lounge</span> or Discord.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAskInSquadLounge}
+            className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-bold text-xs inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_6px_20px_-6px_rgba(245,158,11,0.65)] transition"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>Ask in Squad Lounge</span>
+          </button>
+        </div>
+      </div>
+
       {/* Suwayomi + Keiyoushi Per-User Extension Manager */}
       <div className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

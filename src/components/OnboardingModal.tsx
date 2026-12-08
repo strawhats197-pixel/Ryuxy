@@ -1,30 +1,21 @@
 import React, {useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
-  BookOpen,
   BookOpenCheck,
-  CalendarClock,
-  Captions,
   Check,
   Compass,
-  Download,
   ExternalLink,
+  Flame,
   Gift,
-  Image,
   KeyRound,
   Layers,
-  ListChecks,
   LucideIcon,
-  Music,
-  Palette,
-  Play,
+  MessageCircle,
+  Puzzle,
   Share2,
-  ShieldCheck,
   Sparkles,
-  Star,
   Swords,
   Trophy,
-  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -51,168 +42,114 @@ interface OnboardingStep {
 
 const STEPS: OnboardingStep[] = [
   {
-    icon: Compass,
-    title: 'Unified Library, Explore & Airing Schedule',
+    icon: Layers,
+    title: 'Unified Entertainment Vault',
     description:
-      'Track Anime, Manga/Manhwa/Manhua, and TMDB Cinema (Movies, TV Shows & K-Dramas) in one vault. Filter by IMDb ratings, Seasonal Charts, Combined Seasons, or Random Pick, and follow the Weekly Airing Schedule with local release alerts.',
+      'Track Anime, Manga, Readable Books & Light Novels, and Cinema in one distraction-free vault.',
     accent: 'from-rose-500/25 to-orange-500/15',
     highlights: [
       {
-        icon: Layers,
-        label: 'Anime, Manga & Cinema Vault',
+        icon: Compass,
+        label: 'Explore Everything in One Place',
         detail:
-          'Log episodes, chapters, 1–10 ratings, personal notes, and shareable color-coded Custom Lists from My Lists & Media Details.',
-      },
-      {
-        icon: Star,
-        label: 'Live ★ IMDb Scores & Random Pick',
-        detail:
-          'Browse Trending, Popular, Top IMDb Rated, Seasonal Charts, Combine Seasons, 2-Col/3-Col layouts, or roll the Random Pick dice.',
-      },
-      {
-        icon: Captions,
-        label: 'Smart Audio Badges & Ongoing Rule',
-        detail:
-          'Merged CC / Mic / HI audio pills show Sub, English Dub & Hindi counts side-by-side, while ongoing shows block accidental completion.',
-      },
-      {
-        icon: CalendarClock,
-        label: 'Weekly Airing Schedule & Alerts',
-        detail:
-          'Track Mon–Sun release countdowns on Home and tap the Bell icon on releasing anime for local episode notifications.',
-      },
-    ],
-  },
-  {
-    icon: Play,
-    title: 'Stream Launcher, Episode Checklist & Music',
-    description:
-      'Jump straight into Sub, English Dub, or Hindi Dub sites from clean 2-column grids, track canon episodes without fillers, stream Opening/Ending themes, and launch Spotify tracks natively.',
-    accent: 'from-violet-500/25 to-rose-500/15',
-    highlights: [
-      {
-        icon: ExternalLink,
-        label: 'Dynamic Watch & Stream Launcher',
-        detail:
-          'Auto-organizes Sub, English Dub & Hindi Dub sections with your preferred audio first, 2-col search cards, Telegram links & +150 XP submissions.',
-      },
-      {
-        icon: ListChecks,
-        label: 'Episodes, Canon Filter & Seasons',
-        detail:
-          'Jump across prequel/sequel Season Pills, check off paginated episodes, and toggle Hide Fillers to see exact Canon Remaining counts.',
-      },
-      {
-        icon: Music,
-        label: 'OP/ED Player & Spotify Deep-Link',
-        detail:
-          'Play Opening & Ending themes inside Anime Details or control tracks from the floating Mini-Player with 1-tap Spotify app handoff.',
-      },
-      {
-        icon: BookOpen,
-        label: 'Built-In Manga Reader & Offline',
-        detail:
-          'Read in Webtoon, Paged, RTL, or LTR modes across MangaDex, Comick, WeebCentral, MangaPill & Asura Scans, or save chapters offline.',
-      },
-    ],
-  },
-  {
-    icon: Sparkles,
-    title: 'Raphael AI, Catch Me Up, Wallpapers & Picks',
-    description:
-      'Use Raphael AI in the header to add shows by sentence ("I watched Demon Slayer"), scan anime screenshots, play 24/7 lofi streams, get spoiler-safe recaps, and download curated wallpapers.',
-    accent: 'from-sky-500/25 to-indigo-500/15',
-    highlights: [
-      {
-        icon: Sparkles,
-        label: 'Text-to-List & Vision Scanner',
-        detail:
-          'Tell Raphael what you watched, reading, or dropped — instant status mapping works with or without an API key — or scan screenshots.',
+          'Search Anime, Manga, Movies & Shows with live IMDb ratings, Studio search, and clean Release Status tags.',
       },
       {
         icon: BookOpenCheck,
-        label: 'Spoiler-Safe "Catch Me Up"',
+        label: 'Episodes, Chapters & Readable Books',
         detail:
-          'Tap ✨ Catch Me Up inside any Anime or Manga sheet for a recap strictly capped at your exact current episode or chapter.',
-      },
-      {
-        icon: Compass,
-        label: 'Taste-Aware AI Picks',
-        detail:
-          'Tap AI Picks in Explore to receive tailored recommendations inspired by your completed history and personal ratings.',
-      },
-      {
-        icon: Image,
-        label: 'AI Wallpaper Finder',
-        detail:
-          'Browse and download crisp artwork inside Explore → Wallpapers filtered for 9:16 lockscreens, 16:9 desktops, or 1:1 avatars.',
+          'Log episodes and canon chapters, stream OP/ED themes, and read offline-ready books with custom fonts & themes.',
       },
     ],
   },
   {
     icon: Trophy,
-    title: 'Squad Social, Trivia Arena, Ranks & Wrapped',
+    title: 'Astral Ranks & XP',
     description:
-      'Compare Taste Match % and Content Mix with friends, vote in Squad Polls, chat with attached media cards, battle in the Daily Trivia Arena, climb Astral Ranks, and export 9:16 Wrapped cards.',
-    accent: 'from-emerald-500/25 to-amber-500/15',
+      'Every episode watched, chapter read, series finished, and daily streak levels up your quarterly Astral Rank.',
+    accent: 'from-amber-500/25 to-violet-500/15',
     highlights: [
       {
-        icon: Users,
-        label: 'Friends, Polls, Chat & Shared Lists',
+        icon: Flame,
+        label: 'XP & Streak Multipliers',
         detail:
-          'Share your Friend ID in Social to compare 3×3 Favorites & Taste Match %, vote in Polls, collaborate on Shared Lists, and attach picks in Chat.',
-      },
-      {
-        icon: Swords,
-        label: 'Daily Trivia Arena + 15s Boss',
-        detail:
-          'Play 5 daily spoiler-free trivia questions strictly from shows you watched, capped by a 15-second timed Boss round for bonus XP.',
+          'Earn +15 XP per episode, +20 XP per chapter, +100 XP on completion, and streak bonuses as you climb from F-Rank to Monarch.',
       },
       {
         icon: Trophy,
-        label: 'Astral Ranks & Streak Multipliers',
+        label: 'Collector Medals & Prestige',
         detail:
-          'Earn +15 XP/ep, +20 XP/ch, +100 XP series completion & exponential 5-day streak rewards from F-Rank up to Monarch of Shadows.',
-      },
-      {
-        icon: Share2,
-        label: '9:16 Wrapped Story Cards',
-        detail:
-          'Open Profile → Ryuxy Wrapped to generate shareable Monthly & Yearly Instagram Story PNG cards of your top stats and rank.',
+          'Unlock animated Astral Rank crests, Global Top-5 badges, and showcase your favorite 3×3 picks on your public profile.',
       },
     ],
   },
   {
-    icon: KeyRound,
-    title: 'Themes, Imports, Security PIN & Optional AI Key',
+    icon: Puzzle,
+    title: 'Extensions & Repo URLs Guide',
     description:
-      'Personalize Ryuxy with 3 background modes, 7 themes & 6 fonts, import AniList/MAL/IMDb lists, lock startup with a 6-digit PIN, pin 3 Android widgets, and optionally connect an AI key.',
-    accent: 'from-amber-500/25 to-emerald-500/15',
+      'Read instantly via built-in manga sources or expand your library by pasting Mihon / Tachiyomi JSON repo URLs.',
+    accent: 'from-emerald-500/25 to-amber-500/15',
+    highlights: [
+      {
+        icon: Puzzle,
+        label: 'How to Add Extension Repos',
+        detail:
+          'Find community Mihon / Tachiyomi index.min.json repo links on GitHub or online, then paste them in Manga → Extensions.',
+      },
+      {
+        icon: MessageCircle,
+        label: 'Need Help Finding Repos?',
+        detail:
+          'Open Squad Lounge inside Friends or hop into Discord anytime to ask squad members for working repo links.',
+      },
+    ],
+  },
+  {
+    icon: Sparkles,
+    title: 'Raphael AI & Free Gemini API Key',
+    description:
+      'Track shows in plain English ("I finished Frieren"), scan screenshots, and get spoiler-safe "Catch Me Up" recaps.',
+    accent: 'from-sky-500/25 to-indigo-500/15',
     hasGeminiSetup: true,
     highlights: [
       {
-        icon: Palette,
-        label: '3-Mode Themes, 6 Fonts & 3×3s',
+        icon: KeyRound,
+        label: 'Add a Free Gemini Key Anytime',
         detail:
-          'Switch Default Dark, AMOLED Black & Light modes, pick 7 themes or Custom Hex colors, and showcase 3×3 Favorites in Profile.',
+          'Tap Get Free Key in Google AI Studio, copy your key, and paste it below — or later under Profile → AI Settings.',
       },
       {
-        icon: Upload,
-        label: 'AniList, MAL & IMDb Sync + Backup',
+        icon: Sparkles,
+        label: 'Works Right Out of the Box',
         detail:
-          'Import from AniList, MAL, or IMDb CSV / public URLs in Profile, and export IMDb CSVs or full JSON backups anytime.',
+          'Core tracking, Explore, Manga & Books never require an API key; Gemini simply unlocks deep AI recaps & vision.',
+      },
+    ],
+  },
+  {
+    icon: Users,
+    title: 'Squad Lounge, Watch Parties & Wrapped',
+    description:
+      'Hang out in live Squad Lounge, vote on weekend Watch Parties, battle in Trivia Arena, and export Ryuxy Wrapped.',
+    accent: 'from-violet-500/25 to-rose-500/15',
+    highlights: [
+      {
+        icon: MessageCircle,
+        label: 'Squad Lounge & Watch Parties',
+        detail:
+          'Share Friend IDs to compare Taste Match %, chat with attached titles, vote in Squad Polls, and build Shared Watchlists.',
       },
       {
-        icon: ShieldCheck,
-        label: 'Startup PIN, Offline Sync & Widgets',
+        icon: Swords,
+        label: 'Trivia Arena & Ryuxy Wrapped',
         detail:
-          'Lock the app with a 6-digit PIN, sync offline edits automatically, check GitHub APK updates, and pin 3 Android home widgets.',
+          'Play Daily Trivia from shows you watched and generate shareable 9:16 Ryuxy Wrapped story cards & videos.',
       },
       {
-        icon: Download,
-        label: 'Optional AI Key (Never Required)',
+        icon: Share2,
+        label: 'Cloud Sync & Backups',
         detail:
-          'Tracking, Cinema, Manga, Stream Launcher, Music & Imports work without a key; add Gemini or OpenRouter anytime for deeper AI.',
+          'Import AniList, MAL, or IMDb lists in seconds and keep your entire vault synced across devices.',
       },
     ],
   },
@@ -483,7 +420,7 @@ export const OnboardingModal: React.FC = () => {
                 </button>
               </div>
               <p className="text-[11px] text-slate-400">
-                Optional: skip anytime or configure later in <span className="text-slate-200 font-medium">Profile → API Key</span>.
+                Optional: skip anytime or configure later in <span className="text-slate-200 font-medium">Profile → AI Settings</span>.
               </p>
             </div>
           )}

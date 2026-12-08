@@ -1,16 +1,14 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   BookmarkCheck,
-  BookOpen,
   Captions,
   Check,
   ChevronDown,
-  Clapperboard,
-  Film,
   Mic,
   Plus,
   Trash2,
 } from 'lucide-react';
+import {MediaPosterImage} from './MediaPosterImage';
 import {useVault} from '../context/VaultContext';
 import {
   formatAniListDate,
@@ -24,6 +22,7 @@ import {useAnimeAudioCounts} from '../services/dubMetadata';
 import {
   getConciseMediaStatusLabel,
   isBookMedia,
+  isStrictlyUnreleasedMedia,
   stripCinemaTrailingYear,
 } from '../services/mediaUtils';
 import {deriveLinkAudioTracks} from '../services/sheets';
@@ -111,7 +110,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
   seasonsCount,
 }) => {
   const {watchlist, preferences, directLinks, upsertWatchlist, removeFromWatchlist} = useVault();
-  const [imgError, setImgError] = useState(false);
   const [optimisticAdded, setOptimisticAdded] = useState(false);
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -143,7 +141,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     })
   );
 
-  const unreleased = anime.status === 'NOT_YET_RELEASED';
+  const unreleased = isStrictlyUnreleasedMedia(anime);
   const effectiveSeasons = seasonsCount ?? anime.seasonsCount ?? 0;
   const resolvedRating = useResolvedImdbRating(
     anime,
@@ -187,7 +185,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
       : null
     : ratingBadgeLabel;
 
-  const audioCounts = useAnimeAudioCounts(anime, directLinks, showAudio && !isBook);
+  const audioCounts = useAnimeAudioCounts(anime, directLinks, showAudio && !isBook && !unreleased);
 
   useEffect(() => {
     if (!statusMenuOpen) return;
@@ -199,10 +197,6 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     document.addEventListener('pointerdown', handleDocPointer);
     return () => document.removeEventListener('pointerdown', handleDocPointer);
   }, [statusMenuOpen]);
-
-  useEffect(() => {
-    setImgError(false);
-  }, [coverUrl]);
 
   useEffect(() => {
     if (tracked && optimisticAdded) {
@@ -277,7 +271,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     ? anime.chapters
       ? `${anime.chapters} Pages`
       : 'Book'
-    : anime.status === 'NOT_YET_RELEASED'
+    : unreleased
     ? yearNum
       ? `Upcoming · ${yearNum}`
       : 'Upcoming'
@@ -291,7 +285,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
       : 'Ongoing'
     : isCinema
     ? anime.cinemaKind === 'movie' || anime.format === 'MOVIE'
-      ? getConciseMediaStatusLabel(anime.status, 'MOVIE', 'CINEMA')
+      ? getConciseMediaStatusLabel(anime.status, 'MOVIE', 'CINEMA', anime.startDate)
       : yearNum
       ? String(yearNum)
       : effectiveSeasons >= 2
@@ -300,7 +294,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     : anime.format === 'MOVIE'
     ? anime.runtimeMinutes
       ? `${anime.runtimeMinutes}m`
-      : getConciseMediaStatusLabel(anime.status, 'MOVIE', 'ANIME')
+      : getConciseMediaStatusLabel(anime.status, 'MOVIE', 'ANIME', anime.startDate)
     : effectiveSeasons >= 2
     ? `${effectiveSeasons} Seasons`
     : anime.episodes
@@ -328,27 +322,16 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
         className="rx-glass-card group cursor-pointer text-left w-full rounded-2xl p-3 flex items-center gap-3.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] transition-all hover:-translate-y-0.5 hover:border-[var(--rx-accent)]/60"
       >
         <div className="relative w-20 sm:w-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]">
-          {!imgError && coverUrl ? (
-            <img
-              src={coverUrl}
-              alt={title}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              {isManga || isBook ? (
-                <BookOpen className="w-6 h-6 text-[var(--rx-accent)]" />
-              ) : isCinema ? (
-                <Clapperboard className="w-6 h-6 text-[var(--rx-accent)]" />
-              ) : (
-                <Film className="w-6 h-6 text-[var(--rx-accent)]" />
-              )}
-            </div>
-          )}
+          <MediaPosterImage
+            src={coverUrl}
+            alt={title}
+            mediaType={anime.type}
+            isManga={isManga}
+            isBook={isBook}
+            isCinema={isCinema}
+            compact
+            imgClassName="w-full h-full object-cover"
+          />
         </div>
 
         <div className="flex-1 min-w-0 space-y-1.5">
@@ -552,28 +535,16 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
       className="group cursor-pointer text-left w-full flex flex-col focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl transition-transform duration-200 hover:-translate-y-0.5 active:scale-[0.98]"
     >
       <div className="rx-glass-card relative w-full aspect-[2/3] rounded-2xl overflow-hidden group-hover:border-[var(--rx-accent)]/60 transition-colors">
-        {!imgError && coverUrl ? (
-          <img
-            src={coverUrl}
-            alt={title}
-            loading="lazy"
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="absolute inset-0 block w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-        ) : (
-          <div className="absolute inset-0 w-full h-full flex flex-col items-center justify-center p-3 bg-gradient-to-br from-[var(--rx-surface)] to-[var(--rx-bg)] text-center">
-            {isManga || isBook ? (
-              <BookOpen className="w-7 h-7 text-[var(--rx-accent)] mb-2" />
-            ) : isCinema ? (
-              <Clapperboard className="w-7 h-7 text-[var(--rx-accent)] mb-2" />
-            ) : (
-              <Film className="w-7 h-7 text-[var(--rx-accent)] mb-2" />
-            )}
-            <span className="text-xs font-medium text-[var(--rx-text-muted)] line-clamp-2">{title}</span>
-          </div>
-        )}
+        <MediaPosterImage
+          src={coverUrl}
+          alt={title}
+          mediaType={anime.type}
+          isManga={isManga}
+          isBook={isBook}
+          isCinema={isCinema}
+          className="absolute inset-0"
+          imgClassName="absolute inset-0 block w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+        />
 
         {(groupedAudioPills.length > 0 || watchedProgress > 0) && (
           <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/75 via-black/25 to-transparent pointer-events-none" />

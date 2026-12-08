@@ -1,8 +1,74 @@
-import {AnimeMedia, MediaFormat, MediaStatus, MediaType, WatchStatus} from '../types/anime';
+import {AnimeMedia, FuzzyDate, MediaFormat, MediaStatus, MediaType, WatchStatus} from '../types/anime';
 
 export const BOOK_ID_OFFSET = 50_000_000;
 export const BOOK_ID_RANGE_SIZE = 49_000_000;
 export const TMDB_MOVIE_OFFSET = 100_000_000;
+
+export function isFutureReleaseDate(
+  startDate?: FuzzyDate | null,
+  nowDate: Date = new Date()
+): boolean {
+  const year = startDate?.year;
+  if (!year || !Number.isFinite(year)) return false;
+  const curYear = nowDate.getFullYear();
+  if (year > curYear) return true;
+  if (year < curYear) return false;
+
+  const month = startDate?.month;
+  if (!month || !Number.isFinite(month)) return false;
+  const curMonth = nowDate.getMonth() + 1;
+  if (month > curMonth) return true;
+  if (month < curMonth) return false;
+
+  const day = startDate?.day;
+  if (!day || !Number.isFinite(day)) return false;
+  return day > nowDate.getDate();
+}
+
+export function isStrictlyUnreleasedMedia(
+  media?: {
+    status?: MediaStatus | null;
+    startDate?: FuzzyDate | null;
+  } | null,
+  nowDate: Date = new Date()
+): boolean {
+  if (!media) return false;
+  if (media.status === 'NOT_YET_RELEASED') return true;
+  if (isFutureReleaseDate(media.startDate, nowDate)) return true;
+  return false;
+}
+
+export function normalizeExternalStatus(
+  rawStatus?: string | null,
+  startDate?: FuzzyDate | null,
+  nowDate: Date = new Date()
+): MediaStatus {
+  const s = (rawStatus || '').trim().toLowerCase();
+  if (
+    s === 'not_yet_released' ||
+    s.includes('not yet') ||
+    s.includes('upcoming') ||
+    s.includes('planned') ||
+    s.includes('rumored') ||
+    s.includes('post production') ||
+    s.includes('in production') ||
+    isFutureReleaseDate(startDate, nowDate)
+  ) {
+    return 'NOT_YET_RELEASED';
+  }
+  if (
+    s === 'releasing' ||
+    s.includes('currently') ||
+    s.includes('airing') ||
+    s.includes('returning') ||
+    s.includes('publishing')
+  ) {
+    return 'RELEASING';
+  }
+  if (s === 'hiatus' || s.includes('hiatus')) return 'HIATUS';
+  if (s === 'cancelled' || s.includes('canceled')) return 'CANCELLED';
+  return 'FINISHED';
+}
 
 export function isBookMedia(
   media?: {id?: number; type?: MediaType; format?: MediaFormat | null} | null
@@ -41,8 +107,10 @@ export function stripCinemaTrailingYear(title: string): string {
 export function getConciseMediaStatusLabel(
   status?: MediaStatus | null,
   format?: MediaFormat | null,
-  mediaType?: MediaType | null
+  mediaType?: MediaType | null,
+  startDate?: FuzzyDate | null
 ): string | null {
+  if (isFutureReleaseDate(startDate)) return 'Upcoming';
   if (!status) return null;
   const isMovie = format === 'MOVIE' || (mediaType === 'CINEMA' && format !== 'TV');
   if (status === 'NOT_YET_RELEASED') return 'Upcoming';
@@ -172,3 +240,54 @@ export function isAllowlistedBookUrl(rawUrl: string): URL | null {
     return null;
   }
 }
+
+const KNOWN_ANIME_STUDIO_ALIASES: Record<string, string> = {
+  mappa: 'MAPPA',
+  ufotable: 'ufotable',
+  kyoani: 'Kyoto Animation',
+  'kyoto animation': 'Kyoto Animation',
+  madhouse: 'Madhouse',
+  'a 1': 'A-1 Pictures',
+  'a 1 pictures': 'A-1 Pictures',
+  a1: 'A-1 Pictures',
+  cloverworks: 'CloverWorks',
+  bones: 'bones',
+  wit: 'Wit Studio',
+  'wit studio': 'Wit Studio',
+  toei: 'Toei Animation',
+  'toei animation': 'Toei Animation',
+  sunrise: 'Sunrise',
+  trigger: 'Trigger',
+  'studio trigger': 'Trigger',
+  ghibli: 'Studio Ghibli',
+  'studio ghibli': 'Studio Ghibli',
+  pierrot: 'Pierrot',
+  'studio pierrot': 'Pierrot',
+  shaft: 'Shaft',
+  'science saru': 'Science SARU',
+  'david production': 'david production',
+  'production i g': 'Production I.G',
+  'production ig': 'Production I.G',
+  'kinema citrus': 'Kinema Citrus',
+  'doga kobo': 'Doga Kobo',
+  'p a works': 'P.A. Works',
+  'pa works': 'P.A. Works',
+  'white fox': 'White Fox',
+  'j c staff': 'J.C.Staff',
+  jcstaff: 'J.C.Staff',
+  'studio bind': 'Studio Bind',
+  bind: 'Studio Bind',
+  'studio deen': 'Studio Deen',
+  'comix wave': 'CoMix Wave Films',
+  'comix wave films': 'CoMix Wave Films',
+};
+
+export function resolveKnownAnimeStudioAlias(rawQuery: string): string | null {
+  const clean = normalizeDedupeTitleKey(rawQuery);
+  if (!clean) return null;
+  if (KNOWN_ANIME_STUDIO_ALIASES[clean]) {
+    return KNOWN_ANIME_STUDIO_ALIASES[clean];
+  }
+  return null;
+}
+

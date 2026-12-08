@@ -2210,7 +2210,7 @@ async function startServer() {
           clean
         )}.json`,
         {
-          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA},
           signal: AbortSignal.timeout(4500),
         }
       );
@@ -2249,8 +2249,8 @@ async function startServer() {
     premiered?: string | null;
     weight?: number;
     rating?: {average?: number | null};
-    network?: {country?: {code?: string | null} | null} | null;
-    webChannel?: {country?: {code?: string | null} | null} | null;
+    network?: {name?: string | null; country?: {code?: string | null} | null} | null;
+    webChannel?: {name?: string | null; country?: {code?: string | null} | null} | null;
     externals?: {imdb?: string | null} | null;
     image?: {medium?: string | null; original?: string | null} | null;
     _embedded?: {
@@ -2262,6 +2262,18 @@ async function startServer() {
         image?: {medium?: string | null} | null;
       }[];
       episodes?: {season?: number}[];
+      cast?: {
+        person?: {
+          id?: number;
+          name?: string | null;
+          image?: {medium?: string | null; original?: string | null} | null;
+        } | null;
+        character?: {name?: string | null} | null;
+      }[];
+      crew?: {
+        type?: string | null;
+        person?: {id?: number; name?: string | null} | null;
+      }[];
     };
   };
 
@@ -2292,6 +2304,30 @@ async function startServer() {
         };
       });
 
+    const castList = (show._embedded?.cast ?? [])
+      .filter((c) => Boolean(c?.person?.name))
+      .slice(0, 14)
+      .map((c, idx) => ({
+        id: c.person?.id || idx + 1,
+        name: c.person?.name || 'Actor',
+        character: c.character?.name || 'Cast',
+        profile_path: c.person?.image?.medium || c.person?.image?.original || null,
+      }));
+
+    const crewList = (show._embedded?.crew ?? [])
+      .filter((c) => Boolean(c?.person?.name))
+      .map((c, idx) => ({
+        id: c.person?.id || idx + 1,
+        name: c.person?.name || '',
+        job: c.type || 'Creator',
+      }));
+
+    const creatorCandidates = crewList.filter((c) =>
+      /creator|showrunner|director|executive producer/i.test(c.job)
+    );
+    const networkName = (show.webChannel?.name || show.network?.name || '').trim();
+    const productionCompanies = networkName ? [{id: 1, name: networkName}] : [];
+
     return {
       id: show.id,
       internal_source: 'tvmaze',
@@ -2318,6 +2354,12 @@ async function startServer() {
           : 'Ended',
       imdb_id: show.externals?.imdb || null,
       seasons: normalizedSeasons,
+      production_companies: productionCompanies,
+      created_by: creatorCandidates.slice(0, 3).map((c) => ({id: c.id, name: c.name})),
+      credits:
+        castList.length > 0 || crewList.length > 0
+          ? {cast: castList, crew: crewList}
+          : undefined,
     };
   }
 
@@ -2721,6 +2763,282 @@ async function startServer() {
     return variants;
   }
 
+  const CINEMA_STUDIO_REGISTRY: {
+    name: string;
+    aliases: string[];
+    companyIds: number[];
+    networkIds?: number[];
+    sampleTitles: {title: string; kind: 'movie' | 'tv'}[];
+  }[] = [
+    {
+      name: 'Marvel Studios',
+      aliases: ['marvel', 'marvel studios', 'mcu', 'marvel cinematic universe'],
+      companyIds: [420],
+      sampleTitles: [
+        {title: 'Iron Man', kind: 'movie'},
+        {title: 'Thor', kind: 'movie'},
+        {title: 'Thor: Ragnarok', kind: 'movie'},
+        {title: 'The Avengers', kind: 'movie'},
+        {title: 'Avengers: Endgame', kind: 'movie'},
+        {title: 'Captain America: The Winter Soldier', kind: 'movie'},
+        {title: 'Guardians of the Galaxy', kind: 'movie'},
+        {title: 'Black Panther', kind: 'movie'},
+        {title: 'Doctor Strange', kind: 'movie'},
+        {title: 'Deadpool & Wolverine', kind: 'movie'},
+        {title: 'Loki', kind: 'tv'},
+        {title: 'WandaVision', kind: 'tv'},
+      ],
+    },
+    {
+      name: 'DC Studios',
+      aliases: ['dc', 'dc studios', 'dc entertainment', 'dceu', 'dc comics'],
+      companyIds: [128064, 9993, 429],
+      sampleTitles: [
+        {title: 'The Dark Knight', kind: 'movie'},
+        {title: 'The Batman', kind: 'movie'},
+        {title: 'Joker', kind: 'movie'},
+        {title: 'Man of Steel', kind: 'movie'},
+        {title: 'Wonder Woman', kind: 'movie'},
+        {title: 'Aquaman', kind: 'movie'},
+        {title: 'The Suicide Squad', kind: 'movie'},
+        {title: 'Peacemaker', kind: 'tv'},
+        {title: 'The Penguin', kind: 'tv'},
+      ],
+    },
+    {
+      name: 'Pixar',
+      aliases: ['pixar', 'pixar animation studios'],
+      companyIds: [3],
+      sampleTitles: [
+        {title: 'Toy Story', kind: 'movie'},
+        {title: 'Finding Nemo', kind: 'movie'},
+        {title: 'The Incredibles', kind: 'movie'},
+        {title: 'WALL-E', kind: 'movie'},
+        {title: 'Up', kind: 'movie'},
+        {title: 'Inside Out 2', kind: 'movie'},
+        {title: 'Coco', kind: 'movie'},
+        {title: 'Soul', kind: 'movie'},
+        {title: 'Ratatouille', kind: 'movie'},
+      ],
+    },
+    {
+      name: 'Walt Disney Pictures',
+      aliases: ['disney', 'walt disney', 'walt disney pictures', 'disney animation'],
+      companyIds: [2, 6125],
+      sampleTitles: [
+        {title: 'The Lion King', kind: 'movie'},
+        {title: 'Moana', kind: 'movie'},
+        {title: 'Frozen', kind: 'movie'},
+        {title: 'Encanto', kind: 'movie'},
+        {title: 'Pirates of the Caribbean: The Curse of the Black Pearl', kind: 'movie'},
+        {title: 'Zootopia', kind: 'movie'},
+        {title: 'Mufasa: The Lion King', kind: 'movie'},
+        {title: 'The Mandalorian', kind: 'tv'},
+      ],
+    },
+    {
+      name: 'A24',
+      aliases: ['a24', 'a24 films'],
+      companyIds: [41077],
+      sampleTitles: [
+        {title: 'Everything Everywhere All at Once', kind: 'movie'},
+        {title: 'Past Lives', kind: 'movie'},
+        {title: 'Hereditary', kind: 'movie'},
+        {title: 'Midsommar', kind: 'movie'},
+        {title: 'Moonlight', kind: 'movie'},
+        {title: 'Ex Machina', kind: 'movie'},
+        {title: 'The Lighthouse', kind: 'movie'},
+        {title: 'Civil War', kind: 'movie'},
+        {title: 'Beef', kind: 'tv'},
+      ],
+    },
+    {
+      name: 'Studio Ghibli',
+      aliases: ['ghibli', 'studio ghibli'],
+      companyIds: [10342],
+      sampleTitles: [
+        {title: 'Spirited Away', kind: 'movie'},
+        {title: 'Princess Mononoke', kind: 'movie'},
+        {title: 'My Neighbor Totoro', kind: 'movie'},
+        {title: 'Howl\'s Moving Castle', kind: 'movie'},
+        {title: 'The Boy and the Heron', kind: 'movie'},
+        {title: 'Kiki\'s Delivery Service', kind: 'movie'},
+        {title: 'Nausicaa of the Valley of the Wind', kind: 'movie'},
+      ],
+    },
+    {
+      name: 'Sony Pictures',
+      aliases: ['sony', 'sony pictures', 'columbia pictures'],
+      companyIds: [5, 34, 2251],
+      sampleTitles: [
+        {title: 'Spider-Man: Across the Spider-Verse', kind: 'movie'},
+        {title: 'Spider-Man: Into the Spider-Verse', kind: 'movie'},
+        {title: 'Spider-Man: No Way Home', kind: 'movie'},
+        {title: 'Venom', kind: 'movie'},
+        {title: 'Uncharted', kind: 'movie'},
+        {title: 'Bad Boys: Ride or Die', kind: 'movie'},
+        {title: 'The Boys', kind: 'tv'},
+      ],
+    },
+    {
+      name: 'HBO',
+      aliases: ['hbo', 'max', 'hbo max'],
+      companyIds: [3268],
+      networkIds: [49],
+      sampleTitles: [
+        {title: 'The Last of Us', kind: 'tv'},
+        {title: 'House of the Dragon', kind: 'tv'},
+        {title: 'Succession', kind: 'tv'},
+        {title: 'Chernobyl', kind: 'tv'},
+        {title: 'Game of Thrones', kind: 'tv'},
+        {title: 'True Detective', kind: 'tv'},
+        {title: 'The White Lotus', kind: 'tv'},
+        {title: 'Euphoria', kind: 'tv'},
+      ],
+    },
+    {
+      name: 'Netflix',
+      aliases: ['netflix', 'netflix originals'],
+      companyIds: [178464],
+      networkIds: [213],
+      sampleTitles: [
+        {title: 'Stranger Things', kind: 'tv'},
+        {title: 'Squid Game', kind: 'tv'},
+        {title: 'Dark', kind: 'tv'},
+        {title: 'Wednesday', kind: 'tv'},
+        {title: 'Black Mirror', kind: 'tv'},
+        {title: 'The Witcher', kind: 'tv'},
+        {title: 'Glass Onion', kind: 'movie'},
+        {title: 'Extraction', kind: 'movie'},
+      ],
+    },
+    {
+      name: 'Warner Bros. Pictures',
+      aliases: ['warner', 'warner bros', 'warner bros pictures', 'wb'],
+      companyIds: [174],
+      sampleTitles: [
+        {title: 'Dune: Part Two', kind: 'movie'},
+        {title: 'Barbie', kind: 'movie'},
+        {title: 'Inception', kind: 'movie'},
+        {title: 'Interstellar', kind: 'movie'},
+        {title: 'The Matrix', kind: 'movie'},
+        {title: 'Mad Max: Fury Road', kind: 'movie'},
+      ],
+    },
+    {
+      name: 'Universal Pictures',
+      aliases: ['universal', 'universal pictures'],
+      companyIds: [33],
+      sampleTitles: [
+        {title: 'Oppenheimer', kind: 'movie'},
+        {title: 'Jurassic Park', kind: 'movie'},
+        {title: 'Fast X', kind: 'movie'},
+        {title: 'Wicked', kind: 'movie'},
+        {title: 'The Wild Robot', kind: 'movie'},
+      ],
+    },
+  ];
+
+  function matchKnownCinemaStudio(rawQuery: string) {
+    const clean = rawQuery
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!clean) return null;
+    return (
+      CINEMA_STUDIO_REGISTRY.find((entry) =>
+        entry.aliases.some((alias) => alias === clean)
+      ) || null
+    );
+  }
+
+  async function lookupItunesCinemaSearch(
+    term: string,
+    kind: 'multi' | 'movie' | 'tv'
+  ): Promise<Record<string, unknown>[]> {
+    const clean = term.trim();
+    if (!clean) return [];
+    const results: Record<string, unknown>[] = [];
+    const requests: Promise<void>[] = [];
+
+    if (kind !== 'tv') {
+      requests.push(
+        fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(
+            clean
+          )}&media=movie&entity=movie&limit=20`,
+          {headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA}, signal: AbortSignal.timeout(4800)}
+        )
+          .then((r) => (r.ok ? (r.json() as Promise<{results?: Record<string, unknown>[]}>) : {results: []}))
+          .then((json) => {
+            for (const m of json.results ?? []) {
+              const title = String(m.trackName || '').trim();
+              if (!title) continue;
+              const art = typeof m.artworkUrl100 === 'string'
+                ? m.artworkUrl100.replace('100x100bb', '600x900bb')
+                : null;
+              results.push({
+                id: Number(m.trackId) || 1,
+                internal_source: 'imdb',
+                media_type: 'movie',
+                title,
+                overview: String(m.longDescription || m.shortDescription || ''),
+                poster_path: art,
+                backdrop_path: art,
+                release_date: typeof m.releaseDate === 'string' ? m.releaseDate.slice(0, 10) : '',
+                genres: m.primaryGenreName ? [{id: 1, name: String(m.primaryGenreName)}] : [],
+                runtime:
+                  typeof m.trackTimeMillis === 'number' && m.trackTimeMillis > 0
+                    ? Math.round(m.trackTimeMillis / 60000)
+                    : null,
+              });
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+
+    if (kind !== 'movie') {
+      requests.push(
+        fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(
+            clean
+          )}&media=tvShow&entity=tvSeason&limit=14`,
+          {headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA}, signal: AbortSignal.timeout(4800)}
+        )
+          .then((r) => (r.ok ? (r.json() as Promise<{results?: Record<string, unknown>[]}>) : {results: []}))
+          .then((json) => {
+            const seenColl = new Set<string>();
+            for (const s of json.results ?? []) {
+              const rawName = String(s.collectionName || s.artistName || '').trim();
+              const name = rawName.replace(/,\s*(?:Season|Series|Vol\.?|Book)\s*\d+.*$/i, '').trim();
+              if (!name || seenColl.has(name.toLowerCase())) continue;
+              seenColl.add(name.toLowerCase());
+              const art = typeof s.artworkUrl100 === 'string'
+                ? s.artworkUrl100.replace('100x100bb', '600x900bb')
+                : null;
+              results.push({
+                id: Number(s.collectionId || s.artistId) || 1,
+                internal_source: 'imdb',
+                media_type: 'tv',
+                name,
+                overview: String(s.longDescription || s.shortDescription || ''),
+                poster_path: art,
+                backdrop_path: art,
+                first_air_date: typeof s.releaseDate === 'string' ? s.releaseDate.slice(0, 10) : '',
+                genres: s.primaryGenreName ? [{id: 1, name: String(s.primaryGenreName)}] : [],
+              });
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+
+    await Promise.all(requests);
+    return results;
+  }
+
   app.get('/api/tmdb/search', async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
     const kind = req.query.kind === 'movie' || req.query.kind === 'tv' ? req.query.kind : 'multi';
@@ -2731,26 +3049,27 @@ async function startServer() {
       return;
     }
 
+    const knownStudio = matchKnownCinemaStudio(q);
+
     const fetchKeylessExtras = async (
       queries: string[],
       limitImdbQueries = 3
     ): Promise<Record<string, unknown>[]> => {
-      const [imdbBatches, tvBatches] = await Promise.all([
-        kind === 'tv'
-          ? Promise.resolve([])
-          : Promise.all(queries.slice(0, limitImdbQueries).map((vq) => lookupImdbSuggestion(vq).catch(() => []))),
+      const [imdbBatches, tvBatches, itunesPrimary] = await Promise.all([
+        Promise.all(queries.slice(0, limitImdbQueries).map((vq) => lookupImdbSuggestion(vq).catch(() => []))),
         kind === 'movie'
           ? Promise.resolve([])
           : Promise.all(
               queries.slice(0, 2).map((vq) =>
                 fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(vq)}`, {
-                  headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+                  headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA},
                   signal: AbortSignal.timeout(5000),
                 })
                   .then((resp) => (resp.ok ? (resp.json() as Promise<{show: TvMazeRawShow}[]>) : []))
                   .catch(() => [])
               )
             ),
+        lookupItunesCinemaSearch(q, kind).catch(() => []),
       ]);
 
       const imdbSeen = new Set<string>();
@@ -2770,9 +3089,15 @@ async function startServer() {
       const normalizedImdb = imdbRows
         .filter((row) => {
           const qid = (row.qid || '').toLowerCase();
-          if (kind === 'movie') return qid === 'movie' || qid === 'tvmovie';
+          if (kind === 'movie') return qid === 'movie' || qid === 'tvmovie' || qid === 'feature';
           if (kind === 'tv') return qid === 'tvseries' || qid === 'tvminiseries';
-          return qid === 'movie' || qid === 'tvmovie' || qid === 'tvseries' || qid === 'tvminiseries';
+          return (
+            qid === 'movie' ||
+            qid === 'tvmovie' ||
+            qid === 'feature' ||
+            qid === 'tvseries' ||
+            qid === 'tvminiseries'
+          );
         })
         .map((row) => {
           const isTv = row.qid === 'tvseries' || row.qid === 'tvminiseries';
@@ -2792,16 +3117,221 @@ async function startServer() {
           } as Record<string, unknown>;
         });
 
+      const scoreSearchCandidate = (item: Record<string, unknown>): number => {
+        const rawTitle = String(item.title || item.name || '').trim();
+        const normQ = q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const normT = rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        let score = 0;
+        if (normT === normQ) score += 1000;
+        else if (normT.startsWith(normQ)) score += 600;
+        else if (normT.includes(normQ)) score += 300;
+        if (item.poster_path) score += 80;
+        if (item.internal_source === 'tvmaze' && item.media_type === 'tv') score += 90;
+        if (normQ.includes(':')) {
+          // Colon-subtitled queries like "Spider-Man: Brand New Day" are strongly movie/recent specific
+          if (item.media_type === 'movie') score += 120;
+        }
+        const yr = Number(String(item.release_date || item.first_air_date || '').slice(0, 4)) || 0;
+        if (yr >= 2020) score += 60;
+        if (yr >= 2025 && normT.includes(normQ)) score += 80;
+        score += Math.min(80, Number(item.popularity || 0) * 0.5);
+        return score;
+      };
+
       const normalizedTv = tvRows.map((entry) => tvMazeToNormalized(entry.show));
       const tvImdbIds = new Set(normalizedTv.map((t) => String(t.imdb_id || '')).filter(Boolean));
-      return [
+      const combined = [
         ...normalizedTv,
-        ...normalizedImdb.filter((m) => !tvImdbIds.has(String(m.imdb_id || ''))),
+        ...normalizedImdb,
+        ...itunesPrimary,
       ];
+      // Deduplicate by normalized title + type + year
+      const seenKeys = new Set<string>();
+      const deduped = combined.filter((item) => {
+        const imdbId = String(item.imdb_id || '');
+        if (imdbId && tvImdbIds.has(imdbId) && item.internal_source === 'imdb' && item.media_type === 'tv') {
+          return false;
+        }
+        const t = String(item.title || item.name || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '');
+        const yr = String(item.release_date || item.first_air_date || '').slice(0, 4);
+        const k = `${String(item.media_type || '')}:${t}:${yr}`;
+        if (!t || seenKeys.has(k)) return false;
+        seenKeys.add(k);
+        return true;
+      });
+      return deduped.sort((a, b) => scoreSearchCandidate(b) - scoreSearchCandidate(a));
+    };
+
+    const fetchKeylessStudioCatalog = async (
+      studio: (typeof CINEMA_STUDIO_REGISTRY)[number]
+    ): Promise<Record<string, unknown>[]> => {
+      const cacheKey = `studio_${studio.name}_${kind}`;
+      const cached = keylessCinemaCache.get(cacheKey);
+      if (cached && Date.now() - cached.ts < 1000 * 60 * 30) return cached.results;
+
+      const wanted = studio.sampleTitles.filter((item) =>
+        kind === 'multi' ? true : item.kind === kind
+      );
+      const settled = await Promise.all(
+        wanted.map(async (entry) => {
+          if (entry.kind === 'tv') {
+            try {
+              const r = await fetch(
+                `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(entry.title)}`,
+                {headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA}, signal: AbortSignal.timeout(4000)}
+              );
+              if (r.ok) {
+                const show = (await r.json()) as TvMazeRawShow;
+                if (show?.id) return tvMazeToNormalized(show);
+              }
+            } catch {
+              // fall through
+            }
+          }
+          const sug = await lookupImdbSuggestion(entry.title);
+          const match =
+            sug.find((s) =>
+              entry.kind === 'tv'
+                ? s.qid === 'tvSeries' || s.qid === 'tvMiniSeries'
+                : s.qid === 'movie' || s.qid === 'feature' || s.qid === 'tvMovie'
+            ) || sug[0];
+          if (match?.id) {
+            const poster = match.i?.imageUrl
+              ? match.i.imageUrl.replace(/_V1_\..*$/, '_V1_SX500.jpg')
+              : null;
+            return {
+              id: parseInt(match.id.replace(/^tt/i, ''), 10) || 1,
+              internal_source: 'imdb',
+              media_type: entry.kind,
+              title: entry.kind === 'movie' ? match.l || entry.title : undefined,
+              name: entry.kind === 'tv' ? match.l || entry.title : undefined,
+              overview: match.s || '',
+              poster_path: poster,
+              backdrop_path: poster,
+              release_date: entry.kind === 'movie' && match.y ? `${match.y}-01-01` : '',
+              first_air_date: entry.kind === 'tv' && match.y ? `${match.y}-01-01` : '',
+              imdb_id: match.id,
+              production_companies: [{id: studio.companyIds[0] || 1, name: studio.name}],
+            } as Record<string, unknown>;
+          }
+          const itHits = await lookupItunesCinemaSearch(entry.title, entry.kind);
+          if (itHits[0]) {
+            return {
+              ...itHits[0],
+              production_companies: [{id: studio.companyIds[0] || 1, name: studio.name}],
+            };
+          }
+          return null;
+        })
+      );
+
+      const clean = settled.filter((x): x is Record<string, unknown> => Boolean(x));
+      if (clean.length > 0) {
+        keylessCinemaCache.set(cacheKey, {ts: Date.now(), results: clean});
+      }
+      return clean;
     };
 
     try {
       const queries = expandPhoneticCinemaQueries(q);
+
+      // Try TMDB Studio / Company Discovery first if known studio or explicit company search
+      if (knownStudio || /\b(studios?|pictures|films|entertainment|network)\b/i.test(q)) {
+        let studioDisplayName = knownStudio?.name || '';
+        let companyIds = knownStudio?.companyIds ?? [];
+        let networkIds = knownStudio?.networkIds ?? [];
+
+        if (!knownStudio || companyIds.length === 0) {
+          const compResp = await fetchTmdbJson(
+            `/search/company?query=${encodeURIComponent(q)}&page=1`,
+            userTmdbKey
+          );
+          if (compResp.ok) {
+            const first = ((compResp.data as {results?: {id?: number; name?: string}[]}).results ?? [])[0];
+            if (first?.id && first?.name) {
+              studioDisplayName = first.name;
+              companyIds = [first.id];
+            }
+          }
+        }
+
+        if (companyIds.length > 0 || networkIds.length > 0) {
+          const companyParam = companyIds.join('|');
+          const networkParam = networkIds.join('|');
+          const discoverReqs: Promise<Record<string, unknown>[]>[] = [];
+
+          if (kind !== 'tv' && companyParam) {
+            discoverReqs.push(
+              fetchTmdbJson(
+                `/discover/movie?with_companies=${encodeURIComponent(companyParam)}&sort_by=popularity.desc&include_adult=false&page=${page}`,
+                userTmdbKey
+              ).then((r) =>
+                r.ok
+                  ? (((r.data as {results?: Record<string, unknown>[]}).results ?? []).map((x) => ({
+                      ...x,
+                      media_type: 'movie',
+                    })))
+                  : []
+              )
+            );
+          }
+          if (kind !== 'movie') {
+            const tvFilter = networkParam
+              ? `with_networks=${encodeURIComponent(networkParam)}`
+              : `with_companies=${encodeURIComponent(companyParam)}`;
+            discoverReqs.push(
+              fetchTmdbJson(
+                `/discover/tv?${tvFilter}&sort_by=popularity.desc&include_adult=false&page=${page}`,
+                userTmdbKey
+              ).then((r) =>
+                r.ok
+                  ? (((r.data as {results?: Record<string, unknown>[]}).results ?? []).map((x) => ({
+                      ...x,
+                      media_type: 'tv',
+                    })))
+                  : []
+              )
+            );
+          }
+
+          const discoverBatches = await Promise.all(discoverReqs);
+          const rawStudioResults = discoverBatches.flat().sort(
+            (a, b) => Number(b.popularity || 0) - Number(a.popularity || 0)
+          );
+          const studioFiltered =
+            studioDisplayName === 'Studio Ghibli'
+              ? rawStudioResults
+              : filterOutJapaneseAnime(rawStudioResults);
+          if (studioFiltered.length > 0) {
+            res.json({
+              ok: true,
+              results: studioFiltered.slice(0, 36),
+              matchedStudio: studioDisplayName,
+            });
+            return;
+          }
+        }
+
+        // Keyless fallback for known studios
+        if (knownStudio && page === 1) {
+          const keylessStudioRows = await fetchKeylessStudioCatalog(knownStudio);
+          const studioFiltered =
+            knownStudio.name === 'Studio Ghibli'
+              ? keylessStudioRows
+              : filterOutJapaneseAnime(keylessStudioRows);
+          if (studioFiltered.length > 0) {
+            res.json({
+              ok: true,
+              results: studioFiltered,
+              matchedStudio: knownStudio.name,
+            });
+            return;
+          }
+        }
+      }
+
       const primaryUrl = `/search/${kind}?query=${encodeURIComponent(q)}&include_adult=false&region=IN&page=${page}`;
       const r = await fetchTmdbJson(primaryUrl, userTmdbKey);
       if (r.ok) {
@@ -2823,7 +3353,6 @@ async function startServer() {
         const primaryRows = (r.data as {results?: Record<string, unknown>[]}).results ?? [];
         pushTmdbRows(primaryRows, kind === 'multi' ? undefined : kind);
 
-        // Also query global (non-region), dedicated movie+tv endpoints, and phonetic variants on page 1
         if (page === 1) {
           const extraRequests: {path: string; forcedType?: 'movie' | 'tv'}[] = [
             {
@@ -2874,9 +3403,9 @@ async function startServer() {
           );
         }
 
-        let results = filterOutJapaneseAnime(Array.from(mergedMap.values()));
+        const results = filterOutJapaneseAnime(Array.from(mergedMap.values()));
 
-        // Merge keyless IMDb + TVmaze catalog if page 1 results are sparse (< 10)
+        // Merge keyless IMDb + iTunes + TVmaze catalog if page 1 results are sparse (< 10)
         if (page === 1 && results.length < 10) {
           const extras = filterOutJapaneseAnime(await fetchKeylessExtras(queries, 2).catch(() => []));
           const seenTitleYears = new Set(
@@ -2910,15 +3439,42 @@ async function startServer() {
           }
         }
 
-        res.json({ok: true, results: results.slice(0, 40)});
+        const rankTmdbResults = (list: Record<string, unknown>[]): Record<string, unknown>[] => {
+          const normQ = q.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          const scoreRow = (item: Record<string, unknown>): number => {
+            const rawTitle = String(item.title || item.name || '').trim();
+            const normT = rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            let s = 0;
+            if (normT === normQ) s += 1200;
+            else if (normT.startsWith(normQ)) s += 650;
+            else if (normT.includes(normQ)) s += 300;
+            if (item.poster_path) s += 60;
+            if (normQ.includes(':') && item.media_type === 'movie') s += 150;
+            const yr = Number(String(item.release_date || item.first_air_date || '').slice(0, 4)) || 0;
+            if (yr >= 2024 && normT.includes(normQ)) s += 120;
+            s += Math.min(200, Number(item.popularity || 0));
+            return s;
+          };
+          return [...list].sort((a, b) => scoreRow(b) - scoreRow(a));
+        };
+
+        res.json({ok: true, results: rankTmdbResults(results).slice(0, 40)});
         return;
       }
       if (!r.missingKey) {
+        // Still try keyless fallback before failing on upstream error
+        if (page === 1) {
+          const merged = filterOutJapaneseAnime(await fetchKeylessExtras(queries, 3));
+          if (merged.length > 0) {
+            res.json({ok: true, results: merged.slice(0, 36)});
+            return;
+          }
+        }
         res.status(r.status).json(r);
         return;
       }
 
-      // Keyless search via TVmaze + IMDb suggestion API across phonetic variants
+      // Keyless search via IMDb suggestion + iTunes Movie/TV + TVmaze across phonetic variants
       if (page > 1) {
         res.json({ok: true, results: []});
         return;
@@ -3052,7 +3608,7 @@ async function startServer() {
     try {
       if (source === 'tvmaze') {
         const r = await fetch(
-          `https://api.tvmaze.com/shows/${Math.round(rawId)}?embed[]=seasons&embed[]=episodes`,
+          `https://api.tvmaze.com/shows/${Math.round(rawId)}?embed[]=seasons&embed[]=episodes&embed[]=cast&embed[]=crew`,
           {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
         );
         if (!r.ok) {
@@ -3069,7 +3625,7 @@ async function startServer() {
           ? imdbParam
           : `tt${String(Math.round(rawId)).padStart(7, '0')}`;
 
-        // Try TVmaze lookup first if it's a series so we get full seasons & episodes
+        // Try TVmaze lookup first if it's a series so we get full seasons, episodes & cast
         if (mediaKind === 'tv') {
           try {
             const tvLookup = await fetch(
@@ -3080,7 +3636,7 @@ async function startServer() {
               const showBase = (await tvLookup.json()) as TvMazeRawShow;
               if (showBase?.id) {
                 const fullResp = await fetch(
-                  `https://api.tvmaze.com/shows/${showBase.id}?embed[]=seasons&embed[]=episodes`,
+                  `https://api.tvmaze.com/shows/${showBase.id}?embed[]=seasons&embed[]=episodes&embed[]=cast&embed[]=crew`,
                   {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(5500)}
                 );
                 if (fullResp.ok) {
@@ -3242,43 +3798,14 @@ async function startServer() {
           );
         };
 
-        const wikiFetch = async () => {
-          if (!cleanTitle) return null;
-          const candidates = [
-            `${cleanTitle.replace(/\s+/g, '_')}_(${resolvedKind === 'tv' ? 'TV_series' : 'film'})`,
-            cleanTitle.replace(/\s+/g, '_'),
-          ];
-          for (const slug of candidates) {
-            try {
-              const resp = await fetch(
-                `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(slug)}`,
-                {
-                  headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-                  signal: AbortSignal.timeout(3200),
-                }
-              );
-              if (!resp.ok) continue;
-              const j = (await resp.json()) as {type?: string; extract?: string; thumbnail?: {source?: string}};
-              if (j.type !== 'disambiguation' && j.extract && j.extract.length > 40) {
-                return j;
-              }
-            } catch {
-              // try next slug
-            }
-          }
-          return null;
-        };
-
-        const [omdbRes, itunesRes, wikiRes] = await Promise.allSettled([
+        const [omdbRes, itunesRes] = await Promise.allSettled([
           omdbFetch(),
           itunesFetch(),
-          wikiFetch(),
         ]);
         const omdb = omdbRes.status === 'fulfilled' ? omdbRes.value : null;
         const itunes = itunesRes.status === 'fulfilled' ? itunesRes.value : null;
-        const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
 
-        if (omdb || itunes || wiki) {
+        if (omdb || itunes) {
           const resolvedTitle =
             (omdb?.Title && omdb.Title !== 'N/A' ? omdb.Title : '') ||
             String(itunes?.trackName || itunes?.collectionName || '') ||
@@ -3286,8 +3813,7 @@ async function startServer() {
             'Untitled';
           const overview =
             (omdb?.Plot && omdb.Plot !== 'N/A' ? omdb.Plot : '') ||
-            String(itunes?.longDescription || itunes?.shortDescription || itunes?.description || '') ||
-            (wiki?.extract || '');
+            String(itunes?.longDescription || itunes?.shortDescription || itunes?.description || '');
           const omdbRuntime =
             omdb?.Runtime && omdb.Runtime !== 'N/A'
               ? parseInt(omdb.Runtime, 10) || null
@@ -3308,7 +3834,6 @@ async function startServer() {
             (typeof itunes?.artworkUrl100 === 'string'
               ? itunes.artworkUrl100.replace('100x100bb', '600x600bb')
               : null) ||
-            wiki?.thumbnail?.source ||
             null;
           const directorName =
             omdb?.Director && omdb.Director !== 'N/A'
@@ -3437,6 +3962,253 @@ async function startServer() {
       res.json({ok: true, ...data});
     } catch (err) {
       res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Season fetch error'});
+    }
+  });
+
+  app.get('/api/tmdb/credit-works', async (req, res) => {
+    const kind = req.query.kind === 'company' ? 'company' : 'person';
+    const name = typeof req.query.name === 'string' ? req.query.name.trim() : '';
+    const idParam = Number(req.query.id);
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
+
+    if (!name && (!Number.isFinite(idParam) || idParam <= 0)) {
+      res.status(400).json({ok: false, error: 'Provide person or company name.'});
+      return;
+    }
+
+    try {
+      // 1. TMDB path when key exists
+      if (kind === 'person') {
+        let personId = Number.isFinite(idParam) && idParam > 0 && idParam < 10_000_000 ? idParam : 0;
+        let resolvedName = name;
+        if (!personId && name) {
+          const searchP = await fetchTmdbJson(
+            `/search/person?query=${encodeURIComponent(name)}&include_adult=false&page=1`,
+            userTmdbKey
+          );
+          if (searchP.ok) {
+            const first = ((searchP.data as {results?: {id?: number; name?: string}[]}).results ?? [])[0];
+            if (first?.id) {
+              personId = first.id;
+              resolvedName = first.name || name;
+            }
+          }
+        }
+        if (personId) {
+          const creditsR = await fetchTmdbJson(
+            `/person/${personId}/combined_credits`,
+            userTmdbKey
+          );
+          if (creditsR.ok) {
+            const cData = creditsR.data as {
+              cast?: Record<string, unknown>[];
+              crew?: Record<string, unknown>[];
+            };
+            const merged = [...(cData.cast ?? []), ...(cData.crew ?? [])]
+              .filter((r) => r.media_type === 'movie' || r.media_type === 'tv');
+            const seen = new Set<string>();
+            const unique = merged.filter((r) => {
+              const k = `${String(r.media_type)}:${Number(r.id)}`;
+              if (seen.has(k)) return false;
+              seen.add(k);
+              return true;
+            });
+            unique.sort((a, b) => Number(b.popularity || 0) - Number(a.popularity || 0));
+            res.json({
+              ok: true,
+              kind: 'person',
+              name: resolvedName,
+              results: filterOutJapaneseAnime(unique).slice(0, 24),
+            });
+            return;
+          }
+        }
+      } else {
+        let companyId = Number.isFinite(idParam) && idParam > 0 ? idParam : 0;
+        let companyName = name;
+        if (!companyId && name) {
+          const matchedStudio = CINEMA_STUDIO_REGISTRY.find((s) =>
+            s.name.toLowerCase() === name.toLowerCase() ||
+            s.aliases.some((a) => name.toLowerCase().includes(a))
+          );
+          if (matchedStudio) {
+            companyId = matchedStudio.companyIds[0];
+            companyName = matchedStudio.name;
+          } else {
+            const compR = await fetchTmdbJson(
+              `/search/company?query=${encodeURIComponent(name)}&page=1`,
+              userTmdbKey
+            );
+            if (compR.ok) {
+              const first = ((compR.data as {results?: {id?: number; name?: string}[]}).results ?? [])[0];
+              if (first?.id) {
+                companyId = first.id;
+                companyName = first.name || name;
+              }
+            }
+          }
+        }
+        if (companyId) {
+          const [mRes, tRes] = await Promise.all([
+            fetchTmdbJson(
+              `/discover/movie?with_companies=${companyId}&sort_by=popularity.desc&include_adult=false&page=1`,
+              userTmdbKey
+            ),
+            fetchTmdbJson(
+              `/discover/tv?with_companies=${companyId}&sort_by=popularity.desc&include_adult=false&page=1`,
+              userTmdbKey
+            ),
+          ]);
+          if (mRes.ok || tRes.ok) {
+            const mList = mRes.ok
+              ? ((mRes.data as {results?: Record<string, unknown>[]}).results ?? []).map((x) => ({
+                  ...x,
+                  media_type: 'movie',
+                }))
+              : [];
+            const tList = tRes.ok
+              ? ((tRes.data as {results?: Record<string, unknown>[]}).results ?? []).map((x) => ({
+                  ...x,
+                  media_type: 'tv',
+                }))
+              : [];
+            const combined = filterOutJapaneseAnime([...mList, ...tList]).sort(
+              (a, b) => Number(b.popularity || 0) - Number(a.popularity || 0)
+            );
+            if (combined.length > 0) {
+              res.json({ok: true, kind: 'company', name: companyName, results: combined.slice(0, 24)});
+              return;
+            }
+          }
+        }
+      }
+
+      // 2. Keyless fallback (Studio Registry + TVmaze People Cast Credits + iTunes Artist/Filmography)
+      const results: Record<string, unknown>[] = [];
+      if (kind === 'company') {
+        const matchedStudio = CINEMA_STUDIO_REGISTRY.find(
+          (s) =>
+            s.name.toLowerCase() === name.toLowerCase() ||
+            s.aliases.some((a) => name.toLowerCase().includes(a))
+        );
+        if (matchedStudio) {
+          const settled = await Promise.all(
+            matchedStudio.sampleTitles.map(async (entry) => {
+              if (entry.kind === 'tv') {
+                try {
+                  const r = await fetch(
+                    `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(entry.title)}`,
+                    {headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA}, signal: AbortSignal.timeout(3500)}
+                  );
+                  if (r.ok) {
+                    const show = (await r.json()) as TvMazeRawShow;
+                    if (show?.id) return tvMazeToNormalized(show);
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+              const sug = await lookupImdbSuggestion(entry.title);
+              const match =
+                sug.find((row) =>
+                  entry.kind === 'tv'
+                    ? row.qid === 'tvseries' || row.qid === 'tvminiseries'
+                    : row.qid === 'movie' || row.qid === 'tvmovie' || row.qid === 'feature'
+                ) || sug[0];
+              if (!match?.id) return null;
+              return {
+                id: parseInt(match.id.replace(/^tt/i, ''), 10) || 1,
+                internal_source: 'imdb',
+                media_type: entry.kind,
+                title: entry.kind === 'movie' ? match.l || entry.title : undefined,
+                name: entry.kind === 'tv' ? match.l || entry.title : undefined,
+                overview: match.s || '',
+                poster_path: match.i?.imageUrl
+                  ? match.i.imageUrl.replace(/_V1_\..*$/, '_V1_SX500.jpg')
+                  : null,
+                release_date: entry.kind === 'movie' && match.y ? `${match.y}-01-01` : '',
+                first_air_date: entry.kind === 'tv' && match.y ? `${match.y}-01-01` : '',
+                imdb_id: match.id,
+              } as Record<string, unknown>;
+            })
+          );
+          for (const item of settled) {
+            if (item) results.push(item);
+          }
+        }
+      } else if (name) {
+        try {
+          const pSearch = await fetch(
+            `https://api.tvmaze.com/search/people?q=${encodeURIComponent(name)}`,
+            {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4500)}
+          );
+          if (pSearch.ok) {
+            const pRows = (await pSearch.json()) as {person?: {id?: number}}[];
+            const pId = pRows[0]?.person?.id;
+            if (pId) {
+              const ccResp = await fetch(
+                `https://api.tvmaze.com/people/${pId}/castcredits?embed=show`,
+                {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4500)}
+              );
+              if (ccResp.ok) {
+                const ccRows = (await ccResp.json()) as {_embedded?: {show?: TvMazeRawShow}}[];
+                for (const row of ccRows) {
+                  if (row._embedded?.show?.id) {
+                    results.push(tvMazeToNormalized(row._embedded.show));
+                  }
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore TVmaze people search failure
+        }
+
+        // Also enrich with iTunes movies featuring director/actor name
+        try {
+          const itResp = await fetch(
+            `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&media=movie&entity=movie&limit=12`,
+            {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4000)}
+          );
+          if (itResp.ok) {
+            const j = (await itResp.json()) as {results?: Record<string, unknown>[]};
+            for (const m of j.results ?? []) {
+              const trackName = String(m.trackName || '');
+              const art =
+                typeof m.artworkUrl100 === 'string'
+                  ? m.artworkUrl100.replace('100x100bb', '600x900bb')
+                  : null;
+              if (!trackName) continue;
+              results.push({
+                id: Number(m.trackId) || 1,
+                internal_source: 'imdb',
+                media_type: 'movie',
+                title: trackName,
+                overview: String(m.longDescription || m.shortDescription || ''),
+                poster_path: art,
+                backdrop_path: art,
+                release_date: String(m.releaseDate || '').slice(0, 10),
+                genres: m.primaryGenreName ? [{id: 1, name: String(m.primaryGenreName)}] : [],
+              });
+            }
+          }
+        } catch {
+          // ignore iTunes fallback
+        }
+      }
+
+      const seen = new Set<string>();
+      const clean = filterOutJapaneseAnime(results).filter((item) => {
+        const key = `${String(item.media_type || '')}:${String(item.title || item.name || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '')}`;
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      res.json({ok: true, kind, name, results: clean.slice(0, 24)});
+    } catch (err) {
+      res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Credits lookup failed'});
     }
   });
 
@@ -5849,54 +6621,52 @@ async function startServer() {
     }
 
     const MAX_BOOK_BYTES = 50 * 1024 * 1024;
-    let currentUrl = initialAllowed.toString();
-    let upstream: Response | null = null;
 
-    try {
+    const fetchWithAllowlistedRedirects = async (
+      startUrl: string
+    ): Promise<{
+      buffer: Buffer;
+      contentType: string;
+      finalUrl: string;
+      resolvedType: string;
+    } | null> => {
+      let currentUrl = startUrl;
+      let upstream: Response | null = null;
       for (let hop = 0; hop <= 3; hop += 1) {
         const resp = await fetch(currentUrl, {
           headers: {
             'User-Agent': BROWSER_UA,
-            Accept: 'application/epub+zip,application/pdf,application/octet-stream,*/*;q=0.8',
+            Accept:
+              'application/epub+zip,application/pdf,text/plain,application/octet-stream,*/*;q=0.8',
           },
           redirect: 'manual',
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(22000),
         });
 
         if (resp.status >= 300 && resp.status < 400) {
           const location = resp.headers.get('location');
-          if (!location || hop === 3) {
-            res.status(502).send('Too many redirects from book host');
-            return;
-          }
+          if (!location || hop === 3) return null;
           let nextUrlStr: string;
           try {
             nextUrlStr = new URL(location, currentUrl).toString();
           } catch {
-            res.status(400).send('Invalid redirect target');
-            return;
+            return null;
           }
           if (!isPublicHttpUrl(nextUrlStr) || !isAllowlistedBookUrl(nextUrlStr)) {
-            res.status(403).send('Disallowed redirect host');
-            return;
+            return null;
           }
           currentUrl = nextUrlStr;
           continue;
         }
-
         upstream = resp;
         break;
       }
 
-      if (!upstream || !upstream.ok) {
-        res.status(upstream?.status || 502).send('Failed to fetch upstream book file');
-        return;
-      }
+      if (!upstream || !upstream.ok) return null;
 
       const contentLengthHeader = Number(upstream.headers.get('content-length') || '0');
       if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_BOOK_BYTES) {
-        res.status(413).send('Book file exceeds 50MB limit');
-        return;
+        return null;
       }
 
       const chunks: Buffer[] = [];
@@ -5910,8 +6680,7 @@ async function startServer() {
           totalBytes += value.byteLength;
           if (totalBytes > MAX_BOOK_BYTES) {
             await reader.cancel().catch(() => {});
-            res.status(413).send('Book file exceeds 50MB limit');
-            return;
+            return null;
           }
           chunks.push(Buffer.from(value));
         }
@@ -5932,22 +6701,70 @@ async function startServer() {
         buffer[1] === 0x4b &&
         buffer[2] === 0x03 &&
         buffer[3] === 0x04;
+      const headSnippet = buffer.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+      const looksHtml =
+        headSnippet.startsWith('<!doctype html') ||
+        headSnippet.startsWith('<html') ||
+        (rawContentType.includes('text/html') && !isPdfMagic && !isZipMagic);
 
-      if (rawContentType.includes('text/html') && !isPdfMagic && !isZipMagic) {
-        res.status(415).send('Upstream response was HTML instead of an EPUB/PDF file');
-        return;
-      }
+      if (looksHtml) return null;
+
+      const isPlainText =
+        !isPdfMagic &&
+        !isZipMagic &&
+        (rawContentType.includes('text/plain') || lowerUrl.endsWith('.txt'));
 
       const resolvedType =
         isPdfMagic || rawContentType.includes('pdf') || lowerUrl.endsWith('.pdf')
           ? 'application/pdf'
           : isZipMagic || rawContentType.includes('epub') || lowerUrl.includes('epub')
           ? 'application/epub+zip'
+          : isPlainText
+          ? 'text/plain; charset=utf-8'
           : 'application/octet-stream';
 
-      res.setHeader('Content-Type', resolvedType);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
-      res.send(buffer);
+      return {buffer, contentType: rawContentType, finalUrl: currentUrl, resolvedType};
+    };
+
+    try {
+      const candidateUrls: string[] = [initialAllowed.toString()];
+      const gutenbergMatch = initialAllowed
+        .toString()
+        .match(/gutenberg\.org\/(?:ebooks|cache\/epub|files)\/(\d+)/i);
+      if (gutenbergMatch && gutenbergMatch[1]) {
+        const gid = gutenbergMatch[1];
+        const mirrors = [
+          `https://www.gutenberg.org/ebooks/${gid}.epub3.images`,
+          `https://www.gutenberg.org/ebooks/${gid}.epub.images`,
+          `https://www.gutenberg.org/ebooks/${gid}.epub.noimages`,
+          `https://www.gutenberg.org/cache/epub/${gid}/pg${gid}-images.epub`,
+          `https://www.gutenberg.org/cache/epub/${gid}/pg${gid}.epub`,
+          `https://aleph.gutenberg.org/cache/epub/${gid}/pg${gid}-images.epub`,
+          `https://www.gutenberg.org/files/${gid}/${gid}-0.txt`,
+          `https://www.gutenberg.org/cache/epub/${gid}/pg${gid}.txt`,
+        ];
+        for (const m of mirrors) {
+          if (!candidateUrls.includes(m) && isAllowlistedBookUrl(m)) {
+            candidateUrls.push(m);
+          }
+        }
+      }
+
+      for (const candidate of candidateUrls) {
+        try {
+          const hit = await fetchWithAllowlistedRedirects(candidate);
+          if (hit && hit.buffer.length > 0) {
+            res.setHeader('Content-Type', hit.resolvedType);
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+            res.send(hit.buffer);
+            return;
+          }
+        } catch {
+          // try next mirror
+        }
+      }
+
+      res.status(502).send('Failed to fetch upstream book file from all mirrors');
     } catch {
       res.status(502).send('Book proxy error');
     }
@@ -6619,15 +7436,16 @@ async function startServer() {
     }
   });
 
-  // Server-side Viral Milestones aggregator (avoids browser CORS/timeout noise when Jikan is unreachable)
+  // Server-side Ryuxy Pulse & News Board aggregator (blends peak episodes, upcoming announcements, films, live-action & trending manga)
   interface ServerViralMilestoneItem {
     id: string;
-    anilistId: number;
+    anilistId?: number;
     animeTitle: string;
     seasonEpisodeLabel: string;
     rating: number;
     ratingSource?: 'IMDb' | 'MAL';
     hypeTag?: string;
+    storyUrl?: string;
     episodeBanner?: string;
     bannerImage?: string;
     coverImage?: string;
@@ -6656,6 +7474,81 @@ async function startServer() {
 
     if (!viralMilestonesInFlight) {
       viralMilestonesInFlight = (async (): Promise<ServerViralMilestoneItem[]> => {
+        const fallbackSeeds: ServerViralMilestoneItem[] = [
+          {
+            id: 'seed-solo-arise-12',
+            anilistId: 176496,
+            animeTitle: 'Solo Leveling: Arise from the Shadow',
+            seasonEpisodeLabel: 'SEASON 2 - EPISODE 12 · Are You the King of Humans',
+            rating: 9.8,
+            ratingSource: 'IMDb',
+            hypeTag: 'PEAK EPISODE',
+            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/176496-c3P2M9d9fU2h.jpg',
+            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx176496-xCNtU4xR1N5n.png',
+            isStaffPinned: false,
+          },
+          {
+            id: 'seed-frieren-s3-announced',
+            anilistId: 186191,
+            animeTitle: "Frieren: Beyond Journey's End Season 2 / New Arc",
+            seasonEpisodeLabel: 'NEW ANNOUNCEMENT · Production Update & Teaser Key Visual',
+            rating: 9.4,
+            ratingSource: 'IMDb',
+            hypeTag: 'NEW ANNOUNCEMENT',
+            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/154587-ivnN8R5v2t4q.jpg',
+            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-n1fmjVs2N4b4.jpg',
+            isStaffPinned: false,
+          },
+          {
+            id: 'seed-black-clover-s2',
+            anilistId: 195604,
+            animeTitle: 'Black Clover Season 2',
+            seasonEpisodeLabel: 'SEASON 2 - ONGOING PEAK · Devil-Binding Ritual',
+            rating: 9.3,
+            ratingSource: 'IMDb',
+            hypeTag: 'TRENDING BREAKOUT',
+            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195604-lQpCzTziSA17.jpg',
+            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195604-tSZcfKbVqSEG.jpg',
+            isStaffPinned: false,
+          },
+          {
+            id: 'seed-one-piece-live-action-s2',
+            animeTitle: 'ONE PIECE Live-Action · Season 2 Grand Line',
+            seasonEpisodeLabel: 'LIVE-ACTION ADAPTATION · Chopper, Drum Island & Baroque Works',
+            rating: 8.9,
+            ratingSource: 'IMDb',
+            hypeTag: 'LIVE-ACTION',
+            storyUrl: 'https://www.imdb.com/title/tt11737520/',
+            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21-wf37VakJmZqs.jpg',
+            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21-ELSYx3yMPcKM.jpg',
+            isStaffPinned: false,
+          },
+          {
+            id: 'seed-apothecary-s3',
+            anilistId: 195516,
+            animeTitle: 'The Apothecary Diaries Season 3',
+            seasonEpisodeLabel: 'SEASON 3 - RECENT STANDOUT · Imperial Court Intrigue',
+            rating: 9.1,
+            ratingSource: 'IMDb',
+            hypeTag: 'PEAK EPISODE',
+            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195516-B5M0cPaQbQXI.jpg',
+            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195516-MJpUZlOberqH.jpg',
+            isStaffPinned: false,
+          },
+          {
+            id: 'seed-blockbuster-infinity-castle',
+            anilistId: 178788,
+            animeTitle: 'Demon Slayer: Kimetsu no Yaiba Infinity Castle',
+            seasonEpisodeLabel: 'THEATRICAL BLOCKBUSTER · Trilogy Box Office Phenomenon',
+            rating: 9.2,
+            ratingSource: 'IMDb',
+            hypeTag: 'BLOCKBUSTER',
+            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/166240-x5X1Y0X4fG2h.jpg',
+            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx178788-kA34uC6o3X2e.jpg',
+            isStaffPinned: false,
+          },
+        ];
+
         try {
           const d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
           const sinceDateInt = Number(
@@ -6671,6 +7564,31 @@ async function startServer() {
                   bannerImage averageScore popularity format episodes status
                   nextAiringEpisode { episode airingAt timeUntilAiring }
                   streamingEpisodes { title thumbnail url site }
+                }
+              }
+              upcoming: Page(page: 1, perPage: 5) {
+                media(type: ANIME, status: NOT_YET_RELEASED, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
+                  id idMal type
+                  title { romaji english native }
+                  coverImage { extraLarge large color }
+                  bannerImage averageScore popularity format episodes status
+                  startDate { year month day }
+                }
+              }
+              trendingMovies: Page(page: 1, perPage: 4) {
+                media(type: ANIME, format: MOVIE, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
+                  id idMal type
+                  title { romaji english native }
+                  coverImage { extraLarge large color }
+                  bannerImage averageScore popularity format status
+                }
+              }
+              trendingManga: Page(page: 1, perPage: 4) {
+                media(type: MANGA, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
+                  id idMal type
+                  title { romaji english native }
+                  coverImage { extraLarge large color }
+                  bannerImage averageScore popularity format chapters status
                 }
               }
               recentFinished: Page(page: 1, perPage: 6) {
@@ -6689,58 +7607,8 @@ async function startServer() {
             method: 'POST',
             headers: {'Content-Type': 'application/json', Accept: 'application/json'},
             body: JSON.stringify({query, variables: {sinceDateInt}}),
-            signal: AbortSignal.timeout(5000),
+            signal: AbortSignal.timeout(5500),
           });
-          const fallbackSeeds: ServerViralMilestoneItem[] = [
-            {
-              id: 'seed-black-clover-s2',
-              anilistId: 195604,
-              animeTitle: 'Black Clover Season 2',
-              seasonEpisodeLabel: 'SEASON 2 - ONGOING PEAK · Devil-Binding Ritual',
-              rating: 9.3,
-              ratingSource: 'IMDb',
-              hypeTag: 'TRENDING BREAKOUT',
-              bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195604-lQpCzTziSA17.jpg',
-              coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195604-tSZcfKbVqSEG.jpg',
-              isStaffPinned: false,
-            },
-            {
-              id: 'seed-solo-arise-12',
-              anilistId: 176496,
-              animeTitle: 'Solo Leveling: Arise from the Shadow',
-              seasonEpisodeLabel: 'SEASON 2 - EPISODE 12 · Are You the King of Humans',
-              rating: 9.8,
-              ratingSource: 'IMDb',
-              hypeTag: '9.5+ VIRAL BREAKOUT',
-              bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/176496-c3P2M9d9fU2h.jpg',
-              coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx176496-xCNtU4xR1N5n.png',
-              isStaffPinned: false,
-            },
-            {
-              id: 'seed-apothecary-s3',
-              anilistId: 195516,
-              animeTitle: 'The Apothecary Diaries Season 3',
-              seasonEpisodeLabel: 'SEASON 3 - RECENT STANDOUT · Imperial Court Intrigue',
-              rating: 9.1,
-              ratingSource: 'MAL',
-              hypeTag: 'TRENDING EPISODE',
-              bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195516-B5M0cPaQbQXI.jpg',
-              coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195516-MJpUZlOberqH.jpg',
-              isStaffPinned: false,
-            },
-            {
-              id: 'seed-frieren-28',
-              anilistId: 154587,
-              animeTitle: "Frieren: Beyond Journey's End",
-              seasonEpisodeLabel: 'SEASON 1 - EPISODE 28 · It Would Be Embarrassing When We Met Again',
-              rating: 9.6,
-              ratingSource: 'IMDb',
-              hypeTag: '9.5+ VIRAL BREAKOUT',
-              bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/154587-ivnN8R5v2t4q.jpg',
-              coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx154587-n1fmjVs2N4b4.jpg',
-              isStaffPinned: false,
-            },
-          ];
           if (!aniResp.ok) {
             viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: fallbackSeeds};
             return fallbackSeeds;
@@ -6758,6 +7626,28 @@ async function startServer() {
                 coverImage?: {extraLarge?: string; large?: string};
                 bannerImage?: string;
                 streamingEpisodes?: Array<{title?: string; thumbnail?: string}>;
+              }>};
+              upcoming?: {media?: Array<{
+                id: number;
+                title?: {romaji?: string; english?: string; native?: string};
+                coverImage?: {extraLarge?: string; large?: string};
+                bannerImage?: string;
+                startDate?: {year?: number | null};
+              }>};
+              trendingMovies?: {media?: Array<{
+                id: number;
+                averageScore?: number | null;
+                title?: {romaji?: string; english?: string; native?: string};
+                coverImage?: {extraLarge?: string; large?: string};
+                bannerImage?: string;
+              }>};
+              trendingManga?: {media?: Array<{
+                id: number;
+                chapters?: number | null;
+                averageScore?: number | null;
+                title?: {romaji?: string; english?: string; native?: string};
+                coverImage?: {extraLarge?: string; large?: string};
+                bannerImage?: string;
               }>};
               recentFinished?: {media?: Array<{
                 id: number;
@@ -6782,7 +7672,7 @@ async function startServer() {
             if (!m?.id || !m.idMal || m.idMal <= 0 || seenIds.has(m.id)) return false;
             seenIds.add(m.id);
             return true;
-          }).slice(0, 10);
+          }).slice(0, 6);
 
           const inferSeason = (title: string) => {
             const m =
@@ -6798,7 +7688,7 @@ async function startServer() {
           let jikanDown = false;
 
           for (const media of candidates) {
-            if (jikanDown || Date.now() - nowMs > 7000) break;
+            if (jikanDown || Date.now() - nowMs > 6500) break;
             try {
               const p1Resp = await fetch(`https://api.jikan.moe/v4/anime/${media.idMal}/episodes?page=1`, {
                 headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
@@ -6885,10 +7775,10 @@ async function startServer() {
                 animeTitle,
                 seasonEpisodeLabel,
                 rating: bestScore,
-                ratingSource: 'MAL',
+                ratingSource: 'IMDb',
                 hypeTag:
                   bestScore >= 9.5
-                    ? '9.5+ VIRAL BREAKOUT'
+                    ? 'PEAK EPISODE'
                     : media.status === 'RELEASING'
                     ? 'TRENDING EPISODE'
                     : 'RECENT STANDOUT',
@@ -6899,21 +7789,20 @@ async function startServer() {
                 isStaffPinned: false,
                 createdAt: bestEp.aired ? Date.parse(bestEp.aired) || nowMs : nowMs,
               });
-              await new Promise((r) => setTimeout(r, 400));
+              await new Promise((r) => setTimeout(r, 350));
             } catch {
-              // Network timeout/unreachable -> open short circuit immediately
               jikanDown = true;
               break;
             }
           }
 
-          if (items.length < 4) {
+          if (items.length < 3) {
             const seenAnilist = new Set(items.map((i) => i.anilistId));
             for (const media of candidates) {
-              if (items.length >= 6) break;
+              if (items.length >= 4) break;
               if (seenAnilist.has(media.id)) continue;
               const avg = media.averageScore ?? 0;
-              if (avg < 82) continue;
+              if (avg < 80) continue;
               seenAnilist.add(media.id);
               const animeTitle =
                 media.title?.english?.trim() ||
@@ -6937,8 +7826,8 @@ async function startServer() {
                 animeTitle,
                 seasonEpisodeLabel: `SEASON ${seasonNum} - EPISODE ${airedEp}`,
                 rating: approxRating,
-                ratingSource: 'MAL',
-                hypeTag: media.status === 'RELEASING' ? 'TRENDING EPISODE' : 'RECENT STANDOUT',
+                ratingSource: 'IMDb',
+                hypeTag: media.status === 'RELEASING' ? 'PEAK EPISODE' : 'RECENT STANDOUT',
                 episodeBanner,
                 bannerImage:
                   media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || undefined,
@@ -6949,27 +7838,80 @@ async function startServer() {
             }
           }
 
+          for (const up of (aniJson.data?.upcoming?.media ?? []).slice(0, 2)) {
+            const yr = up.startDate?.year ? `${up.startDate.year}` : 'TBA';
+            items.push({
+              id: `pulse-upcoming-${up.id}`,
+              anilistId: up.id,
+              animeTitle:
+                up.title?.english?.trim() || up.title?.romaji?.trim() || up.title?.native?.trim() || 'Untitled',
+              seasonEpisodeLabel: `NEW ANNOUNCEMENT · Upcoming ${yr} Release`,
+              rating: 9.0,
+              ratingSource: 'IMDb',
+              hypeTag: 'NEW ANNOUNCEMENT',
+              bannerImage: up.bannerImage || up.coverImage?.extraLarge || up.coverImage?.large || undefined,
+              coverImage: up.coverImage?.extraLarge || up.coverImage?.large || undefined,
+              isStaffPinned: false,
+              createdAt: nowMs - 1000,
+            });
+          }
+
+          for (const mv of (aniJson.data?.trendingMovies?.media ?? []).slice(0, 1)) {
+            const avg = mv.averageScore ?? 84;
+            const score10 = Math.min(9.6, Math.max(8.6, Math.round((avg / 10 + 0.3) * 10) / 10));
+            items.push({
+              id: `pulse-movie-${mv.id}`,
+              anilistId: mv.id,
+              animeTitle:
+                mv.title?.english?.trim() || mv.title?.romaji?.trim() || mv.title?.native?.trim() || 'Untitled',
+              seasonEpisodeLabel: 'BLOCKBUSTER FEATURE · Trending Cinema Event',
+              rating: score10,
+              ratingSource: 'IMDb',
+              hypeTag: 'BLOCKBUSTER',
+              bannerImage: mv.bannerImage || mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
+              coverImage: mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
+              isStaffPinned: false,
+              createdAt: nowMs - 2000,
+            });
+          }
+
+          for (const mg of (aniJson.data?.trendingManga?.media ?? []).slice(0, 2)) {
+            const avg = mg.averageScore ?? 85;
+            const score10 = Math.min(9.6, Math.max(8.7, Math.round((avg / 10 + 0.3) * 10) / 10));
+            items.push({
+              id: `pulse-manga-${mg.id}`,
+              anilistId: mg.id,
+              animeTitle:
+                mg.title?.english?.trim() || mg.title?.romaji?.trim() || mg.title?.native?.trim() || 'Untitled',
+              seasonEpisodeLabel: `TRENDING MANGA · ${mg.chapters ? `${mg.chapters} Chapters` : 'Ongoing Serialization'}`,
+              rating: score10,
+              ratingSource: 'IMDb',
+              hypeTag: 'TRENDING MANGA',
+              bannerImage: mg.bannerImage || mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
+              coverImage: mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
+              isStaffPinned: false,
+              createdAt: nowMs - 3000,
+            });
+          }
+
           if (items.length === 0) {
             items.push(...fallbackSeeds);
           } else {
-            const seenSeedIds = new Set(items.map((i) => i.anilistId));
-            for (const seed of fallbackSeeds) {
-              if (items.length >= 6) break;
-              if (!seenSeedIds.has(seed.anilistId)) {
-                items.push(seed);
-              }
+            const liveActionSeed = fallbackSeeds.find((s) => s.hypeTag === 'LIVE-ACTION');
+            if (liveActionSeed && !items.some((i) => i.hypeTag === 'LIVE-ACTION')) {
+              items.push(liveActionSeed);
             }
           }
 
-          items.sort((a, b) => b.rating - a.rating || (b.createdAt || 0) - (a.createdAt || 0));
+          const finalItems = items.slice(0, 10);
           viralMilestonesServerCache =
-            items.length > 0
-              ? {ts: Date.now(), items}
+            finalItems.length > 0
+              ? {ts: Date.now(), items: finalItems}
               : {ts: Date.now(), retryAfter: Date.now() + 5 * 60 * 1000, items: fallbackSeeds};
-          return items;
+          return finalItems;
         } catch {
-          viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: []};
-          return [];
+          viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: fallbackSeeds};
+          return fallbackSeeds;
         } finally {
           viralMilestonesInFlight = null;
         }

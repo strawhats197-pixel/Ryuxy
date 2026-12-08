@@ -118,6 +118,17 @@ import {
   tracksToLegacyLanguageCategory,
 } from '../services/sheets';
 import {
+  COMPLETION_ROLLBACK_WINDOW_MS,
+  computeSyncedEpisodeTotal,
+  evaluateXpLedgerMutation,
+  findWatchlistDuplicateGroups,
+  mergeDuplicateWatchlistGroup,
+  mergeEpisodeJournals,
+  normalizeWatchlistDedupeKey,
+  normalizeXpTitleKey,
+} from '../services/part3Logic';
+import {setSyncedSpotifyClientId} from '../services/spotifyAuth';
+import {
   consumePendingWidgetIncrements,
   syncRankWidgetData,
   syncWatchingWidgetData,
@@ -145,6 +156,7 @@ import {
   CustomList,
   DirectLink,
   DirectLinkInput,
+  EpisodeJournalEntry,
   FavoriteSlot,
   FontPreset,
   FriendProfile,
@@ -180,6 +192,7 @@ import {
   WatchPollOption,
   WatchStatus,
   WatchlistEntry,
+  XpHighWaterLedger,
   XpLedgerEntry,
   XpStats,
 } from '../types/anime';
@@ -288,7 +301,7 @@ export function computeAvailableEpisodeCap(
 
   if (status === 'RELEASING' && nextAirEp !== null && nextAirEp > 0) {
     const airedMax = Math.max(0, nextAirEp - 1);
-    return cleanTotal !== null ? Math.min(cleanTotal, airedMax) : airedMax;
+    return cleanTotal !== null ? Math.max(cleanTotal, airedMax) : airedMax;
   }
 
   return cleanTotal;
@@ -444,6 +457,7 @@ interface VaultContextValue {
         | 'lastUsedSiteName'
         | 'lastUsedSiteUrl'
         | 'notes'
+        | 'episodeJournal'
       >
     >,
     logActivity?: boolean
@@ -458,6 +472,11 @@ interface VaultContextValue {
   updateWatchlistTags: (media: AnimeMedia, tags: string[]) => Promise<boolean>;
   removeFromWatchlist: (anilistId: number) => Promise<WatchlistEntry | null>;
   restoreWatchlistEntry: (entry: WatchlistEntry) => Promise<void>;
+  mergeWatchlistDuplicates: () => Promise<number>;
+  saveEpisodeJournal: (anime: AnimeMedia, entries: EpisodeJournalEntry[]) => Promise<boolean>;
+  refreshWatchlistMetadata: (anilistId: number, freshMedia: AnimeMedia) => Promise<boolean>;
+  spotifyClientId: string;
+  saveSpotifyIntegrationConfig: (clientId: string) => Promise<void>;
   toastNotification: {id: number; message: string; tone: 'error' | 'info' | 'success'} | null;
   showToast: (message: string, tone?: 'error' | 'info' | 'success') => void;
   dismissToast: () => void;
@@ -656,6 +675,10 @@ interface LocalUserAppSettingsState {
   onboardingDone: boolean;
   lastCelebratedRank?: SeasonalRankName;
   lastCelebratedMilestoneLevel?: number;
+  awardedTitleKeys: string[];
+  highestRewardedProgress: Record<string, number>;
+  completedRewardedKeys: string[];
+  completionTimestamps: Record<string, number>;
 }
 
 const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
@@ -671,6 +694,10 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   onboardingDone: false,
   lastCelebratedRank: undefined,
   lastCelebratedMilestoneLevel: undefined,
+  awardedTitleKeys: [],
+  highestRewardedProgress: {},
+  completedRewardedKeys: [],
+  completionTimestamps: {},
 });
 
 function getCurrentMonthKey(): string {
@@ -1316,6 +1343,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [hasMoreChatMessages, setHasMoreChatMessages] = useState<boolean>(false);
 
   const [hasServerAiKey, setHasServerAiKey] = useState(false);
+  const [spotifyClientId, setSpotifyClientId] = useState<string>('');
 
   const [userSettings, setUserSettings] = useState<LocalUserAppSettingsState>(() => {
     const base = DEFAULT_USER_APP_SETTINGS();
@@ -1359,6 +1387,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           Number.isFinite(parsed.lastCelebratedMilestoneLevel)
             ? Math.floor(parsed.lastCelebratedMilestoneLevel)
             : undefined,
+        awardedTitleKeys: toSafeArray<string>(parsed.awardedTitleKeys),
+        highestRewardedProgress:
+          parsed.highestRewardedProgress && typeof parsed.highestRewardedProgress === 'object'
+            ? parsed.highestRewardedProgress
+            : {},
+        completedRewardedKeys: toSafeArray<string>(parsed.completedRewardedKeys),
+        completionTimestamps:
+          parsed.completionTimestamps && typeof parsed.completionTimestamps === 'object'
+            ? parsed.completionTimestamps
+            : {},
       };
     } catch {
       return base;
@@ -1685,6 +1723,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
         onboardingDone: Boolean(next.onboardingDone),
         ...(next.lastCelebratedRank ? {lastCelebratedRank: next.lastCelebratedRank} : {}),
+        awardedTitleKeys: toSafeArray<string>(next.awardedTitleKeys).slice(0, 5000),
+        highestRewardedProgress:
+          next.highestRewardedProgress && typeof next.highestRewardedProgress === 'object'
+            ? next.highestRewardedProgress
+            : {},
+        completedRewardedKeys: toSafeArray<string>(next.completedRewardedKeys).slice(0, 5000),
+        completionTimestamps:
+          next.completionTimestamps && typeof next.completionTimestamps === 'object'
+            ? next.completionTimestamps
+            : {},
         updatedAt: serverTimestamp(),
       };
       const hasMilestoneField =
@@ -1708,6 +1756,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
     },
     [user, isBanned]
+  );
+
+  const saveSpotifyIntegrationConfig = useCallback(
+    async (clientId: string) => {
+      if (!user || !isOwner) {
+        throw new Error('Only the Monarch can update Spotify integration settings.');
+      }
+      const clean = clientId.trim().slice(0, 128);
+      await setDoc(doc(db, 'appConfig', 'integrations'), {
+        spotifyClientId: clean,
+        updatedBy: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+      setSpotifyClientId(clean);
+      setSyncedSpotifyClientId(clean);
+    },
+    [user, isOwner]
   );
 
   const openPublicProfile = useCallback((uid: string) => {
@@ -2912,6 +2977,18 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 Number.isFinite(parsedSettings.lastCelebratedMilestoneLevel)
                   ? Math.floor(parsedSettings.lastCelebratedMilestoneLevel)
                   : undefined,
+              awardedTitleKeys: toSafeArray<string>(parsedSettings.awardedTitleKeys),
+              highestRewardedProgress:
+                parsedSettings.highestRewardedProgress &&
+                typeof parsedSettings.highestRewardedProgress === 'object'
+                  ? parsedSettings.highestRewardedProgress
+                  : {},
+              completedRewardedKeys: toSafeArray<string>(parsedSettings.completedRewardedKeys),
+              completionTimestamps:
+                parsedSettings.completionTimestamps &&
+                typeof parsedSettings.completionTimestamps === 'object'
+                  ? parsedSettings.completionTimestamps
+                  : {},
             });
           } else {
             setUserSettings({
@@ -3221,10 +3298,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       },
       () => undefined
     );
+    const unsubIntegrations = onSnapshot(
+      doc(db, 'appConfig', 'integrations'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() as {spotifyClientId?: string};
+          const clean = typeof d.spotifyClientId === 'string' ? d.spotifyClientId.trim() : '';
+          setSpotifyClientId(clean);
+          setSyncedSpotifyClientId(clean);
+        }
+      },
+      () => undefined
+    );
     return () => {
       unsub();
       unsubSpotlight();
       unsubMilestones();
+      unsubIntegrations();
     };
   }, []);
 
@@ -4340,7 +4430,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           const nextMap: Record<number, WatchlistEntry> = {};
           snapshot.forEach((docSnap) => {
             const raw = docSnap.data() as WatchlistEntry;
-            if (raw.mediaStatus === 'RELEASING') {
+            const isReleasingRow = raw.mediaStatus === 'RELEASING';
+            if (isReleasingRow) {
               releasingIdsRef.current.add(raw.anilistId);
             } else if (raw.mediaStatus) {
               releasingIdsRef.current.delete(raw.anilistId);
@@ -4348,15 +4439,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             const knownAiredCap = airedCapsRef.current.get(raw.anilistId);
             const fallbackCap = computeAvailableEpisodeCap(raw);
             const effectiveCap =
-              knownAiredCap !== undefined && fallbackCap !== null
+              isReleasingRow
+                ? null
+                : knownAiredCap !== undefined && fallbackCap !== null
                 ? Math.min(knownAiredCap, fallbackCap)
                 : knownAiredCap ?? fallbackCap;
             const sanitizedEps =
               effectiveCap !== null
                 ? Math.min(Math.max(0, raw.episodesWatched || 0), effectiveCap)
-                : Math.max(0, raw.episodesWatched || 0);
+                : Math.max(0, Math.min(20000, raw.episodesWatched || 0));
             const item: WatchlistEntry = {
               ...raw,
+              totalEpisodes: isReleasingRow
+                ? Math.max(raw.totalEpisodes || 0, knownAiredCap || 0, sanitizedEps) || raw.totalEpisodes
+                : raw.totalEpisodes,
               episodesWatched: sanitizedEps,
               status:
                 raw.mediaStatus === 'RELEASING' && raw.status === 'completed'
@@ -4365,6 +4461,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               genres: toSafeArray<string>(raw.genres),
               customTags: toSafeArray<string>(raw.customTags),
               watchedEpisodeNumbers: toSafeArray<number>(raw.watchedEpisodeNumbers),
+              episodeJournal: Array.isArray(raw.episodeJournal) ? raw.episodeJournal : undefined,
+              normalizedKey:
+                raw.normalizedKey ||
+                normalizeWatchlistDedupeKey(raw.title, raw.format, raw.mediaType),
             };
             const lock = optimisticLocksRef.current.get(item.anilistId);
             if (lock && now < lock.expiresAt) {
@@ -4820,6 +4920,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             onboardingDone?: boolean;
             lastCelebratedRank?: SeasonalRankName;
             lastCelebratedMilestoneLevel?: number;
+            awardedTitleKeys?: string[];
+            highestRewardedProgress?: Record<string, number>;
+            completedRewardedKeys?: string[];
+            completionTimestamps?: Record<string, number>;
           };
           const repos = toSafeArray<SuwayomiExtensionRepo>(raw.extensionRepos).map((r) => ({
             ...r,
@@ -4862,6 +4966,30 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               Number.isFinite(raw.lastCelebratedMilestoneLevel)
                 ? Math.floor(raw.lastCelebratedMilestoneLevel)
                 : prev.lastCelebratedMilestoneLevel,
+            awardedTitleKeys:
+              Array.isArray(raw.awardedTitleKeys) && raw.awardedTitleKeys.length > 0
+                ? Array.from(new Set([...(prev.awardedTitleKeys || []), ...raw.awardedTitleKeys]))
+                : prev.awardedTitleKeys,
+            highestRewardedProgress:
+              raw.highestRewardedProgress && typeof raw.highestRewardedProgress === 'object'
+                ? {
+                    ...(prev.highestRewardedProgress || {}),
+                    ...raw.highestRewardedProgress,
+                  }
+                : prev.highestRewardedProgress,
+            completedRewardedKeys:
+              Array.isArray(raw.completedRewardedKeys) && raw.completedRewardedKeys.length > 0
+                ? Array.from(
+                    new Set([...(prev.completedRewardedKeys || []), ...raw.completedRewardedKeys])
+                  )
+                : prev.completedRewardedKeys,
+            completionTimestamps:
+              raw.completionTimestamps && typeof raw.completionTimestamps === 'object'
+                ? {
+                    ...(prev.completionTimestamps || {}),
+                    ...raw.completionTimestamps,
+                  }
+                : prev.completionTimestamps,
           }));
 
           if (syncedMusicApp) {
@@ -5396,14 +5524,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const mediaType: MediaType = isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
       const format = sanitizeFormat(anime.format, mediaType);
       const origin = sanitizeOrigin(anime.countryOfOrigin) ?? existing?.countryOfOrigin;
-      const rawTotalUnits =
-        (isBook || isManga ? anime.chapters : anime.episodes) ??
-        existing?.totalEpisodes ??
-        (format === 'MOVIE' ? 1 : null);
-      const totalUnits =
-        rawTotalUnits !== null && rawTotalUnits !== undefined
-          ? Math.max(0, Math.min(20000, Math.round(rawTotalUnits)))
-          : null;
       const resolvedMediaStatus = anime.status ?? existing?.mediaStatus ?? null;
       if (resolvedMediaStatus === 'RELEASING') {
         releasingIdsRef.current.add(anime.id);
@@ -5419,17 +5539,34 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const isReleasing =
         resolvedMediaStatus === 'RELEASING' || releasingIdsRef.current.has(anime.id);
 
+      const cachedAirCap = isReleasing ? airedCapsRef.current.get(anime.id) ?? null : null;
+      const baseTotalUnits =
+        (isBook || isManga ? anime.chapters : anime.episodes) ??
+        existing?.totalEpisodes ??
+        (format === 'MOVIE' ? 1 : null);
+      const rawTotalUnits =
+        isReleasing && !isBook && !isManga
+          ? computeSyncedEpisodeTotal({
+              cachedEpisodes: baseTotalUnits,
+              nextAiringEpisode:
+                anime.nextAiringEpisode?.episode ??
+                (cachedAirCap !== null ? cachedAirCap + 1 : null),
+              subEps: patch.episodesWatched ?? existing?.episodesWatched ?? null,
+              isReleasing,
+            })
+          : baseTotalUnits;
+      const totalUnits =
+        rawTotalUnits !== null && rawTotalUnits !== undefined
+          ? Math.max(0, Math.min(20000, Math.round(rawTotalUnits)))
+          : null;
+
       let nextStatus: WatchStatus = patch.status ?? existing?.status ?? 'watching';
       if (isReleasing && nextStatus === 'completed') {
         nextStatus = existing?.status && existing.status !== 'completed' ? existing.status : 'watching';
       }
 
       const capFromMedia = computeAvailableEpisodeCap(anime, totalUnits);
-      const cachedAirCap = isReleasing ? airedCapsRef.current.get(anime.id) ?? null : null;
-      const effectiveCap =
-        capFromMedia !== null && cachedAirCap !== null
-          ? Math.min(capFromMedia, cachedAirCap)
-          : capFromMedia ?? cachedAirCap;
+      const effectiveCap = isReleasing ? null : capFromMedia;
 
       let nextEps = patch.episodesWatched ?? existing?.episodesWatched ?? 0;
       if (nextStatus === 'completed' && totalUnits && nextEps < totalUnits && !isReleasing) {
@@ -5467,7 +5604,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         0,
         500
       );
+      const rawJournal =
+        patch.episodeJournal !== undefined ? patch.episodeJournal : existing?.episodeJournal;
+      const nextEpisodeJournal = mergeEpisodeJournals([rawJournal]).slice(0, 100);
       const title = getPreferredTitle(anime.title).slice(0, 240);
+      const normalizedKey = normalizeWatchlistDedupeKey(title, format, mediaType).slice(0, 240);
       const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
       const tmdbId = anime.tmdbId ?? existing?.tmdbId ?? null;
       const imdbId = anime.imdbId ?? existing?.imdbId ?? null;
@@ -5475,35 +5616,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const seasonsCount = anime.seasonsCount ?? existing?.seasonsCount ?? null;
       const runtimeMinutes = anime.runtimeMinutes ?? anime.duration ?? existing?.runtimeMinutes ?? null;
 
-      // Season-granular XP ledger (+20 XP/ch, +15 XP/ep, +100 XP completion once; Cinema Movie flat +40 XP once)
+      // High-Water Mark XP Ledger + 10-Minute Accidental Completion Rollback
       const isCinemaMovie = isCinema && format === 'MOVIE';
-      const seasonNumber = inferSeasonNumber(title);
-      const ledgerKey = `media_${anime.id}_s${seasonNumber}`;
-      const existingLedger = userSettings.xpLedger[ledgerKey];
-      const desiredProgressXp = isCinemaMovie ? 0 : nextEps * (isManga ? 20 : 15);
-      const alreadyAwardedCompletion = Boolean(existing?.completionXpAwarded);
-      const nextCompletionAwarded = alreadyAwardedCompletion || nextStatus === 'completed';
-      const desiredCompletionXp =
-        nextCompletionAwarded ? (isCinemaMovie ? 40 : 100) : existingLedger?.completionXp ?? 0;
-
-      const prevProgressXp =
-        existingLedger && !existingLedger.removedAt
-          ? existingLedger.progressXp
-          : (existing?.episodesWatched ?? 0) * (isCinemaMovie ? 0 : isManga ? 20 : 15);
-      const prevCompletionXp =
-        existingLedger && !existingLedger.removedAt
-          ? existingLedger.completionXp
-          : alreadyAwardedCompletion
-          ? isCinemaMovie
-            ? 40
-            : 100
-          : 0;
-
-      const xpDelta = Math.max(
-        0,
-        desiredProgressXp + desiredCompletionXp - (prevProgressXp + prevCompletionXp)
-      );
-      const nextXp = xpDelta > 0 ? computeNextXpStats(xpDelta) : undefined;
+      const ledgerEval = evaluateXpLedgerMutation({
+        ledger: {
+          awardedTitleKeys: userSettings.awardedTitleKeys || [],
+          highestRewardedProgress: userSettings.highestRewardedProgress || {},
+          completedRewardedKeys: userSettings.completedRewardedKeys || [],
+          completionTimestamps: userSettings.completionTimestamps || {},
+        },
+        title,
+        mediaType,
+        anilistId: anime.id,
+        isMovieFormat: format === 'MOVIE',
+        nextProgress: nextEps,
+        prevStatus: existing?.status ?? null,
+        nextStatus,
+      });
+      const xpDelta = ledgerEval.xpDelta;
+      const nextXp = xpDelta !== 0 ? computeNextXpStats(xpDelta) : undefined;
+      const nextCompletionAwarded =
+        Boolean(existing?.completionXpAwarded) ||
+        ledgerEval.nextLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
 
       const unitDelta = Math.max(0, nextEps - (existing?.episodesWatched ?? 0));
       const newlyCompleted = nextStatus === 'completed' && existing?.status !== 'completed';
@@ -5518,12 +5652,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           })
         : userSettings.monthlyActivity;
 
-      if (
-        desiredProgressXp !== prevProgressXp ||
-        desiredCompletionXp !== prevCompletionXp ||
-        existingLedger?.removedAt ||
-        shouldRecordMonthly
-      ) {
+      const seasonNumber = inferSeasonNumber(title);
+      const ledgerKey = `media_${anime.id}_s${seasonNumber}`;
+      const desiredProgressXp = isCinemaMovie ? 0 : nextEps * (isManga ? 20 : 15);
+      const desiredCompletionXp = nextCompletionAwarded ? (isCinemaMovie ? 40 : 100) : 0;
+
+      if (xpDelta !== 0 || ledgerEval.rolledBackCompletion || shouldRecordMonthly) {
         const nextLedger: Record<string, XpLedgerEntry> = {
           ...userSettings.xpLedger,
           [ledgerKey]: {
@@ -5537,7 +5671,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           },
         };
         void persistUserSettings(
-          {...userSettings, xpLedger: nextLedger, monthlyActivity: nextMonthlyActivity},
+          {
+            ...userSettings,
+            xpLedger: nextLedger,
+            monthlyActivity: nextMonthlyActivity,
+            awardedTitleKeys: ledgerEval.nextLedger.awardedTitleKeys,
+            highestRewardedProgress: ledgerEval.nextLedger.highestRewardedProgress,
+            completedRewardedKeys: ledgerEval.nextLedger.completedRewardedKeys,
+            completionTimestamps: ledgerEval.nextLedger.completionTimestamps,
+          },
           firebaseUser
         );
       }
@@ -5557,6 +5699,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ? {runtimeMinutes: Math.min(2000, Math.round(runtimeMinutes))}
           : {}),
         title,
+        ...(normalizedKey ? {normalizedKey} : {}),
         ...(coverImage ? {coverImage} : {}),
         format,
         mediaType,
@@ -5567,11 +5710,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         episodesWatched: nextEps,
         watchedEpisodeNumbers: watchedNums,
         mustWatch: Boolean(nextMustWatch),
-        ...(nextCompletionAwarded ? {completionXpAwarded: true} : {}),
+        ...(nextCompletionAwarded
+          ? {completionXpAwarded: true}
+          : ledgerEval.rolledBackCompletion
+          ? {completionXpAwarded: false}
+          : {}),
         genres: nextGenres,
         customTags: nextCustomTags,
         ...(nextLastSiteName ? {lastUsedSiteName: nextLastSiteName} : {}),
         ...(nextLastSiteUrl ? {lastUsedSiteUrl: nextLastSiteUrl} : {}),
+        ...(nextEpisodeJournal.length > 0
+          ? {episodeJournal: nextEpisodeJournal}
+          : patch.episodeJournal !== undefined
+          ? {episodeJournal: deleteField()}
+          : {}),
         updatedAt: serverTimestamp(),
       };
 
@@ -5683,8 +5835,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
     },
     [
-      watchlist,
+      userSettings,
       computeNextXpStats,
+      persistUserSettings,
       currentUserProfile.displayName,
       syncFriendProfileStats,
       postReviewActivity,
@@ -5706,6 +5859,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           | 'lastUsedSiteName'
           | 'lastUsedSiteUrl'
           | 'notes'
+          | 'episodeJournal'
         >
       >,
       logActivity = false
@@ -5716,62 +5870,104 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       if (isBanned) return false;
 
-      // Apply immediate optimistic local state update with snapshot lock guard
-      const existing = watchlistRef.current[anime.id] ?? watchlist[anime.id];
+      // Normalized deduplication guard: route to existing entry if normalized title + format bucket match
+      const incomingTitle = getPreferredTitle(anime.title).slice(0, 240);
       const isBook = isBookMedia(anime);
       const isCinema = !isBook && isCinemaMedia(anime);
       const isManga = !isBook && !isCinema && isMangaMedia(anime);
       const mediaType: MediaType = isBook ? 'BOOK' : isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
       const format = sanitizeFormat(anime.format, mediaType);
-      const rawTotal =
-        (isBook || isManga ? anime.chapters : anime.episodes) ??
-        existing?.totalEpisodes ??
-        (format === 'MOVIE' ? 1 : null);
-      const resolvedMediaStatus = anime.status ?? existing?.mediaStatus ?? null;
+      const incomingNormKey = normalizeWatchlistDedupeKey(incomingTitle, format, mediaType).slice(
+        0,
+        240
+      );
+
+      const directExisting = watchlistRef.current[anime.id] ?? watchlist[anime.id];
+      const dupExisting =
+        !directExisting && incomingNormKey && !incomingNormKey.endsWith(':')
+          ? Object.values(watchlistRef.current).find(
+              (w) =>
+                (w.normalizedKey || normalizeWatchlistDedupeKey(w.title, w.format, w.mediaType)) ===
+                incomingNormKey
+            )
+          : undefined;
+      const targetAnime: AnimeMedia = dupExisting ? {...anime, id: dupExisting.anilistId} : anime;
+      const existing = directExisting ?? dupExisting;
+
+      const resolvedMediaStatus = targetAnime.status ?? existing?.mediaStatus ?? null;
       if (resolvedMediaStatus === 'RELEASING') {
-        releasingIdsRef.current.add(anime.id);
+        releasingIdsRef.current.add(targetAnime.id);
       } else if (resolvedMediaStatus) {
-        releasingIdsRef.current.delete(anime.id);
+        releasingIdsRef.current.delete(targetAnime.id);
       }
       if (
-        typeof anime.nextAiringEpisode?.episode === 'number' &&
-        anime.nextAiringEpisode.episode > 0
+        typeof targetAnime.nextAiringEpisode?.episode === 'number' &&
+        targetAnime.nextAiringEpisode.episode > 0
       ) {
-        airedCapsRef.current.set(anime.id, Math.max(0, anime.nextAiringEpisode.episode - 1));
+        airedCapsRef.current.set(
+          targetAnime.id,
+          Math.max(0, targetAnime.nextAiringEpisode.episode - 1)
+        );
       }
       const isReleasing =
-        resolvedMediaStatus === 'RELEASING' || releasingIdsRef.current.has(anime.id);
+        resolvedMediaStatus === 'RELEASING' || releasingIdsRef.current.has(targetAnime.id);
+      const cachedAirCap = isReleasing ? airedCapsRef.current.get(targetAnime.id) ?? null : null;
+      const baseTotal =
+        (isBook || isManga ? targetAnime.chapters : targetAnime.episodes) ??
+        existing?.totalEpisodes ??
+        (format === 'MOVIE' ? 1 : null);
+      const rawTotal =
+        isReleasing && !isBook && !isManga
+          ? computeSyncedEpisodeTotal({
+              cachedEpisodes: baseTotal,
+              nextAiringEpisode:
+                targetAnime.nextAiringEpisode?.episode ??
+                (cachedAirCap !== null ? cachedAirCap + 1 : null),
+              subEps: patch.episodesWatched ?? existing?.episodesWatched ?? null,
+              isReleasing,
+            })
+          : baseTotal;
+
       let nextStatus: WatchStatus = patch.status ?? existing?.status ?? 'watching';
       if (isReleasing && nextStatus === 'completed') {
         nextStatus = existing?.status && existing.status !== 'completed' ? existing.status : 'watching';
       }
-      const capFromMedia = computeAvailableEpisodeCap(anime, rawTotal);
-      const cachedAirCap = isReleasing ? airedCapsRef.current.get(anime.id) ?? null : null;
-      const effectiveCap =
-        capFromMedia !== null && cachedAirCap !== null
-          ? Math.min(capFromMedia, cachedAirCap)
-          : capFromMedia ?? cachedAirCap;
+      const capFromMedia = computeAvailableEpisodeCap(targetAnime, rawTotal);
+      const effectiveCap = isReleasing ? null : capFromMedia;
 
       let nextEps = patch.episodesWatched ?? existing?.episodesWatched ?? 0;
-      if (nextStatus === 'completed' && rawTotal && nextEps < rawTotal && !isReleasing) nextEps = rawTotal;
+      if (nextStatus === 'completed' && rawTotal && nextEps < rawTotal && !isReleasing) {
+        nextEps = rawTotal;
+      }
       if (effectiveCap !== null && nextEps > effectiveCap) nextEps = effectiveCap;
       nextEps = Math.max(0, Math.min(20000, Math.round(nextEps)));
 
+      const nextJournal = mergeEpisodeJournals([
+        patch.episodeJournal !== undefined ? patch.episodeJournal : existing?.episodeJournal,
+      ]);
+
       const optimisticEntry: WatchlistEntry = {
         uid: user.uid,
-        anilistId: anime.id,
-        malId: anime.idMal,
-        tmdbId: anime.tmdbId ?? existing?.tmdbId ?? null,
-        imdbId: anime.imdbId ?? existing?.imdbId ?? null,
-        imdbRating: anime.imdbRating ?? existing?.imdbRating ?? null,
-        seasonsCount: anime.seasonsCount ?? existing?.seasonsCount ?? null,
-        runtimeMinutes: anime.runtimeMinutes ?? anime.duration ?? existing?.runtimeMinutes ?? null,
-        title: getPreferredTitle(anime.title).slice(0, 240),
-        coverImage: (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500),
+        anilistId: targetAnime.id,
+        malId: targetAnime.idMal ?? existing?.malId,
+        tmdbId: targetAnime.tmdbId ?? existing?.tmdbId ?? null,
+        imdbId: targetAnime.imdbId ?? existing?.imdbId ?? null,
+        imdbRating: targetAnime.imdbRating ?? existing?.imdbRating ?? null,
+        seasonsCount: targetAnime.seasonsCount ?? existing?.seasonsCount ?? null,
+        runtimeMinutes:
+          targetAnime.runtimeMinutes ?? targetAnime.duration ?? existing?.runtimeMinutes ?? null,
+        title: incomingTitle,
+        normalizedKey: incomingNormKey,
+        coverImage: (
+          targetAnime.coverImage.extraLarge ||
+          targetAnime.coverImage.large ||
+          existing?.coverImage ||
+          ''
+        ).slice(0, 500),
         format,
         mediaType,
         ...(resolvedMediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
-        countryOfOrigin: sanitizeOrigin(anime.countryOfOrigin) ?? existing?.countryOfOrigin,
+        countryOfOrigin: sanitizeOrigin(targetAnime.countryOfOrigin) ?? existing?.countryOfOrigin,
         totalEpisodes: rawTotal,
         status: nextStatus,
         episodesWatched: nextEps,
@@ -5780,18 +5976,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ).filter((n) => effectiveCap === null || n <= effectiveCap),
         rating: patch.rating !== undefined ? patch.rating : existing?.rating ?? null,
         mustWatch: patch.mustWatch ?? existing?.mustWatch ?? false,
-        genres: toSafeArray<string>(anime.genres?.length ? anime.genres : existing?.genres),
+        genres: toSafeArray<string>(targetAnime.genres?.length ? targetAnime.genres : existing?.genres),
         customTags: toSafeArray<string>(patch.customTags ?? existing?.customTags),
         lastUsedSiteName: patch.lastUsedSiteName ?? existing?.lastUsedSiteName,
         lastUsedSiteUrl: patch.lastUsedSiteUrl ?? existing?.lastUsedSiteUrl,
         notes: patch.notes !== undefined ? patch.notes || '' : existing?.notes ?? '',
+        ...(nextJournal.length > 0 ? {episodeJournal: nextJournal} : {}),
         updatedAt: Date.now(),
       };
 
       const previousEntry = existing ?? null;
-      setOptimisticWatchlistLock(anime.id, optimisticEntry);
+      setOptimisticWatchlistLock(targetAnime.id, optimisticEntry);
       setWatchlist((prev) => {
-        const next = {...prev, [anime.id]: optimisticEntry};
+        const next = {...prev, [targetAnime.id]: optimisticEntry};
         watchlistRef.current = next;
         persistWatchlistCache(next, user.uid);
         return next;
@@ -5799,10 +5996,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       if (!isOnline) {
         enqueueOfflineMutation({
-          id: `off_${anime.id}_${Date.now()}`,
+          id: `off_${targetAnime.id}_${Date.now()}`,
           kind: 'upsert',
-          anilistId: anime.id,
-          anime,
+          anilistId: targetAnime.id,
+          anime: targetAnime,
           patch,
           logActivity,
           createdAt: Date.now(),
@@ -5811,16 +6008,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
 
       try {
-        await executeFirestoreUpsert(user, anime, patch, logActivity);
+        await executeFirestoreUpsert(user, targetAnime, patch, logActivity);
         return true;
       } catch (err) {
         const msg = err instanceof Error ? err.message.toLowerCase() : '';
         if (msg.includes('offline') || msg.includes('network') || msg.includes('unavailable')) {
           enqueueOfflineMutation({
-            id: `off_${anime.id}_${Date.now()}`,
+            id: `off_${targetAnime.id}_${Date.now()}`,
             kind: 'upsert',
-            anilistId: anime.id,
-            anime,
+            anilistId: targetAnime.id,
+            anime: targetAnime,
             patch,
             logActivity,
             createdAt: Date.now(),
@@ -5828,13 +6025,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           return true;
         }
         // Roll back optimistic state cleanly on write failure and notify user smoothly
-        optimisticLocksRef.current.delete(anime.id);
+        optimisticLocksRef.current.delete(targetAnime.id);
         setWatchlist((prev) => {
           const rolledBack = {...prev};
           if (previousEntry) {
-            rolledBack[anime.id] = previousEntry;
+            rolledBack[targetAnime.id] = previousEntry;
           } else {
-            delete rolledBack[anime.id];
+            delete rolledBack[targetAnime.id];
           }
           watchlistRef.current = rolledBack;
           persistWatchlistCache(rolledBack, user.uid);
@@ -5999,20 +6196,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         totalEpisodes: entry.totalEpisodes,
         mediaStatus: resolvedMediaStatus,
       });
-      const effectiveCap =
-        isReleasing && airedCap !== null && baseCap !== null
-          ? Math.min(baseCap, airedCap)
-          : isReleasing && airedCap !== null
-          ? airedCap
-          : baseCap;
+      // Ongoing/RELEASING series are never clamped downward (supports One Piece 1171+ seamlessly)
+      const effectiveCap = isReleasing ? null : baseCap;
 
       const nextCount =
         effectiveCap !== null
-          ? Math.min(5000, effectiveCap, entry.episodesWatched + 1)
-          : Math.min(5000, entry.episodesWatched + 1);
+          ? Math.min(20000, effectiveCap, entry.episodesWatched + 1)
+          : Math.min(20000, entry.episodesWatched + 1);
       if (effectiveCap !== null && nextCount === entry.episodesWatched && entry.episodesWatched >= effectiveCap) {
         return;
       }
+
+      const nextTotalEpisodes =
+        isReleasing && !isManga && entry.mediaType !== 'BOOK'
+          ? computeSyncedEpisodeTotal({
+              cachedEpisodes: entry.totalEpisodes,
+              nextAiringEpisode: airedCap !== null ? airedCap + 1 : null,
+              subEps: nextCount,
+              isReleasing,
+            })
+          : entry.totalEpisodes;
 
       const nextStatus: WatchStatus = isReleasing
         ? entry.status === 'completed' ||
@@ -6034,13 +6237,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const isCinemaMovie = isCinema && entry.format === 'MOVIE';
       const delta = Math.max(0, nextCount - entry.episodesWatched);
-      let xpDelta = isCinemaMovie ? 0 : delta * (isManga ? 20 : 15);
-      const alreadyAwardedCompletion = Boolean(entry.completionXpAwarded);
-      const nextCompletionAwarded = alreadyAwardedCompletion || nextStatus === 'completed';
-      if (nextStatus === 'completed' && !alreadyAwardedCompletion) {
-        xpDelta += isCinemaMovie ? 40 : 100;
-      }
-      const nextXp = xpDelta > 0 ? computeNextXpStats(xpDelta) : undefined;
+      const ledgerEval = evaluateXpLedgerMutation({
+        ledger: {
+          awardedTitleKeys: userSettings.awardedTitleKeys || [],
+          highestRewardedProgress: userSettings.highestRewardedProgress || {},
+          completedRewardedKeys: userSettings.completedRewardedKeys || [],
+          completionTimestamps: userSettings.completionTimestamps || {},
+        },
+        title: entry.title,
+        mediaType: entry.mediaType,
+        anilistId: entry.anilistId,
+        isMovieFormat: entry.format === 'MOVIE',
+        nextProgress: nextCount,
+        prevStatus: entry.status,
+        nextStatus,
+      });
+      const xpDelta = ledgerEval.xpDelta;
+      const nextXp = xpDelta !== 0 ? computeNextXpStats(xpDelta) : undefined;
+      const nextCompletionAwarded =
+        Boolean(entry.completionXpAwarded) ||
+        ledgerEval.nextLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
 
       const seasonNumber = inferSeasonNumber(entry.title);
       const ledgerKey = `media_${entry.anilistId}_s${seasonNumber}`;
@@ -6066,7 +6282,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         completedId: newlyCompleted ? entry.anilistId : undefined,
       });
       void persistUserSettings(
-        {...userSettings, xpLedger: nextLedger, monthlyActivity: nextMonthlyActivity},
+        {
+          ...userSettings,
+          xpLedger: nextLedger,
+          monthlyActivity: nextMonthlyActivity,
+          awardedTitleKeys: ledgerEval.nextLedger.awardedTitleKeys,
+          highestRewardedProgress: ledgerEval.nextLedger.highestRewardedProgress,
+          completedRewardedKeys: ledgerEval.nextLedger.completedRewardedKeys,
+          completionTimestamps: ledgerEval.nextLedger.completionTimestamps,
+        },
         user
       );
 
@@ -6075,6 +6299,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const optimisticEntry: WatchlistEntry = {
         ...latestEntry,
         ...(resolvedMediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
+        ...(nextTotalEpisodes !== undefined && nextTotalEpisodes !== null
+          ? {totalEpisodes: nextTotalEpisodes}
+          : {}),
         episodesWatched: nextCount,
         status: nextStatus,
         watchedEpisodeNumbers,
@@ -6114,7 +6341,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             averageScore: null,
             popularity: null,
             format: entry.format,
-            episodes: isManga ? null : entry.totalEpisodes ?? null,
+            episodes: isManga ? null : nextTotalEpisodes ?? entry.totalEpisodes ?? null,
             chapters: isManga ? entry.totalEpisodes ?? null : null,
             duration: null,
             status: resolvedMediaStatus,
@@ -6142,6 +6369,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             mediaType: entry.mediaType,
             mustWatch: Boolean(entry.mustWatch),
             ...(resolvedMediaStatus && !entry.mediaStatus ? {mediaStatus: resolvedMediaStatus} : {}),
+            ...(nextTotalEpisodes && nextTotalEpisodes !== entry.totalEpisodes
+              ? {totalEpisodes: nextTotalEpisodes}
+              : {}),
             episodesWatched: nextCount,
             status: nextStatus,
             watchedEpisodeNumbers,
@@ -6210,12 +6440,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       user,
       isBanned,
       isOnline,
-      watchlist,
+      userSettings,
       currentUserProfile.displayName,
       currentUserProfile.photoURL,
       requestSignIn,
       computeNextXpStats,
+      persistUserSettings,
       enqueueOfflineMutation,
+      setOptimisticWatchlistLock,
       syncFriendProfileStats,
     ]
   );
@@ -6330,43 +6562,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (!user || isBanned) return null;
       const removedEntry = watchlist[anilistId] ?? null;
 
-      // Season-granular XP clawback
-      let clawback = 0;
-      const nextLedger: Record<string, XpLedgerEntry> = {...userSettings.xpLedger};
-      for (const [k, row] of Object.entries(nextLedger)) {
-        if (row.anilistId === anilistId && !row.removedAt) {
-          clawback += (row.progressXp || 0) + (row.completionXp || 0);
-          nextLedger[k] = {
-            ...row,
-            progressXp: 0,
-            completionXp: 0,
-            removedAt: Date.now(),
-            updatedAt: Date.now(),
-          };
-        }
-      }
-      if (clawback === 0 && removedEntry) {
-        const isCinema = isCinemaMedia({id: removedEntry.anilistId, type: removedEntry.mediaType});
-        const isManga =
-          !isCinema && (removedEntry.mediaType === 'MANGA' || removedEntry.format === 'MANGA');
-        const isCinemaMovie = isCinema && removedEntry.format === 'MOVIE';
-        clawback =
-          (isCinemaMovie ? 0 : (removedEntry.episodesWatched || 0) * (isManga ? 20 : 15)) +
-          (removedEntry.completionXpAwarded ? (isCinemaMovie ? 40 : 100) : 0);
-      }
-
+      // High-Water Mark Anti-Exploit: deleting a title never claws back XP or wipes rewarded progress keys
       setOptimisticWatchlistLock(anilistId, null);
       const nextWatchlistMap = {...watchlistRef.current};
       delete nextWatchlistMap[anilistId];
       watchlistRef.current = nextWatchlistMap;
       setWatchlist(nextWatchlistMap);
       persistWatchlistCache(nextWatchlistMap, user.uid);
-
-      let nextXp: XpStats | undefined;
-      if (clawback > 0) {
-        nextXp = computeNextXpStats(-clawback);
-        void persistUserSettings({...userSettings, xpLedger: nextLedger}, user);
-      }
 
       if (!isOnline) {
         enqueueOfflineMutation({
@@ -6381,9 +6583,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       try {
         await deleteDoc(doc(db, 'users', user.uid, 'watchlist', String(anilistId)));
         await deleteDoc(doc(db, 'groupWatchlist', `${user.uid}_${anilistId}`)).catch(() => undefined);
-        void syncFriendProfileStats(user, Object.values(nextWatchlistMap), nextXp).catch(
-          () => undefined
-        );
+        void syncFriendProfileStats(user, Object.values(nextWatchlistMap)).catch(() => undefined);
       } catch (err) {
         // Roll back removal on error
         optimisticLocksRef.current.delete(anilistId);
@@ -6408,10 +6608,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       user,
       isBanned,
       watchlist,
-      userSettings,
       isOnline,
-      computeNextXpStats,
-      persistUserSettings,
       enqueueOfflineMutation,
       setOptimisticWatchlistLock,
       syncFriendProfileStats,
@@ -6442,7 +6639,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         episodes: isManga ? null : entry.totalEpisodes ?? null,
         chapters: isManga ? entry.totalEpisodes ?? null : null,
         duration: entry.runtimeMinutes ?? null,
-        status: null,
+        status: entry.mediaStatus ?? null,
         startDate: null,
         endDate: null,
         season: null,
@@ -6466,11 +6663,177 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           lastUsedSiteName: entry.lastUsedSiteName,
           lastUsedSiteUrl: entry.lastUsedSiteUrl,
           notes: entry.notes,
+          episodeJournal: entry.episodeJournal,
         },
         false
       );
     },
     [upsertWatchlist]
+  );
+
+  const mergeWatchlistDuplicates = useCallback(async (): Promise<number> => {
+    if (!user || isBanned) return 0;
+    const currentEntries = Object.values(watchlistRef.current);
+    const groups = findWatchlistDuplicateGroups(currentEntries);
+    if (groups.length === 0) return 0;
+
+    const nextMap: Record<number, WatchlistEntry> = {...watchlistRef.current};
+    const mergedResults = groups.map((grp) => mergeDuplicateWatchlistGroup(grp));
+
+    for (const {keeper, duplicateIds} of mergedResults) {
+      nextMap[keeper.anilistId] = {...keeper, updatedAt: Date.now()};
+      setOptimisticWatchlistLock(keeper.anilistId, nextMap[keeper.anilistId]);
+      for (const dupId of duplicateIds) {
+        delete nextMap[dupId];
+        setOptimisticWatchlistLock(dupId, null);
+      }
+    }
+
+    watchlistRef.current = nextMap;
+    setWatchlist(nextMap);
+    persistWatchlistCache(nextMap, user.uid);
+
+    if (isOnline) {
+      try {
+        const batch = writeBatch(db);
+        const userName = currentUserProfile.displayName.slice(0, 80);
+        for (const {keeper, duplicateIds} of mergedResults) {
+          const ref = doc(db, 'users', user.uid, 'watchlist', String(keeper.anilistId));
+          batch.set(
+            ref,
+            {
+              uid: user.uid,
+              anilistId: keeper.anilistId,
+              ...(keeper.malId ? {malId: keeper.malId} : {}),
+              ...(keeper.tmdbId ? {tmdbId: Math.round(keeper.tmdbId)} : {}),
+              ...(keeper.imdbId ? {imdbId: String(keeper.imdbId).slice(0, 24)} : {}),
+              ...(typeof keeper.imdbRating === 'number'
+                ? {imdbRating: Math.round(keeper.imdbRating * 10) / 10}
+                : {}),
+              ...(typeof keeper.seasonsCount === 'number'
+                ? {seasonsCount: Math.min(200, Math.round(keeper.seasonsCount))}
+                : {}),
+              ...(typeof keeper.runtimeMinutes === 'number'
+                ? {runtimeMinutes: Math.min(2000, Math.round(keeper.runtimeMinutes))}
+                : {}),
+              title: keeper.title.slice(0, 240),
+              ...(keeper.normalizedKey ? {normalizedKey: keeper.normalizedKey.slice(0, 240)} : {}),
+              ...(keeper.coverImage ? {coverImage: keeper.coverImage.slice(0, 500)} : {}),
+              format: keeper.format,
+              mediaType: keeper.mediaType,
+              ...(keeper.mediaStatus ? {mediaStatus: keeper.mediaStatus} : {}),
+              ...(keeper.countryOfOrigin ? {countryOfOrigin: keeper.countryOfOrigin} : {}),
+              ...(keeper.totalEpisodes !== undefined && keeper.totalEpisodes !== null
+                ? {totalEpisodes: keeper.totalEpisodes}
+                : {}),
+              status: keeper.status,
+              episodesWatched: keeper.episodesWatched,
+              watchedEpisodeNumbers: (keeper.watchedEpisodeNumbers ?? []).slice(0, 2000),
+              ...(keeper.rating ? {rating: Math.min(10, Math.max(1, Math.round(keeper.rating)))} : {}),
+              mustWatch: Boolean(keeper.mustWatch),
+              ...(keeper.completionXpAwarded ? {completionXpAwarded: true} : {}),
+              genres: (keeper.genres ?? []).slice(0, 10),
+              customTags: (keeper.customTags ?? []).slice(0, 15),
+              ...(keeper.lastUsedSiteName ? {lastUsedSiteName: keeper.lastUsedSiteName} : {}),
+              ...(keeper.lastUsedSiteUrl ? {lastUsedSiteUrl: keeper.lastUsedSiteUrl} : {}),
+              ...(keeper.notes ? {notes: keeper.notes.slice(0, 500)} : {}),
+              ...(keeper.episodeJournal && keeper.episodeJournal.length > 0
+                ? {episodeJournal: keeper.episodeJournal.slice(0, 100)}
+                : {}),
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
+          batch.set(
+            doc(db, 'groupWatchlist', `${user.uid}_${keeper.anilistId}`),
+            {
+              uid: user.uid,
+              userName,
+              anilistId: keeper.anilistId,
+              title: keeper.title.slice(0, 240),
+              ...(keeper.coverImage ? {coverImage: keeper.coverImage.slice(0, 500)} : {}),
+              format: keeper.format,
+              mediaType: keeper.mediaType,
+              status: keeper.status,
+              episodesWatched: keeper.episodesWatched,
+              mustWatch: Boolean(keeper.mustWatch),
+              genres: (keeper.genres ?? []).slice(0, 10),
+              visibility: 'friends' as const,
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
+          for (const dupId of duplicateIds) {
+            batch.delete(doc(db, 'users', user.uid, 'watchlist', String(dupId)));
+            batch.delete(doc(db, 'groupWatchlist', `${user.uid}_${dupId}`));
+          }
+        }
+        await batch.commit();
+        void syncFriendProfileStats(user, Object.values(nextMap)).catch(() => undefined);
+      } catch (err) {
+        console.error('Duplicate merge Firestore error:', err);
+      }
+    }
+    showToast(`Merged ${groups.length} duplicate ${groups.length === 1 ? 'title' : 'titles'}.`, 'success');
+    return groups.length;
+  }, [user, isBanned, isOnline, currentUserProfile.displayName, setOptimisticWatchlistLock, syncFriendProfileStats, showToast]);
+
+  const saveEpisodeJournal = useCallback(
+    async (anime: AnimeMedia, entries: EpisodeJournalEntry[]): Promise<boolean> => {
+      const sanitized = mergeEpisodeJournals([entries]);
+      return upsertWatchlist(anime, {episodeJournal: sanitized}, false);
+    },
+    [upsertWatchlist]
+  );
+
+  const refreshWatchlistMetadata = useCallback(
+    async (anilistId: number, freshMedia: AnimeMedia): Promise<boolean> => {
+      if (!user || isBanned) return false;
+      const existing = watchlistRef.current[anilistId];
+      if (!existing) {
+        return upsertWatchlist(freshMedia, {}, false);
+      }
+      if (freshMedia.id === anilistId) {
+        return upsertWatchlist(
+          freshMedia,
+          {
+            status: existing.status,
+            episodesWatched: existing.episodesWatched,
+            watchedEpisodeNumbers: existing.watchedEpisodeNumbers,
+            rating: existing.rating ?? null,
+            mustWatch: existing.mustWatch,
+            customTags: existing.customTags,
+            lastUsedSiteName: existing.lastUsedSiteName,
+            lastUsedSiteUrl: existing.lastUsedSiteUrl,
+            notes: existing.notes,
+            episodeJournal: existing.episodeJournal,
+          },
+          false
+        );
+      }
+
+      const saved = await upsertWatchlist(
+        freshMedia,
+        {
+          status: existing.status,
+          episodesWatched: existing.episodesWatched,
+          watchedEpisodeNumbers: existing.watchedEpisodeNumbers,
+          rating: existing.rating ?? null,
+          mustWatch: existing.mustWatch,
+          customTags: existing.customTags,
+          lastUsedSiteName: existing.lastUsedSiteName,
+          lastUsedSiteUrl: existing.lastUsedSiteUrl,
+          notes: existing.notes,
+          episodeJournal: existing.episodeJournal,
+        },
+        false
+      );
+      if (saved) {
+        await removeFromWatchlist(anilistId);
+      }
+      return saved;
+    },
+    [user, isBanned, upsertWatchlist, removeFromWatchlist]
   );
 
   const saveCinemaApiKeys = useCallback(
@@ -6860,7 +7223,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       let importedCount = 0;
       let totalXpDelta = 0;
       const nextWatchlist = {...watchlistRef.current};
+      const seenNormKeys = new Map<string, number>();
+      for (const entry of Object.values(nextWatchlist)) {
+        const k = entry.normalizedKey || normalizeWatchlistDedupeKey(entry.title, entry.format, entry.mediaType);
+        if (k && !k.endsWith(':')) seenNormKeys.set(k, entry.anilistId);
+      }
+
       const nextLedger: Record<string, XpLedgerEntry> = {...userSettings.xpLedger};
+      let hwLedger: XpHighWaterLedger = {
+        awardedTitleKeys: [...(userSettings.awardedTitleKeys || [])],
+        highestRewardedProgress: {...(userSettings.highestRewardedProgress || {})},
+        completedRewardedKeys: [...(userSettings.completedRewardedKeys || [])],
+        completionTimestamps: {...(userSettings.completionTimestamps || {})},
+      };
       let nextMonthlyActivity: Record<string, MonthlyActivityEntry> = {
         ...(userSettings.monthlyActivity || {}),
       };
@@ -6871,69 +7246,64 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
         for (const row of slice) {
           const {anime, status, episodesWatched, rating} = row;
-          const existingItem = nextWatchlist[anime.id];
           const isCinema = isCinemaMedia(anime);
           const isManga = !isCinema && isMangaMedia(anime);
           const mediaType: MediaType = isCinema ? 'CINEMA' : isManga ? 'MANGA' : 'ANIME';
           const format = sanitizeFormat(anime.format, mediaType);
-          const origin = sanitizeOrigin(anime.countryOfOrigin);
-          const totalUnits = (isManga ? anime.chapters : anime.episodes) ?? (format === 'MOVIE' ? 1 : null);
+          const title = getPreferredTitle(anime.title).slice(0, 240);
+          const normKey = normalizeWatchlistDedupeKey(title, format, mediaType).slice(0, 240);
+          const matchedExistingId = seenNormKeys.get(normKey);
+          const effectiveId = matchedExistingId ?? anime.id;
+          const existingItem = nextWatchlist[effectiveId];
+          const origin = sanitizeOrigin(anime.countryOfOrigin) ?? existingItem?.countryOfOrigin;
+          const isReleasing = anime.status === 'RELEASING' || existingItem?.mediaStatus === 'RELEASING';
+          const rawTotalUnits = (isManga ? anime.chapters : anime.episodes) ?? existingItem?.totalEpisodes ?? (format === 'MOVIE' ? 1 : null);
           const safeTotal =
-            totalUnits !== null && totalUnits !== undefined
-              ? Math.max(0, Math.min(5000, Math.round(totalUnits)))
+            rawTotalUnits !== null && rawTotalUnits !== undefined
+              ? Math.max(0, Math.min(20000, Math.round(rawTotalUnits)))
               : null;
-          const cap = computeAvailableEpisodeCap(anime, safeTotal);
-          let eps = Math.max(0, Math.min(5000, Math.round(episodesWatched || 0)));
-          if (status === 'completed' && safeTotal && eps < safeTotal) eps = safeTotal;
+          const cap = isReleasing ? null : computeAvailableEpisodeCap(anime, safeTotal);
+          let eps = Math.max(0, Math.min(20000, Math.round(episodesWatched || 0)));
+          if (existingItem && existingItem.episodesWatched > eps) {
+            eps = existingItem.episodesWatched;
+          }
+          if (status === 'completed' && safeTotal && eps < safeTotal && !isReleasing) eps = safeTotal;
           if (cap !== null && eps > cap) eps = cap;
 
-          const title = getPreferredTitle(anime.title).slice(0, 240);
-          const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || '').slice(0, 500);
-          const genres = toSafeArray<string>(anime.genres).slice(0, 10).map((g) => g.slice(0, 40));
-          const tmdbId = anime.tmdbId ?? null;
-          const imdbId = anime.imdbId ?? null;
-          const imdbRating = anime.imdbRating ?? null;
-          const seasonsCount = anime.seasonsCount ?? null;
-          const runtimeMinutes = anime.runtimeMinutes ?? anime.duration ?? null;
+          const coverImage = (anime.coverImage.extraLarge || anime.coverImage.large || existingItem?.coverImage || '').slice(0, 500);
+          const genres = toSafeArray<string>(anime.genres?.length ? anime.genres : existingItem?.genres).slice(0, 10).map((g) => g.slice(0, 40));
+          const tmdbId = anime.tmdbId ?? existingItem?.tmdbId ?? null;
+          const imdbId = anime.imdbId ?? existingItem?.imdbId ?? null;
+          const imdbRating = anime.imdbRating ?? existingItem?.imdbRating ?? null;
+          const seasonsCount = anime.seasonsCount ?? existingItem?.seasonsCount ?? null;
+          const runtimeMinutes = anime.runtimeMinutes ?? anime.duration ?? existingItem?.runtimeMinutes ?? null;
 
-          // Restore full XP reward tracking without double-counting already rewarded titles
           const isCinemaMovie = isCinema && format === 'MOVIE';
+          const ledgerEval = evaluateXpLedgerMutation({
+            ledger: hwLedger,
+            title,
+            mediaType,
+            anilistId: effectiveId,
+            isMovieFormat: format === 'MOVIE',
+            nextProgress: eps,
+            prevStatus: existingItem?.status ?? null,
+            nextStatus: status,
+          });
+          hwLedger = ledgerEval.nextLedger;
+          totalXpDelta += ledgerEval.xpDelta;
+
           const seasonNumber = inferSeasonNumber(title);
-          const ledgerKey = `media_${anime.id}_s${seasonNumber}`;
-          const existingLedger = nextLedger[ledgerKey];
-          const desiredProgressXp = isCinemaMovie ? 0 : eps * (isManga ? 20 : 15);
-          const existingCompletion = Boolean(
-            existingItem?.completionXpAwarded || existingLedger?.completionXp
-          );
-          const nextCompletion = existingCompletion || status === 'completed';
-          const desiredCompletionXp = nextCompletion ? (isCinemaMovie ? 40 : 100) : 0;
-
-          const prevProgressXp =
-            existingLedger && !existingLedger.removedAt
-              ? existingLedger.progressXp
-              : (existingItem?.episodesWatched ?? 0) * (isCinemaMovie ? 0 : isManga ? 20 : 15);
-          const prevCompletionXp =
-            existingLedger && !existingLedger.removedAt
-              ? existingLedger.completionXp
-              : existingCompletion
-              ? isCinemaMovie
-                ? 40
-                : 100
-              : 0;
-
-          const rowDelta = Math.max(
-            0,
-            desiredProgressXp + desiredCompletionXp - (prevProgressXp + prevCompletionXp)
-          );
-          totalXpDelta += rowDelta;
-
+          const ledgerKey = `media_${effectiveId}_s${seasonNumber}`;
+          const nextCompletion =
+            Boolean(existingItem?.completionXpAwarded) ||
+            hwLedger.completedRewardedKeys.includes(ledgerEval.titleKey);
           nextLedger[ledgerKey] = {
             key: ledgerKey,
-            anilistId: anime.id,
+            anilistId: effectiveId,
             mediaType,
             seasonNumber,
-            progressXp: desiredProgressXp,
-            completionXp: desiredCompletionXp,
+            progressXp: isCinemaMovie ? 0 : eps * (isManga ? 20 : 15),
+            completionXp: nextCompletion ? (isCinemaMovie ? 40 : 100) : 0,
             updatedAt: Date.now(),
           };
 
@@ -6945,76 +7315,95 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               episodes: !isManga && !isCinemaMovie ? unitDelta : 0,
               chapters: isManga ? unitDelta : 0,
               movies: movieIncrement,
-              completedId: newlyCompleted ? anime.id : undefined,
+              completedId: newlyCompleted ? effectiveId : undefined,
             });
           }
 
-          const ref = doc(db, 'users', user.uid, 'watchlist', String(anime.id));
-          batch.set(ref, {
-            uid: user.uid,
-            anilistId: anime.id,
-            ...(anime.idMal ? {malId: anime.idMal} : {}),
-            ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
-            ...(imdbId ? {imdbId: String(imdbId).slice(0, 24)} : {}),
-            ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
-              ? {imdbRating: Math.round(imdbRating * 10) / 10}
-              : {}),
-            ...(typeof seasonsCount === 'number' && seasonsCount >= 0
-              ? {seasonsCount: Math.min(200, Math.round(seasonsCount))}
-              : {}),
-            ...(typeof runtimeMinutes === 'number' && runtimeMinutes >= 0
-              ? {runtimeMinutes: Math.min(2000, Math.round(runtimeMinutes))}
-              : {}),
-            title,
-            ...(coverImage ? {coverImage} : {}),
-            format,
-            mediaType,
-            ...(origin ? {countryOfOrigin: origin} : {}),
-            ...(safeTotal !== null ? {totalEpisodes: safeTotal} : {}),
-            status,
-            episodesWatched: eps,
-            watchedEpisodeNumbers: [],
-            ...(rating && rating >= 1 && rating <= 10 ? {rating: Math.round(rating)} : {}),
-            mustWatch: false,
-            ...(nextCompletion ? {completionXpAwarded: true} : {}),
-            genres,
-            customTags: [],
-            updatedAt: serverTimestamp(),
-          });
+          if (normKey && !normKey.endsWith(':')) {
+            seenNormKeys.set(normKey, effectiveId);
+          }
 
-          const groupRef = doc(db, 'groupWatchlist', `${user.uid}_${anime.id}`);
-          batch.set(groupRef, {
-            uid: user.uid,
-            userName,
-            anilistId: anime.id,
-            ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
-            ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
-              ? {imdbRating: Math.round(imdbRating * 10) / 10}
-              : {}),
-            title,
-            ...(coverImage ? {coverImage} : {}),
-            format,
-            mediaType,
-            ...(origin ? {countryOfOrigin: origin} : {}),
-            status,
-            episodesWatched: eps,
-            ...(rating && rating >= 1 && rating <= 10 ? {rating: Math.round(rating)} : {}),
-            mustWatch: false,
-            genres,
-            visibility: 'friends',
-            updatedAt: serverTimestamp(),
-          });
+          const ref = doc(db, 'users', user.uid, 'watchlist', String(effectiveId));
+          batch.set(
+            ref,
+            {
+              uid: user.uid,
+              anilistId: effectiveId,
+              ...(anime.idMal || existingItem?.malId ? {malId: anime.idMal ?? existingItem?.malId} : {}),
+              ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+              ...(imdbId ? {imdbId: String(imdbId).slice(0, 24)} : {}),
+              ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+                ? {imdbRating: Math.round(imdbRating * 10) / 10}
+                : {}),
+              ...(typeof seasonsCount === 'number' && seasonsCount >= 0
+                ? {seasonsCount: Math.min(200, Math.round(seasonsCount))}
+                : {}),
+              ...(typeof runtimeMinutes === 'number' && runtimeMinutes >= 0
+                ? {runtimeMinutes: Math.min(2000, Math.round(runtimeMinutes))}
+                : {}),
+              title,
+              ...(normKey ? {normalizedKey: normKey} : {}),
+              ...(coverImage ? {coverImage} : {}),
+              format,
+              mediaType,
+              ...(origin ? {countryOfOrigin: origin} : {}),
+              ...(safeTotal !== null ? {totalEpisodes: safeTotal} : {}),
+              status,
+              episodesWatched: eps,
+              watchedEpisodeNumbers: existingItem?.watchedEpisodeNumbers ?? [],
+              ...(rating && rating >= 1 && rating <= 10
+                ? {rating: Math.round(rating)}
+                : existingItem?.rating
+                ? {rating: existingItem.rating}
+                : {}),
+              mustWatch: existingItem?.mustWatch ?? false,
+              ...(nextCompletion ? {completionXpAwarded: true} : {}),
+              genres,
+              customTags: existingItem?.customTags ?? [],
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
 
-          nextWatchlist[anime.id] = {
+          const groupRef = doc(db, 'groupWatchlist', `${user.uid}_${effectiveId}`);
+          batch.set(
+            groupRef,
+            {
+              uid: user.uid,
+              userName,
+              anilistId: effectiveId,
+              ...(tmdbId ? {tmdbId: Math.round(tmdbId)} : {}),
+              ...(typeof imdbRating === 'number' && imdbRating >= 0 && imdbRating <= 10
+                ? {imdbRating: Math.round(imdbRating * 10) / 10}
+                : {}),
+              title,
+              ...(coverImage ? {coverImage} : {}),
+              format,
+              mediaType,
+              ...(origin ? {countryOfOrigin: origin} : {}),
+              status,
+              episodesWatched: eps,
+              ...(rating && rating >= 1 && rating <= 10 ? {rating: Math.round(rating)} : {}),
+              mustWatch: existingItem?.mustWatch ?? false,
+              genres,
+              visibility: 'friends',
+              updatedAt: serverTimestamp(),
+            },
+            {merge: true}
+          );
+
+          nextWatchlist[effectiveId] = {
+            ...(existingItem || {}),
             uid: user.uid,
-            anilistId: anime.id,
-            malId: anime.idMal,
+            anilistId: effectiveId,
+            malId: anime.idMal ?? existingItem?.malId,
             tmdbId,
             imdbId,
             imdbRating,
             seasonsCount,
             runtimeMinutes,
             title,
+            normalizedKey: normKey,
             coverImage,
             format,
             mediaType,
@@ -7022,12 +7411,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             totalEpisodes: safeTotal,
             status,
             episodesWatched: eps,
-            watchedEpisodeNumbers: [],
-            rating,
-            mustWatch: false,
+            watchedEpisodeNumbers: existingItem?.watchedEpisodeNumbers ?? [],
+            rating: rating ?? existingItem?.rating,
+            mustWatch: existingItem?.mustWatch ?? false,
             ...(nextCompletion ? {completionXpAwarded: true} : {}),
             genres,
-            customTags: [],
+            customTags: existingItem?.customTags ?? [],
             updatedAt: Date.now(),
           };
           importedCount += 1;
@@ -7036,9 +7425,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         await batch.commit();
       }
 
-      const nextXp = totalXpDelta > 0 ? computeNextXpStats(totalXpDelta) : undefined;
+      const nextXp = totalXpDelta !== 0 ? computeNextXpStats(totalXpDelta) : undefined;
       void persistUserSettings(
-        {...userSettings, xpLedger: nextLedger, monthlyActivity: nextMonthlyActivity},
+        {
+          ...userSettings,
+          xpLedger: nextLedger,
+          monthlyActivity: nextMonthlyActivity,
+          awardedTitleKeys: hwLedger.awardedTitleKeys,
+          highestRewardedProgress: hwLedger.highestRewardedProgress,
+          completedRewardedKeys: hwLedger.completedRewardedKeys,
+          completionTimestamps: hwLedger.completionTimestamps,
+        },
         user
       );
 
@@ -9862,6 +10259,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     updateWatchlistTags,
     removeFromWatchlist,
     restoreWatchlistEntry,
+    mergeWatchlistDuplicates,
+    saveEpisodeJournal,
+    refreshWatchlistMetadata,
+    spotifyClientId,
+    saveSpotifyIntegrationConfig,
     toastNotification,
     showToast,
     dismissToast,

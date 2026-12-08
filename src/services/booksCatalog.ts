@@ -592,6 +592,13 @@ function normalizeGoogleBook(vol: GoogleBooksVolume): BookCatalogItem | null {
   };
 }
 
+export function isBookDirectlyReadable(
+  book: Partial<Pick<BookCatalogItem, 'epubUrl' | 'pdfUrl' | 'textUrl'>> | null | undefined
+): boolean {
+  if (!book) return false;
+  return Boolean(book.epubUrl || book.pdfUrl || book.textUrl);
+}
+
 function normalizeGutendexBook(raw: GutendexBook): BookCatalogItem | null {
   const title = (raw.title || '').trim();
   if (!title) return null;
@@ -600,6 +607,13 @@ function normalizeGutendexBook(raw: GutendexBook): BookCatalogItem | null {
     formats['application/epub+zip'] ||
     Object.entries(formats).find(([k]) => k.includes('epub'))?.[1] ||
     null;
+  const textUrl =
+    formats['text/plain; charset=utf-8'] ||
+    formats['text/plain; charset=us-ascii'] ||
+    formats['text/plain'] ||
+    Object.entries(formats).find(([k]) => k.startsWith('text/plain'))?.[1] ||
+    null;
+  if (!epubUrl && !textUrl) return null;
   const coverUrl =
     formats['image/jpeg'] ||
     Object.entries(formats).find(([k]) => k.startsWith('image/'))?.[1] ||
@@ -617,6 +631,7 @@ function normalizeGutendexBook(raw: GutendexBook): BookCatalogItem | null {
     subjects: (raw.subjects ?? []).slice(0, 5),
     description: raw.summaries?.[0] || null,
     epubUrl,
+    textUrl,
     format: epubUrl ? 'EPUB' : 'BOOK',
     gutenbergId: raw.id,
   };
@@ -718,13 +733,18 @@ function mergeClassicBooksWithSeeds(liveItems: BookCatalogItem[]): BookCatalogIt
   const seenGutenberg = new Set<number>();
   const seenTitles = new Set<string>();
   for (const item of [...INSTANT_CLASSIC_SEEDS, ...liveItems]) {
-    if (!item.epubUrl) continue;
+    if (!isBookDirectlyReadable(item)) continue;
     const normTitle = item.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (item.gutenbergId && seenGutenberg.has(item.gutenbergId)) continue;
     if (seenTitles.has(normTitle)) continue;
     if (item.gutenbergId) seenGutenberg.add(item.gutenbergId);
     seenTitles.add(normTitle);
-    out.push(item);
+    const enrichedTextUrl =
+      item.textUrl ||
+      (item.gutenbergId
+        ? `https://www.gutenberg.org/cache/epub/${item.gutenbergId}/pg${item.gutenbergId}.txt`
+        : null);
+    out.push({...item, textUrl: enrichedTextUrl});
   }
   return out;
 }
@@ -815,19 +835,15 @@ export async function searchBooksCatalog(
   if (clean.length < 2) {
     return fetchTrendingClassics(opts?.signal, opts?.onUpdate);
   }
-  const cacheKey = `books:search_v2_${clean.toLowerCase()}`;
+  const cacheKey = `books:search_readable_v3_${clean.toLowerCase()}`;
   const items = await swrFetch<BookCatalogItem[]>(
     cacheKey,
     async (sig) => {
-      const [olRes, gbRes, gRes] = await Promise.allSettled([
+      const [olRes, gRes] = await Promise.allSettled([
         fetch(
           `https://openlibrary.org/search.json?q=${encodeURIComponent(clean)}&limit=18&fields=key,title,author_name,cover_i,first_publish_year,number_of_pages_median,subject,ia,ebook_access`,
           {signal: sig ?? AbortSignal.timeout(6500)}
         ).then((r) => (r.ok ? (r.json() as Promise<{docs?: OpenLibraryDoc[]}>) : {docs: []})),
-        fetch(
-          `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(clean)}&maxResults=12`,
-          {signal: sig ?? AbortSignal.timeout(6500)}
-        ).then((r) => (r.ok ? (r.json() as Promise<{items?: GoogleBooksVolume[]}>) : {items: []})),
         fetch(`https://gutendex.com/books/?search=${encodeURIComponent(clean)}`, {
           signal: sig ?? AbortSignal.timeout(6500),
         }).then((r) => (r.ok ? (r.json() as Promise<{results?: GutendexBook[]}>) : {results: []})),
@@ -837,24 +853,27 @@ export async function searchBooksCatalog(
         gRes.status === 'fulfilled'
           ? (gRes.value.results ?? [])
               .map(normalizeGutendexBook)
-              .filter((b): b is BookCatalogItem => Boolean(b))
+              .filter((b): b is BookCatalogItem => Boolean(b && isBookDirectlyReadable(b)))
           : [];
       const olBooks =
         olRes.status === 'fulfilled'
           ? (olRes.value.docs ?? [])
               .map(normalizeOpenLibraryDoc)
-              .filter((b): b is BookCatalogItem => Boolean(b))
+              .filter((b): b is BookCatalogItem => Boolean(b && isBookDirectlyReadable(b)))
           : [];
-      const googleBooks =
-        gbRes.status === 'fulfilled'
-          ? (gbRes.value.items ?? [])
-              .map(normalizeGoogleBook)
-              .filter((b): b is BookCatalogItem => Boolean(b))
-          : [];
+
+      const qLower = clean.toLowerCase();
+      const matchingSeeds = mergeClassicBooksWithSeeds([]).filter(
+        (b) =>
+          b.title.toLowerCase().includes(qLower) ||
+          b.authors.some((a) => a.toLowerCase().includes(qLower)) ||
+          b.subjects.some((s) => s.toLowerCase().includes(qLower))
+      );
 
       const out: BookCatalogItem[] = [];
       const seenTitles = new Set<string>();
-      for (const b of [...gBooks, ...googleBooks, ...olBooks]) {
+      for (const b of [...gBooks, ...olBooks, ...matchingSeeds]) {
+        if (!isBookDirectlyReadable(b)) continue;
         const key = b.title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
         if (seenTitles.has(key)) continue;
         seenTitles.add(key);

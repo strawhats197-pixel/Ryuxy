@@ -198,6 +198,156 @@ function fontFamilyCss(kind: ReaderFontFamily): string {
   return 'Georgia, Cambria, "Times New Roman", Times, serif';
 }
 
+interface TextChapter {
+  id: string;
+  title: string;
+  paragraphs: string[];
+}
+
+function extractGutenbergIdFromBook(book: BookCatalogItem | null): string | null {
+  if (!book) return null;
+  if (typeof book.gutenbergId === 'number' && Number.isFinite(book.gutenbergId) && book.gutenbergId > 0) {
+    return String(book.gutenbergId);
+  }
+  if (book.bookKey && /^gutendex:(\d+)$/i.test(book.bookKey)) {
+    return book.bookKey.split(':')[1] || null;
+  }
+  const candidates = [book.epubUrl, book.pdfUrl, book.textUrl, book.previewUrl];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const match =
+      raw.match(/gutenberg\.org\/(?:ebooks|cache\/epub|files)\/(\d+)/i) ||
+      raw.match(/\/pg(\d+)(?:-images)?\.(?:epub|txt|pdf)/i);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function looksLikeHtmlBytes(bytes: Uint8Array): boolean {
+  const sample = new TextDecoder('utf-8', {fatal: false})
+    .decode(bytes.subarray(0, Math.min(bytes.length, 512)))
+    .trimStart()
+    .toLowerCase();
+  return (
+    sample.startsWith('<!doctype html') ||
+    sample.startsWith('<html') ||
+    (sample.startsWith('<?xml') && sample.includes('<html')) ||
+    sample.includes('<head>')
+  );
+}
+
+function isPdfMagicBytes(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46
+  );
+}
+
+function isZipMagicBytes(bytes: Uint8Array): boolean {
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+}
+
+function stripGutenbergBoilerplate(rawText: string): string {
+  let clean = rawText.replace(/\r\n/g, '\n');
+  const startMatch = clean.match(/\*\*\*\s*START OF (?:THE|THIS) PROJECT GUTENBERG[^\n]*\*\*\*/i);
+  if (startMatch && typeof startMatch.index === 'number') {
+    clean = clean.slice(startMatch.index + startMatch[0].length);
+  }
+  const endMatch = clean.match(/\*\*\*\s*END OF (?:THE|THIS) PROJECT GUTENBERG[^\n]*\*\*\*/i);
+  if (endMatch && typeof endMatch.index === 'number') {
+    clean = clean.slice(0, endMatch.index);
+  }
+  return clean.trim();
+}
+
+function parsePlainTextIntoChapters(rawText: string, bookTitle: string): TextChapter[] {
+  const cleaned = stripGutenbergBoilerplate(rawText);
+  if (!cleaned) {
+    return [{id: 'ch-1', title: bookTitle || 'Chapter 1', paragraphs: ['No text content found.']}];
+  }
+
+  const lines = cleaned.split('\n');
+  const headingRegex = /^(?:chapter|book|part|act|letter|canto|section|prologue|epilogue)\s+(?:[ivxlcdm]+|\d+|[a-z]+)?\b.*$/i;
+  const chapters: TextChapter[] = [];
+  let currentTitle = 'Opening';
+  let bufferLines: string[] = [];
+
+  const flushParagraphs = (rawLines: string[]): string[] => {
+    const joined = rawLines.join('\n').trim();
+    if (!joined) return [];
+    return joined
+      .split(/\n{2,}/)
+      .map((block) => block.replace(/\s*\n\s*/g, ' ').trim())
+      .filter((p) => p.length > 0);
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    const prevBlank = i === 0 || lines[i - 1].trim() === '';
+    const nextBlank = i === lines.length - 1 || lines[i + 1].trim() === '';
+    const isChapterLine =
+      prevBlank &&
+      nextBlank &&
+      line.length >= 3 &&
+      line.length <= 90 &&
+      (headingRegex.test(line) || /^(?:I|II|III|IV|V|VI|VII|VIII|IX|X|XI|XII)\.?$/.test(line));
+
+    if (isChapterLine) {
+      const paras = flushParagraphs(bufferLines);
+      if (paras.length > 0) {
+        chapters.push({
+          id: `txt-ch-${chapters.length + 1}`,
+          title: currentTitle,
+          paragraphs: paras,
+        });
+      }
+      currentTitle = line;
+      bufferLines = [];
+      continue;
+    }
+    bufferLines.push(lines[i]);
+  }
+
+  const tailParas = flushParagraphs(bufferLines);
+  if (tailParas.length > 0) {
+    chapters.push({
+      id: `txt-ch-${chapters.length + 1}`,
+      title: currentTitle,
+      paragraphs: tailParas,
+    });
+  }
+
+  if (chapters.length === 0) {
+    return [
+      {
+        id: 'txt-ch-1',
+        title: bookTitle || 'Full Text',
+        paragraphs: flushParagraphs(lines),
+      },
+    ];
+  }
+
+  // If only 1 giant chapter (> 45 paragraphs), split into ~25-paragraph sections for smooth paging
+  if (chapters.length === 1 && chapters[0].paragraphs.length > 45) {
+    const paras = chapters[0].paragraphs;
+    const chunked: TextChapter[] = [];
+    const chunkSize = 25;
+    for (let idx = 0; idx < paras.length; idx += chunkSize) {
+      chunked.push({
+        id: `txt-sec-${chunked.length + 1}`,
+        title: `Part ${chunked.length + 1}`,
+        paragraphs: paras.slice(idx, idx + chunkSize),
+      });
+    }
+    return chunked;
+  }
+
+  return chapters;
+}
+
 interface FlatTocItem {
   id: string;
   label: string;
@@ -329,8 +479,11 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const [autoScrollPlaying, setAutoScrollPlaying] = useState(true);
   const [xpToast, setXpToast] = useState<string | null>(null);
   const [pdfDocState, setPdfDocState] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
+  const [isTextMode, setIsTextMode] = useState(false);
+  const [textChapters, setTextChapters] = useState<TextChapter[]>([]);
 
   const epubMountRef = useRef<HTMLDivElement | null>(null);
+  const textScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const epubBookRef = useRef<EpubBook | null>(null);
   const epubRenditionRef = useRef<Rendition | null>(null);
   const lastCfiRef = useRef<string | undefined>(offlineRecord?.lastCfi);
@@ -364,15 +517,16 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const isContinuousMode = prefs.readingMode !== 'paged';
 
   const isPdfMode = useMemo(() => {
+    if (isTextMode) return false;
     if (offlineRecord?.format === 'PDF') return true;
     if (book?.format === 'PDF') return true;
-    if (!offlineRecord && book?.pdfUrl && !book?.epubUrl) return true;
+    if (!offlineRecord && book?.pdfUrl && !book?.epubUrl && !book?.textUrl) return true;
     return false;
-  }, [offlineRecord, book]);
+  }, [offlineRecord, book, isTextMode]);
 
   const hasReadableSource = useMemo(() => {
     if (offlineRecord?.blob) return true;
-    if (book?.epubUrl || book?.pdfUrl) return true;
+    if (book?.epubUrl || book?.pdfUrl || book?.textUrl) return true;
     return false;
   }, [offlineRecord, book]);
 
@@ -504,6 +658,8 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     setError('');
     setTocItems([]);
     setPdfDocState(null);
+    setIsTextMode(false);
+    setTextChapters([]);
 
     const startPage = Math.max(1, offlineRecord?.lastPage || initialPage || 1);
     setCurrentPage(startPage);
@@ -558,37 +714,141 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       };
     }
 
-    const loadSourceBuffer = async (): Promise<ArrayBuffer> => {
-      if (offlineRecord?.blob) {
-        return offlineRecord.blob.arrayBuffer();
-      }
-      const remoteUrl = isPdfMode ? book.pdfUrl || book.epubUrl : book.epubUrl || book.pdfUrl;
-      if (!remoteUrl) {
-        throw new Error('No readable EPUB or PDF file is linked to this edition.');
-      }
-      const proxied = apiUrl(`/api/books/proxy?url=${encodeURIComponent(remoteUrl)}`);
-      const resp = await fetch(proxied, {signal: AbortSignal.timeout(45000)});
-      if (!resp.ok) {
-        let detail = `Unable to load book (${resp.status}).`;
+    type LoadedBookPayload =
+      | {kind: 'pdf'; buffer: ArrayBuffer}
+      | {kind: 'epub'; buffer: ArrayBuffer}
+      | {kind: 'text'; text: string};
+
+    const fetchWithFallbackChain = async (
+      targetUrl: string,
+      expectedKind: 'pdf' | 'epub' | 'text'
+    ): Promise<ArrayBuffer | null> => {
+      const fetchCandidates: string[] = [
+        apiUrl(`/api/books/proxy?url=${encodeURIComponent(targetUrl)}`),
+        `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`,
+        `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+      ];
+
+      for (const candidate of fetchCandidates) {
+        if (cancelled) return null;
         try {
-          const json = (await resp.json()) as {error?: string};
-          if (json?.error) detail = json.error;
+          const resp = await fetch(candidate, {signal: AbortSignal.timeout(22000)});
+          if (!resp.ok) continue;
+          const buf = await resp.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          if (bytes.length < 32 || looksLikeHtmlBytes(bytes)) continue;
+          if (expectedKind === 'pdf' && !isPdfMagicBytes(bytes)) continue;
+          if (expectedKind === 'epub' && !isZipMagicBytes(bytes)) continue;
+          return buf;
         } catch {
-          // ignore
+          // Try next proxy candidate
         }
-        throw new Error(detail);
       }
-      return resp.arrayBuffer();
+      return null;
+    };
+
+    const loadSourcePayload = async (): Promise<LoadedBookPayload> => {
+      if (offlineRecord?.blob) {
+        const buffer = await offlineRecord.blob.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        if (offlineRecord.format === 'PDF' || isPdfMagicBytes(bytes)) {
+          return {kind: 'pdf', buffer};
+        }
+        if (isZipMagicBytes(bytes)) {
+          return {kind: 'epub', buffer};
+        }
+        const text = new TextDecoder('utf-8', {fatal: false}).decode(bytes);
+        return {kind: 'text', text};
+      }
+
+      const preferPdf =
+        book.format === 'PDF' || (Boolean(book.pdfUrl) && !book.epubUrl && !book.textUrl);
+      const gid = extractGutenbergIdFromBook(book);
+
+      if (preferPdf && book.pdfUrl) {
+        const buf = await fetchWithFallbackChain(book.pdfUrl, 'pdf');
+        if (buf) return {kind: 'pdf', buffer: buf};
+      }
+
+      const epubCandidates = Array.from(
+        new Set(
+          [
+            book.epubUrl,
+            gid ? `https://www.gutenberg.org/ebooks/${gid}.epub3.images` : null,
+            gid ? `https://www.gutenberg.org/ebooks/${gid}.epub.images` : null,
+            gid ? `https://www.gutenberg.org/cache/epub/${gid}/pg${gid}-images.epub` : null,
+          ].filter((u): u is string => Boolean(u))
+        )
+      );
+
+      for (const url of epubCandidates) {
+        if (cancelled) break;
+        const buf = await fetchWithFallbackChain(url, 'epub');
+        if (buf) return {kind: 'epub', buffer: buf};
+      }
+
+      if (!preferPdf && book.pdfUrl) {
+        const buf = await fetchWithFallbackChain(book.pdfUrl, 'pdf');
+        if (buf) return {kind: 'pdf', buffer: buf};
+      }
+
+      const textCandidates = Array.from(
+        new Set(
+          [
+            book.textUrl,
+            gid ? `https://www.gutenberg.org/cache/epub/${gid}/pg${gid}.txt` : null,
+            gid ? `https://www.gutenberg.org/files/${gid}/${gid}-0.txt` : null,
+            gid ? `https://www.gutenberg.org/ebooks/${gid}.txt.utf-8` : null,
+          ].filter((u): u is string => Boolean(u))
+        )
+      );
+
+      for (const txtUrl of textCandidates) {
+        if (cancelled) break;
+        const buf = await fetchWithFallbackChain(txtUrl, 'text');
+        if (buf) {
+          const text = new TextDecoder('utf-8', {fatal: false}).decode(buf);
+          if (text.trim().length > 80) {
+            return {kind: 'text', text};
+          }
+        }
+      }
+
+      throw new Error(
+        'Could not stream this edition online due to mirror limits. Try another readable book or attach a local .epub / .pdf file.'
+      );
     };
 
     const boot = async () => {
       setLoading(true);
       try {
-        const buffer = await loadSourceBuffer();
+        const payload = await loadSourcePayload();
         if (cancelled) return;
 
-        if (isPdfMode) {
-          const loadingTask = pdfjsLib.getDocument({data: new Uint8Array(buffer)});
+        if (payload.kind === 'text') {
+          const parsedChapters = parsePlainTextIntoChapters(payload.text, book.title);
+          setIsTextMode(true);
+          setTextChapters(parsedChapters);
+          const count = Math.max(1, parsedChapters.length);
+          setTotalPages(count);
+          const clampedStart = Math.min(count, Math.max(1, startPage));
+          setCurrentPage(clampedStart);
+          setActiveChapterIdx(clampedStart - 1);
+          setActiveChapterLabel(parsedChapters[clampedStart - 1]?.title || `Chapter ${clampedStart}`);
+          setTocItems(
+            parsedChapters.map((ch, idx) => ({
+              id: ch.id,
+              label: ch.title,
+              pageNumber: idx + 1,
+              depth: 0,
+            }))
+          );
+          setLoading(false);
+          return;
+        }
+
+        if (payload.kind === 'pdf') {
+          const loadingTask = pdfjsLib.getDocument({data: new Uint8Array(payload.buffer)});
           const pdfDoc = await loadingTask.promise;
           if (cancelled) {
             void pdfDoc.cleanup();
@@ -619,7 +879,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
           throw new Error('Reader viewport failed to initialize.');
         }
 
-        const epubInstance = ePub(buffer);
+        const epubInstance = ePub(payload.buffer);
         epubBookRef.current = epubInstance;
 
         const rendition = epubInstance.renderTo(
@@ -813,7 +1073,12 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       lastTs = now;
       const pxDelta = Math.max(14, prefs.autoScrollSpeed * 44) * dtSec;
 
-      if (isPdfMode) {
+      if (isTextMode) {
+        const container = textScrollContainerRef.current;
+        if (container) {
+          container.scrollTop += pxDelta;
+        }
+      } else if (isPdfMode) {
         const container = pdfScrollContainerRef.current;
         if (container) {
           container.scrollTop += pxDelta;
@@ -841,9 +1106,24 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     prefs.autoScrollSpeed,
     autoScrollPlaying,
     isPdfMode,
+    isTextMode,
   ]);
 
   const goPrev = useCallback(() => {
+    if (isTextMode) {
+      setCurrentPage((p) => {
+        const next = Math.max(1, p - 1);
+        setActiveChapterIdx(next - 1);
+        setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
+        scheduleProgressSync(next, Math.max(1, textChapters.length));
+        if (isContinuousMode && textScrollContainerRef.current) {
+          const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
+          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return next;
+      });
+      return;
+    }
     if (isPdfMode) {
       setCurrentPage((p) => {
         const next = Math.max(1, p - 1);
@@ -859,9 +1139,24 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     if (rendition) {
       void rendition.prev();
     }
-  }, [isPdfMode, isContinuousMode]);
+  }, [isTextMode, textChapters, scheduleProgressSync, isPdfMode, isContinuousMode]);
 
   const goNext = useCallback(() => {
+    if (isTextMode) {
+      const total = Math.max(1, textChapters.length);
+      setCurrentPage((p) => {
+        const next = Math.min(total, p + 1);
+        setActiveChapterIdx(next - 1);
+        setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
+        scheduleProgressSync(next, total);
+        if (isContinuousMode && textScrollContainerRef.current) {
+          const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
+          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return next;
+      });
+      return;
+    }
     if (isPdfMode) {
       setCurrentPage((p) => {
         const next = Math.min(totalPages, p + 1);
@@ -877,13 +1172,24 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     if (rendition) {
       void rendition.next();
     }
-  }, [isPdfMode, isContinuousMode, totalPages]);
+  }, [isTextMode, textChapters, scheduleProgressSync, isPdfMode, isContinuousMode, totalPages]);
 
   const handleTocSelect = useCallback(
     (item: FlatTocItem, idx: number) => {
       setTocOpen(false);
       setActiveChapterIdx(idx);
       setActiveChapterLabel(item.label);
+      if (isTextMode && item.pageNumber) {
+        const total = Math.max(1, textChapters.length);
+        const next = Math.max(1, Math.min(total, item.pageNumber));
+        setCurrentPage(next);
+        scheduleProgressSync(next, total);
+        if (isContinuousMode && textScrollContainerRef.current) {
+          const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
+          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
       if (isPdfMode && item.pageNumber) {
         const next = Math.max(1, Math.min(totalPages, item.pageNumber));
         setCurrentPage(next);
@@ -897,7 +1203,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
         void epubRenditionRef.current.display(item.href);
       }
     },
-    [isPdfMode, isContinuousMode, totalPages]
+    [isTextMode, textChapters.length, scheduleProgressSync, isPdfMode, isContinuousMode, totalPages]
   );
 
   const handleAddBookmark = useCallback(() => {
@@ -928,6 +1234,18 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const handleJumpBookmark = useCallback(
     (bm: BookBookmark) => {
       setTocOpen(false);
+      if (isTextMode) {
+        const total = Math.max(1, textChapters.length);
+        const next = Math.max(1, Math.min(total, bm.page));
+        setCurrentPage(next);
+        setActiveChapterIdx(next - 1);
+        setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
+        if (isContinuousMode && textScrollContainerRef.current) {
+          const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
+          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
       if (isPdfMode) {
         setCurrentPage(Math.max(1, Math.min(totalPages, bm.page)));
         if (isContinuousMode && pdfScrollContainerRef.current) {
@@ -940,7 +1258,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
         void epubRenditionRef.current.display(bm.cfi);
       }
     },
-    [isPdfMode, isContinuousMode, totalPages]
+    [isTextMode, textChapters, isPdfMode, isContinuousMode, totalPages]
   );
 
   const handleRemoveBookmark = useCallback(
@@ -996,7 +1314,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       {/* Top Reader Chrome */}
       {barsVisible && (
         <header
-          className="shrink-0 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 border-b backdrop-blur-xl z-20"
+          className="shrink-0 px-3 sm:px-5 pt-[max(env(safe-area-inset-top),28px)] pb-2.5 flex items-center justify-between gap-2 border-b backdrop-blur-xl z-20"
           style={{
             backgroundColor: activeTheme.surface,
             borderColor: activeTheme.border,
@@ -1213,6 +1531,99 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
                 onClick={() => setBarsVisible((v) => !v)}
                 className="rounded-lg shadow-2xl max-w-full"
               />
+            </div>
+          )
+        ) : isTextMode ? (
+          isContinuousMode ? (
+            <div
+              ref={textScrollContainerRef}
+              onClick={() => setBarsVisible((v) => !v)}
+              onScroll={(e) => {
+                const container = e.currentTarget;
+                const mid = container.scrollTop + container.clientHeight * 0.35;
+                const nodes = container.querySelectorAll('[data-text-chapter]');
+                for (let i = 0; i < nodes.length; i += 1) {
+                  const el = nodes[i] as HTMLElement;
+                  if (el.offsetTop + el.offsetHeight >= mid) {
+                    const chNum = Number(el.dataset.textChapter || 1);
+                    if (chNum !== currentPage) {
+                      setCurrentPage(chNum);
+                      setActiveChapterIdx(chNum - 1);
+                      setActiveChapterLabel(
+                        textChapters[chNum - 1]?.title || `Chapter ${chNum}`
+                      );
+                      scheduleProgressSync(chNum, Math.max(1, textChapters.length));
+                    }
+                    break;
+                  }
+                }
+              }}
+              className="w-full h-full overflow-y-auto py-4"
+            >
+              <div
+                className={`mx-auto ${activeMarginSpec.containerClass} space-y-10 pb-16`}
+                style={{
+                  paddingLeft: `${activeMarginSpec.paddingPx}px`,
+                  paddingRight: `${activeMarginSpec.paddingPx}px`,
+                  fontFamily: fontFamilyCss(prefs.fontFamily),
+                  fontSize: `${prefs.fontSizePx}px`,
+                  lineHeight: activeLineHeight,
+                }}
+              >
+                {textChapters.map((ch, idx) => (
+                  <article key={ch.id} data-text-chapter={idx + 1} className="space-y-4">
+                    <h3
+                      className="font-display font-bold text-lg sm:text-xl pt-2 pb-1 border-b"
+                      style={{borderColor: activeTheme.border}}
+                    >
+                      {ch.title}
+                    </h3>
+                    <div className="space-y-4">
+                      {ch.paragraphs.map((para, pIdx) => (
+                        <p key={pIdx} className="select-text">
+                          {para}
+                        </p>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div
+              onClick={() => setBarsVisible((v) => !v)}
+              className="w-full h-full overflow-y-auto py-5"
+            >
+              {(() => {
+                const ch = textChapters[Math.max(0, Math.min(textChapters.length - 1, currentPage - 1))];
+                if (!ch) return null;
+                return (
+                  <article
+                    className={`mx-auto ${activeMarginSpec.containerClass} space-y-4 pb-16`}
+                    style={{
+                      paddingLeft: `${activeMarginSpec.paddingPx}px`,
+                      paddingRight: `${activeMarginSpec.paddingPx}px`,
+                      fontFamily: fontFamilyCss(prefs.fontFamily),
+                      fontSize: `${prefs.fontSizePx}px`,
+                      lineHeight: activeLineHeight,
+                    }}
+                  >
+                    <h3
+                      className="font-display font-bold text-lg sm:text-xl pb-1.5 border-b"
+                      style={{borderColor: activeTheme.border}}
+                    >
+                      {ch.title}
+                    </h3>
+                    <div className="space-y-4">
+                      {ch.paragraphs.map((para, pIdx) => (
+                        <p key={pIdx} className="select-text">
+                          {para}
+                        </p>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })()}
             </div>
           )
         ) : (

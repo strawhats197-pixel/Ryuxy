@@ -321,6 +321,20 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         ? Math.round(rawHours * 10) / 10
         : Math.round(rawHours);
 
+    const journalHighlights = filteredEntries
+      .flatMap((item) =>
+        (item.episodeJournal ?? []).map((j) => ({
+          title: item.title,
+          ep: j.ep,
+          text: j.text,
+          updatedAt: j.updatedAt || 0,
+          isManga: isMangaMedia({type: item.mediaType, format: item.format}),
+        }))
+      )
+      .filter((j) => Boolean(j.text && j.text.trim()))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 3);
+
     return {
       totalTitles: filteredEntries.length,
       titlesCompleted,
@@ -341,6 +355,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       animePct: mix.animePct,
       mangaPct: mix.mangaPct,
       cinemaPct: mix.cinemaPct,
+      journalHighlights,
     };
   }, [watchlistArray, mode]);
 
@@ -781,6 +796,27 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         {periodSummary.booksLogged > 0 && (
           <div className="text-center text-[11px] font-mono text-emerald-300/90">
             Includes {periodSummary.booksLogged} {periodSummary.booksLogged === 1 ? 'book' : 'books'} ({periodSummary.pagesLogged.toLocaleString()} pages)
+          </div>
+        )}
+
+        {periodSummary.journalHighlights.length > 0 && (
+          <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-2.5 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#D4AF37]">
+              Episode Journal Highlights
+            </div>
+            <div className="space-y-1">
+              {periodSummary.journalHighlights.map((jh, idx) => (
+                <div
+                  key={`${jh.title}-${jh.ep}-${idx}`}
+                  className="text-[11px] text-slate-200 leading-snug line-clamp-2"
+                >
+                  <span className="font-semibold text-white">
+                    {jh.title} ({jh.isManga ? 'Ch' : 'Ep'} {jh.ep}):
+                  </span>{' '}
+                  <span className="text-slate-300 italic">“{jh.text}”</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

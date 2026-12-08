@@ -325,6 +325,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const [section, setSection] = useState<FriendsSection>('friends');
   const [selectedFriend, setSelectedFriend] = useState<FriendProfile | null>(null);
+
+  useEffect(() => {
+    const onOpenSquadLounge = () => {
+      setSelectedFriend(null);
+      setSection('chat');
+    };
+    window.addEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
+    return () => window.removeEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
+  }, []);
   const [lbScope, setLbScope] = useState<LeaderboardScope>('global');
   const [lbTimeframe, setLbTimeframe] = useState<LeaderboardTimeframe>('seasonal');
   const [lbCategory, setLbCategory] = useState<LeaderboardCategory>('all');

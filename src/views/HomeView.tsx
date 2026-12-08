@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import {useAppUpdater} from '../context/AppUpdateContext';
+import {PosterGridSkeleton} from '../components/MediaPosterImage';
 import {useVault} from '../context/VaultContext';
 import {ANIME_QUOTES, getDailyAnimeQuoteIndex} from '../data/animeQuotes';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
@@ -371,17 +372,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
         animeTitle: item.animeTitle,
         seasonEpisodeLabel: item.seasonEpisodeLabel,
         rating: item.rating,
-        ratingSource: item.ratingSource === 'MAL' ? 'MAL' : 'IMDb',
+        ratingSource: 'IMDb',
         hypeTag: item.hypeTag,
         coverImage: resolveMilestoneBackdrop(item) || undefined,
       });
       await shareOrDownloadCardBlob({
         blob,
-        fileName: `ryuxy-milestone-${item.animeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
-        title: `${item.animeTitle} — ${item.rating.toFixed(1)} ${item.ratingSource || 'IMDb'}`,
-        text: `${item.animeTitle} (${item.seasonEpisodeLabel}) scored ${item.rating.toFixed(1)} ${
-          item.ratingSource || 'IMDb'
-        } on Ryuxy!`,
+        fileName: `ryuxy-pulse-${item.animeTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`,
+        title: `${item.animeTitle} — ${item.rating.toFixed(1)} IMDb`,
+        text: `${item.animeTitle} (${item.seasonEpisodeLabel}) scored ${item.rating.toFixed(1)} IMDb on Ryuxy!`,
       });
     } catch {
       // ignore cancelled share
@@ -717,15 +716,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {showQuoteBanner && dailyQuote && (
-        <div className="rx-glass-card rounded-xl px-3 py-1.5 my-0.5 flex items-center justify-between gap-2 border border-[var(--rx-accent)]/25 bg-[var(--rx-surface)]/80">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <Quote className="w-3.5 h-3.5 shrink-0 text-[var(--rx-accent-bright)]" />
-            <p className="text-[11px] sm:text-xs text-[var(--rx-text)] italic truncate min-w-0">
-              “{dailyQuote.quote}”{' '}
-              <span className="not-italic text-[var(--rx-text-muted)] font-medium">
+        <div className="rx-glass-card rounded-xl px-3.5 py-2.5 my-0.5 flex items-start justify-between gap-2.5 border border-[var(--rx-accent)]/25 bg-[var(--rx-surface)]/80">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Quote className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--rx-accent-bright)]" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-[11px] sm:text-xs text-[var(--rx-text)] italic leading-relaxed">
+                “{dailyQuote.quote}”
+              </p>
+              <p className="text-[10px] sm:text-[11px] text-[var(--rx-text-muted)] font-medium">
                 — {dailyQuote.character}
-              </span>
-            </p>
+                {dailyQuote.anime ? ` • ${dailyQuote.anime}` : ''}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             <button
@@ -1042,19 +1044,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </button>
       )}
 
-      {/* Always-Visible Viral Episode Milestones & Hype Spotlight */}
-      <section aria-label="Viral Episode Milestones" className="space-y-3">
+      {/* Always-Visible Auto-Updated Ryuxy Pulse & News Board */}
+      <section aria-label="Ryuxy Pulse & News Board" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <Flame className="w-4 h-4 text-amber-400 shrink-0" />
             <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
-              Viral Episode Milestones
+              Ryuxy Pulse &amp; News Board
             </h2>
           </div>
           <span className="text-[11px] font-mono text-amber-300/90 shrink-0">
             {!isOnline && liveMilestones.length === 0
               ? 'Hall of Fame (Offline)'
-              : '8.8+ Breakout Episodes'}
+              : 'Anime • Cinema • Manga Pulse'}
           </span>
         </div>
 
@@ -1064,6 +1066,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               item.instagramUrl && /^https?:\/\//i.test(item.instagramUrl.trim())
                 ? item.instagramUrl.trim()
                 : null;
+            const safeStoryUrl =
+              item.storyUrl && /^https?:\/\//i.test(item.storyUrl.trim())
+                ? item.storyUrl.trim()
+                : safeSocialUrl;
             const isBroken = Boolean(brokenMilestoneCovers[item.id]);
             const isSharing = sharingMilestoneId === item.id;
             const backdropUrl = resolveMilestoneBackdrop(item);
@@ -1094,8 +1100,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent" />
 
                 <div className="relative z-10 p-3 flex items-center justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-200 uppercase truncate max-w-[180px]">
-                    {item.hypeTag || '9.5+ MILESTONE'}
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-200 uppercase truncate max-w-[190px]">
+                    {item.hypeTag || 'PULSE HIGHLIGHT'}
                   </span>
                   {item.isStaffPinned && (
                     <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[9px] font-bold uppercase shrink-0">
@@ -1114,7 +1120,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <GoldLaurelSvg flip />
                     </div>
                     <span className="px-2 py-0.5 rounded-md bg-black/55 border border-amber-400/35 font-mono text-[10px] font-bold text-amber-300 uppercase">
-                      {item.ratingSource || 'IMDb'}
+                      {item.ratingSource === 'MAL' || !item.ratingSource ? 'IMDb' : item.ratingSource}
                     </span>
                   </div>
 
@@ -1135,23 +1141,33 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </button>
 
                   <div className="flex items-center gap-1.5 pt-1">
-                    {item.anilistId && (
+                    {item.anilistId ? (
                       <button
                         type="button"
                         onClick={() => onSelectAnimeId(item.anilistId!)}
                         className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white whitespace-nowrap"
                       >
-                        Open Title
+                        View Details
                       </button>
-                    )}
-                    {safeSocialUrl && (
+                    ) : safeStoryUrl ? (
+                      <a
+                        href={safeStoryUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <span>Read Full Story</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : null}
+                    {item.anilistId && safeSocialUrl && (
                       <a
                         href={safeSocialUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 whitespace-nowrap"
                       >
-                        <span>View Reel / Post</span>
+                        <span>Post</span>
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
@@ -1159,7 +1175,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       type="button"
                       disabled={isSharing}
                       onClick={() => void handleShareMilestone(item)}
-                      aria-label={`Share ${item.animeTitle} milestone story card`}
+                      aria-label={`Share ${item.animeTitle} pulse card`}
                       className="min-h-[34px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-semibold text-amber-200 inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-60"
                     >
                       {isSharing ? (
@@ -1192,11 +1208,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="aspect-[2/3] rounded-2xl bg-white/5 animate-pulse" />
-            ))}
-          </div>
+          <PosterGridSkeleton
+            count={6}
+            density="3col"
+            gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
+          />
         ) : (
           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {airingToday.map((slot) => {
@@ -1528,11 +1544,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {loading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-28 rounded-2xl bg-white/5 animate-pulse" />
-            ))}
-          </div>
+          <PosterGridSkeleton
+            count={3}
+            density="detailed"
+            gridClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+          />
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {upcoming.slice(0, 6).map((anime) => {

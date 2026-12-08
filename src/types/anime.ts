@@ -74,6 +74,13 @@ export interface XpLedgerEntry {
   updatedAt: number;
 }
 
+export interface XpHighWaterLedger {
+  awardedTitleKeys: string[];
+  highestRewardedProgress: Record<string, number>;
+  completedRewardedKeys: string[];
+  completionTimestamps: Record<string, number>;
+}
+
 export interface XpStats {
   lifetimeXP: number;
   seasonalXP: number;
@@ -372,6 +379,19 @@ export interface FavoriteSlot {
   mediaType?: MediaType;
 }
 
+export interface EpisodeJournalEntry {
+  ep: number;
+  text: string;
+  updatedAt: number;
+}
+
+export interface StudioOrPersonWorksResult {
+  kind: 'studio' | 'staff' | 'person' | 'company';
+  name: string;
+  subtitle?: string;
+  works: AnimeMedia[];
+}
+
 export interface WatchlistEntry {
   uid: string;
   anilistId: number;
@@ -398,6 +418,8 @@ export interface WatchlistEntry {
   lastUsedSiteName?: string;
   lastUsedSiteUrl?: string;
   notes?: string;
+  normalizedKey?: string;
+  episodeJournal?: EpisodeJournalEntry[];
   completionXpAwarded?: boolean;
   updatedAt?: unknown;
 }
@@ -1110,6 +1132,7 @@ export interface BookCatalogItem {
   description: string | null;
   epubUrl: string | null;
   pdfUrl?: string | null;
+  textUrl?: string | null;
   format: 'EPUB' | 'PDF' | 'BOOK';
   openLibraryKey?: string;
   gutenbergId?: number;
@@ -1146,6 +1169,8 @@ export interface ViralMilestoneItem {
   ratingSource?: 'IMDb' | 'MAL';
   seasonEpisodeLabel: string;
   hypeTag?: string;
+  categoryLabel?: string;
+  storyUrl?: string;
   instagramUrl?: string;
   isStaffPinned?: boolean;
   createdAt?: number;

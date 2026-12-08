@@ -13,6 +13,8 @@ import {
 import {TMDB_MOVIE_OFFSET, fetchCinemaDetail} from './tmdb';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {jikanFetchJson} from './jikan';
+import {normalizeExternalStatus, resolveKnownAnimeStudioAlias} from './mediaUtils';
+export {resolveKnownAnimeStudioAlias};
 import {SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
@@ -136,55 +138,68 @@ async function fetchAniListNetwork<T>(
   signal?: AbortSignal,
   timeoutMs = 10000
 ): Promise<T> {
-  try {
-    const response = await fetchAniListWithTimeout(
-      resolveAniListEndpoint(),
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({query, variables}),
-      },
-      timeoutMs,
-      signal
-    );
+  const primaryEndpoint = resolveAniListEndpoint();
+  const endpoints =
+    primaryEndpoint !== ANILIST_ENDPOINT
+      ? [primaryEndpoint, ANILIST_ENDPOINT]
+      : [ANILIST_ENDPOINT];
 
-    if (!response.ok) {
-      const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
-      if (stale !== null) {
-        return stale;
-      }
-      throw new Error(`AniList request failed (${response.status})`);
-    }
-
-    const json = (await response.json()) as {data?: T; errors?: {message: string}[]};
-    if (json.errors?.length || !json.data) {
-      throw new Error(json.errors?.[0]?.message || 'Invalid AniList response');
-    }
-
-    setMemoryCache(cacheKey, {timestamp: Date.now(), data: json.data});
-    void idbCacheSet('anilist', cacheKey, json.data, {
-      maxBytes: 350_000,
-      maxEntries: 220,
-    });
-    return json.data;
-  } catch (err) {
+  let lastErr: unknown = null;
+  for (let i = 0; i < endpoints.length; i += 1) {
+    const endpoint = endpoints[i];
     if (signal?.aborted) {
-      throw err instanceof Error
-        ? err
-        : new DOMException('Request cancelled', 'AbortError');
+      throw new DOMException('Request cancelled', 'AbortError');
     }
-    const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
-    if (stale !== null) {
-      return stale;
+    try {
+      const response = await fetchAniListWithTimeout(
+        endpoint,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({query, variables}),
+        },
+        timeoutMs,
+        signal
+      );
+
+      if (!response.ok) {
+        lastErr = new Error(`AniList request failed (${response.status})`);
+        continue;
+      }
+
+      const json = (await response.json()) as {data?: T; errors?: {message: string}[]};
+      if (json.errors?.length || !json.data) {
+        lastErr = new Error(json.errors?.[0]?.message || 'Invalid AniList response');
+        continue;
+      }
+
+      setMemoryCache(cacheKey, {timestamp: Date.now(), data: json.data});
+      void idbCacheSet('anilist', cacheKey, json.data, {
+        maxBytes: 350_000,
+        maxEntries: 220,
+      });
+      return json.data;
+    } catch (err) {
+      if (signal?.aborted) {
+        throw err instanceof Error
+          ? err
+          : new DOMException('Request cancelled', 'AbortError');
+      }
+      lastErr = err;
     }
-    if (isAbortLikeError(err)) {
-      throw new Error('AniList took too long to respond. Please try again.');
-    }
-    throw err;
   }
+
+  const stale = await idbCacheGet<T>('anilist', cacheKey, {allowExpired: true});
+  if (stale !== null) {
+    return stale;
+  }
+  if (isAbortLikeError(lastErr)) {
+    throw new Error('AniList took too long to respond. Please try again.');
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('AniList request failed');
 }
 
 async function queryAniList<T>(
@@ -848,12 +863,9 @@ async function fetchJikanAndKitsuAnimeFallback(
     if (tKey) existingTitles.add(tKey);
 
     const coverUrl = row.images?.jpg?.large_image_url || row.images?.jpg?.image_url || null;
-    const statusLower = (row.status || '').toLowerCase();
-    const mappedStatus: MediaStatus = statusLower.includes('currently')
-      ? 'RELEASING'
-      : statusLower.includes('not yet')
-      ? 'NOT_YET_RELEASED'
-      : 'FINISHED';
+    const yearNum = row.year ?? null;
+    const startDate = yearNum ? {year: yearNum, month: null, day: null} : null;
+    const mappedStatus = normalizeExternalStatus(row.status, startDate);
 
     extras.push({
       id: syntheticId,
@@ -885,10 +897,10 @@ async function fetchJikanAndKitsuAnimeFallback(
       volumes: null,
       duration: null,
       status: mappedStatus,
-      startDate: row.year ? {year: row.year, month: null, day: null} : null,
+      startDate,
       endDate: null,
       season: null,
-      seasonYear: row.year ?? null,
+      seasonYear: yearNum,
       nextAiringEpisode: null,
     });
   }
@@ -908,12 +920,8 @@ async function fetchJikanAndKitsuAnimeFallback(
     const coverUrl =
       attr?.posterImage?.medium || attr?.posterImage?.large || attr?.posterImage?.original || null;
     const year = attr?.startDate ? Number(attr.startDate.slice(0, 4)) || null : null;
-    const mappedStatus: MediaStatus =
-      attr?.status === 'current'
-        ? 'RELEASING'
-        : attr?.status === 'upcoming'
-        ? 'NOT_YET_RELEASED'
-        : 'FINISHED';
+    const startDate = year ? {year, month: null, day: null} : null;
+    const mappedStatus = normalizeExternalStatus(attr?.status, startDate);
     const avg = attr?.averageRating ? Math.round(Number(attr.averageRating)) : null;
 
     extras.push({
@@ -937,7 +945,7 @@ async function fetchJikanAndKitsuAnimeFallback(
       volumes: null,
       duration: null,
       status: mappedStatus,
-      startDate: year ? {year, month: null, day: null} : null,
+      startDate,
       endDate: null,
       season: null,
       seasonYear: year,
@@ -948,7 +956,210 @@ async function fetchJikanAndKitsuAnimeFallback(
   return extras;
 }
 
-export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia[]> {
+interface JikanRawSearchRow {
+  mal_id?: number;
+  title?: string;
+  title_english?: string | null;
+  title_japanese?: string | null;
+  synopsis?: string | null;
+  type?: string | null;
+  episodes?: number | null;
+  score?: number | null;
+  status?: string | null;
+  year?: number | null;
+  aired?: {from?: string | null};
+  images?: {jpg?: {large_image_url?: string; image_url?: string}};
+  genres?: {name?: string}[];
+  studios?: {mal_id?: number; id?: number; name?: string}[];
+}
+
+function normalizeJikanRow(row: JikanRawSearchRow): AnimeMedia | null {
+  const malId = row.mal_id;
+  if (!malId) return null;
+  const titleText = (row.title_english || row.title || '').trim();
+  if (!titleText) return null;
+  const airedFrom = row.aired?.from ? row.aired.from.slice(0, 10) : '';
+  const yr =
+    row.year ?? (airedFrom && /^\d{4}/.test(airedFrom) ? Number(airedFrom.slice(0, 4)) : null);
+  const mo =
+    airedFrom && /^\d{4}-\d{2}/.test(airedFrom) ? Number(airedFrom.slice(5, 7)) || null : null;
+  const dy =
+    airedFrom && /^\d{4}-\d{2}-\d{2}/.test(airedFrom)
+      ? Number(airedFrom.slice(8, 10)) || null
+      : null;
+  const startDate = yr ? {year: yr, month: mo, day: dy} : null;
+  const coverUrl = row.images?.jpg?.large_image_url || row.images?.jpg?.image_url || null;
+  return {
+    id: 40_000_000 + malId,
+    idMal: malId,
+    type: 'ANIME',
+    title: {
+      english: row.title_english || null,
+      romaji: row.title || titleText,
+      native: row.title_japanese || null,
+    },
+    coverImage: {large: coverUrl, extraLarge: coverUrl, color: null},
+    bannerImage: null,
+    description: row.synopsis || null,
+    genres: (row.genres ?? []).map((g) => g.name || '').filter(Boolean),
+    studios: row.studios?.length
+      ? {
+          nodes: row.studios.map((s, idx) => ({
+            id: s.mal_id ?? s.id ?? idx + 1,
+            name: s.name || 'Studio',
+            isAnimationStudio: true,
+          })),
+        }
+      : undefined,
+    averageScore: typeof row.score === 'number' && row.score > 0 ? Math.round(row.score * 10) : null,
+    popularity: null,
+    format: mapExternalAnimeFormat(row.type),
+    episodes: row.episodes ?? null,
+    chapters: null,
+    volumes: null,
+    duration: null,
+    status: normalizeExternalStatus(row.status, startDate),
+    startDate,
+    endDate: null,
+    season: null,
+    seasonYear: yr,
+    nextAiringEpisode: null,
+  };
+}
+
+async function fetchJikanBrowseFallback(params: {
+  genre?: string;
+  format?: MediaFormat | '';
+  status?: MediaStatus | '';
+  sort?: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
+  page?: number;
+  signal?: AbortSignal;
+}): Promise<AnimeMedia[]> {
+  const {status, sort = 'POPULARITY_DESC', page = 1, format, signal} = params;
+  if (signal?.aborted) return [];
+  let endpoint = `/top/anime?filter=bypopularity&limit=24&page=${page}`;
+  if (status === 'NOT_YET_RELEASED') {
+    endpoint = `/seasons/upcoming?limit=24&page=${page}`;
+  } else if (status === 'RELEASING') {
+    endpoint = `/top/anime?filter=airing&limit=24&page=${page}`;
+  } else if (sort === 'TRENDING_DESC') {
+    endpoint = `/top/anime?filter=airing&limit=24&page=${page}`;
+  } else if (sort === 'SCORE_DESC') {
+    endpoint = `/top/anime?limit=24&page=${page}`;
+  } else if (sort === 'START_DATE_DESC') {
+    endpoint = `/seasons/now?limit=24&page=${page}`;
+  }
+  const res = await jikanFetchJson<{data?: JikanRawSearchRow[]}>(endpoint, {
+    signal,
+    cacheKey: `browse_${status || 'all'}_${sort}_${format || 'all'}_${page}`,
+  });
+  let items = (res?.data ?? [])
+    .map(normalizeJikanRow)
+    .filter((m): m is AnimeMedia => Boolean(m));
+  if (format) {
+    items = items.filter((m) => m.format === format);
+  }
+  return dedupeAnimeResults(items);
+}
+
+export async function searchAnimeByStudio(
+  studioQuery: string,
+  opts: {
+    page?: number;
+    perPage?: number;
+    sort?: 'TRENDING_DESC' | 'POPULARITY_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
+    signal?: AbortSignal;
+  } = {}
+): Promise<{studioName: string; items: AnimeMedia[]} | null> {
+  const clean = studioQuery.trim();
+  if (!clean || opts.signal?.aborted) return null;
+  const page = opts.page ?? 1;
+  const perPage = opts.perPage ?? 24;
+  const sort = opts.sort === 'TRENDING_DESC' ? 'POPULARITY_DESC' : opts.sort ?? 'POPULARITY_DESC';
+  const studioSearchTerm = resolveKnownAnimeStudioAlias(clean) || clean;
+
+  const studioQueryGql = `
+    query ($studioSearch: String, $page: Int, $perPage: Int, $sort: [MediaSort]) {
+      Studio(search: $studioSearch) {
+        id
+        name
+        isAnimationStudio
+        media(page: $page, perPage: $perPage, sort: $sort, isMain: true) {
+          nodes {
+            ${MEDIA_SEARCH_FRAGMENT}
+          }
+        }
+      }
+    }
+  `;
+
+  try {
+    const data = await queryAniList<{
+      Studio?: {
+        id?: number;
+        name?: string;
+        isAnimationStudio?: boolean;
+        media?: {nodes?: AnimeMedia[]};
+      } | null;
+    }>(
+      studioQueryGql,
+      {studioSearch: studioSearchTerm, page, perPage, sort: [sort]},
+      `studio_${studioSearchTerm.toLowerCase()}_${page}_${sort}`,
+      {signal: opts.signal, timeoutMs: 7500}
+    );
+    const studio = data?.Studio;
+    const nodes = (studio?.media?.nodes ?? []).filter(
+      (m) => m && m.type === 'ANIME' && m.format !== 'MUSIC'
+    );
+    if (studio?.name && nodes.length > 0) {
+      const normFound = normalizeSearchKey(studio.name);
+      const normWanted = normalizeSearchKey(studioSearchTerm);
+      const isCloseMatch =
+        normFound === normWanted ||
+        normFound.includes(normWanted) ||
+        normWanted.includes(normFound);
+      if (isCloseMatch) {
+        return {studioName: studio.name, items: dedupeAnimeResults(nodes)};
+      }
+    }
+  } catch {
+    // Fall through to Jikan producers lookup
+  }
+
+  // Jikan /producers fallback
+  try {
+    const prodRes = await jikanFetchJson<{
+      data?: {mal_id?: number; titles?: {title?: string}[]}[];
+    }>(`/producers?q=${encodeURIComponent(studioSearchTerm)}&limit=5`, {
+      signal: opts.signal,
+      cacheKey: `producer_${studioSearchTerm.toLowerCase()}`,
+    });
+    const firstProducer = prodRes?.data?.[0];
+    if (firstProducer?.mal_id) {
+      const animeRes = await jikanFetchJson<{data?: JikanRawSearchRow[]}>(
+        `/anime?producers=${firstProducer.mal_id}&order_by=members&sort=desc&limit=24&page=${page}`,
+        {signal: opts.signal, cacheKey: `producer_anime_${firstProducer.mal_id}_${page}`}
+      );
+      const mapped = dedupeAnimeResults(
+        (animeRes?.data ?? [])
+          .map(normalizeJikanRow)
+          .filter((m): m is AnimeMedia => Boolean(m))
+      );
+      if (mapped.length > 0) {
+        const sName = firstProducer.titles?.[0]?.title || studioSearchTerm;
+        return {studioName: sName, items: mapped};
+      }
+    }
+  } catch {
+    // ignore Jikan producer failure
+  }
+
+  return null;
+}
+
+export async function searchAnimeWithMeta(
+  params: SearchAnimeParams
+): Promise<{items: AnimeMedia[]; matchedStudio?: string}> {
   const {
     search,
     genre,
@@ -962,6 +1173,23 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
   } = params;
   const trimmedSearch = search?.trim() || '';
   const hasSearch = Boolean(trimmedSearch);
+  const studioAlias = hasSearch ? resolveKnownAnimeStudioAlias(trimmedSearch) : null;
+  const looksLikeStudioQuery =
+    Boolean(studioAlias) || /\b(studio|studios|animation|pictures|works|films)\b/i.test(trimmedSearch);
+
+  // Run studio query immediately when query matches a known animation studio or explicit studio phrasing
+  if (hasSearch && (looksLikeStudioQuery || studioAlias) && !genre && !format && !status) {
+    const studioRes = await searchAnimeByStudio(trimmedSearch, {
+      page,
+      perPage: perPage ?? 24,
+      sort,
+      signal,
+    });
+    if (studioRes && studioRes.items.length > 0) {
+      return {items: studioRes.items, matchedStudio: studioRes.studioName};
+    }
+  }
+
   const effectivePerPage = perPage ?? (hasSearch ? 20 : 24);
   const effectiveSort = hasSearch
     ? Array.from(
@@ -1015,7 +1243,7 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
   try {
     const data = await queryAniList<{Page: {media: AnimeMedia[]}}>(query, variables, key, {
       signal,
-      timeoutMs: hasSearch ? 6500 : 10000,
+      timeoutMs: hasSearch ? 6500 : 9000,
       onUpdate: onUpdate
         ? (fresh) => onUpdate(dedupeAnimeResults(fresh.Page.media ?? []))
         : undefined,
@@ -1025,13 +1253,74 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
     if (signal?.aborted || (err as {name?: string})?.name === 'AbortError') {
       throw err;
     }
-    if (!hasSearch || page > 1) {
-      throw err;
-    }
     anilistFailed = true;
   }
 
-  // Trigger Jikan + Kitsu fallback ONLY when text search on page 1 yields <= 2 AniList results
+  // Empty-query Trending/Popular fallback through Jikan v4 so Explore -> Anime never fails with "Failed to fetch"
+  if (!hasSearch && (anilistFailed || primaryResults.length === 0) && !signal?.aborted) {
+    try {
+      const browseFallback = await fetchJikanBrowseFallback({
+        genre,
+        format,
+        status,
+        sort,
+        page,
+        signal,
+      });
+      if (browseFallback.length > 0) {
+        return {items: browseFallback};
+      }
+    } catch {
+      // ignore fallback error
+    }
+    if (anilistFailed) {
+      throw new Error('Unable to load anime catalog right now. Please try again.');
+    }
+  }
+
+  // Check if an unrecognized query matches an anime studio cleanly when title hits are sparse
+  if (
+    hasSearch &&
+    page === 1 &&
+    primaryResults.length <= 3 &&
+    !genre &&
+    !format &&
+    !status &&
+    !signal?.aborted
+  ) {
+    const dynamicStudio = await searchAnimeByStudio(trimmedSearch, {
+      page,
+      perPage: perPage ?? 24,
+      sort,
+      signal,
+    }).catch(() => null);
+    if (dynamicStudio && dynamicStudio.items.length > 0) {
+      return {items: dynamicStudio.items, matchedStudio: dynamicStudio.studioName};
+    }
+  }
+
+  const rankSearchHits = (list: AnimeMedia[]): AnimeMedia[] => {
+    if (!hasSearch || list.length <= 1) return list;
+    const normQuery = normalizeSearchKey(trimmedSearch);
+    const scoreHit = (m: AnimeMedia): number => {
+      const candidates = [m.title.english, m.title.romaji, m.title.native, ...(m.synonyms ?? [])]
+        .filter((t): t is string => Boolean(t && t.trim()));
+      let best = 0;
+      for (const c of candidates) {
+        const nc = normalizeSearchKey(c);
+        if (!nc) continue;
+        if (nc === normQuery) best = Math.max(best, 10000);
+        else if (nc.startsWith(normQuery)) best = Math.max(best, 6000);
+        else if (nc.includes(normQuery)) best = Math.max(best, 3000);
+      }
+      if (m.format === 'TV' || m.format === 'MOVIE') best += 80;
+      if (m.popularity) best += Math.min(250, Math.round(m.popularity / 1000));
+      return best;
+    };
+    return [...list].sort((a, b) => scoreHit(b) - scoreHit(a));
+  };
+
+  // Trigger Jikan + Kitsu fallback when text search yields <= 2 AniList results
   if (hasSearch && page === 1 && primaryResults.length <= 2 && !signal?.aborted) {
     try {
       const fallbackExtras = await fetchJikanAndKitsuAnimeFallback(
@@ -1039,9 +1328,9 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
         primaryResults,
         signal
       );
-      const merged = dedupeAnimeResults([...primaryResults, ...fallbackExtras]);
+      const merged = rankSearchHits(dedupeAnimeResults([...primaryResults, ...fallbackExtras]));
       if (merged.length > 0) {
-        return merged;
+        return {items: merged};
       }
     } catch {
       if (anilistFailed) {
@@ -1050,7 +1339,59 @@ export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia
     }
   }
 
-  return primaryResults;
+  if (anilistFailed && primaryResults.length === 0) {
+    throw new Error('Search unavailable right now. Please try again.');
+  }
+
+  return {items: rankSearchHits(primaryResults)};
+}
+
+export async function searchAnime(params: SearchAnimeParams): Promise<AnimeMedia[]> {
+  const res = await searchAnimeWithMeta(params);
+  return res.items;
+}
+
+export async function fetchStaffWorks(
+  staffName: string,
+  opts: {staffId?: number; signal?: AbortSignal} = {}
+): Promise<{staffName: string; items: AnimeMedia[]} | null> {
+  const clean = staffName.trim();
+  if (!clean && !opts.staffId) return null;
+  const gql = `
+    query ($search: String, $id: Int) {
+      Staff(search: $search, id: $id) {
+        id
+        name { full }
+        staffMedia(page: 1, perPage: 24, sort: [POPULARITY_DESC]) {
+          nodes {
+            ${MEDIA_SEARCH_FRAGMENT}
+          }
+        }
+      }
+    }
+  `;
+  try {
+    const vars: Record<string, unknown> = opts.staffId ? {id: opts.staffId} : {search: clean};
+    const data = await queryAniList<{
+      Staff?: {
+        id?: number;
+        name?: {full?: string | null};
+        staffMedia?: {nodes?: AnimeMedia[]};
+      } | null;
+    }>(gql, vars, `staff_works_${opts.staffId || clean.toLowerCase()}`, {
+      signal: opts.signal,
+      timeoutMs: 7500,
+    });
+    const nodes = dedupeAnimeResults(
+      (data?.Staff?.staffMedia?.nodes ?? []).filter((m) => Boolean(m && m.format !== 'MUSIC'))
+    );
+    if (nodes.length > 0) {
+      return {staffName: data?.Staff?.name?.full || clean, items: nodes};
+    }
+  } catch {
+    // ignore and return null
+  }
+  return null;
 }
 
 export interface SearchMangaParams {

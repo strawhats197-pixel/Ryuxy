@@ -30,9 +30,9 @@ import {
   bookToAnimeMedia,
   fetchTrendingClassics,
   INSTANT_CLASSIC_SEEDS,
+  isBookDirectlyReadable,
   offlineBookToCatalogItem,
   readTrendingClassicsSync,
-  resolveBookPreviewUrls,
   searchBooksCatalog,
 } from '../services/booksCatalog';
 import {
@@ -118,8 +118,17 @@ interface MangaViewProps {
 
 type MainSection = 'explore' | 'library' | 'books' | 'downloads';
 type LibraryFilter = 'ALL' | WatchStatus;
+type BookFilterKey = 'all' | 'reading' | 'saved' | 'imported' | 'completed';
 type LibrarySort = 'recent' | 'title_asc' | 'progress_desc' | 'score_desc';
 type BatchDownloadMode = 'next1' | 'next5' | 'all';
+
+const BOOK_FILTER_PILLS: {id: BookFilterKey; label: string}[] = [
+  {id: 'all', label: 'All Readable'},
+  {id: 'reading', label: 'Currently Reading'},
+  {id: 'saved', label: 'Saved'},
+  {id: 'imported', label: 'Imported'},
+  {id: 'completed', label: 'Completed'},
+];
 type MangaCategoryKey =
   | 'all'
   | 'JP'
@@ -657,6 +666,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   // Books & Light Novels Vault state
   const [bookQuery, setBookQuery] = useState('');
   const [debouncedBookQuery, setDebouncedBookQuery] = useState('');
+  const [bookFilter, setBookFilter] = useState<BookFilterKey>('all');
   const [bookCatalog, setBookCatalog] = useState<BookCatalogItem[]>([]);
   const [instantBooks, setInstantBooks] = useState<BookCatalogItem[]>(() => {
     const seeded = readTrendingClassicsSync();
@@ -1374,11 +1384,73 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
   const totalOfflineCount = offlineGroups.length + offlineBooks.length;
 
+  const visibleBooks = useMemo(() => {
+    const offlineMap = new Map<number, OfflineBookRecord>();
+    for (const rec of offlineBooks) {
+      offlineMap.set(rec.id, rec);
+    }
+
+    const basePool: BookCatalogItem[] = [];
+    const seenIds = new Set<number>();
+
+    const offlineCatalog = offlineBooks.map(offlineBookToCatalogItem);
+    const searchPool = debouncedBookQuery.trim()
+      ? bookCatalog.filter((b) => isBookDirectlyReadable(b))
+      : instantBooks.filter((b) => isBookDirectlyReadable(b));
+
+    const combined =
+      bookFilter === 'imported'
+        ? offlineCatalog
+        : [...offlineCatalog, ...searchPool];
+
+    const qLower = debouncedBookQuery.trim().toLowerCase();
+
+    for (const b of combined) {
+      if (seenIds.has(b.id)) continue;
+      const localRec = offlineMap.get(b.id) ?? null;
+      if (!localRec && !isBookDirectlyReadable(b)) continue;
+      if (
+        qLower &&
+        localRec &&
+        !b.title.toLowerCase().includes(qLower) &&
+        !b.authors.some((a) => a.toLowerCase().includes(qLower))
+      ) {
+        continue;
+      }
+
+      const tracked = watchlist[b.id];
+      const savedPage = Math.max(tracked?.episodesWatched ?? 0, localRec?.lastPage ?? 0);
+
+      if (bookFilter === 'reading') {
+        if (tracked?.status !== 'watching' && savedPage <= 0) continue;
+      } else if (bookFilter === 'saved') {
+        if (!tracked) continue;
+      } else if (bookFilter === 'imported') {
+        if (!localRec) continue;
+      } else if (bookFilter === 'completed') {
+        if (tracked?.status !== 'completed') continue;
+      }
+
+      seenIds.add(b.id);
+      basePool.push(b);
+    }
+
+    return basePool.slice(0, 36);
+  }, [offlineBooks, debouncedBookQuery, bookCatalog, instantBooks, bookFilter, watchlist]);
+
   const renderBookCard = (book: BookCatalogItem) => {
     const tracked = watchlist[book.id];
     const localRec = offlineBooks.find((r) => r.id === book.id) ?? null;
-    const canReadNow = Boolean(localRec || book.epubUrl || book.pdfUrl);
+    const savedPage = Math.max(tracked?.episodesWatched ?? 0, localRec?.lastPage ?? 0);
     const hasValidCover = Boolean(book.coverUrl && !brokenBookCovers[book.id]);
+    const isCompleted = tracked?.status === 'completed';
+    const readLabel =
+      isCompleted
+        ? 'Read Again'
+        : savedPage > 0
+        ? `Continue p.${savedPage}`
+        : 'Read Now';
+
     return (
       <article
         key={book.id}
@@ -1413,11 +1485,18 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
           <div className="space-y-0.5">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)]">
-                {localRec ? localRec.format : book.format}
-              </span>
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)]">
+                  {localRec ? localRec.format : book.format}
+                </span>
+                {savedPage > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-[9.5px] font-mono font-semibold text-emerald-300 truncate">
+                    p.{savedPage}
+                  </span>
+                )}
+              </div>
               {book.pageCount && (
-                <span className="text-[10px] font-mono text-[var(--rx-text-muted)]">
+                <span className="text-[10px] font-mono text-[var(--rx-text-muted)] shrink-0">
                   {book.pageCount}p
                 </span>
               )}
@@ -1437,42 +1516,15 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {canReadNow ? (
-              <button
-                type="button"
-                onClick={() => setActiveBookReader({book, offline: localRec})}
-                className="rx-pill-cta flex-1 min-h-[36px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
-              >
-                <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                <span>Read Now</span>
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const urls = resolveBookPreviewUrls(book);
-                    setActiveBookPreview({book, ...urls});
-                  }}
-                  className="flex-1 min-h-[36px] px-2.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-100 text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0 text-indigo-300" />
-                  <span>Read Preview</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    pendingAttachBookRef.current = book;
-                    bookAttachInputRef.current?.click();
-                  }}
-                  title="Attach local .epub or .pdf"
-                  className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
-                >
-                  <Upload className="w-3.5 h-3.5 shrink-0" />
-                  <span>Attach</span>
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveBookReader({book, offline: localRec})}
+              className="rx-pill-cta flex-1 min-h-[36px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>{readLabel}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -1652,7 +1704,12 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </header>
             <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
               <div className="max-w-4xl mx-auto w-full">
-                <MangaExtensionsManager />
+                <MangaExtensionsManager
+                  onAskInSquadLounge={() => {
+                    setShowExtensions(false);
+                    window.dispatchEvent(new CustomEvent('ryuxy:open-squad-lounge'));
+                  }}
+                />
               </div>
             </main>
           </div>,
@@ -1702,8 +1759,26 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </button>
           </div>
 
+          {/* Readable Books Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+            {BOOK_FILTER_PILLS.map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setBookFilter(pill.id)}
+                className={`min-h-[34px] px-3 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                  bookFilter === pill.id
+                    ? 'rx-pill-cta border-transparent text-white'
+                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/50'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
           {/* My Imported & Offline Books Shelf */}
-          {offlineBooks.length > 0 && (
+          {offlineBooks.length > 0 && bookFilter !== 'imported' && (
             <section className="space-y-2">
               <h2 className="font-display text-sm font-bold text-[var(--rx-text)] flex items-center gap-1.5">
                 <HardDrive className="w-4 h-4 text-emerald-400" />
@@ -1712,7 +1787,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {offlineBooks.map((rec) => {
                   const cat = offlineBookToCatalogItem(rec);
-                  const trackedPage = watchlist[rec.id]?.episodesWatched ?? rec.lastPage ?? 0;
+                  const trackedPage = Math.max(
+                    watchlist[rec.id]?.episodesWatched ?? 0,
+                    rec.lastPage ?? 0
+                  );
                   return (
                     <div
                       key={rec.id}
@@ -1734,7 +1812,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                           {rec.totalPages
                             ? `Page ${Math.max(1, trackedPage)} / ${rec.totalPages}`
                             : trackedPage > 0
-                            ? `Page ${trackedPage}`
+                            ? `Continue p.${trackedPage}`
                             : 'Ready Offline'}
                         </p>
                       </div>
@@ -1744,7 +1822,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                           onClick={() => setActiveBookReader({book: cat, offline: rec})}
                           className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold whitespace-nowrap"
                         >
-                          Read Now
+                          {trackedPage > 0 ? `Continue p.${trackedPage}` : 'Read Now'}
                         </button>
                         <button
                           type="button"
@@ -1762,55 +1840,43 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </section>
           )}
 
-          {debouncedBookQuery.trim() ? (
-            <section className="space-y-2">
-              <h2 className="font-display text-sm font-bold text-[var(--rx-text)]">
-                Books matching "{debouncedBookQuery.trim()}"
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>
+                  {debouncedBookQuery.trim()
+                    ? `Readable Books matching "${debouncedBookQuery.trim()}"`
+                    : BOOK_FILTER_PILLS.find((p) => p.id === bookFilter)?.label || 'Read Instantly (Free Full Books)'}
+                </span>
               </h2>
-              {booksLoading ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {Array.from({length: 6}).map((_, idx) => (
-                    <div key={idx} className="h-36 rounded-2xl bg-white/5 animate-pulse" />
-                  ))}
-                </div>
-              ) : booksError ? (
-                <div className="rx-glass-card rounded-2xl p-6 text-center space-y-2">
-                  <p className="text-xs text-[var(--rx-text-muted)]">{booksError}</p>
-                </div>
-              ) : bookCatalog.length === 0 ? (
-                <div className="rx-glass-card rounded-2xl p-8 text-center">
-                  <p className="text-xs text-[var(--rx-text-muted)]">
-                    No books matched. Try another title or import a local .epub / .pdf file above.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {bookCatalog.map((book) => renderBookCard(book))}
-                </div>
-              )}
-            </section>
-          ) : (
-            <div className="space-y-5">
-              {/* Default Screen: ONLY Full, 1-Tap Readable Books */}
-              <section className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-display text-sm sm:text-base font-bold text-[var(--rx-text)] flex items-center gap-1.5">
-                    <BookOpen className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>Read Instantly (Free Full Books)</span>
-                  </h2>
-                  <span className="text-[11px] font-mono text-emerald-400 shrink-0">
-                    Full EPUB · 1-Tap Read
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {instantBooks
-                    .filter((book) => Boolean(book.epubUrl || book.pdfUrl))
-                    .slice(0, 24)
-                    .map((book) => renderBookCard(book))}
-                </div>
-              </section>
+              <span className="text-[11px] font-mono text-emerald-400 shrink-0">
+                Full Books · 1-Tap Read
+              </span>
             </div>
-          )}
+
+            {booksLoading && debouncedBookQuery.trim() ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {Array.from({length: 6}).map((_, idx) => (
+                  <div key={idx} className="h-36 rounded-2xl bg-white/5 animate-pulse" />
+                ))}
+              </div>
+            ) : booksError && debouncedBookQuery.trim() ? (
+              <div className="rx-glass-card rounded-2xl p-6 text-center space-y-2">
+                <p className="text-xs text-[var(--rx-text-muted)]">{booksError}</p>
+              </div>
+            ) : visibleBooks.length === 0 ? (
+              <div className="rx-glass-card rounded-2xl p-8 text-center">
+                <p className="text-xs text-[var(--rx-text-muted)]">
+                  No matching readable books in this filter yet. Try switching to All Readable or import a local .epub / .pdf file above.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {visibleBooks.map((book) => renderBookCard(book))}
+              </div>
+            )}
+          </section>
         </div>
       ) : (
         <>

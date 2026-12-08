@@ -1,16 +1,18 @@
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  ArrowUp,
   BookmarkCheck,
   BookOpen,
   Check,
-  Clapperboard,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
-  Film,
   Flame,
   FolderHeart,
   Globe,
+  Layers,
   Loader2,
   Lock,
   Minus,
@@ -27,12 +29,17 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import {MediaPosterImage, PosterGridSkeleton} from '../components/MediaPosterImage';
 import {RecentSearchesDropdown} from '../components/RecentSearchesDropdown';
 import {computeAvailableEpisodeCap, useVault} from '../context/VaultContext';
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {getOriginLabel, isMangaMedia} from '../services/anilist';
 import {fetchMangaChapters, fetchMangaPages} from '../services/mangaReader';
 import {getOfflineChaptersForManga, saveOfflineChapter} from '../services/offlineManga';
+import {
+  buildWatchlistFranchiseGroups,
+  findWatchlistDuplicateGroups,
+} from '../services/part3Logic';
 import {addRecentSearch} from '../services/searchHistory';
 import {isBookMedia} from '../services/mediaUtils';
 import {isCinemaMedia} from '../services/tmdb';
@@ -158,12 +165,20 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     createCustomList,
     toggleItemInCustomList,
     deleteCustomList,
+    mergeWatchlistDuplicates,
+    showToast,
     requestSignIn,
   } = useVault();
 
   const [activeTab, setActiveTab] = useState<WatchStatus>('watching');
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('ALL');
   const [sortBy, setSortBy] = useState<'recent' | 'az' | 'rating'>('recent');
+  const [franchiseView, setFranchiseView] = useState(false);
+  const [expandedFranchises, setExpandedFranchises] = useState<Record<string, boolean>>({});
+  const [mergingDuplicates, setMergingDuplicates] = useState(false);
+  const [swipeFlashId, setSwipeFlashId] = useState<number | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
+  const swipeTouchRef = useRef<{id: number; x: number; y: number} | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [selectedTag, setSelectedTag] = useState<string>('');
@@ -188,9 +203,26 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const [downloadingMangaId, setDownloadingMangaId] = useState<number | null>(null);
   const [offlineDownloadedMap, setOfflineDownloadedMap] = useState<Record<number, string>>({});
 
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 360);
+    onScroll();
+    window.addEventListener('scroll', onScroll, {passive: true});
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const selectedCustomList = useMemo(
     () => customLists.find((l) => l.id === selectedCustomListId) ?? null,
     [customLists, selectedCustomListId]
+  );
+
+  const duplicateGroups = useMemo(
+    () => findWatchlistDuplicateGroups(watchlistArray),
+    [watchlistArray]
+  );
+
+  const allFranchiseCount = useMemo(
+    () => buildWatchlistFranchiseGroups(watchlistArray).length,
+    [watchlistArray]
   );
 
   const watchLaterAnimeCount = useMemo(
@@ -325,6 +357,11 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
     sortBy,
   ]);
 
+  const franchiseGroups = useMemo(() => {
+    const baseEntries = franchiseView ? scopedList : filtered;
+    return buildWatchlistFranchiseGroups(baseEntries);
+  }, [franchiseView, scopedList, filtered]);
+
   const handleShareCurrentShelf = () => {
     const listTitle = selectedCustomList
       ? selectedCustomList.name
@@ -443,6 +480,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       return;
     }
     const isMovie = entry.format === 'MOVIE';
+    const isOngoing = entry.mediaStatus === 'RELEASING';
     const cap =
       computeAvailableEpisodeCap({
         type: entry.mediaType,
@@ -451,16 +489,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         totalEpisodes: entry.totalEpisodes,
         mediaStatus: entry.mediaStatus,
       }) ?? (isMovie ? 1 : null);
-    const clamped = cap !== null && cap > 0 ? Math.min(cap, num) : num;
+    const clamped = isOngoing
+      ? Math.min(20000, Math.max(0, num))
+      : cap !== null && cap > 0
+      ? Math.min(cap, num)
+      : num;
     await upsertWatchlist(entryToMedia(entry), {
       episodesWatched: clamped,
       status:
-        entry.mediaStatus !== 'RELEASING' &&
-        cap &&
-        cap > 0 &&
-        clamped >= cap
+        !isOngoing && cap && cap > 0 && clamped >= cap
           ? 'completed'
-          : clamped > 0 && (entry.status === 'watch_later' || (entry.mediaStatus === 'RELEASING' && entry.status === 'completed'))
+          : clamped > 0 && (entry.status === 'watch_later' || (isOngoing && entry.status === 'completed'))
           ? 'watching'
           : entry.status,
     });
@@ -577,17 +616,73 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={handleShareCurrentShelf}
-          disabled={filtered.length === 0}
-          aria-label="Share current shelf"
-          title="Share current shelf"
-          className="w-9 h-9 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] inline-flex items-center justify-center disabled:opacity-45 shrink-0"
-        >
-          <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setFranchiseView((v) => !v)}
+            title="Group seasons, movies & sequels by franchise"
+            className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+              franchiseView
+                ? 'rx-pill-cta border-transparent text-white'
+                : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)] text-[var(--rx-text)]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Franchise View</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareCurrentShelf}
+            disabled={filtered.length === 0}
+            aria-label="Share current shelf"
+            title="Share current shelf"
+            className="w-9 h-9 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] inline-flex items-center justify-center disabled:opacity-45 shrink-0"
+          >
+            <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+          </button>
+        </div>
       </div>
+
+      {/* Deduplicated Summary Pill + Duplicate Cleanup CTA */}
+      {watchlistArray.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[11px] font-medium text-[var(--rx-text-muted)] tabular-nums">
+            <Layers className="w-3 h-3 text-[var(--rx-accent-bright)]" />
+            <span>
+              {watchlistArray.length} Titles · {allFranchiseCount} Franchises
+            </span>
+          </span>
+
+          {duplicateGroups.length > 0 && (
+            <button
+              type="button"
+              disabled={mergingDuplicates}
+              onClick={() => {
+                setMergingDuplicates(true);
+                void mergeWatchlistDuplicates()
+                  .then((removed) => {
+                    if (removed > 0) {
+                      showToast(
+                        `Merged ${removed} duplicate watchlist ${removed === 1 ? 'entry' : 'entries'} cleanly.`,
+                        'success'
+                      );
+                    }
+                  })
+                  .finally(() => setMergingDuplicates(false));
+              }}
+              className="min-h-[30px] px-2.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-[11px] font-semibold text-amber-200 inline-flex items-center gap-1.5 disabled:opacity-60 transition"
+            >
+              {mergingDuplicates ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Sparkles className="w-3 h-3 text-amber-300" />
+              )}
+              <span>Merge Duplicates ({duplicateGroups.length})</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Compact Row 2: Single Horizontal Scrollable Shelf + Custom Lists Strip */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -752,7 +847,198 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       )}
 
       {/* List Items */}
-      {filtered.length === 0 ? (
+      {!authReady && watchlistArray.length === 0 ? (
+        <PosterGridSkeleton
+          count={6}
+          density="detailed"
+          gridClass="grid grid-cols-1 md:grid-cols-2 gap-3.5"
+        />
+      ) : franchiseView ? (
+        franchiseGroups.length === 0 ? (
+          <div className="rx-glass-card rounded-2xl p-10 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
+              <Layers className="w-6 h-6" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display text-base font-semibold text-[var(--rx-text)]">
+                No franchises match your current filter
+              </h3>
+              <p className="text-xs text-[var(--rx-text-muted)]">
+                Add anime, manga, books, or cinema titles to group sequels and films here.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {franchiseGroups.map((group) => {
+              const expanded = Boolean(expandedFranchises[group.key]);
+              const primary = group.primaryEntry;
+              const pct =
+                group.totalKnownEpisodes && group.totalKnownEpisodes > 0
+                  ? Math.min(100, Math.round((group.totalWatched / group.totalKnownEpisodes) * 100))
+                  : Math.min(100, group.totalWatched * 4);
+              const nextCandidate =
+                group.items.find((it) => it.status === 'watching') ||
+                group.items.find((it) => it.status === 'watch_later') ||
+                primary;
+              return (
+                <div
+                  key={group.key}
+                  className="rx-glass-card rounded-2xl p-3 space-y-2.5 border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/40 transition-colors"
+                >
+                  <div className="flex items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAnimeId(primary.anilistId)}
+                      className="relative w-14 h-[84px] sm:w-16 sm:h-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
+                    >
+                      <MediaPosterImage
+                        src={primary.coverImage}
+                        alt={group.title}
+                        mediaType={primary.mediaType}
+                        format={primary.format}
+                        className="w-full h-full object-cover"
+                      />
+                      {group.hasExpandedSeries && (
+                        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/85 border border-white/20 text-[10px] font-mono font-bold text-amber-300">
+                          {group.items.length}x
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectAnimeId(primary.anilistId)}
+                          className="text-left min-w-0 flex-1"
+                        >
+                          <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)]">
+                            {group.title}
+                          </h3>
+                        </button>
+                        {group.hasExpandedSeries && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedFranchises((prev) => ({
+                                ...prev,
+                                [group.key]: !prev[group.key],
+                              }))
+                            }
+                            className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0"
+                          >
+                            <span>{expanded ? 'Hide' : `${group.items.length} Entries`}</span>
+                            {expanded ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[var(--rx-text-muted)] font-mono tabular-nums">
+                        <span>
+                          {group.totalKnownEpisodes
+                            ? `${group.totalWatched} / ${group.totalKnownEpisodes} Units`
+                            : `${group.totalWatched} Units`}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {group.completedCount}/{group.items.length} Completed
+                        </span>
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all duration-200"
+                          style={{
+                            width: `${pct}%`,
+                            background:
+                              'linear-gradient(90deg, var(--rx-accent) 0%, var(--rx-secondary) 100%)',
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectAnimeId(nextCandidate.anilistId)}
+                          className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:underline inline-flex items-center gap-1 truncate max-w-full"
+                        >
+                          <span>
+                            Continue: {nextCandidate.title}
+                          </span>
+                          <ChevronRight className="w-3 h-3 shrink-0" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {group.hasExpandedSeries && expanded && (
+                    <div className="pt-2 border-t border-white/10 space-y-1.5">
+                      {group.items.map((sub) => {
+                        const subIsOngoing = sub.mediaStatus === 'RELEASING';
+                        const subUnit = isEntryBook(sub)
+                          ? 'Pg'
+                          : isEntryManga(sub)
+                          ? 'Ch'
+                          : sub.format === 'MOVIE'
+                          ? 'Movie'
+                          : 'Ep';
+                        return (
+                          <div
+                            key={sub.anilistId}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 px-2.5 py-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectAnimeId(sub.anilistId)}
+                              className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                            >
+                              <div className="w-7 h-10 rounded-md overflow-hidden shrink-0">
+                                <MediaPosterImage
+                                  src={sub.coverImage}
+                                  alt={sub.title}
+                                  mediaType={sub.mediaType}
+                                  format={sub.format}
+                                  className="w-full h-full object-cover"
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-white truncate">
+                                  {sub.title}
+                                </div>
+                                <div className="text-[10.5px] font-mono text-slate-400 tabular-nums">
+                                  {sub.episodesWatched}
+                                  {sub.totalEpisodes
+                                    ? `/${sub.totalEpisodes}${subIsOngoing ? '+' : ''}`
+                                    : ''}{' '}
+                                  {subUnit} · {sub.status.replace('_', ' ')}
+                                </div>
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void incrementEpisode(sub, {isReleasing: subIsOngoing})
+                              }
+                              className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-[var(--rx-accent-text)] shrink-0"
+                            >
+                              +1 {subUnit}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : filtered.length === 0 ? (
         <div className="rx-glass-card rounded-2xl p-10 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
             <BookmarkCheck className="w-6 h-6" />
@@ -784,6 +1070,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             const isManga = isEntryManga(entry);
             const isCinema = isEntryCinema(entry);
             const isMovie = entry.format === 'MOVIE';
+            const isOngoing = entry.mediaStatus === 'RELEASING';
             const availableCap =
               computeAvailableEpisodeCap({
                 type: entry.mediaType,
@@ -793,19 +1080,19 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 mediaStatus: entry.mediaStatus,
               }) ?? (isMovie ? 1 : null);
             const total = availableCap ?? entry.totalEpisodes ?? (isMovie ? 1 : null);
-            const watchedCount =
-              total !== null && total > 0
-                ? Math.min(Math.max(0, entry.episodesWatched || 0), total)
-                : Math.max(0, entry.episodesWatched || 0);
+            const watchedCount = isOngoing
+              ? Math.max(0, entry.episodesWatched || 0)
+              : total !== null && total > 0
+              ? Math.min(Math.max(0, entry.episodesWatched || 0), total)
+              : Math.max(0, entry.episodesWatched || 0);
             const pct = total
               ? Math.min(100, Math.round((watchedCount / total) * 100))
               : Math.min(100, watchedCount * 6);
-            const isDone =
-              entry.mediaStatus === 'RELEASING'
-                ? availableCap !== null && watchedCount >= availableCap
-                : total
-                ? watchedCount >= total
-                : false;
+            const isDone = isOngoing
+              ? false
+              : total
+              ? watchedCount >= total
+              : false;
             const remaining = total && total > 0 ? Math.max(0, total - watchedCount) : 0;
             const unit = isBook ? 'Pg' : isManga ? 'Ch' : isMovie ? 'Movie' : 'Eps';
             const tags = entry.customTags ?? [];
@@ -860,7 +1147,33 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
             return (
               <div
                 key={entry.anilistId}
-                className="rx-glass-card rounded-2xl p-2.5 sm:p-3 transition-colors hover:border-[var(--rx-accent)]/40"
+                onTouchStart={(e) => {
+                  const t = e.touches[0];
+                  if (t) swipeTouchRef.current = {id: entry.anilistId, x: t.clientX, y: t.clientY};
+                }}
+                onTouchEnd={(e) => {
+                  const start = swipeTouchRef.current;
+                  swipeTouchRef.current = null;
+                  const t = e.changedTouches[0];
+                  if (!start || !t || start.id !== entry.anilistId) return;
+                  const dx = t.clientX - start.x;
+                  const dy = t.clientY - start.y;
+                  if (Math.abs(dy) > 48 || Math.abs(dx) < 64) return;
+                  if (dx > 0) {
+                    setSwipeFlashId(entry.anilistId);
+                    window.setTimeout(() => {
+                      setSwipeFlashId((cur) => (cur === entry.anilistId ? null : cur));
+                    }, 650);
+                    void incrementEpisode(entry, {isReleasing: isOngoing});
+                  } else {
+                    setMenuEntry(entry);
+                  }
+                }}
+                className={`rx-glass-card rounded-2xl p-2.5 sm:p-3 transition-all hover:border-[var(--rx-accent)]/40 ${
+                  swipeFlashId === entry.anilistId
+                    ? 'ring-2 ring-emerald-400/75 bg-emerald-500/10'
+                    : ''
+                }`}
               >
                 <div className="flex items-start gap-2.5 sm:gap-3">
                   <button
@@ -868,25 +1181,13 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                     onClick={() => onSelectAnimeId(entry.anilistId)}
                     className="w-14 h-[84px] sm:w-16 sm:h-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
                   >
-                    {entry.coverImage ? (
-                      <img
-                        src={entry.coverImage}
-                        alt={entry.title}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        {isManga ? (
-                          <BookOpen className="w-5 h-5 text-[var(--rx-accent)]" />
-                        ) : isCinema ? (
-                          <Clapperboard className="w-5 h-5 text-[var(--rx-accent)]" />
-                        ) : (
-                          <Film className="w-5 h-5 text-[var(--rx-accent)]" />
-                        )}
-                      </div>
-                    )}
+                    <MediaPosterImage
+                      src={entry.coverImage}
+                      alt={entry.title}
+                      mediaType={entry.mediaType}
+                      format={entry.format}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
 
                   <div className="flex-1 min-w-0 min-h-[84px] sm:min-h-24 flex flex-col justify-between gap-1">
@@ -987,7 +1288,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                           <input
                             type="number"
                             min={0}
-                            max={availableCap ?? total ?? 5000}
+                            max={isOngoing ? 20000 : availableCap ?? total ?? 5000}
                             value={progressInput}
                             onChange={(e) => setProgressInput(e.target.value)}
                             autoFocus
@@ -1210,7 +1511,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                       {!isDone ? (
                         <button
                           type="button"
-                          onClick={() => void incrementEpisode(entry)}
+                          onClick={() => void incrementEpisode(entry, {isReleasing: isOngoing})}
                           className="h-8 px-2.5 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
                         >
                           {isMovie ? (
@@ -1602,6 +1903,17 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </div>,
           document.body
         )}
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}
+          aria-label="Scroll back to top"
+          className="fixed bottom-20 lg:bottom-6 right-4 z-30 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/85 backdrop-blur-md border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
+        >
+          <ArrowUp className="w-3.5 h-3.5 text-amber-300" />
+          <span>Top</span>
+        </button>
+      )}
     </div>
   );
 };

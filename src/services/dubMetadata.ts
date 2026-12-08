@@ -4,6 +4,7 @@ import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {getPreferredTitle, isMangaMedia} from './anilist';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {deriveLinkAudioTracks} from './sheets';
+import {isStrictlyUnreleasedMedia} from './mediaUtils';
 import {isCinemaMedia} from './tmdb';
 import {AnimeMedia, DirectLink} from '../types/anime';
 
@@ -59,7 +60,7 @@ const VERIFIED_HINDI_STREAMING_SITES = new Set([
  * Strictly inspect explicit external links from AniList without guessing from popularity, status, or title fragments.
  */
 export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): DubLookupResult {
-  if (isMangaMedia(anime) || isCinemaMedia(anime) || anime.status === 'NOT_YET_RELEASED') {
+  if (isMangaMedia(anime) || isCinemaMedia(anime) || isStrictlyUnreleasedMedia(anime)) {
     return {
       hasEnglishDub: false,
       dubEpisodes: 0,
@@ -101,7 +102,7 @@ export function inferLocalDubMetadata(anime: AnimeMedia, _airedEps: number): Dub
 
 export function getReleasedSubEpisodeCount(anime: AnimeMedia): number {
   if (isMangaMedia(anime) || isCinemaMedia(anime)) return 0;
-  if (anime.status === 'NOT_YET_RELEASED') return 0;
+  if (isStrictlyUnreleasedMedia(anime)) return 0;
   if (anime.nextAiringEpisode?.episode && anime.nextAiringEpisode.episode > 1) {
     return anime.nextAiringEpisode.episode - 1;
   }
@@ -266,7 +267,7 @@ async function verifyNativeConsumetDubCount(
 }
 
 export async function fetchAnimeDubInfo(anime: AnimeMedia): Promise<DubLookupResult | null> {
-  if (isMangaMedia(anime) || isCinemaMedia(anime) || anime.status === 'NOT_YET_RELEASED') {
+  if (isMangaMedia(anime) || isCinemaMedia(anime) || isStrictlyUnreleasedMedia(anime)) {
     return null;
   }
   const airedEps = getReleasedSubEpisodeCount(anime);
@@ -355,22 +356,23 @@ export function useAnimeAudioCounts(
   const isManga = isMangaMedia(anime);
   const isCinema = isCinemaMedia(anime);
   const airedSubCount = useMemo(() => getReleasedSubEpisodeCount(anime), [anime]);
+  const isUnreleased = isStrictlyUnreleasedMedia(anime);
   const localFallback = useMemo(
     () =>
-      enabled && !isManga && !isCinema && anime.status !== 'NOT_YET_RELEASED'
+      enabled && !isManga && !isCinema && !isUnreleased
         ? inferLocalDubMetadata(anime, airedSubCount)
         : null,
-    [enabled, isManga, isCinema, anime, airedSubCount]
+    [enabled, isManga, isCinema, isUnreleased, anime, airedSubCount]
   );
 
   const [dubResult, setDubResult] = useState<DubLookupResult | null>(() => {
-    if (!enabled || isManga || isCinema || anime.status === 'NOT_YET_RELEASED') return null;
+    if (!enabled || isManga || isCinema || isUnreleased) return null;
     const key = `${CACHE_KEY_PREFIX}_${anime.id}_${airedSubCount}_${anime.status || ''}`;
     return readDubMemCache(key);
   });
 
   useEffect(() => {
-    if (!enabled || isManga || isCinema || anime.status === 'NOT_YET_RELEASED') {
+    if (!enabled || isManga || isCinema || isUnreleased) {
       setDubResult(null);
       return;
     }
@@ -392,10 +394,10 @@ export function useAnimeAudioCounts(
       active = false;
       window.clearTimeout(timer);
     };
-  }, [enabled, isManga, isCinema, anime, airedSubCount]);
+  }, [enabled, isManga, isCinema, isUnreleased, anime, airedSubCount]);
 
   return useMemo(() => {
-    if (!enabled || isManga || anime.status === 'NOT_YET_RELEASED') {
+    if (!enabled || isManga || isUnreleased) {
       return {sub: 0, hasEng: false, eng: 0, hasHindi: false, hindi: 0};
     }
 

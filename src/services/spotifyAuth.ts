@@ -46,7 +46,10 @@ export interface SpotifyLivePlaybackState {
   spotifyUrl?: string;
 }
 
+import {DEFAULT_SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI} from '../config/spotify';
+
 export const SPOTIFY_KNOWN_CALLBACK_URLS = [
+  SPOTIFY_REDIRECT_URI,
   'https://ais-dev-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app/auth/spotify/callback',
   'https://ais-pre-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app/auth/spotify/callback',
 ] as const;
@@ -61,37 +64,60 @@ const SPOTIFY_SCOPES = [
   'user-read-private',
 ].join(' ');
 
+let syncedFirestoreSpotifyClientId = '';
+
 function emitSpotifyAuthChange() {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('ryuxy:spotify-auth-changed'));
   }
 }
 
+export function setSyncedSpotifyClientId(clientId: string): void {
+  const clean = (clientId || '').trim();
+  if (syncedFirestoreSpotifyClientId === clean) return;
+  syncedFirestoreSpotifyClientId = clean;
+  try {
+    if (clean) {
+      localStorage.setItem(SPOTIFY_CLIENT_ID_KEY, clean);
+    } else {
+      localStorage.removeItem(SPOTIFY_CLIENT_ID_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  emitSpotifyAuthChange();
+}
+
 export function getSpotifyRedirectUri(): string {
   if (typeof window === 'undefined' || !window.location?.origin) {
-    return SPOTIFY_KNOWN_CALLBACK_URLS[0];
+    return SPOTIFY_REDIRECT_URI;
   }
   const origin = window.location.origin;
+  if (/^https?:\/\/localhost(?::\d+)?$/i.test(origin) || /^capacitor:\/\//i.test(origin)) {
+    return SPOTIFY_REDIRECT_URI;
+  }
   if (/^https?:\/\//i.test(origin)) {
     return `${origin}/auth/spotify/callback`;
   }
-  return SPOTIFY_KNOWN_CALLBACK_URLS[0];
+  return SPOTIFY_REDIRECT_URI;
 }
 
 export function getSpotifyClientId(): string {
+  if (syncedFirestoreSpotifyClientId) {
+    return syncedFirestoreSpotifyClientId;
+  }
   try {
     const stored = localStorage.getItem(SPOTIFY_CLIENT_ID_KEY)?.trim();
     if (stored) return stored;
   } catch {
     // ignore storage errors
   }
-  const envVal = (import.meta as unknown as {env?: Record<string, string | undefined>})?.env
-    ?.VITE_SPOTIFY_CLIENT_ID;
-  return typeof envVal === 'string' ? envVal.trim() : '';
+  return DEFAULT_SPOTIFY_CLIENT_ID;
 }
 
 export function setSpotifyClientId(clientId: string): void {
   const clean = clientId.trim();
+  syncedFirestoreSpotifyClientId = clean;
   try {
     if (clean) {
       localStorage.setItem(SPOTIFY_CLIENT_ID_KEY, clean);
@@ -235,7 +261,7 @@ async function exchangeCodeForSpotifyToken(params: {
 export async function connectSpotify(explicitClientId?: string): Promise<SpotifyTokenSession> {
   const clientId = (explicitClientId ?? getSpotifyClientId()).trim();
   if (!clientId) {
-    throw new Error('Enter your Spotify Client ID first.');
+    throw new Error('Spotify integration is not configured by the app owner yet.');
   }
   setSpotifyClientId(clientId);
 

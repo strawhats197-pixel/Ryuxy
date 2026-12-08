@@ -1043,9 +1043,17 @@ const AppShell: React.FC = () => {
 
   useEffect(() => {
     const onOpenWallpapersEvent = () => setWallpaperModalOpen(true);
+    const onOpenSquadLounge = () => {
+      setDetailId(null);
+      setRaphaelOpen(false);
+      setWallpaperModalOpen(false);
+      setActiveTab('friends');
+    };
     window.addEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
+    window.addEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     return () => {
       window.removeEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
+      window.removeEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     };
   }, []);
 

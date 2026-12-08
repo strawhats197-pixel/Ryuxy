@@ -477,6 +477,13 @@
           "type": "string",
           "maxLength": 500
         },
+        "normalizedKey": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "episodeJournal": {
+          "type": "array"
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -1359,6 +1366,10 @@
         "onboardingDone": { "type": "boolean" },
         "lastCelebratedRank": { "type": "string", "maxLength": 40 },
         "lastCelebratedMilestoneLevel": { "type": "number" },
+        "awardedTitleKeys": { "type": "array" },
+        "highestRewardedProgress": { "type": "object" },
+        "completedRewardedKeys": { "type": "array" },
+        "completionTimestamps": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "updatedAt"]
@@ -1501,6 +1512,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["items", "updatedBy", "updatedAt"]
+    },
+    "AppIntegrationsConfig": {
+      "title": "AppIntegrationsConfig",
+      "description": "Global Monarch-managed third-party integration settings (e.g., Spotify Client ID) stored under /appConfig/integrations.",
+      "type": "object",
+      "properties": {
+        "spotifyClientId": { "type": "string", "maxLength": 128 },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["spotifyClientId", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -1627,6 +1654,10 @@
     "/config/viralMilestones": {
       "schema": { "$ref": "#/entities/ViralMilestonesConfig" },
       "description": "Staff-managed Viral Episode Milestones carousel items."
+    },
+    "/appConfig/integrations": {
+      "schema": { "$ref": "#/entities/AppIntegrationsConfig" },
+      "description": "Global Monarch-managed Spotify Client ID and integration config."
     }
   }
 }

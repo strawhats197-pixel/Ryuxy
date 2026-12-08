@@ -200,7 +200,8 @@ type ConsoleDrawer =
   | 'community'
   | 'banner'
   | 'spotlight'
-  | 'milestones';
+  | 'milestones'
+  | 'spotify';
 const TEMPLATE_QUALITY_PRESETS = ['1080p', '720p', '4K', 'HD', 'HEVC'];
 
 interface ProfileAdminViewProps {
@@ -380,6 +381,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     viralMilestones,
     saveViralMilestones,
     fetchMonarchTelemetry,
+    spotifyClientId,
+    saveSpotifyIntegrationConfig,
   } = useVault();
 
   const {isInstalled} = usePWAInstall();
@@ -414,7 +417,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [profileMsg, setProfileMsg] = useState<{ok: boolean; text: string} | null>(null);
 
   // Spotify background playback OAuth PKCE state
-  const [spotifyClientIdDraft, setSpotifyClientIdDraft] = useState(() => getSpotifyClientId());
+  const [spotifyClientIdDraft, setSpotifyClientIdDraft] = useState(
+    () => spotifyClientId || getSpotifyClientId()
+  );
+  const [savingSpotifyConfig, setSavingSpotifyConfig] = useState(false);
+  const [spotifyConfigMsg, setSpotifyConfigMsg] = useState<{ok: boolean; text: string} | null>(
+    null
+  );
   const [spotifySession, setSpotifySession] = useState<SpotifyTokenSession | null>(() =>
     getSpotifySession()
   );
@@ -423,6 +432,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [spotifyLoadingDevices, setSpotifyLoadingDevices] = useState(false);
   const [copiedSpotifyRedirect, setCopiedSpotifyRedirect] = useState(false);
   const [spotifyMsg, setSpotifyMsg] = useState<{ok: boolean; text: string} | null>(null);
+
+  useEffect(() => {
+    const resolved = spotifyClientId || getSpotifyClientId();
+    if (resolved) setSpotifyClientIdDraft(resolved);
+  }, [spotifyClientId]);
 
   // Account Linking state (Email + Phone + PIN)
   const [linkEmail, setLinkEmail] = useState('');
@@ -980,11 +994,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, []);
 
   const handleConnectSpotify = async () => {
-    const cleanClientId = spotifyClientIdDraft.trim();
+    const cleanClientId = (spotifyClientId || getSpotifyClientId()).trim();
     if (!cleanClientId) {
       setSpotifyMsg({
         ok: false,
-        text: 'Enter your Spotify App Client ID first, then tap Connect Spotify.',
+        text: 'Spotify playback is not configured by the app owner yet.',
       });
       return;
     }
@@ -3670,67 +3684,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </p>
 
               <div className="rounded-xl bg-[var(--rx-bg)]/65 border border-white/10 p-3 space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-slate-300 block">
-                    Spotify App Client ID
-                  </label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      type="text"
-                      value={spotifyClientIdDraft}
-                      onChange={(e) => setSpotifyClientIdDraft(e.target.value)}
-                      placeholder="Paste your Spotify Developer Client ID"
-                      className="flex-1 min-h-[42px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSpotifyClientId(spotifyClientIdDraft);
-                        setSpotifyMsg({
-                          ok: true,
-                          text: spotifyClientIdDraft.trim()
-                            ? 'Spotify Client ID saved locally.'
-                            : 'Spotify Client ID cleared.',
-                        });
-                      }}
-                      className="min-h-[42px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white shrink-0"
-                    >
-                      Save ID
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/30 border border-white/8 px-2.5 py-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                      Spotify Redirect URI (add to Spotify Dashboard)
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-200 truncate">
-                      {getSpotifyRedirectUri()}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard
-                        .writeText(getSpotifyRedirectUri())
-                        .then(() => {
-                          setCopiedSpotifyRedirect(true);
-                          setTimeout(() => setCopiedSpotifyRedirect(false), 1800);
-                        })
-                        .catch(() => undefined);
-                    }}
-                    className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1 shrink-0"
-                  >
-                    {copiedSpotifyRedirect ? (
-                      <Check className="w-3 h-3 text-emerald-400" />
-                    ) : (
-                      <Copy className="w-3 h-3" />
-                    )}
-                    <span>{copiedSpotifyRedirect ? 'Copied' : 'Copy URL'}</span>
-                  </button>
-                </div>
-
                 {spotifySession ? (
                   <div className="space-y-2.5 pt-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4803,6 +4756,35 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
+
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSpotifyConfigMsg(null);
+                    setSpotifyClientIdDraft(spotifyClientId || getSpotifyClientId());
+                    setActiveConsoleDrawer('spotify');
+                  }}
+                  className="w-full rounded-2xl bg-[var(--rx-bg)]/75 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-emerald-400/45 px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                      <Headphones className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                        Spotify Integration (Client ID)
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        {spotifyClientId || getSpotifyClientId()
+                          ? 'Configured globally for OAuth PKCE'
+                          : 'Not configured yet · Add Client ID'}
+                      </p>
+                    </div>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              )}
             </div>
           </section>
         </div>
@@ -4851,6 +4833,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         ? 'Active Banner'
                         : activeConsoleDrawer === 'milestones'
                         ? 'Viral Milestones Manager'
+                        : activeConsoleDrawer === 'spotify'
+                        ? 'Spotify Integration (PKCE)'
                         : 'Hero Spotlight'}
                     </h3>
                   </div>
@@ -6943,6 +6927,105 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         <Save className="w-3.5 h-3.5" />
                         <span>{vmSaving ? 'Publishing...' : 'Save Milestones'}</span>
                       </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* DRAWER 9: SPOTIFY INTEGRATION CONFIG (Monarch Only) */}
+                {activeConsoleDrawer === 'spotify' && isOwner && (
+                  <div className="space-y-4">
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Configure the global Spotify Developer App Client ID used across Ryuxy so all members can connect with one tap from Profile → Themes &amp; Playback without seeing raw credentials.
+                    </p>
+
+                    <div className="rounded-2xl bg-[var(--rx-surface)]/80 border border-white/10 p-4 space-y-3">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-semibold text-white block">
+                          Global Spotify Client ID
+                        </label>
+                        <input
+                          type="text"
+                          value={spotifyClientIdDraft}
+                          onChange={(e) => setSpotifyClientIdDraft(e.target.value)}
+                          placeholder="Paste Spotify Developer Client ID"
+                          className="w-full min-h-[42px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs font-mono text-white focus:outline-none focus:border-emerald-400"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/35 border border-white/10 px-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                            OAuth Redirect URI (Whitelist in Spotify Dashboard)
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-200 truncate">
+                            {getSpotifyRedirectUri()}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard
+                              .writeText(getSpotifyRedirectUri())
+                              .then(() => {
+                                setCopiedSpotifyRedirect(true);
+                                setTimeout(() => setCopiedSpotifyRedirect(false), 1800);
+                              })
+                              .catch(() => undefined);
+                          }}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-semibold text-white inline-flex items-center gap-1 shrink-0"
+                        >
+                          {copiedSpotifyRedirect ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{copiedSpotifyRedirect ? 'Copied' : 'Copy URI'}</span>
+                        </button>
+                      </div>
+
+                      {spotifyConfigMsg && (
+                        <p
+                          className={`text-xs ${
+                            spotifyConfigMsg.ok ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {spotifyConfigMsg.text}
+                        </p>
+                      )}
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          disabled={savingSpotifyConfig}
+                          onClick={() => {
+                            setSavingSpotifyConfig(true);
+                            setSpotifyConfigMsg(null);
+                            void saveSpotifyIntegrationConfig(spotifyClientIdDraft)
+                              .then(() => {
+                                setSpotifyConfigMsg({
+                                  ok: true,
+                                  text: spotifyClientIdDraft.trim()
+                                    ? 'Global Spotify Client ID saved for all members.'
+                                    : 'Global Spotify Client ID cleared.',
+                                });
+                              })
+                              .catch((err) => {
+                                setSpotifyConfigMsg({
+                                  ok: false,
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not save Spotify config.',
+                                });
+                              })
+                              .finally(() => setSavingSpotifyConfig(false));
+                          }}
+                          className="rx-pill-cta min-h-[40px] px-5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>{savingSpotifyConfig ? 'Saving...' : 'Save Spotify Config'}</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
