@@ -2351,15 +2351,19 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                     <div className="relative z-10 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="relative w-12 h-12 flex items-center justify-center shrink-0 overflow-visible">
+                        <div className="relative w-16 h-16 flex items-center justify-center shrink-0 overflow-visible">
                           <div
                             aria-hidden="true"
-                            className="absolute inset-1 rounded-full blur-md pointer-events-none"
+                            className="absolute -inset-1 rounded-full blur-md pointer-events-none"
                             style={{
-                              background: `radial-gradient(circle, ${barAccent}48 0%, transparent 74%)`,
+                              background: `radial-gradient(circle, ${barAccent}44 0%, transparent 72%)`,
                             }}
                           />
-                          <RankCrest rank={xpCrestKey} animated={false} className="relative z-10 w-full h-full" />
+                          <RankCrest
+                            rank={xpCrestKey}
+                            animated
+                            className="relative z-10 w-full h-full ring-1 ring-white/12"
+                          />
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">

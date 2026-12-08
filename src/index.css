@@ -645,16 +645,16 @@
   }
 }
 
-/* Museum-Grade Obsidian Collector Card Shell */
+/* Museum-Grade Jet-Black & Smoked-Obsidian Collector Card Shell */
 .rx-collector-card {
   position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border-radius: 1rem;
-  padding: 1.5px;
+  padding: 1px;
   isolation: isolate;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .rx-collector-card::before {
@@ -675,11 +675,11 @@
   flex: 1 1 auto;
   height: 100%;
   overflow: hidden;
-  border-radius: calc(1rem - 1.5px);
-  background: linear-gradient(145deg, #08090f 0%, #0b0e17 52%, #0f121d 100%);
+  border-radius: calc(1rem - 1px);
+  background: #050609;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85);
 }
 
 .rx-collector-texture {
@@ -690,10 +690,10 @@
   background-image:
     repeating-linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.022) 0px,
-      rgba(255, 255, 255, 0.022) 1px,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
       transparent 1px,
-      transparent 7px
+      transparent 8px
     );
 }
 
@@ -712,35 +712,31 @@
   color: #94A3B8;
 }
 
-/* Tier 1: Spark (0 XP) — Smoked quartz glass with silver-rose breathing glow */
+/* Tier 1: Spark (0 XP) — Smoked quartz hairline border on jet-black obsidian */
 .rx-tier-spark {
-  box-shadow:
-    0 12px 26px -14px rgba(15, 23, 42, 0.8),
-    0 0 18px -6px rgba(244, 180, 198, 0.24);
+  box-shadow: 0 14px 28px -18px rgba(0, 0, 0, 0.9);
 }
 .rx-tier-spark::before {
   background: linear-gradient(
     135deg,
-    rgba(226, 232, 240, 0.45) 0%,
-    rgba(244, 180, 198, 0.55) 45%,
-    rgba(148, 163, 184, 0.22) 75%,
-    rgba(253, 164, 175, 0.42) 100%
+    rgba(226, 232, 240, 0.34) 0%,
+    rgba(244, 180, 198, 0.42) 45%,
+    rgba(148, 163, 184, 0.16) 75%,
+    rgba(253, 164, 175, 0.32) 100%
   );
   animation: rx-quartz-breathe 4.4s ease-in-out infinite;
 }
 
-/* Tier 2: Ember (1,000 XP) — Molten bronze-amber core glow with rising warm ember shimmer */
+/* Tier 2: Ember (1,000 XP) — Molten bronze hairline border on jet-black obsidian */
 .rx-tier-ember {
-  box-shadow:
-    0 12px 28px -12px rgba(217, 119, 6, 0.34),
-    0 0 22px -6px rgba(251, 146, 60, 0.28);
+  box-shadow: 0 14px 28px -18px rgba(217, 119, 6, 0.25);
 }
 .rx-tier-ember::before {
   background: linear-gradient(
     145deg,
-    rgba(251, 146, 60, 0.72) 0%,
-    rgba(180, 83, 9, 0.35) 50%,
-    rgba(251, 191, 36, 0.65) 100%
+    rgba(251, 146, 60, 0.56) 0%,
+    rgba(180, 83, 9, 0.28) 50%,
+    rgba(251, 191, 36, 0.52) 100%
   );
   animation: rx-quartz-breathe 3.6s ease-in-out infinite;
 }
@@ -749,185 +745,177 @@
   will-change: transform, opacity;
 }
 
-/* Tier 3: Flame (2,500 XP) — Liquid copper-gold border + slow diagonal heat-wave sweep */
+/* Tier 3: Flame (2,500 XP) — Liquid copper-gold hairline border on jet-black obsidian */
 .rx-tier-flame {
-  box-shadow:
-    0 14px 30px -12px rgba(249, 115, 22, 0.38),
-    0 0 24px -6px rgba(251, 191, 36, 0.24);
+  box-shadow: 0 14px 30px -18px rgba(249, 115, 22, 0.28);
 }
 .rx-tier-flame::before {
   background: linear-gradient(
     125deg,
-    #f97316 0%,
-    #fbbf24 28%,
-    #9a3412 58%,
-    #fb923c 82%,
-    #fde047 100%
+    rgba(249, 115, 22, 0.72) 0%,
+    rgba(251, 191, 36, 0.68) 28%,
+    rgba(154, 52, 18, 0.35) 58%,
+    rgba(251, 146, 60, 0.64) 82%,
+    rgba(253, 224, 71, 0.75) 100%
   );
 }
 .rx-heat-wave::after {
   content: '';
   position: absolute;
   inset: -45%;
-  width: 52%;
+  width: 48%;
   pointer-events: none;
   z-index: 2;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(251, 146, 60, 0.08) 32%,
-    rgba(253, 224, 71, 0.24) 50%,
-    rgba(249, 115, 22, 0.08) 68%,
+    rgba(251, 146, 60, 0.03) 34%,
+    rgba(253, 224, 71, 0.08) 50%,
+    rgba(249, 115, 22, 0.03) 66%,
     transparent 100%
   );
   will-change: transform, opacity;
   animation: rx-heat-sweep 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-/* Tier 4: Nova (4,800 XP) — Crimson-magenta supernova + periodic starlight glint sweep */
+/* Tier 4: Nova (4,800 XP) — Crimson-rose hairline border on jet-black obsidian */
 .rx-tier-nova {
-  box-shadow:
-    0 14px 32px -12px rgba(225, 29, 72, 0.45),
-    0 0 26px -6px rgba(236, 72, 153, 0.3);
+  box-shadow: 0 14px 30px -18px rgba(225, 29, 72, 0.32);
 }
 .rx-tier-nova::before {
   background: linear-gradient(
     135deg,
-    #e11d48 0%,
-    #f43f5e 30%,
-    #881337 58%,
-    #ec4899 84%,
-    #fda4af 100%
+    rgba(225, 29, 72, 0.75) 0%,
+    rgba(244, 63, 94, 0.65) 30%,
+    rgba(136, 19, 55, 0.32) 58%,
+    rgba(236, 72, 153, 0.62) 84%,
+    rgba(253, 164, 175, 0.72) 100%
   );
 }
 .rx-glint-sweep::after {
   content: '';
   position: absolute;
   inset: -50%;
-  width: 34%;
+  width: 32%;
   pointer-events: none;
   z-index: 2;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.06) 35%,
-    rgba(255, 241, 242, 0.36) 50%,
-    rgba(244, 114, 182, 0.14) 65%,
+    rgba(255, 255, 255, 0.03) 35%,
+    rgba(255, 241, 242, 0.11) 50%,
+    rgba(244, 114, 182, 0.04) 65%,
     transparent 100%
   );
   will-change: transform, opacity;
   animation: rx-glint-sweep 4.8s ease-in-out infinite;
 }
 
-/* Tier 5: Eclipse (7,800 XP) — Cosmic ultraviolet & obsidian corona + slow rotating violet rim light */
+/* Tier 5: Eclipse (7,800 XP) — Ultraviolet hairline corona on jet-black obsidian */
 .rx-tier-eclipse {
-  box-shadow:
-    0 16px 34px -12px rgba(139, 92, 246, 0.46),
-    0 0 28px -6px rgba(99, 102, 241, 0.32);
+  box-shadow: 0 16px 32px -18px rgba(139, 92, 246, 0.32);
 }
 .rx-tier-eclipse::before {
   background: conic-gradient(
     from 0deg,
-    rgba(139, 92, 246, 0.95) 0deg,
-    rgba(30, 27, 75, 0.45) 75deg,
-    rgba(99, 102, 241, 0.95) 140deg,
-    rgba(192, 132, 252, 0.9) 205deg,
-    rgba(15, 12, 32, 0.5) 280deg,
-    rgba(139, 92, 246, 0.95) 360deg
+    rgba(139, 92, 246, 0.8) 0deg,
+    rgba(30, 27, 75, 0.28) 75deg,
+    rgba(99, 102, 241, 0.75) 140deg,
+    rgba(192, 132, 252, 0.78) 205deg,
+    rgba(15, 12, 32, 0.3) 280deg,
+    rgba(139, 92, 246, 0.8) 360deg
   );
   will-change: transform;
   animation: rx-conic-center-spin 9.5s linear infinite;
 }
 
-/* Tier 6: Celestial (11,200 XP) — Prismatic Cosmic Sapphire & Ice-Diamond */
+/* Tier 6: Celestial (11,200 XP) — Sapphire & ice-diamond hairline border on jet-black obsidian */
 .rx-tier-celestial {
-  box-shadow:
-    0 16px 36px -12px rgba(2, 132, 199, 0.48),
-    0 0 30px -6px rgba(56, 189, 248, 0.34);
+  box-shadow: 0 16px 32px -18px rgba(56, 189, 248, 0.32);
 }
 .rx-tier-celestial::before {
   background: conic-gradient(
     from 0deg,
-    #38bdf8 0deg,
-    #0284c7 85deg,
-    #7dd3fc 170deg,
-    #e0f2fe 225deg,
-    #0369a1 290deg,
-    #38bdf8 360deg
+    rgba(56, 189, 248, 0.82) 0deg,
+    rgba(2, 132, 199, 0.35) 85deg,
+    rgba(125, 211, 252, 0.82) 170deg,
+    rgba(224, 242, 254, 0.85) 225deg,
+    rgba(3, 105, 161, 0.35) 290deg,
+    rgba(56, 189, 248, 0.82) 360deg
   );
   will-change: transform;
   animation: rx-conic-center-spin 7.5s linear infinite;
 }
 
-/* Tier 7: Transcendent (15,000+ XP — Apex Astral) — Divine Champagne-Gold, Solar White & Emerald-Aurora */
+/* Tier 7: Transcendent (15,000+ XP — Apex Astral) — Champagne-gold & emerald hairline border on jet-black obsidian */
 .rx-tier-transcendent {
-  padding: 2px;
+  padding: 1.25px;
   box-shadow:
-    0 18px 42px -12px rgba(251, 191, 36, 0.44),
-    0 0 34px -6px rgba(52, 211, 153, 0.36);
+    0 18px 36px -18px rgba(251, 191, 36, 0.28),
+    0 0 24px -10px rgba(52, 211, 153, 0.2);
 }
 .rx-tier-transcendent::before {
   background: conic-gradient(
     from 0deg,
-    #f8fafc 0deg,
-    #fbbf24 70deg,
-    #34d399 145deg,
-    #fef08a 215deg,
-    #10b981 290deg,
-    #f8fafc 360deg
+    rgba(248, 250, 252, 0.82) 0deg,
+    rgba(251, 191, 36, 0.88) 70deg,
+    rgba(52, 211, 153, 0.78) 145deg,
+    rgba(254, 240, 138, 0.88) 215deg,
+    rgba(16, 185, 129, 0.55) 290deg,
+    rgba(248, 250, 252, 0.82) 360deg
   );
   will-change: transform;
   animation: rx-conic-center-spin 6.5s linear infinite;
 }
 .rx-tier-transcendent .rx-collector-body {
-  background: linear-gradient(145deg, #090e10 0%, #121712 52%, #0a1815 100%);
+  background: #050609;
 }
 
-/* Sovereign Plaque 1: Monarch (Owner) — Imperial 24k Gold & Blood-Ruby Crimson */
+/* Sovereign Plaque 1: Monarch (Owner) — Imperial 24k Gold & Ruby hairline border on #050609 obsidian */
 .rx-tier-monarch {
-  padding: 2px;
+  padding: 1.25px;
   box-shadow:
-    0 18px 42px -12px rgba(225, 29, 72, 0.56),
-    0 0 32px -6px rgba(251, 191, 36, 0.36);
+    0 18px 38px -18px rgba(225, 29, 72, 0.32),
+    0 0 24px -10px rgba(251, 191, 36, 0.22);
 }
 .rx-tier-monarch::before {
   background: conic-gradient(
     from 0deg,
-    #fbbf24 0deg,
-    #e11d48 75deg,
-    #f43f5e 135deg,
-    #be123c 215deg,
-    #fef08a 290deg,
-    #fbbf24 360deg
+    rgba(251, 191, 36, 0.88) 0deg,
+    rgba(225, 29, 72, 0.82) 75deg,
+    rgba(244, 63, 94, 0.75) 135deg,
+    rgba(190, 18, 60, 0.45) 215deg,
+    rgba(254, 240, 138, 0.9) 290deg,
+    rgba(251, 191, 36, 0.88) 360deg
   );
   will-change: transform;
   animation: rx-conic-center-spin 7s linear infinite;
 }
 .rx-tier-monarch .rx-collector-body {
-  background: linear-gradient(145deg, #160509 0%, #24080e 52%, #3b0a14 100%);
+  background: #050609;
 }
 
-/* Sovereign Plaque 2: Sentinel (Admin — Above Transcendent) — Electric Teal-Jade & Deep Royal Amethyst-Violet */
+/* Sovereign Plaque 2: Sentinel (Admin) — Electric Teal-Jade & Amethyst hairline border on #050609 obsidian */
 .rx-tier-sentinel {
-  padding: 1.75px;
+  padding: 1.25px;
   box-shadow:
-    0 16px 36px -12px rgba(20, 184, 166, 0.46),
-    0 0 28px -6px rgba(139, 92, 246, 0.38);
+    0 16px 34px -18px rgba(20, 184, 166, 0.28),
+    0 0 24px -10px rgba(139, 92, 246, 0.24);
 }
 .rx-tier-sentinel::before {
   background: linear-gradient(
     130deg,
-    #2dd4bf 0%,
-    #8b5cf6 34%,
-    #14b8a6 62%,
-    #c084fc 84%,
-    #99f6e4 100%
+    rgba(45, 212, 191, 0.82) 0%,
+    rgba(139, 92, 246, 0.78) 34%,
+    rgba(20, 184, 166, 0.52) 62%,
+    rgba(192, 132, 252, 0.82) 84%,
+    rgba(153, 246, 228, 0.85) 100%
   );
   will-change: opacity, filter;
   animation: rx-sentinel-pulse 3.4s ease-in-out infinite;
 }
 .rx-tier-sentinel .rx-collector-body {
-  background: linear-gradient(145deg, #071418 0%, #120d26 52%, #1a1033 100%);
+  background: #050609;
 }
 
 /* Foil Reflections */
@@ -1700,7 +1688,314 @@
 
 .rx-launch-title-in {
   will-change: transform, opacity;
-  animation: rx-launch-title-in-anim 560ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both;
+  animation: rx-launch-title-in-anim 560ms cubic-bezier(0.16, 1, 0.3, 1) 1060ms both;
+}
+
+/* Living Ambient Crest Effects (4s Zero-Zoom Luminescence Pulse + 5s Specular Foil Sweep) */
+@keyframes rx-crest-ambient-pulse-kf {
+  0%, 100% {
+    filter: drop-shadow(0 0 8px var(--rx-crest-glow-a, rgba(251, 191, 36, 0.34)));
+  }
+  50% {
+    filter: drop-shadow(0 0 16px var(--rx-crest-glow-b, rgba(251, 191, 36, 0.62)));
+  }
+}
+
+@keyframes rx-crest-foil-sweep-5s-kf {
+  0%, 62% {
+    transform: translate3d(-40%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.9;
+  }
+  92%, 100% {
+    transform: translate3d(340%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.rx-crest-ambient-pulse {
+  will-change: filter;
+  animation: rx-crest-ambient-pulse-kf 4s ease-in-out infinite;
+}
+
+.rx-crest-foil-sweep-5s {
+  will-change: transform, opacity;
+  animation: rx-crest-foil-sweep-5s-kf 5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* 4-Stage Call of Duty Prestige Emblem Assembly (0.00s -> 2.40s) */
+@keyframes rx-asm-stage1-astrolabe-kf {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) rotate(-45deg);
+  }
+  100% {
+    opacity: 0.88;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rx-asm-stage1-ring-kf {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) rotate(-45deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rx-asm-stage2-wing-left-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-48px, 0, 0);
+    filter: blur(2.5px);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(2px, 0, 0);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+}
+
+@keyframes rx-asm-stage2-wing-right-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(48px, 0, 0);
+    filter: blur(2.5px);
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(-2px, 0, 0);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: blur(0px);
+  }
+}
+
+@keyframes rx-asm-stage3-core-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -38px, 0) scale(1.28);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rx-asm-stage4-jolt-kf {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  26% {
+    transform: translate3d(0, 4px, 0) scale(0.985);
+  }
+  62% {
+    transform: translate3d(0, -1px, 0) scale(1.006);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rx-asm-slice-handoff-kf {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes rx-asm-stage4-locked-kf {
+  0% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-asm-stage4-flash-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  22% {
+    opacity: 0.92;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.65);
+  }
+}
+
+@keyframes rx-asm-stage4-shockwave-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  12% {
+    opacity: 0.95;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.25);
+  }
+}
+
+@keyframes rx-asm-stage4-aura-kf {
+  0% {
+    opacity: 0.15;
+    transform: scale(0.82);
+  }
+  45% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0.82;
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-asm-stage4-particle-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.3);
+  }
+  18% {
+    opacity: 0.95;
+    transform: translate3d(calc(-50% + var(--rx-px, 0px) * 0.45), calc(-50% + var(--rx-py, 0px) * 0.45), 0) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--rx-px, 0px)), calc(-50% + var(--rx-py, 0px)), 0) scale(0.45);
+  }
+}
+
+@keyframes rx-asm-stage4-shimmer-kf {
+  0% {
+    transform: translate3d(-35%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.92;
+  }
+  44% {
+    transform: translate3d(340%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(340%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.rx-asm-stage1-astrolabe {
+  will-change: transform, opacity;
+  animation: rx-asm-stage1-astrolabe-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
+}
+
+.rx-asm-stage1-ring-slice {
+  will-change: transform, opacity;
+  animation:
+    rx-asm-stage1-ring-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both,
+    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+}
+
+.rx-asm-stage2-wing-left {
+  will-change: transform, opacity, filter;
+  animation:
+    rx-asm-stage2-wing-left-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 350ms both,
+    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+}
+
+.rx-asm-stage2-wing-right {
+  will-change: transform, opacity, filter;
+  animation:
+    rx-asm-stage2-wing-right-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 350ms both,
+    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+}
+
+.rx-asm-stage3-core {
+  will-change: transform, opacity;
+  animation:
+    rx-asm-stage3-core-kf 450ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both,
+    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+}
+
+.rx-asm-stage4-jolt {
+  will-change: transform;
+  animation: rx-asm-stage4-jolt-kf 260ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both;
+}
+
+.rx-asm-stage4-locked {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-locked-kf 260ms cubic-bezier(0.16, 1, 0.3, 1) 1080ms both;
+}
+
+.rx-asm-stage4-glow {
+  will-change: filter;
+  animation: rx-crest-ambient-pulse-kf 4s ease-in-out 1.15s infinite;
+}
+
+.rx-asm-stage4-flash {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-flash-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both;
+}
+
+.rx-asm-stage4-shockwave {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-shockwave-kf 980ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both;
+}
+
+.rx-asm-stage4-shockwave-secondary {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-shockwave-kf 1120ms cubic-bezier(0.16, 1, 0.3, 1) 1180ms both;
+}
+
+.rx-asm-stage4-aura {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-aura-kf 2100ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both;
+}
+
+.rx-asm-stage4-particle {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-particle-kf 1150ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both;
+}
+
+.rx-asm-stage4-shimmer {
+  will-change: transform, opacity;
+  animation: rx-asm-stage4-shimmer-kf 3.2s cubic-bezier(0.22, 1, 0.36, 1) 1140ms infinite;
 }
 
 /* Rank / Role-Coated Luxury Bottom Navigation Bar (scoped strictly to Mobile Pill Dock) */
@@ -2116,7 +2411,23 @@
 [data-data-saver="true"] .rx-milestone-flare,
 [data-data-saver="true"] .rx-milestone-particle,
 [data-data-saver="true"] .rx-milestone-foil,
-[data-data-saver="true"] .rx-xp-bar-shimmer {
+[data-data-saver="true"] .rx-xp-bar-shimmer,
+[data-data-saver="true"] .rx-crest-ambient-pulse,
+[data-data-saver="true"] .rx-crest-foil-sweep-5s,
+[data-data-saver="true"] .rx-asm-stage1-astrolabe,
+[data-data-saver="true"] .rx-asm-stage1-ring-slice,
+[data-data-saver="true"] .rx-asm-stage2-wing-left,
+[data-data-saver="true"] .rx-asm-stage2-wing-right,
+[data-data-saver="true"] .rx-asm-stage3-core,
+[data-data-saver="true"] .rx-asm-stage4-jolt,
+[data-data-saver="true"] .rx-asm-stage4-locked,
+[data-data-saver="true"] .rx-asm-stage4-glow,
+[data-data-saver="true"] .rx-asm-stage4-flash,
+[data-data-saver="true"] .rx-asm-stage4-shockwave,
+[data-data-saver="true"] .rx-asm-stage4-shockwave-secondary,
+[data-data-saver="true"] .rx-asm-stage4-aura,
+[data-data-saver="true"] .rx-asm-stage4-particle,
+[data-data-saver="true"] .rx-asm-stage4-shimmer {
   animation: none !important;
 }
 
@@ -2186,7 +2497,23 @@
   .rx-milestone-flare,
   .rx-milestone-particle,
   .rx-milestone-foil,
-  .rx-xp-bar-shimmer {
+  .rx-xp-bar-shimmer,
+  .rx-crest-ambient-pulse,
+  .rx-crest-foil-sweep-5s,
+  .rx-asm-stage1-astrolabe,
+  .rx-asm-stage1-ring-slice,
+  .rx-asm-stage2-wing-left,
+  .rx-asm-stage2-wing-right,
+  .rx-asm-stage3-core,
+  .rx-asm-stage4-jolt,
+  .rx-asm-stage4-locked,
+  .rx-asm-stage4-glow,
+  .rx-asm-stage4-flash,
+  .rx-asm-stage4-shockwave,
+  .rx-asm-stage4-shockwave-secondary,
+  .rx-asm-stage4-aura,
+  .rx-asm-stage4-particle,
+  .rx-asm-stage4-shimmer {
     animation: none !important;
   }
 }

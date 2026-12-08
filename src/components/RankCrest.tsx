@@ -1,39 +1,28 @@
-import React, {useId} from 'react';
+import React, {useId, useState} from 'react';
+import {
+  CREST_MEDALLION_BEZELS,
+  CREST_THEME_PALETTES,
+  RankCrestKey,
+  getCrestImagePath,
+  normalizeRankCrestKey,
+} from '../services/crestEmblems';
 
-export type RankCrestKey =
-  | 'spark'
-  | 'ember'
-  | 'flame'
-  | 'nova'
-  | 'eclipse'
-  | 'celestial'
-  | 'transcendent'
-  | 'monarch'
-  | 'sentinel';
+export type {RankCrestKey};
+export {normalizeRankCrestKey};
 
 export interface RankCrestProps {
   rank: string;
   className?: string;
+  style?: React.CSSProperties;
   animated?: boolean;
+  /** 'medallion' renders full circular bezel + p-1.5 padding; 'micro' uses minimal padding for 12-20px pills */
+  sizeVariant?: 'medallion' | 'micro';
   /** Render full emblem or isolate a modular layer for assembly ceremonies */
   layer?: 'all' | 'outerRing' | 'wings' | 'coreSigil';
   /** Override class names per modular layer inside an assembled crest */
   outerRingClassName?: string;
   wingsClassName?: string;
   coreSigilClassName?: string;
-}
-
-export function normalizeRankCrestKey(rank: string): RankCrestKey {
-  const key = (rank || '').trim().toLowerCase();
-  if (key === 'monarch' || key === 'owner') return 'monarch';
-  if (key === 'sentinel' || key === 'admin') return 'sentinel';
-  if (key === 'transcendent') return 'transcendent';
-  if (key === 'celestial' || key === 'sovereign') return 'celestial';
-  if (key === 'eclipse') return 'eclipse';
-  if (key === 'nova') return 'nova';
-  if (key === 'flame' || key === 'vanguard') return 'flame';
-  if (key === 'ember' || key === 'awakened') return 'ember';
-  return 'spark';
 }
 
 function sparklePath(cx: number, cy: number, r: number): string {
@@ -44,14 +33,89 @@ function sparklePath(cx: number, cy: number, r: number): string {
 export const RankCrest: React.FC<RankCrestProps> = ({
   rank,
   className = 'w-12 h-12',
+  style,
   animated = true,
+  sizeVariant = 'medallion',
   layer = 'all',
   outerRingClassName = '',
   wingsClassName = '',
   coreSigilClassName = '',
 }) => {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [failedKey, setFailedKey] = useState<string | null>(null);
   const key = normalizeRankCrestKey(rank);
+  const palette = CREST_THEME_PALETTES[key];
+  const bezel = CREST_MEDALLION_BEZELS[key];
+  const imgSrc = getCrestImagePath(key);
+  const imgFailed = failedKey === key;
+
+  if (layer === 'all' && !imgFailed) {
+    const isMicro = sizeVariant === 'micro';
+    const imgPaddingClass = isMicro ? 'p-0.5' : 'p-1.5';
+    const rimClass = isMicro ? 'border border-white/15' : bezel.rimClass;
+
+    if (!animated) {
+      return (
+        <div
+          aria-hidden="true"
+          className={`relative inline-flex items-center justify-center rounded-full bg-[#000000] overflow-hidden select-none pointer-events-none ${rimClass} ${className}`}
+          style={style}
+        >
+          <img
+            src={imgSrc}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            loading="eager"
+            decoding="sync"
+            referrerPolicy="no-referrer"
+            onError={() => setFailedKey(key)}
+            className={`w-full h-full object-contain ${imgPaddingClass} select-none pointer-events-none`}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div
+        aria-hidden="true"
+        className={`relative inline-flex items-center justify-center rounded-full bg-[#000000] overflow-hidden rx-crest-ambient-pulse select-none pointer-events-none ${rimClass} ${className}`}
+        style={
+          {
+            '--rx-crest-glow-a': palette.dropShadowColor,
+            '--rx-crest-glow-b': palette.dropShadowPeakColor,
+            ...style,
+          } as React.CSSProperties
+        }
+      >
+        <img
+          src={imgSrc}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          loading="eager"
+          decoding="sync"
+          referrerPolicy="no-referrer"
+          onError={() => setFailedKey(key)}
+          className={`w-full h-full object-contain ${imgPaddingClass} select-none pointer-events-none`}
+        />
+        {!isMicro && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full overflow-hidden pointer-events-none"
+            style={{mixBlendMode: 'overlay'}}
+          >
+            <div
+              className="rx-crest-foil-sweep-5s absolute -inset-y-4 -left-2/3 w-1/2 pointer-events-none"
+              style={{
+                background: `linear-gradient(105deg, transparent 0%, ${palette.sweepTint} 44%, rgba(255,255,255,0.85) 52%, ${palette.sweepTint} 60%, transparent 100%)`,
+              }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const showOuter = layer === 'all' || layer === 'outerRing';
   const showWings = layer === 'all' || layer === 'wings';

@@ -58,7 +58,7 @@ export function RankGlyph({
   className: string;
   animated?: boolean;
 }) {
-  return <RankCrest rank={rank} className={className} animated={animated} />;
+  return <RankCrest rank={rank} className={className} animated={animated} sizeVariant="micro" />;
 }
 
 export function getAstralRankTierKey(rank: string): AstralTierKey {

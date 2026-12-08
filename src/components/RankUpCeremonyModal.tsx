@@ -2,8 +2,14 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowRight, Share2, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {
+  CREST_ASSEMBLY_TIMINGS,
+  CREST_THEME_PALETTES,
+  type RankCrestKey,
+  normalizeRankCrestKey,
+} from '../services/crestEmblems';
 import {resolveRankColor} from './AstralRankBadge';
-import {RankCrest, normalizeRankCrestKey, RankCrestKey} from './RankCrest';
+import {CrestAssemblyStage} from './CrestAssemblyStage';
 
 interface RankUpCeremonyModalProps {
   onShareRankCard?: () => void;
@@ -68,10 +74,10 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
           // Ignore unsupported vibration APIs
         }
       }
-    }, 340);
+    }, CREST_ASSEMBLY_TIMINGS.stage2Wings.startMs);
     const t3 = window.setTimeout(() => {
       setPhase(3);
-    }, 980);
+    }, CREST_ASSEMBLY_TIMINGS.ignitionMs);
 
     return () => {
       window.clearTimeout(t2);
@@ -94,46 +100,13 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
 
   const {prevRank, newRank, seasonalXP, lifetimeXP, isPreview} = pendingRankUpCeremony;
   const crestKey = normalizeRankCrestKey(newRank);
+  const palette = CREST_THEME_PALETTES[crestKey];
   const isMonarch = crestKey === 'monarch';
   const isSentinel = crestKey === 'sentinel';
   const isTranscendent = crestKey === 'transcendent';
 
-  const accentColor = isMonarch
-    ? '#FBBF24'
-    : isSentinel
-    ? '#14B8A6'
-    : isTranscendent
-    ? '#FBBF24'
-    : resolveRankColor(newRank);
-  const secondaryColor = isMonarch
-    ? '#F43F5E'
-    : isSentinel
-    ? '#8B5CF6'
-    : isTranscendent
-    ? '#34D399'
-    : crestKey === 'flame'
-    ? '#FBBF24'
-    : crestKey === 'nova'
-    ? '#EC4899'
-    : crestKey === 'eclipse'
-    ? '#6366F1'
-    : crestKey === 'celestial'
-    ? '#0284C7'
-    : accentColor;
-
-  const stageMotionClass = !reducedMotion && phase >= 2
-    ? crestKey === 'spark'
-      ? 'rx-ceremony-anim-spark'
-      : crestKey === 'flame'
-      ? 'rx-ceremony-anim-flame'
-      : crestKey === 'nova'
-      ? 'rx-ceremony-anim-nova'
-      : crestKey === 'celestial'
-      ? 'rx-ceremony-anim-celestial'
-      : crestKey === 'monarch'
-      ? 'rx-ceremony-anim-monarch'
-      : 'rx-ceremony-crest-lock'
-    : '';
+  const accentColor = palette.primary || resolveRankColor(newRank);
+  const secondaryColor = palette.secondary;
 
   const handleContinue = () => {
     dismissRankUpCeremony();
@@ -146,7 +119,7 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center p-4 overflow-hidden select-none"
+      className="fixed inset-0 z-[130] flex items-center justify-center p-4 overflow-hidden select-none bg-[#000000]"
       role="dialog"
       aria-modal="true"
       aria-label={`${isPreview ? 'Preview Ceremony' : 'Rank Ascended'}: ${newRank}`}
@@ -156,13 +129,14 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
         }
       }}
       style={{
-        background: isMonarch
-          ? 'radial-gradient(circle at 50% 42%, rgba(42, 8, 18, 0.96) 0%, rgba(5, 6, 12, 0.99) 74%)'
+        backgroundColor: '#000000',
+        backgroundImage: isMonarch
+          ? 'radial-gradient(circle at 50% 42%, rgba(28, 6, 12, 0.48) 0%, rgba(0, 0, 0, 0) 56%)'
           : isSentinel
-          ? 'radial-gradient(circle at 50% 42%, rgba(12, 24, 34, 0.96) 0%, rgba(4, 6, 12, 0.99) 74%)'
+          ? 'radial-gradient(circle at 50% 42%, rgba(8, 22, 26, 0.48) 0%, rgba(0, 0, 0, 0) 56%)'
           : isTranscendent
-          ? 'radial-gradient(circle at 50% 42%, rgba(16, 28, 22, 0.96) 0%, rgba(4, 6, 12, 0.99) 74%)'
-          : 'radial-gradient(circle at 50% 42%, rgba(18, 22, 38, 0.96) 0%, rgba(4, 6, 12, 0.99) 74%)',
+          ? 'radial-gradient(circle at 50% 42%, rgba(16, 24, 18, 0.48) 0%, rgba(0, 0, 0, 0) 56%)'
+          : `radial-gradient(circle at 50% 42%, ${accentColor}1c 0%, rgba(0, 0, 0, 0) 56%)`,
       }}
     >
       {/* Phase 1: Pure GPU transform/opacity shockwave + tier-distinct backdrop geometry */}
@@ -282,8 +256,8 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
 
       {/* Main Ceremony Stage */}
       <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center space-y-6">
-        {/* Phase 2: Tier-Distinct Crest Assembly Stage */}
-        <div className="relative flex items-center justify-center w-44 h-44">
+        {/* Phase 2: 240px COD Prestige 4-Part Emblem Assembly Stage */}
+        <div className="relative flex items-center justify-center w-[264px] h-[264px] overflow-visible">
           {/* Outer Ring / Eclipse Umbra / Hexagonal / Octagonal Geometry */}
           {crestKey === 'eclipse' ? (
             <>
@@ -376,7 +350,7 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
                     className="absolute left-1/2 top-1/2 w-1.5 h-1.5 rounded-full"
                     style={{
                       backgroundColor: deg % 120 === 0 ? accentColor : secondaryColor,
-                      transform: `translate3d(-50%, -50%, 0) rotate(${deg}deg) translate3d(0, -82px, 0)`,
+                      transform: `translate3d(-50%, -50%, 0) rotate(${deg}deg) translate3d(0, -132px, 0)`,
                       opacity: 0.9,
                     }}
                   />
@@ -384,113 +358,12 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
               </div>
             )}
 
-          {/* Monarch Imperial Crossed Blades + Descending 24k Gold Crown Ceremony Regalia */}
-          {crestKey === 'monarch' && phase >= 2 && (
-            <>
-              <svg
-                viewBox="0 0 180 180"
-                aria-hidden="true"
-                className={`absolute -inset-4 w-[calc(100%+2rem)] h-[calc(100%+2rem)] pointer-events-none ${
-                  !reducedMotion ? 'rx-ceremony-part-wings' : ''
-                }`}
-              >
-                <defs>
-                  <linearGradient id="rx-monarch-sword-l" x1="20" y1="20" x2="160" y2="160" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#FFFFFF" />
-                    <stop offset="45%" stopColor="#FEF08A" />
-                    <stop offset="100%" stopColor="#F59E0B" />
-                  </linearGradient>
-                  <linearGradient id="rx-monarch-sword-r" x1="160" y1="20" x2="20" y2="160" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#FFFFFF" />
-                    <stop offset="45%" stopColor="#FB7185" />
-                    <stop offset="100%" stopColor="#E11D48" />
-                  </linearGradient>
-                </defs>
-                {/* Left Imperial Blade */}
-                <path
-                  d="M22 20L34 26L146 138L154 154L138 146L26 34L22 20Z"
-                  fill="url(#rx-monarch-sword-l)"
-                  opacity="0.92"
-                />
-                <path
-                  d="M128 144L144 128"
-                  stroke="#FBBF24"
-                  strokeWidth="4.5"
-                  strokeLinecap="round"
-                />
-                {/* Right Imperial Blade */}
-                <path
-                  d="M158 20L146 26L34 138L26 154L42 146L154 34L158 20Z"
-                  fill="url(#rx-monarch-sword-r)"
-                  opacity="0.92"
-                />
-                <path
-                  d="M52 144L36 128"
-                  stroke="#FBBF24"
-                  strokeWidth="4.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-
-              {/* Descending 24k Gold Sovereign Crown */}
-              <svg
-                viewBox="0 0 80 48"
-                aria-hidden="true"
-                className={`absolute -top-8 left-1/2 -translate-x-1/2 w-16 h-10 z-20 pointer-events-none drop-shadow-[0_4px_14px_rgba(251,191,36,0.65)] ${
-                  !reducedMotion ? 'rx-ceremony-anim-monarch' : ''
-                }`}
-              >
-                <defs>
-                  <linearGradient id="rx-monarch-crown-top" x1="10" y1="6" x2="70" y2="42" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#FEF08A" />
-                    <stop offset="50%" stopColor="#FBBF24" />
-                    <stop offset="100%" stopColor="#D97706" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M10 38L16 14L30 25L40 7L50 25L64 14L70 38H10Z"
-                  fill="url(#rx-monarch-crown-top)"
-                  stroke="#FEF08A"
-                  strokeWidth="1.6"
-                  strokeLinejoin="round"
-                />
-                <rect x="10" y="38" width="60" height="5" rx="2.5" fill="#B45309" stroke="#FEF08A" strokeWidth="1" />
-                <circle cx="40" cy="6" r="2.6" fill="#F43F5E" stroke="#FEF08A" strokeWidth="0.9" />
-                <circle cx="16" cy="13" r="2" fill="#FEF08A" />
-                <circle cx="64" cy="13" r="2" fill="#FEF08A" />
-                <circle cx="40" cy="29" r="2.5" fill="#E11D48" stroke="#FEF08A" strokeWidth="0.8" />
-              </svg>
-            </>
-          )}
-
-          {/* Staggered Multi-Part Crest Lock-In */}
-          <div
-            className={`relative z-10 w-36 h-36 flex items-center justify-center overflow-visible ${
-              phase >= 2 ? stageMotionClass : 'opacity-0'
-            }`}
-          >
-            <div
-              aria-hidden="true"
-              className="absolute inset-2 rounded-full blur-2xl pointer-events-none"
-              style={{
-                background: isTranscendent
-                  ? 'radial-gradient(circle, rgba(251,191,36,0.42), rgba(52,211,153,0.28), transparent 72%)'
-                  : isMonarch
-                  ? 'radial-gradient(circle, rgba(244,63,94,0.48), rgba(251,191,36,0.28), transparent 72%)'
-                  : isSentinel
-                  ? 'radial-gradient(circle, rgba(20,184,166,0.42), rgba(139,92,246,0.32), transparent 72%)'
-                  : `radial-gradient(circle, ${secondaryColor}44, transparent 72%)`,
-              }}
-            />
-            <RankCrest
-              rank={newRank}
-              animated={!reducedMotion}
-              className="relative z-10 w-full h-full"
-              outerRingClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-ring' : ''}
-              wingsClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-wings' : ''}
-              coreSigilClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-core' : ''}
-            />
-          </div>
+          {/* 240px 4-Stage COD Prestige Emblem Assembly Showcase */}
+          <CrestAssemblyStage
+            crestKey={crestKey}
+            sizeClass="relative z-10 w-60 h-60"
+            reducedMotion={reducedMotion}
+          />
         </div>
 
         {/* Phase 3: Title Slam + Milestone Pill + CTAs */}

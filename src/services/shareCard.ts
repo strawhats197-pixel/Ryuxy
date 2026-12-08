@@ -2,6 +2,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {Directory, Filesystem} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
+import {getCrestImagePath} from './crestEmblems';
 import type {GlobalPrestigeBadge} from './part2Logic';
 
 function roundRectPath(
@@ -814,7 +815,10 @@ export async function generateRankShareCardBlob(params: {
       ? roleKey
       : params.seasonalRank
   );
-  const avatarImg = await loadImageSafe(params.avatarUrl);
+  const [avatarImg, crestImg] = await Promise.all([
+    loadImageSafe(params.avatarUrl),
+    loadImageSafe(getCrestImagePath(roleKey)),
+  ]);
   const serialId = (params.friendCode || 'RYX-8841').toUpperCase();
 
   // 1) Full-bleed obsidian velvet (#05060a) mesh backdrop
@@ -962,19 +966,47 @@ export async function generateRankShareCardBlob(params: {
   ctx.fillRect(heroX, heroY, heroW, heroH);
   ctx.restore();
 
-  // Decorative emblem diamond on right side of Rank card
-  const embX = heroX + heroW - 118;
+  // Decorative emblem crest on right side of Rank card
+  const embX = heroX + heroW - 122;
   const embY = heroY + 132;
-  ctx.save();
-  ctx.strokeStyle = `${pal.primary}75`;
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(embX, embY, 64, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = `${pal.primary}22`;
-  ctx.fill();
-  drawFourPointSparkle(ctx, embX, embY, 42, pal.label, 0.95);
-  ctx.restore();
+  if (crestImg) {
+    ctx.save();
+    const glow = ctx.createRadialGradient(embX, embY, 12, embX, embY, 96);
+    glow.addColorStop(0, `${pal.primary}40`);
+    glow.addColorStop(0.55, `${pal.secondary}22`);
+    glow.addColorStop(1, 'rgba(5, 6, 10, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(embX, embY, 96, 0, Math.PI * 2);
+    ctx.fill();
+    const radius = 78;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(embX, embY, radius, 0, Math.PI * 2);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    ctx.clip();
+    const padSize = radius * 2 * 0.9;
+    ctx.drawImage(crestImg, embX - padSize / 2, embY - padSize / 2, padSize, padSize);
+    ctx.restore();
+    ctx.strokeStyle = `${pal.primary}55`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(embX, embY, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.strokeStyle = `${pal.primary}75`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(embX, embY, 64, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = `${pal.primary}22`;
+    ctx.fill();
+    drawFourPointSparkle(ctx, embX, embY, 42, pal.label, 0.95);
+    ctx.restore();
+  }
 
   ctx.fillStyle = pal.label;
   ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
@@ -1281,7 +1313,8 @@ function drawCanvasHeraldicCrest(
   rankKey: string,
   primary: string,
   secondary: string,
-  labelColor: string
+  labelColor: string,
+  crestImg?: HTMLImageElement | null
 ) {
   ctx.save();
   // Outer aura halo
@@ -1293,6 +1326,26 @@ function drawCanvasHeraldicCrest(
   ctx.beginPath();
   ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2);
   ctx.fill();
+
+  if (crestImg) {
+    const medRadius = r * 1.15;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, medRadius, 0, Math.PI * 2);
+    ctx.fillStyle = '#000000';
+    ctx.fill();
+    ctx.clip();
+    const padSize = medRadius * 2 * 0.9;
+    ctx.drawImage(crestImg, cx - padSize / 2, cy - padSize / 2, padSize, padSize);
+    ctx.restore();
+    ctx.strokeStyle = `${primary}55`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, medRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
 
   // Outer dashed filigree ring
   ctx.strokeStyle = `${labelColor}99`;
@@ -2025,6 +2078,7 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       archEndY + 26
     );
 
+    const slide3CrestImg = await loadImageSafe(getCrestImagePath(rankRoleKey));
     drawCanvasHeraldicCrest(
       ctx,
       w / 2,
@@ -2033,7 +2087,8 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       rankRoleKey,
       rankPal.primary,
       rankPal.secondary,
-      rankPal.label
+      rankPal.label,
+      slide3CrestImg
     );
 
     // True Vault Content Mix Ribbon
@@ -2231,6 +2286,7 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       ? 'sentinel'
       : params.seasonalRank || 'Spark';
   const summaryPal = getTierPalette(summaryRankKey);
+  const summaryCrestImg = await loadImageSafe(getCrestImagePath(summaryRankKey));
   drawCanvasHeraldicCrest(
     ctx,
     w / 2 + 178,
@@ -2239,7 +2295,8 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     summaryRankKey,
     summaryPal.primary,
     summaryPal.secondary,
-    summaryPal.label
+    summaryPal.label,
+    summaryCrestImg
   );
 
   // Bold Bottom Stats Strip + Optional Episode Journal Highlight

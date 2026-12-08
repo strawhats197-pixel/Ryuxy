@@ -34,6 +34,21 @@ public class DynamicAppIconPlugin extends Plugin {
         ALIAS_MAP = Collections.unmodifiableMap(map);
     }
 
+    private boolean isAliasEffectivelyEnabled(PackageManager pm, Context ctx, String key, String aliasName) {
+        try {
+            int state = pm.getComponentEnabledSetting(new ComponentName(ctx, aliasName));
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                return true;
+            }
+            if (state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+                return false;
+            }
+            return "default".equals(key);
+        } catch (Exception ignored) {
+            return "default".equals(key);
+        }
+    }
+
     private String resolveCurrentlyEnabledKey() {
         Context ctx = getContext();
         PackageManager pm = ctx.getPackageManager();
@@ -73,27 +88,55 @@ public class DynamicAppIconPlugin extends Plugin {
         Context ctx = getContext();
         PackageManager pm = ctx.getPackageManager();
         try {
-            // Enable the target alias first so there is always an active LAUNCHER activity
-            pm.setComponentEnabledSetting(
-                new ComponentName(ctx, targetAlias),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                PackageManager.DONT_KILL_APP
-            );
-
+            boolean targetAlreadyEnabled = isAliasEffectivelyEnabled(pm, ctx, normalized, targetAlias);
+            boolean othersAlreadyDisabled = true;
             for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
                 if (entry.getKey().equals(normalized)) continue;
+                if (isAliasEffectivelyEnabled(pm, ctx, entry.getKey(), entry.getValue())) {
+                    othersAlreadyDisabled = false;
+                    break;
+                }
+            }
+
+            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            if (targetAlreadyEnabled && othersAlreadyDisabled) {
+                if (!normalized.equals(prefs.getString(KEY_ACTIVE_ICON, ""))) {
+                    prefs.edit().putString(KEY_ACTIVE_ICON, normalized).apply();
+                }
+                JSObject ret = new JSObject();
+                ret.put("applied", true);
+                ret.put("skipped", true);
+                ret.put("activeIcon", normalized);
+                call.resolve(ret);
+                return;
+            }
+
+            // Enable the target alias first only if not already explicitly enabled
+            int targetState = pm.getComponentEnabledSetting(new ComponentName(ctx, targetAlias));
+            if (targetState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                 pm.setComponentEnabledSetting(
-                    new ComponentName(ctx, entry.getValue()),
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    new ComponentName(ctx, targetAlias),
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                     PackageManager.DONT_KILL_APP
                 );
             }
 
-            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
+                if (entry.getKey().equals(normalized)) continue;
+                if (isAliasEffectivelyEnabled(pm, ctx, entry.getKey(), entry.getValue())) {
+                    pm.setComponentEnabledSetting(
+                        new ComponentName(ctx, entry.getValue()),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP
+                    );
+                }
+            }
+
             prefs.edit().putString(KEY_ACTIVE_ICON, normalized).apply();
 
             JSObject ret = new JSObject();
             ret.put("applied", true);
+            ret.put("skipped", false);
             ret.put("activeIcon", normalized);
             call.resolve(ret);
         } catch (Exception ex) {

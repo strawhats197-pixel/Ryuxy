@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
 
 const VARIANTS = [
   {
@@ -190,7 +189,7 @@ function buildOverlayRingSvg(variant, size = 512) {
   </svg>`;
 }
 
-async function generateVariantMasterBuffers(sourceBuf, variant) {
+async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
   const fgLogoSize = 310;
   const resizedLogo = await sharp(sourceBuf)
     .resize(fgLogoSize, fgLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
@@ -312,10 +311,34 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
     ''
   );
 
-  // Ensure MainActivity has android:exported="true"
+  const requiredConfigChanges =
+    'orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation';
+
+  // Ensure MainActivity preserves task & WebView state across minimize/reopen & config changes
   xml = xml.replace(
-    /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*)(>)/,
-    (full, prefix, end) => (prefix.includes('android:exported=') ? full : `${prefix} android:exported="true"${end}`)
+    /(<activity\b[^>]*android:name="[^"]*MainActivity"[^>]*?)(\s*\/?>)/,
+    (_full, openTag, end) => {
+      let updated = openTag;
+      if (/android:exported="[^"]*"/.test(updated)) {
+        updated = updated.replace(/android:exported="[^"]*"/, 'android:exported="true"');
+      } else {
+        updated += ' android:exported="true"';
+      }
+      if (/android:launchMode="[^"]*"/.test(updated)) {
+        updated = updated.replace(/android:launchMode="[^"]*"/, 'android:launchMode="singleTask"');
+      } else {
+        updated += ' android:launchMode="singleTask"';
+      }
+      if (/android:configChanges="[^"]*"/.test(updated)) {
+        updated = updated.replace(
+          /android:configChanges="[^"]*"/,
+          `android:configChanges="${requiredConfigChanges}"`
+        );
+      } else {
+        updated += ` android:configChanges="${requiredConfigChanges}"`;
+      }
+      return `${updated}${end}`;
+    }
   );
 
   const aliasesXml = [
@@ -344,6 +367,7 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
 }
 
 export async function runDynamicIconGeneration(options) {
+  const {default: sharp} = await import('sharp');
   const {source, resDir, manifest} = options;
   if (!fs.existsSync(source)) {
     throw new Error(`Source launcher icon missing: ${source}`);
@@ -357,6 +381,7 @@ export async function runDynamicIconGeneration(options) {
   for (const variant of VARIANTS) {
     const names = getLauncherResourceNames(variant);
     const {foregroundMaster, fullMaster, roundMaster} = await generateVariantMasterBuffers(
+      sharp,
       sourceBuf,
       variant
     );

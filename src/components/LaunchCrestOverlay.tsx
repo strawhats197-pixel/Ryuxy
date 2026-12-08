@@ -5,8 +5,14 @@ import {
   computeLifetimeLevel,
   readCachedLaunchCrest,
 } from '../services/appMeta';
+import {
+  CREST_ASSEMBLY_TIMINGS,
+  CREST_THEME_PALETTES,
+  RankCrestKey,
+  normalizeRankCrestKey,
+} from '../services/crestEmblems';
 import {StaffRole, XpStats} from '../types/anime';
-import {RankCrest, RankCrestKey, normalizeRankCrestKey} from './RankCrest';
+import {CrestAssemblyStage} from './CrestAssemblyStage';
 
 interface LaunchCrestOverlayProps {
   authReady?: boolean;
@@ -27,56 +33,25 @@ interface LaunchCrestOverlayProps {
   };
 }
 
-const RANK_CREST_ACCENTS: Record<
-  RankCrestKey,
-  {primary: string; secondary: string; badgeText: string}
-> = {
-  monarch: {
-    primary: '#FBBF24',
-    secondary: '#E11D48',
-    badgeText: 'SOVEREIGN MONARCH',
-  },
-  sentinel: {
-    primary: '#2DD4BF',
-    secondary: '#8B5CF6',
-    badgeText: 'ASTRAL SENTINEL',
-  },
-  spark: {
-    primary: '#E2E8F0',
-    secondary: '#94A3B8',
-    badgeText: 'SPARK',
-  },
-  ember: {
-    primary: '#FB923C',
-    secondary: '#D97706',
-    badgeText: 'EMBER',
-  },
-  flame: {
-    primary: '#F97316',
-    secondary: '#FBBF24',
-    badgeText: 'FLAME',
-  },
-  nova: {
-    primary: '#E11D48',
-    secondary: '#EC4899',
-    badgeText: 'NOVA',
-  },
-  eclipse: {
-    primary: '#8B5CF6',
-    secondary: '#6366F1',
-    badgeText: 'ECLIPSE',
-  },
-  celestial: {
-    primary: '#38BDF8',
-    secondary: '#A855F7',
-    badgeText: 'CELESTIAL',
-  },
-  transcendent: {
-    primary: '#FBBF24',
-    secondary: '#34D399',
-    badgeText: 'TRANSCENDENT',
-  },
-};
+export const COLD_BOOT_STORAGE_KEY = 'ryuxy_cold_boot_played';
+
+export function hasColdBootPlayed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(COLD_BOOT_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markColdBootPlayed(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(COLD_BOOT_STORAGE_KEY, '1');
+  } catch {
+    // Ignore storage restriction errors
+  }
+}
 
 export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   authReady = false,
@@ -91,13 +66,15 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   watchlistStats,
 }) => {
   const [cachedCrest] = useState(() => readCachedLaunchCrest());
-  const [visible, setVisible] = useState(true);
+  const [alreadyPlayedOnMount] = useState(() => hasColdBootPlayed());
+  const [visible, setVisible] = useState(() => !alreadyPlayedOnMount);
   const [fading, setFading] = useState(false);
-  const dismissedRef = useRef(false);
+  const dismissedRef = useRef(alreadyPlayedOnMount);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
   const dismissNow = useCallback(() => {
+    markColdBootPlayed();
     if (dismissedRef.current) return;
     dismissedRef.current = true;
     setFading(true);
@@ -106,6 +83,12 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   }, []);
 
   useEffect(() => {
+    if (alreadyPlayedOnMount) {
+      setVisible(false);
+      onCompleteRef.current?.();
+      return;
+    }
+
     const prefersReduced =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
@@ -117,26 +100,28 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       return;
     }
 
+    markColdBootPlayed();
+
     const fadeTimer = window.setTimeout(() => {
       setFading(true);
-    }, 2100);
+    }, CREST_ASSEMBLY_TIMINGS.fadeOutStartMs);
 
     const doneTimer = window.setTimeout(() => {
       dismissNow();
-    }, 2400);
+    }, CREST_ASSEMBLY_TIMINGS.totalDurationMs);
 
     const watchdogTimer = window.setTimeout(() => {
       dismissNow();
-    }, 2750);
+    }, CREST_ASSEMBLY_TIMINGS.totalDurationMs + 350);
 
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(doneTimer);
       window.clearTimeout(watchdogTimer);
     };
-  }, [cachedCrest, dataSaver, dismissNow, enabled]);
+  }, [alreadyPlayedOnMount, cachedCrest, dataSaver, dismissNow, enabled]);
 
-  if (!visible || appLocked || !enabled || dataSaver) return null;
+  if (alreadyPlayedOnMount || !visible || appLocked || !enabled || dataSaver) return null;
   if (cachedCrest && (!cachedCrest.launchCrestEnabled || cachedCrest.dataSaver)) return null;
 
   const xpInput = {
@@ -151,28 +136,30 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   const liveRank = computeEffectiveSeasonalRank(xpInput);
   const liveLevel = computeLifetimeLevel(liveXp.lifetimeXp);
 
-  // Use live state once Firebase auth resolves; at 0ms boot use synchronous ryuxy_cached_crest
-  const useLive = authReady || !cachedCrest;
+  // Preserve consistent crest throughout the 2.4s stinger when cached at 0ms boot
+  const useLive = !cachedCrest && authReady;
   const isMonarch = useLive
     ? Boolean(isOwner || userRole === 'owner' || userRole === 'monarch')
     : Boolean(
-        cachedCrest?.isOwner ||
-          cachedCrest?.role === 'owner' ||
-          cachedCrest?.role === 'monarch'
+        cachedCrest
+          ? cachedCrest.isOwner || cachedCrest.role === 'owner' || cachedCrest.role === 'monarch'
+          : isOwner || userRole === 'owner' || userRole === 'monarch'
       );
   const isSentinel =
     !isMonarch &&
     (useLive
       ? Boolean(isAdmin || userRole === 'admin' || userRole === 'sentinel')
       : Boolean(
-          cachedCrest?.isAdmin ||
-            cachedCrest?.role === 'admin' ||
-            cachedCrest?.role === 'sentinel'
+          cachedCrest
+            ? cachedCrest.isAdmin || cachedCrest.role === 'admin' || cachedCrest.role === 'sentinel'
+            : isAdmin || userRole === 'admin' || userRole === 'sentinel'
         ));
 
-  const resolvedRankName = useLive ? liveRank.rank : cachedCrest?.rank || 'Spark';
-  const resolvedLevel = useLive ? liveLevel.level : cachedCrest?.level || 1;
-  const resolvedSeasonalXp = useLive ? liveXp.seasonalXp : cachedCrest?.seasonalXp || 0;
+  const resolvedRankName = useLive ? liveRank.rank : cachedCrest?.rank || liveRank.rank || 'Spark';
+  const resolvedLevel = useLive ? liveLevel.level : cachedCrest?.level || liveLevel.level || 1;
+  const resolvedSeasonalXp = useLive
+    ? liveXp.seasonalXp
+    : cachedCrest?.seasonalXp ?? liveXp.seasonalXp ?? 0;
 
   const crestKey: RankCrestKey = isMonarch
     ? 'monarch'
@@ -180,16 +167,16 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
     ? 'sentinel'
     : normalizeRankCrestKey(resolvedRankName);
 
-  const palette = RANK_CREST_ACCENTS[crestKey];
+  const palette = CREST_THEME_PALETTES[crestKey];
   const engravedTitle = isMonarch
-    ? 'SOVEREIGN MONARCH'
+    ? 'MONARCH'
     : isSentinel
-    ? 'ASTRAL SENTINEL'
+    ? 'SENTINEL'
     : `${resolvedRankName.toUpperCase()} • LEVEL ${resolvedLevel}`;
   const subtitle = isMonarch
-    ? 'RYUXY • SUPREME AUTHORITY'
+    ? 'RYUXY • SOVEREIGN ARCHITECT'
     : isSentinel
-    ? 'RYUXY • GUARDIAN PROTOCOL'
+    ? 'RYUXY • SOVEREIGN GUARDIAN'
     : `SEASONAL TIER • ${resolvedSeasonalXp.toLocaleString()} XP`;
 
   return (
@@ -197,73 +184,31 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       role="button"
       tabIndex={-1}
       aria-label="Skip launch animation"
+      data-testid="launch-crest-overlay"
       onClick={dismissNow}
-      className={`fixed inset-0 z-[120] flex items-center justify-center overflow-hidden transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-[#000000] transition-opacity duration-300 ease-out ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100 cursor-pointer'
       }`}
     >
-      {/* Pure GPU dark obsidian radial backdrop (zero backdrop-blur for 0ms 60fps cold boot) */}
+      {/* Pure #000000 jet-black stage with subtle ambient rim glow centered behind 240px medallion */}
       <div
-        className="absolute inset-0 bg-[#05070e]"
+        className="absolute inset-0 bg-[#000000]"
         style={{
-          backgroundImage: `radial-gradient(circle at 50% 48%, ${palette.primary}22 0%, ${palette.secondary}14 34%, rgba(5,7,14,0.97) 72%)`,
+          backgroundImage: `radial-gradient(circle at 50% 45%, ${palette.primary}18 0%, ${palette.secondary}0c 26%, #000000 54%)`,
         }}
       />
 
-      {/* Centered Stinger Stage */}
-      <div className="relative flex flex-col items-center justify-center px-6 text-center select-none">
-        {/* Radial shockwave pulse ring */}
-        <div
-          className="rx-launch-shockwave absolute w-40 h-40 rounded-full border-2 pointer-events-none"
-          style={{
-            borderColor: `${palette.primary}AA`,
-          }}
+      {/* Centered 240px 4-Stage COD Prestige Emblem Assembly Showcase */}
+      <div className="relative flex flex-col items-center justify-center px-6 text-center overflow-visible select-none">
+        <CrestAssemblyStage
+          crestKey={crestKey}
+          sizeClass="w-60 h-60"
         />
 
-        {/* Rotating astrolabe tick ring */}
-        <svg
-          viewBox="0 0 180 180"
-          className="rx-launch-astrolabe absolute w-44 h-44 pointer-events-none opacity-65"
-        >
-          <circle
-            cx="90"
-            cy="90"
-            r="78"
-            fill="none"
-            stroke={palette.primary}
-            strokeWidth="1"
-            strokeDasharray="3 9"
-            strokeOpacity="0.65"
-          />
-          <circle
-            cx="90"
-            cy="90"
-            r="64"
-            fill="none"
-            stroke={palette.secondary}
-            strokeWidth="1.25"
-            strokeDasharray="16 12"
-            strokeOpacity="0.45"
-          />
-        </svg>
-
-        {/* Prestige RankCrest medallion with metallic foil glint sweep */}
-        <div
-          className="rx-launch-crest-in relative w-28 h-28 rounded-full flex items-center justify-center overflow-hidden"
-          style={{
-            background: `radial-gradient(circle at 35% 30%, ${palette.primary}30, rgba(9, 12, 21, 0.98) 76%)`,
-            border: `1.5px solid ${palette.primary}88`,
-            boxShadow: `0 0 28px -6px ${palette.primary}80, inset 0 1px 0 rgba(255,255,255,0.28)`,
-          }}
-        >
-          <RankCrest rank={crestKey} className="w-[76px] h-[76px]" animated />
-          <div className="rx-launch-glint absolute inset-y-0 -left-full w-1/2 bg-gradient-to-r from-transparent via-white/35 to-transparent -skew-x-12 pointer-events-none" />
-        </div>
-
-        {/* Engraved metallic title */}
-        <div className="rx-launch-title-in mt-5 space-y-1">
+        {/* Engraved metallic title revealing into Sovereign Ignition */}
+        <div className="rx-launch-title-in mt-6 space-y-1.5">
           <div
-            className="font-display text-lg sm:text-xl font-black tracking-[0.22em] uppercase"
+            className="font-display text-xl sm:text-2xl font-black tracking-[0.24em] uppercase"
             style={{
               backgroundImage: `linear-gradient(135deg, #FFFFFF 12%, ${palette.primary} 55%, ${palette.secondary} 100%)`,
               WebkitBackgroundClip: 'text',

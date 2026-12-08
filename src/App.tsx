@@ -24,7 +24,7 @@ import {
   LuxuryFrameKey,
 } from './components/AstralRankBadge';
 import {ErrorBoundary} from './components/ErrorBoundary';
-import {LaunchCrestOverlay} from './components/LaunchCrestOverlay';
+import {hasColdBootPlayed, LaunchCrestOverlay} from './components/LaunchCrestOverlay';
 import {LevelMilestoneModal} from './components/LevelMilestoneModal';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {
@@ -204,7 +204,7 @@ const AppShell: React.FC = () => {
   const [addingAllShared, setAddingAllShared] = useState(false);
 
   const [appLocked, setAppLocked] = useState(false);
-  const [launchCrestDismissed, setLaunchCrestDismissed] = useState(false);
+  const [launchCrestDismissed, setLaunchCrestDismissed] = useState(() => hasColdBootPlayed());
   const [appLockPinInput, setAppLockPinInput] = useState('');
   const [appLockError, setAppLockError] = useState('');
   const [verifyingAppLock, setVerifyingAppLock] = useState(false);
