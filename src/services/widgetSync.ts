@@ -6,6 +6,7 @@ import {
   isMangaMedia,
 } from './anilist';
 import {computeLifetimeLevel, computeSeasonalRank} from './appMeta';
+import {isBookMedia, isCinemaMedia} from './mediaUtils';
 import {
   RadarWidgetData,
   RadarWidgetItem,
@@ -111,7 +112,14 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
   }
 
   const animeCandidates = activeEntries
-    .filter((entry) => !isMangaMedia({type: entry.mediaType, format: entry.format}))
+    .filter(
+      (entry) =>
+        entry.anilistId > 0 &&
+        entry.anilistId < 40_000_000 &&
+        !isMangaMedia({type: entry.mediaType, format: entry.format}) &&
+        !isBookMedia({id: entry.anilistId, type: entry.mediaType, format: entry.format}) &&
+        !isCinemaMedia({id: entry.anilistId, type: entry.mediaType})
+    )
     .slice(0, 4);
 
   const radarItems: RadarWidgetItem[] = [];

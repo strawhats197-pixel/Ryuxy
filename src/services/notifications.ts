@@ -1,6 +1,7 @@
 import {Capacitor} from '@capacitor/core';
 import {LocalNotifications} from '@capacitor/local-notifications';
 import {fetchWeeklyAiringForIds} from './anilist';
+import {isBookMedia} from './mediaUtils';
 import {WatchlistEntry} from '../types/anime';
 
 const PER_TITLE_ALERTS_KEY = 'ryuxy_airing_alert_ids_v1';
@@ -140,8 +141,11 @@ export async function syncAiringNotifications(params: {
       params.watchlist
         .filter(
           (w) =>
+            w.anilistId > 0 &&
+            w.anilistId < 40_000_000 &&
             w.mediaType !== 'MANGA' &&
             w.mediaType !== 'CINEMA' &&
+            !isBookMedia({id: w.anilistId, type: w.mediaType, format: w.format}) &&
             (params.enabled ? w.status === 'watching' : false)
         )
         .map((w) => w.anilistId)

@@ -465,24 +465,27 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
 
           {/* Staggered Multi-Part Crest Lock-In */}
           <div
-            className={`relative z-10 w-32 h-32 rounded-full flex items-center justify-center border border-white/25 p-2 ${
+            className={`relative z-10 w-36 h-36 flex items-center justify-center overflow-visible ${
               phase >= 2 ? stageMotionClass : 'opacity-0'
             }`}
-            style={{
-              background: isTranscendent
-                ? 'linear-gradient(145deg, #0b1412 0%, #17160c 100%)'
-                : isMonarch
-                ? 'linear-gradient(145deg, #1b050b 0%, #2a0812 100%)'
-                : isSentinel
-                ? 'linear-gradient(145deg, #071418 0%, #150e2e 100%)'
-                : 'linear-gradient(145deg, #090b13 0%, #131826 100%)',
-              boxShadow: `inset 0 1px 0 rgba(255,255,255,0.24), 0 0 24px -4px ${secondaryColor}66`,
-            }}
           >
+            <div
+              aria-hidden="true"
+              className="absolute inset-2 rounded-full blur-2xl pointer-events-none"
+              style={{
+                background: isTranscendent
+                  ? 'radial-gradient(circle, rgba(251,191,36,0.42), rgba(52,211,153,0.28), transparent 72%)'
+                  : isMonarch
+                  ? 'radial-gradient(circle, rgba(244,63,94,0.48), rgba(251,191,36,0.28), transparent 72%)'
+                  : isSentinel
+                  ? 'radial-gradient(circle, rgba(20,184,166,0.42), rgba(139,92,246,0.32), transparent 72%)'
+                  : `radial-gradient(circle, ${secondaryColor}44, transparent 72%)`,
+              }}
+            />
             <RankCrest
               rank={newRank}
               animated={!reducedMotion}
-              className="w-full h-full"
+              className="relative z-10 w-full h-full"
               outerRingClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-ring' : ''}
               wingsClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-wings' : ''}
               coreSigilClassName={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-core' : ''}

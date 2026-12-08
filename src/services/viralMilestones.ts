@@ -15,8 +15,8 @@ function inferSeasonNumber(title: string): number {
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co';
 const JIKAN_BASE = 'https://api.jikan.moe/v4';
-const VIRAL_MILESTONES_SWR_KEY = 'viral_milestones:pulse_v2';
-const VIRAL_MILESTONES_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const VIRAL_MILESTONES_SWR_KEY = 'viral_milestones:pulse_v3';
+const VIRAL_MILESTONES_TTL_MS = 25 * 60 * 1000; // 25 minutes
 const JIKAN_EP_SWR_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const JIKAN_MIN_INTERVAL_MS = 450;
 
@@ -25,6 +25,26 @@ export function normalizePulseItem(item: ViralMilestoneItem): ViralMilestoneItem
     ...item,
     ratingSource: 'IMDb',
   };
+}
+
+export function formatPulseCategoryBadge(item: Pick<ViralMilestoneItem, 'hypeTag' | 'rating'>): string {
+  const raw = (item.hypeTag || 'PULSE HIGHLIGHT').trim().toUpperCase();
+  if (raw === 'NEW ANNOUNCEMENT' || raw === 'NEW ANIME ANNOUNCED') {
+    return 'NEW ANIME ANNOUNCED';
+  }
+  if (raw === 'LIVE-ACTION' || raw === 'LIVE-ACTION NEWS') {
+    return 'LIVE-ACTION NEWS';
+  }
+  if (raw === 'BLOCKBUSTER' || raw === 'BLOCKBUSTER MOVIE') {
+    return 'BLOCKBUSTER MOVIE';
+  }
+  if (raw === 'TRENDING MANGA') {
+    return 'TRENDING MANGA';
+  }
+  if (raw === 'PEAK EPISODE' || raw === 'TRENDING EPISODE' || raw === 'RECENT STANDOUT' || raw === 'HALL OF FAME') {
+    return `${raw} • ${item.rating.toFixed(1)} IMDb`;
+  }
+  return raw;
 }
 
 export const OFFLINE_HALL_OF_FAME_MILESTONES: ViralMilestoneItem[] = [
@@ -66,6 +86,7 @@ export const OFFLINE_HALL_OF_FAME_MILESTONES: ViralMilestoneItem[] = [
   },
 ];
 
+// Last-resort emergency fallback only when live APIs are unreachable (never prepended over live data)
 export const RECENT_SEASONAL_BREAKOUT_SEEDS: ViralMilestoneItem[] = [
   {
     id: 'seed-solo-arise-12',
@@ -80,10 +101,10 @@ export const RECENT_SEASONAL_BREAKOUT_SEEDS: ViralMilestoneItem[] = [
     isStaffPinned: false,
   },
   {
-    id: 'seed-frieren-s3-announced',
-    anilistId: 186191,
-    animeTitle: "Frieren: Beyond Journey's End Season 2 / New Arc",
-    seasonEpisodeLabel: 'NEW ANNOUNCEMENT · Production Update & Teaser Key Visual',
+    id: 'seed-frieren-s2-announced',
+    anilistId: 182255,
+    animeTitle: "Frieren: Beyond Journey's End Season 2",
+    seasonEpisodeLabel: 'Upcoming Sequel Series · Production Spotlight',
     rating: 9.4,
     ratingSource: 'IMDb',
     hypeTag: 'NEW ANNOUNCEMENT',
@@ -92,33 +113,9 @@ export const RECENT_SEASONAL_BREAKOUT_SEEDS: ViralMilestoneItem[] = [
     isStaffPinned: false,
   },
   {
-    id: 'seed-black-clover-s2',
-    anilistId: 195604,
-    animeTitle: 'Black Clover Season 2',
-    seasonEpisodeLabel: 'SEASON 2 - ONGOING PEAK · Devil-Binding Ritual',
-    rating: 9.3,
-    ratingSource: 'IMDb',
-    hypeTag: 'TRENDING BREAKOUT',
-    bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195604-lQpCzTziSA17.jpg',
-    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195604-tSZcfKbVqSEG.jpg',
-    isStaffPinned: false,
-  },
-  {
-    id: 'seed-apothecary-s3',
-    anilistId: 195516,
-    animeTitle: 'The Apothecary Diaries Season 3',
-    seasonEpisodeLabel: 'SEASON 3 - RECENT STANDOUT · Imperial Court Intrigue',
-    rating: 9.1,
-    ratingSource: 'IMDb',
-    hypeTag: 'PEAK EPISODE',
-    bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195516-B5M0cPaQbQXI.jpg',
-    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195516-MJpUZlOberqH.jpg',
-    isStaffPinned: false,
-  },
-  {
     id: 'seed-one-piece-live-action-s2',
-    animeTitle: 'ONE PIECE Live-Action · Season 2 Grand Line',
-    seasonEpisodeLabel: 'LIVE-ACTION ADAPTATION · Chopper, Drum Island & Baroque Works',
+    animeTitle: 'ONE PIECE Live-Action · Season 2',
+    seasonEpisodeLabel: 'Grand Line Live-Action Series Update',
     rating: 8.9,
     ratingSource: 'IMDb',
     hypeTag: 'LIVE-ACTION',
@@ -131,7 +128,7 @@ export const RECENT_SEASONAL_BREAKOUT_SEEDS: ViralMilestoneItem[] = [
     id: 'seed-blockbuster-infinity-castle',
     anilistId: 178788,
     animeTitle: 'Demon Slayer: Kimetsu no Yaiba Infinity Castle',
-    seasonEpisodeLabel: 'THEATRICAL BLOCKBUSTER · Trilogy Box Office Phenomenon',
+    seasonEpisodeLabel: 'Theatrical Trilogy Box Office Event',
     rating: 9.2,
     ratingSource: 'IMDb',
     hypeTag: 'BLOCKBUSTER',
@@ -143,23 +140,11 @@ export const RECENT_SEASONAL_BREAKOUT_SEEDS: ViralMilestoneItem[] = [
     id: 'seed-kagurabachi-manga',
     anilistId: 169355,
     animeTitle: 'Kagurabachi',
-    seasonEpisodeLabel: 'TRENDING MANGA · Weekly Shonen Jump Breakout Arc',
+    seasonEpisodeLabel: 'Weekly Shonen Jump Breakout Arc',
     rating: 9.0,
     ratingSource: 'IMDb',
     hypeTag: 'TRENDING MANGA',
     coverImage: 'https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx169355-3xC4sJ8L4Q2G.jpg',
-    isStaffPinned: false,
-  },
-  {
-    id: 'seed-steel-ball-run',
-    anilistId: 210482,
-    animeTitle: "STEEL BALL RUN JoJo's Bizarre Adventure 2nd - 3rd STAGE",
-    seasonEpisodeLabel: 'NEW SERIES SPOTLIGHT · Race Across America',
-    rating: 9.0,
-    ratingSource: 'IMDb',
-    hypeTag: 'NEW ANNOUNCEMENT',
-    bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/210482-pYAD0IbzNbgS.jpg',
-    coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx210482-P1VNKbqdJ6Zj.jpg',
     isStaffPinned: false,
   },
 ];
@@ -394,6 +379,37 @@ async function fetchJikanPagedEpisodes(
   );
 }
 
+interface JikanUpcomingItem {
+  mal_id: number;
+  url?: string;
+  title?: string;
+  title_english?: string | null;
+  type?: string | null;
+  year?: number | null;
+  images?: {
+    jpg?: {large_image_url?: string; image_url?: string};
+    webp?: {large_image_url?: string; image_url?: string};
+  };
+  trailer?: {images?: {maximum_image_url?: string; large_image_url?: string}};
+}
+
+async function fetchJikanUpcomingLive(signal?: AbortSignal): Promise<JikanUpcomingItem[]> {
+  if (Date.now() < jikanCircuitOpenUntil || signal?.aborted) return [];
+  try {
+    const resp = await fetchWithSafeTimeout(
+      `${JIKAN_BASE}/seasons/upcoming?limit=6`,
+      {headers: {Accept: 'application/json'}},
+      4000,
+      signal
+    );
+    if (!resp || !resp.ok) return [];
+    const json = (await resp.json()) as {data?: JikanUpcomingItem[]};
+    return Array.isArray(json.data) ? json.data : [];
+  } catch {
+    return [];
+  }
+}
+
 function getPreferredMediaTitle(media: AnimeMedia): string {
   return (
     media.title?.english?.trim() ||
@@ -432,7 +448,23 @@ const RECENT_CANDIDATES_QUERY = `
         streamingEpisodes { title thumbnail url site }
       }
     }
-    upcoming: Page(page: 1, perPage: 6) {
+    newlyAnnounced: Page(page: 1, perPage: 6) {
+      media(type: ANIME, status: NOT_YET_RELEASED, sort: [ID_DESC, POPULARITY_DESC], isAdult: false) {
+        id
+        idMal
+        type
+        title { romaji english native }
+        coverImage { extraLarge large color }
+        bannerImage
+        averageScore
+        popularity
+        format
+        episodes
+        status
+        startDate { year month day }
+      }
+    }
+    upcomingTrending: Page(page: 1, perPage: 4) {
       media(type: ANIME, status: NOT_YET_RELEASED, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
         id
         idMal
@@ -479,7 +511,7 @@ const RECENT_CANDIDATES_QUERY = `
         startDate { year month day }
       }
     }
-    recentFinished: Page(page: 1, perPage: 8) {
+    recentFinished: Page(page: 1, perPage: 6) {
       media(type: ANIME, status: FINISHED, endDate_greater: $sinceDateInt, sort: [TRENDING_DESC, SCORE_DESC], isAdult: false) {
         id
         idMal
@@ -516,14 +548,15 @@ export async function fetchRecentViralMilestones(opts?: {
   return swrFetch<ViralMilestoneItem[]>(
     VIRAL_MILESTONES_SWR_KEY,
     async (sig) => {
-      if (sig?.aborted || opts?.signal?.aborted) return RECENT_SEASONAL_BREAKOUT_SEEDS;
+      if (sig?.aborted || opts?.signal?.aborted) return [];
 
       const backend = resolveViralApiBackend();
       if (backend.useBackend && backend.url) {
         const resp = await fetchWithSafeTimeout(
           backend.url,
           {headers: {Accept: 'application/json'}},
-          9500
+          9500,
+          sig
         );
         if (resp && resp.ok) {
           try {
@@ -532,36 +565,58 @@ export async function fetchRecentViralMilestones(opts?: {
               return json.items.map(normalizePulseItem);
             }
           } catch {
-            // fall through to direct fetch or seeded breakouts
+            // fall through to direct live fetch
           }
         }
       }
 
-      if (Date.now() < jikanCircuitOpenUntil) {
+      const sinceDateInt = computeDateIntDaysAgo(30);
+      const [aniResp, jikanUpcoming] = await Promise.all([
+        fetchWithSafeTimeout(
+          ANILIST_ENDPOINT,
+          {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+            body: JSON.stringify({
+              query: RECENT_CANDIDATES_QUERY,
+              variables: {sinceDateInt},
+            }),
+          },
+          6000,
+          sig
+        ),
+        fetchJikanUpcomingLive(sig),
+      ]);
+
+      if (!aniResp || !aniResp.ok) {
+        if (jikanUpcoming.length > 0) {
+          return jikanUpcoming.slice(0, 6).map((u) =>
+            normalizePulseItem({
+              id: `jikan-upcoming-${u.mal_id}`,
+              animeTitle: u.title_english?.trim() || u.title?.trim() || 'Upcoming Announcement',
+              seasonEpisodeLabel: `${u.type || 'Anime'} · ${u.year ? `${u.year} Release` : 'Newly Announced'}`,
+              rating: 9.0,
+              ratingSource: 'IMDb',
+              hypeTag: 'NEW ANNOUNCEMENT',
+              storyUrl: u.url,
+              bannerImage:
+                u.trailer?.images?.maximum_image_url ||
+                u.trailer?.images?.large_image_url ||
+                u.images?.webp?.large_image_url ||
+                u.images?.jpg?.large_image_url,
+              coverImage: u.images?.webp?.large_image_url || u.images?.jpg?.large_image_url,
+              isStaffPinned: false,
+            })
+          );
+        }
         return RECENT_SEASONAL_BREAKOUT_SEEDS;
       }
 
-      const sinceDateInt = computeDateIntDaysAgo(30);
-      const resp = await fetchWithSafeTimeout(
-        ANILIST_ENDPOINT,
-        {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-          body: JSON.stringify({
-            query: RECENT_CANDIDATES_QUERY,
-            variables: {sinceDateInt},
-          }),
-        },
-        6000,
-        sig
-      );
-      if (!resp || !resp.ok) {
-        return RECENT_SEASONAL_BREAKOUT_SEEDS;
-      }
-      const json = (await resp.json()) as {
+      const json = (await aniResp.json()) as {
         data?: {
           releasing?: {media?: AnimeMedia[]};
-          upcoming?: {media?: AnimeMedia[]};
+          newlyAnnounced?: {media?: AnimeMedia[]};
+          upcomingTrending?: {media?: AnimeMedia[]};
           trendingMovies?: {media?: AnimeMedia[]};
           trendingManga?: {media?: AnimeMedia[]};
           recentFinished?: {media?: AnimeMedia[]};
@@ -570,7 +625,8 @@ export async function fetchRecentViralMilestones(opts?: {
 
       const releasingList = json.data?.releasing?.media ?? [];
       const finishedList = json.data?.recentFinished?.media ?? [];
-      const upcomingList = json.data?.upcoming?.media ?? [];
+      const newlyAnnouncedList = json.data?.newlyAnnounced?.media ?? [];
+      const upcomingTrendingList = json.data?.upcomingTrending?.media ?? [];
       const movieList = json.data?.trendingMovies?.media ?? [];
       const mangaList = json.data?.trendingManga?.media ?? [];
 
@@ -581,10 +637,10 @@ export async function fetchRecentViralMilestones(opts?: {
         if (!m.idMal || m.idMal <= 0) continue;
         seenIds.add(m.id);
         candidates.push(m);
-        if (candidates.length >= 6) break;
+        if (candidates.length >= 5) break;
       }
 
-      const breakoutItems: ViralMilestoneItem[] = [];
+      const peakEpisodeItems: ViralMilestoneItem[] = [];
       const nowMs = Date.now();
 
       for (const media of candidates) {
@@ -631,7 +687,7 @@ export async function fetchRecentViralMilestones(opts?: {
           const coverImage =
             media.coverImage?.extraLarge || media.coverImage?.large || undefined;
 
-          breakoutItems.push({
+          peakEpisodeItems.push({
             id: `jikan-ep-${media.id}-${bestEp.mal_id}`,
             anilistId: media.id,
             animeTitle,
@@ -651,17 +707,17 @@ export async function fetchRecentViralMilestones(opts?: {
             createdAt: bestEp.aired ? Date.parse(bestEp.aired) || nowMs : nowMs,
           });
         } catch {
-          // Continue remaining shows smoothly on single failure
+          // Continue remaining shows smoothly
         }
       }
 
-      if (breakoutItems.length < 3) {
-        const seenAnilist = new Set(breakoutItems.map((i) => i.anilistId));
+      if (peakEpisodeItems.length < 3) {
+        const seenAnilist = new Set(peakEpisodeItems.map((i) => i.anilistId));
         for (const media of candidates) {
-          if (breakoutItems.length >= 4) break;
+          if (peakEpisodeItems.length >= 3) break;
           if (seenAnilist.has(media.id)) continue;
           const avg = media.averageScore ?? 0;
-          if (avg < 80) continue;
+          if (avg < 78) continue;
           seenAnilist.add(media.id);
           const animeTitle = getPreferredMediaTitle(media);
           const airedEp =
@@ -669,7 +725,7 @@ export async function fetchRecentViralMilestones(opts?: {
               ? media.nextAiringEpisode.episode - 1
               : media.episodes || 1;
           const approxRating = Math.min(9.5, Math.max(8.8, Math.round((avg / 10 + 0.4) * 10) / 10));
-          breakoutItems.push({
+          peakEpisodeItems.push({
             id: `anilist-trend-${media.id}-${airedEp}`,
             anilistId: media.id,
             animeTitle,
@@ -687,71 +743,113 @@ export async function fetchRecentViralMilestones(opts?: {
         }
       }
 
-      // Blend Newly Announced / Upcoming Anime + Theatrical Films + Trending Manga
-      for (const up of upcomingList.slice(0, 2)) {
-        const yr = up.startDate?.year ? `${up.startDate.year}` : 'TBA';
-        breakoutItems.push({
+      // Live Newly Announced Upcoming Anime (AniList NOT_YET_RELEASED ID_DESC + TRENDING_DESC + Jikan /seasons/upcoming)
+      const upcomingItems: ViralMilestoneItem[] = [];
+      const seenUpcomingIds = new Set<number>();
+      for (const up of [...upcomingTrendingList, ...newlyAnnouncedList]) {
+        if (!up?.id || seenUpcomingIds.has(up.id)) continue;
+        if (!up.coverImage?.extraLarge && !up.coverImage?.large && !up.bannerImage) continue;
+        seenUpcomingIds.add(up.id);
+        const yr = up.startDate?.year ? `${up.startDate.year} Release` : 'TBA Release';
+        upcomingItems.push({
           id: `pulse-upcoming-${up.id}`,
           anilistId: up.id,
           animeTitle: getPreferredMediaTitle(up),
-          seasonEpisodeLabel: `NEW ANNOUNCEMENT · Upcoming ${yr} Release`,
+          seasonEpisodeLabel: `${up.format || 'TV'} · ${yr}`,
           rating: 9.0,
           ratingSource: 'IMDb',
           hypeTag: 'NEW ANNOUNCEMENT',
           bannerImage: up.bannerImage || up.coverImage?.extraLarge || up.coverImage?.large || undefined,
           coverImage: up.coverImage?.extraLarge || up.coverImage?.large || undefined,
           isStaffPinned: false,
-          createdAt: nowMs - 1000,
+          createdAt: nowMs - 500,
         });
+        if (upcomingItems.length >= 3) break;
       }
 
-      for (const mv of movieList.slice(0, 1)) {
+      if (upcomingItems.length < 3 && jikanUpcoming.length > 0) {
+        for (const ju of jikanUpcoming) {
+          if (upcomingItems.length >= 3) break;
+          const title = ju.title_english?.trim() || ju.title?.trim();
+          if (!title) continue;
+          const img =
+            ju.trailer?.images?.maximum_image_url ||
+            ju.trailer?.images?.large_image_url ||
+            ju.images?.webp?.large_image_url ||
+            ju.images?.jpg?.large_image_url;
+          if (!img) continue;
+          upcomingItems.push({
+            id: `jikan-upcoming-${ju.mal_id}`,
+            animeTitle: title,
+            seasonEpisodeLabel: `${ju.type || 'Anime'} · ${ju.year ? `${ju.year} Release` : 'Upcoming Premiere'}`,
+            rating: 9.0,
+            ratingSource: 'IMDb',
+            hypeTag: 'NEW ANNOUNCEMENT',
+            storyUrl: ju.url,
+            bannerImage: img,
+            coverImage: ju.images?.webp?.large_image_url || ju.images?.jpg?.large_image_url,
+            isStaffPinned: false,
+            createdAt: nowMs - 800,
+          });
+        }
+      }
+
+      const movieItems: ViralMilestoneItem[] = movieList.slice(0, 2).map((mv) => {
         const avg = mv.averageScore ?? 84;
         const score10 = Math.min(9.6, Math.max(8.6, Math.round((avg / 10 + 0.3) * 10) / 10));
-        breakoutItems.push({
+        return {
           id: `pulse-movie-${mv.id}`,
           anilistId: mv.id,
           animeTitle: getPreferredMediaTitle(mv),
-          seasonEpisodeLabel: 'BLOCKBUSTER FEATURE · Trending Cinema Event',
+          seasonEpisodeLabel: 'Theatrical Feature · Trending Cinema Event',
           rating: score10,
           ratingSource: 'IMDb',
           hypeTag: 'BLOCKBUSTER',
           bannerImage: mv.bannerImage || mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
           coverImage: mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
           isStaffPinned: false,
-          createdAt: nowMs - 2000,
-        });
-      }
+          createdAt: nowMs - 1500,
+        };
+      });
 
-      for (const mg of mangaList.slice(0, 2)) {
+      const mangaItems: ViralMilestoneItem[] = mangaList.slice(0, 2).map((mg) => {
         const avg = mg.averageScore ?? 85;
         const score10 = Math.min(9.6, Math.max(8.7, Math.round((avg / 10 + 0.3) * 10) / 10));
-        breakoutItems.push({
+        return {
           id: `pulse-manga-${mg.id}`,
           anilistId: mg.id,
           animeTitle: getPreferredMediaTitle(mg),
-          seasonEpisodeLabel: `TRENDING MANGA · ${mg.chapters ? `${mg.chapters} Chapters` : 'Ongoing Serialization'}`,
+          seasonEpisodeLabel: mg.chapters ? `${mg.chapters} Chapters · Trending Manga` : 'Ongoing Serialization · Trending Manga',
           rating: score10,
           ratingSource: 'IMDb',
           hypeTag: 'TRENDING MANGA',
           bannerImage: mg.bannerImage || mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
           coverImage: mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
           isStaffPinned: false,
-          createdAt: nowMs - 3000,
-        });
+          createdAt: nowMs - 2000,
+        };
+      });
+
+      // Interleave live categories so every swipe spans upcoming announcements, peak episodes, movies, and manga
+      const interleaved: ViralMilestoneItem[] = [];
+      const maxLen = Math.max(
+        upcomingItems.length,
+        peakEpisodeItems.length,
+        movieItems.length,
+        mangaItems.length
+      );
+      for (let i = 0; i < maxLen; i++) {
+        if (peakEpisodeItems[i]) interleaved.push(peakEpisodeItems[i]);
+        if (upcomingItems[i]) interleaved.push(upcomingItems[i]);
+        if (movieItems[i]) interleaved.push(movieItems[i]);
+        if (mangaItems[i]) interleaved.push(mangaItems[i]);
       }
 
-      // Add Live-Action seed pulse if not already covered
-      const liveActionSeed = RECENT_SEASONAL_BREAKOUT_SEEDS.find((s) => s.hypeTag === 'LIVE-ACTION');
-      if (liveActionSeed) {
-        breakoutItems.push(liveActionSeed);
-      }
-
-      if (breakoutItems.length === 0) {
+      if (interleaved.length === 0) {
         return RECENT_SEASONAL_BREAKOUT_SEEDS;
       }
 
-      return breakoutItems.slice(0, 10).map(normalizePulseItem);
+      return interleaved.slice(0, 10).map(normalizePulseItem);
     },
     {
       ttlMs: VIRAL_MILESTONES_TTL_MS,

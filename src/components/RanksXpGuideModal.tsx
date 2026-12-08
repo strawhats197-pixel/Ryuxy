@@ -380,14 +380,16 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
                   {/* Centered Large Animated Monarch Medallion */}
                   <div className="relative z-10 flex flex-col items-center space-y-3">
-                    <div
-                      className="rx-crown-halo-ring w-22 h-22 sm:w-24 sm:h-24 rounded-full flex items-center justify-center bg-[#180409] p-1"
-                      style={{
-                        boxShadow:
-                          'inset 0 1px 0 rgba(254, 240, 138, 0.3), 0 0 32px -4px rgba(225, 29, 72, 0.65)',
-                      }}
-                    >
-                      <RankCrest rank="monarch" animated className="w-full h-full" />
+                    <div className="relative rx-crown-halo-ring w-24 h-24 sm:w-28 sm:h-28 rounded-full flex items-center justify-center overflow-visible">
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-2 rounded-full blur-xl pointer-events-none"
+                        style={{
+                          background:
+                            'radial-gradient(circle, rgba(225, 29, 72, 0.55) 0%, rgba(251, 191, 36, 0.25) 55%, transparent 78%)',
+                        }}
+                      />
+                      <RankCrest rank="monarch" animated className="relative z-10 w-full h-full" />
                     </div>
 
                     <span className="rx-engraved-tag px-3 py-0.5 rounded-full border border-amber-300/45 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-amber-200">
@@ -453,16 +455,16 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
                   {/* Centered Large Animated Sentinel Medallion */}
                   <div className="relative z-10 flex flex-col items-center space-y-3">
-                    <div
-                      className="w-22 h-22 sm:w-24 sm:h-24 rounded-full flex items-center justify-center border border-teal-400/55 p-1"
-                      style={{
-                        background:
-                          'radial-gradient(circle at 35% 30%, rgba(45, 212, 191, 0.28), rgba(14, 11, 32, 0.98) 78%)',
-                        boxShadow:
-                          'inset 0 1px 0 rgba(153, 246, 228, 0.32), 0 0 28px -4px rgba(20, 184, 166, 0.6)',
-                      }}
-                    >
-                      <RankCrest rank="sentinel" animated className="w-full h-full" />
+                    <div className="relative w-24 h-24 sm:w-28 sm:h-28 flex items-center justify-center overflow-visible">
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-2 rounded-full blur-xl pointer-events-none"
+                        style={{
+                          background:
+                            'radial-gradient(circle, rgba(45, 212, 191, 0.45) 0%, rgba(139, 92, 246, 0.35) 55%, transparent 80%)',
+                        }}
+                      />
+                      <RankCrest rank="sentinel" animated className="relative z-10 w-full h-full" />
                     </div>
 
                     <span className="rx-engraved-tag px-3 py-0.5 rounded-full border border-teal-400/45 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-teal-200 inline-flex items-center gap-1">
@@ -561,16 +563,16 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         </div>
 
                         <div className="relative z-10 flex flex-col items-center space-y-3">
-                          <div
-                            className="w-24 h-24 sm:w-28 sm:h-28 rounded-full flex items-center justify-center border border-amber-300/55 p-1"
-                            style={{
-                              background:
-                                'radial-gradient(circle at 35% 30%, rgba(251, 191, 36, 0.34), rgba(52, 211, 153, 0.22) 52%, rgba(9, 14, 18, 0.98) 86%)',
-                              boxShadow:
-                                'inset 0 1px 0 rgba(254, 240, 138, 0.32), 0 0 36px -4px rgba(251, 191, 36, 0.6)',
-                            }}
-                          >
-                            <RankCrest rank="Transcendent" animated className="w-full h-full" />
+                          <div className="relative w-26 h-26 sm:w-28 sm:h-28 flex items-center justify-center overflow-visible">
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-2 rounded-full blur-xl pointer-events-none"
+                              style={{
+                                background:
+                                  'radial-gradient(circle, rgba(251, 191, 36, 0.48) 0%, rgba(52, 211, 153, 0.32) 56%, transparent 80%)',
+                              }}
+                            />
+                            <RankCrest rank="Transcendent" animated className="relative z-10 w-full h-full" />
                           </div>
 
                           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -671,18 +673,18 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       </div>
 
                       <div className="relative z-10 flex items-center gap-3.5 sm:gap-4">
-                        <div
-                          className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center shrink-0 p-1"
-                          style={{
-                            background: `radial-gradient(circle at 35% 30%, ${tier.color}38, rgba(10, 12, 20, 0.96) 78%)`,
-                            border: `1px solid ${meta.accentHex}70`,
-                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22), 0 0 18px -4px ${meta.accentHex}70`,
-                          }}
-                        >
+                        <div className="relative w-16 h-16 sm:w-20 sm:h-20 flex items-center justify-center shrink-0 overflow-visible">
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-1 rounded-full blur-lg pointer-events-none"
+                            style={{
+                              background: `radial-gradient(circle, ${meta.accentHex}44 0%, transparent 74%)`,
+                            }}
+                          />
                           <RankCrest
                             rank={tier.name}
                             animated={tier.name === 'Eclipse' || tier.name === 'Celestial'}
-                            className="w-full h-full"
+                            className="relative z-10 w-full h-full"
                           />
                         </div>
 

@@ -404,6 +404,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [guideQuery, setGuideQuery] = useState('');
   const [fullGuideOpen, setFullGuideOpen] = useState(false);
   const [signInMethodsExpanded, setSignInMethodsExpanded] = useState(false);
+  const [hallOfFameExpanded, setHallOfFameExpanded] = useState(false);
 
   const filteredGuideFeatures = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
@@ -2350,15 +2351,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                     <div className="relative z-10 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 p-1"
-                          style={{
-                            background: `radial-gradient(circle at 35% 30%, ${barAccent}28, #080b12 80%)`,
-                            border: `1px solid ${barAccent}66`,
-                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.2), 0 0 16px -4px ${barAccent}66`,
-                          }}
-                        >
-                          <RankCrest rank={xpCrestKey} animated={false} className="w-full h-full" />
+                        <div className="relative w-12 h-12 flex items-center justify-center shrink-0 overflow-visible">
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-1 rounded-full blur-md pointer-events-none"
+                            style={{
+                              background: `radial-gradient(circle, ${barAccent}48 0%, transparent 74%)`,
+                            }}
+                          />
+                          <RankCrest rank={xpCrestKey} animated={false} className="relative z-10 w-full h-full" />
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -2429,35 +2430,68 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 );
               })()}
 
-              {/* Top 5 Hall of Fame Showcase Shelf */}
-              <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+              {/* Compact Collapsible Top 5 Hall of Fame */}
+              {!hallOfFameExpanded && myHallOfFameSlots.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
+                      return;
+                    }
+                    setHallOfFameExpanded(true);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-[var(--rx-bg)]/70 hover:bg-[var(--rx-bg)] border border-white/10 hover:border-amber-300/40 flex items-center justify-between gap-2 transition-colors text-left"
+                >
+                  <span className="flex items-center gap-2 text-xs font-semibold text-white min-w-0">
                     <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span>Top 5 Hall of Fame</span>
-                    <span className="font-mono text-[10px] text-slate-400 tabular-nums">
-                      ({myHallOfFameSlots.length}/5)
+                    <span className="truncate">+ Curate Top 5 Hall of Fame</span>
+                    <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
+                      (0/5)
                     </span>
+                  </span>
+                  <span className="text-[11px] font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+                    <span>Edit / Curate</span>
+                    <span aria-hidden="true">▾</span>
+                  </span>
+                </button>
+              ) : (
+                <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 min-h-[28px]">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">Top 5 Hall of Fame</span>
+                      <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
+                        ({myHallOfFameSlots.length}/5)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {hallOfFameExpanded && user && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditProfileFocus('hallOfFame');
+                            setEditingProfile(true);
+                          }}
+                          className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap"
+                        >
+                          + Pin Favorite
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setHallOfFameExpanded((prev) => !prev)}
+                        className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <span>{hallOfFameExpanded ? 'Collapse' : 'Edit'}</span>
+                        <span aria-hidden="true">{hallOfFameExpanded ? '▴' : '▾'}</span>
+                      </button>
+                    </div>
                   </div>
-                  {user && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditProfileFocus('hallOfFame');
-                        setEditingProfile(true);
-                      }}
-                      className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white transition-colors"
-                    >
-                      {myHallOfFameSlots.length > 0 ? 'Edit Shelf' : '+ Pin Favorite'}
-                    </button>
-                  )}
-                </div>
 
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                  {Array.from({length: 5}).map((_, idx) => {
-                    const slot = myHallOfFameSlots[idx];
-                    if (slot) {
-                      return (
+                  {!hallOfFameExpanded ? (
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                      {myHallOfFameSlots.map((slot, idx) => (
                         <button
                           key={slot.anilistId}
                           type="button"
@@ -2472,7 +2506,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               },
                             } as AnimeMedia)
                           }
-                          className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
+                          title={slot.title}
+                          className="group relative w-12 sm:w-14 shrink-0 aspect-[2/3] rounded-lg overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
                         >
                           {slot.coverImage ? (
                             <img
@@ -2482,51 +2517,93 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
+                            <div className="w-full h-full flex items-center justify-center p-1 text-[8px] text-slate-400 text-center">
                               {slot.title}
                             </div>
                           )}
-                          <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                          <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded bg-black/80 border border-white/15 font-mono text-[8px] font-bold text-amber-200 leading-none">
                             #{idx + 1}
                           </span>
-                          <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-                            <div className="text-[9px] font-semibold text-white line-clamp-1">
-                              {slot.title}
-                            </div>
-                          </div>
                         </button>
-                      );
-                    }
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+                      {Array.from({length: 5}).map((_, idx) => {
+                        const slot = myHallOfFameSlots[idx];
+                        if (slot) {
+                          return (
+                            <button
+                              key={slot.anilistId}
+                              type="button"
+                              onClick={() =>
+                                onSelectMedia?.({
+                                  id: slot.anilistId,
+                                  type: slot.mediaType || 'ANIME',
+                                  title: {english: slot.title, romaji: slot.title},
+                                  coverImage: {
+                                    large: slot.coverImage,
+                                    extraLarge: slot.coverImage,
+                                  },
+                                } as AnimeMedia)
+                              }
+                              className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
+                            >
+                              {slot.coverImage ? (
+                                <img
+                                  src={slot.coverImage}
+                                  alt={slot.title}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
+                                  {slot.title}
+                                </div>
+                              )}
+                              <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                                #{idx + 1}
+                              </span>
+                              <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
+                                <div className="text-[9px] font-semibold text-white line-clamp-1">
+                                  {slot.title}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        }
 
-                    const isFirstEmpty = idx === myHallOfFameSlots.length;
-                    return (
-                      <button
-                        key={`empty-hof-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          if (!user) {
-                            requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
-                            return;
-                          }
-                          setEditProfileFocus('hallOfFame');
-                          setEditingProfile(true);
-                        }}
-                        className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition ${
-                          isFirstEmpty
-                            ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
-                            : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
-                        }`}
-                        title="Pin Favorite to Top 5 Hall of Fame"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[8.5px] font-semibold leading-tight">
-                          {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
-                        </span>
-                      </button>
-                    );
-                  })}
+                        const isFirstEmpty = idx === myHallOfFameSlots.length;
+                        return (
+                          <button
+                            key={`empty-hof-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              if (!user) {
+                                requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
+                                return;
+                              }
+                              setEditProfileFocus('hallOfFame');
+                              setEditingProfile(true);
+                            }}
+                            className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition ${
+                              isFirstEmpty
+                                ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
+                                : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
+                            }`}
+                            title="Pin Favorite to Top 5 Hall of Fame"
+                          >
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span className="text-[8.5px] font-semibold leading-tight">
+                              {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
 
               {profileMsg && (
                 <p

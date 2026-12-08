@@ -1566,6 +1566,18 @@
   animation: rx-crest-core-breathe-kf 3.8s ease-in-out infinite;
 }
 
+@keyframes rx-crest-sheen-kf {
+  0%, 55% { transform: translateX(-40px); opacity: 0; }
+  68% { opacity: 0.9; }
+  88% { transform: translateX(175px); opacity: 0; }
+  100% { transform: translateX(175px); opacity: 0; }
+}
+
+.rx-crest-sheen {
+  will-change: transform, opacity;
+  animation: rx-crest-sheen-kf 4.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 .rx-ceremony-part-ring {
   will-change: transform, opacity;
   animation: rx-ceremony-outer-ring-in 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -2067,6 +2079,7 @@
 [data-data-saver="true"] .rx-crest-orbit-slow,
 [data-data-saver="true"] .rx-crest-orbit-reverse,
 [data-data-saver="true"] .rx-crest-core-pulse,
+[data-data-saver="true"] .rx-crest-sheen,
 [data-data-saver="true"] .rx-ceremony-part-ring,
 [data-data-saver="true"] .rx-ceremony-part-wings,
 [data-data-saver="true"] .rx-ceremony-part-core,
@@ -2136,6 +2149,7 @@
   .rx-crest-orbit-slow,
   .rx-crest-orbit-reverse,
   .rx-crest-core-pulse,
+  .rx-crest-sheen,
   .rx-ceremony-part-ring,
   .rx-ceremony-part-wings,
   .rx-ceremony-part-core,

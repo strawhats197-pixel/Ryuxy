@@ -55,6 +55,7 @@ import {isBookMedia} from '../services/mediaUtils';
 import {isCinemaMedia} from '../services/tmdb';
 import {
   fetchRecentViralMilestones,
+  formatPulseCategoryBadge,
   mergeViralMilestones,
   OFFLINE_HALL_OF_FAME_MILESTONES,
   readCachedViralMilestonesSync,
@@ -110,22 +111,6 @@ function loadHomeSwr(): HomeSwrSnapshot | null {
   }
 }
 
-function GoldLaurelSvg({flip = false}: {flip?: boolean}) {
-  return (
-    <svg
-      viewBox="0 0 24 36"
-      aria-hidden="true"
-      className={`w-4 h-6 shrink-0 text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.45)] ${
-        flip ? '-scale-x-100' : ''
-      }`}
-      fill="currentColor"
-    >
-      <path d="M16 33c-5.2-2.2-9-7.5-9.8-14.2C5.4 12.1 7.6 5.9 12.2 2.2c.6-.5 1.4.2 1 .9-1.5 2.7-2.2 5.9-2 9.4.3 6.2 2.9 11.7 6.8 15.8.6.6-.1 1.6-.9 1.3-.4-.1-.7-.3-1.1-.6z" />
-      <path d="M6.4 9.5C3.9 9.1 2 7.2 1.8 4.8c2.4.1 4.4 1.8 4.8 4.2l-.2.5zM5.2 15.5c-2.5-.2-4.5-2-4.9-4.4 2.4-.1 4.4 1.6 4.9 4v.4zM6.1 21.5c-2.4-.4-4.2-2.4-4.3-4.8 2.4.1 4.2 2 4.3 4.4v.4zM8.6 26.8c-2.3-.7-3.8-2.9-3.6-5.2 2.3.4 3.8 2.5 3.6 4.9v.3z" />
-    </svg>
-  );
-}
-
 export const HomeView: React.FC<HomeViewProps> = ({
   onSelectAnime,
   onSelectAnimeId,
@@ -178,7 +163,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [brokenMilestoneCovers, setBrokenMilestoneCovers] = useState<Record<string, boolean>>({});
   const [liveMilestones, setLiveMilestones] = useState<ViralMilestoneItem[]>(() => {
     const cached = readCachedViralMilestonesSync();
-    return cached && cached.length > 0 ? cached : RECENT_SEASONAL_BREAKOUT_SEEDS;
+    return cached && cached.length > 0 ? cached : [];
+  });
+  const [pulseLoading, setPulseLoading] = useState<boolean>(() => {
+    const cached = readCachedViralMilestonesSync();
+    return !(cached && cached.length > 0);
   });
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
@@ -206,16 +195,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onUpdate: (fresh) => {
           if (active && !controller.signal.aborted && fresh.length > 0) {
             setLiveMilestones(fresh);
+            setPulseLoading(false);
           }
         },
       })
         .then((items) => {
-          if (active && !controller.signal.aborted && items.length > 0) {
-            setLiveMilestones(items);
+          if (active && !controller.signal.aborted) {
+            if (items.length > 0) {
+              setLiveMilestones(items);
+            }
+            setPulseLoading(false);
           }
         })
-        .catch(() => undefined);
-    }, 250);
+        .catch(() => {
+          if (active) setPulseLoading(false);
+        });
+    }, 150);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -354,13 +349,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const displayMilestones = useMemo<ViralMilestoneItem[]>(() => {
     const merged = mergeViralMilestones(
       viralMilestones,
-      liveMilestones.length > 0 ? liveMilestones : RECENT_SEASONAL_BREAKOUT_SEEDS,
+      liveMilestones,
       OFFLINE_HALL_OF_FAME_MILESTONES,
       !isOnline,
       10
     );
-    return merged.length > 0 ? merged : RECENT_SEASONAL_BREAKOUT_SEEDS;
-  }, [viralMilestones, liveMilestones, isOnline]);
+    if (merged.length > 0) return merged;
+    if (pulseLoading && isOnline) return [];
+    return RECENT_SEASONAL_BREAKOUT_SEEDS;
+  }, [viralMilestones, liveMilestones, isOnline, pulseLoading]);
 
   const handleShareMilestone = async (item: ViralMilestoneItem) => {
     setSharingMilestoneId(item.id);
@@ -464,7 +461,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         .filter(
           (w) =>
             w.status === 'watching' &&
+            w.anilistId > 0 &&
+            w.anilistId < 40_000_000 &&
             !isMangaMedia({type: w.mediaType, format: w.format}) &&
+            !isBookMedia({id: w.anilistId, type: w.mediaType, format: w.format}) &&
             !isCinemaMedia({id: w.anilistId, type: w.mediaType})
         )
         .map((w) => w.anilistId)
@@ -1056,140 +1056,173 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <span className="text-[11px] font-mono text-amber-300/90 shrink-0">
             {!isOnline && liveMilestones.length === 0
               ? 'Hall of Fame (Offline)'
-              : 'Anime • Cinema • Manga Pulse'}
+              : 'Live Anime • Cinema • Manga'}
           </span>
         </div>
 
-        <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1">
-          {displayMilestones.map((item) => {
-            const safeSocialUrl =
-              item.instagramUrl && /^https?:\/\//i.test(item.instagramUrl.trim())
-                ? item.instagramUrl.trim()
-                : null;
-            const safeStoryUrl =
-              item.storyUrl && /^https?:\/\//i.test(item.storyUrl.trim())
-                ? item.storyUrl.trim()
-                : safeSocialUrl;
-            const isBroken = Boolean(brokenMilestoneCovers[item.id]);
-            const isSharing = sharingMilestoneId === item.id;
-            const backdropUrl = resolveMilestoneBackdrop(item);
-            return (
+        <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1.5">
+          {displayMilestones.length === 0 && pulseLoading ? (
+            Array.from({length: 4}).map((_, idx) => (
               <div
-                key={item.id}
-                className="relative w-[268px] sm:w-[296px] min-h-[220px] shrink-0 snap-start rounded-2xl overflow-hidden border border-amber-400/25 bg-[#080b13] flex flex-col justify-between shadow-xl group"
+                key={`pulse-skel-${idx}`}
+                className="w-[272px] shrink-0 snap-start rounded-2xl overflow-hidden border border-white/10 bg-[#0a0e1a] animate-pulse"
               >
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(circle at 80% 18%, rgba(245,196,81,0.22), rgba(15,23,42,0.92) 60%, #06080f 100%)',
-                  }}
-                />
-                {backdropUrl && !isBroken && (
-                  <img
-                    src={backdropUrl}
-                    alt={item.animeTitle}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setBrokenMilestoneCovers((prev) => ({...prev, [item.id]: true}))
-                    }
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent" />
-
-                <div className="relative z-10 p-3 flex items-center justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-200 uppercase truncate max-w-[190px]">
-                    {item.hypeTag || 'PULSE HIGHLIGHT'}
-                  </span>
-                  {item.isStaffPinned && (
-                    <span className="px-1.5 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[9px] font-bold uppercase shrink-0">
-                      Pinned
-                    </span>
-                  )}
-                </div>
-
-                <div className="relative z-10 p-3 pt-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <GoldLaurelSvg />
-                      <span className="font-display text-3xl font-black tracking-tight bg-gradient-to-b from-amber-100 via-amber-300 to-amber-500 bg-clip-text text-transparent tabular-nums">
-                        {item.rating.toFixed(1)}
-                      </span>
-                      <GoldLaurelSvg flip />
-                    </div>
-                    <span className="px-2 py-0.5 rounded-md bg-black/55 border border-amber-400/35 font-mono text-[10px] font-bold text-amber-300 uppercase">
-                      {item.ratingSource === 'MAL' || !item.ratingSource ? 'IMDb' : item.ratingSource}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (item.anilistId) onSelectAnimeId(item.anilistId);
-                    }}
-                    disabled={!item.anilistId}
-                    className="text-left block w-full disabled:cursor-default"
-                  >
-                    <h3 className="font-display text-sm font-bold text-white truncate group-hover:text-amber-200 transition-colors">
-                      {item.animeTitle}
-                    </h3>
-                    <p className="text-[11px] font-mono text-[var(--rx-accent-text)] truncate mt-0.5">
-                      {item.seasonEpisodeLabel}
-                    </p>
-                  </button>
-
-                  <div className="flex items-center gap-1.5 pt-1">
-                    {item.anilistId ? (
-                      <button
-                        type="button"
-                        onClick={() => onSelectAnimeId(item.anilistId!)}
-                        className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white whitespace-nowrap"
-                      >
-                        View Details
-                      </button>
-                    ) : safeStoryUrl ? (
-                      <a
-                        href={safeStoryUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 min-h-[34px] px-2.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap"
-                      >
-                        <span>Read Full Story</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    ) : null}
-                    {item.anilistId && safeSocialUrl && (
-                      <a
-                        href={safeSocialUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[34px] px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 whitespace-nowrap"
-                      >
-                        <span>Post</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      disabled={isSharing}
-                      onClick={() => void handleShareMilestone(item)}
-                      aria-label={`Share ${item.animeTitle} pulse card`}
-                      className="min-h-[34px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[11px] font-semibold text-amber-200 inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-60"
-                    >
-                      {isSharing ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Share2 className="w-3 h-3" />
-                      )}
-                      <span>Story</span>
-                    </button>
+                <div className="h-[138px] bg-white/[0.05]" />
+                <div className="p-3.5 space-y-2.5">
+                  <div className="h-5 w-36 rounded-md bg-white/[0.06]" />
+                  <div className="h-4 w-full rounded bg-white/[0.07]" />
+                  <div className="h-3.5 w-3/4 rounded bg-white/[0.05]" />
+                  <div className="flex gap-2 pt-1">
+                    <div className="h-9 flex-1 rounded-xl bg-white/[0.07]" />
+                    <div className="h-9 w-20 rounded-xl bg-white/[0.06]" />
                   </div>
                 </div>
               </div>
-            );
-          })}
+            ))
+          ) : (
+            displayMilestones.map((item) => {
+              const safeSocialUrl =
+                item.instagramUrl && /^https?:\/\//i.test(item.instagramUrl.trim())
+                  ? item.instagramUrl.trim()
+                  : null;
+              const safeStoryUrl =
+                item.storyUrl && /^https?:\/\//i.test(item.storyUrl.trim())
+                  ? item.storyUrl.trim()
+                  : safeSocialUrl;
+              const isBroken = Boolean(brokenMilestoneCovers[item.id]);
+              const isSharing = sharingMilestoneId === item.id;
+              const backdropUrl = resolveMilestoneBackdrop(item);
+              const categoryLabel = formatPulseCategoryBadge(item);
+              const upperTag = (item.hypeTag || '').toUpperCase();
+              const badgeTone =
+                upperTag.includes('NEW') || upperTag.includes('ANNOUNC')
+                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
+                  : upperTag.includes('LIVE')
+                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
+                  : upperTag.includes('MANGA')
+                  ? 'bg-violet-500/15 border-violet-400/40 text-violet-200'
+                  : 'bg-amber-500/15 border-amber-400/40 text-amber-200';
+
+              return (
+                <article
+                  key={item.id}
+                  className="w-[272px] shrink-0 snap-start rounded-2xl overflow-hidden border border-white/12 hover:border-amber-400/40 bg-[#0a0e1a]/95 flex flex-col shadow-xl group transition-colors"
+                >
+                  {/* Clean 16:9 Top Media Banner (zero text collision) */}
+                  <div className="relative h-[138px] w-full overflow-hidden bg-[#06080f] shrink-0">
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background:
+                          'radial-gradient(circle at 75% 25%, rgba(245,196,81,0.22), rgba(15,23,42,0.92) 65%, #06080f 100%)',
+                      }}
+                    />
+                    {backdropUrl && !isBroken && (
+                      <img
+                        src={backdropUrl}
+                        alt={item.animeTitle}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() =>
+                          setBrokenMilestoneCovers((prev) => ({...prev, [item.id]: true}))
+                        }
+                        className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#0a0e1a] via-[#0a0e1a]/50 to-transparent z-[2]" />
+                    {item.isStaffPinned && (
+                      <span className="absolute top-2.5 right-2.5 z-[3] px-2 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[9.5px] font-bold uppercase tracking-wider shadow-md">
+                        Pinned
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Spacious Editorial Body */}
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase tracking-wide truncate ${badgeTone}`}
+                        >
+                          {categoryLabel}
+                        </span>
+                        {!categoryLabel.includes('IMDb') && item.rating > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/12 font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
+                            {item.rating.toFixed(1)} IMDb
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (item.anilistId) onSelectAnimeId(item.anilistId);
+                        }}
+                        disabled={!item.anilistId}
+                        className="text-left block w-full disabled:cursor-default space-y-1"
+                      >
+                        <h3 className="font-display text-sm font-bold text-white line-clamp-2 leading-snug group-hover:text-amber-200 transition-colors">
+                          {item.animeTitle}
+                        </h3>
+                        <p className="text-[11px] font-mono text-[var(--rx-accent-text)] truncate">
+                          {item.seasonEpisodeLabel}
+                        </p>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-0.5">
+                      {item.anilistId ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectAnimeId(item.anilistId!)}
+                          className="flex-1 min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/18 border border-white/15 text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
+                        >
+                          View Details
+                        </button>
+                      ) : safeStoryUrl ? (
+                        <a
+                          href={safeStoryUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/18 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
+                        >
+                          <span>Read Full Story</span>
+                          <span aria-hidden="true">↗</span>
+                        </a>
+                      ) : null}
+
+                      {item.anilistId && safeSocialUrl && (
+                        <a
+                          href={safeSocialUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Read story for ${item.animeTitle}`}
+                          className="min-h-[38px] px-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
+                        >
+                          <span>Story ↗</span>
+                        </a>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={isSharing}
+                        onClick={() => void handleShareMilestone(item)}
+                        aria-label={`Share ${item.animeTitle} pulse card`}
+                        className="min-h-[38px] px-3 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/40 text-[11px] font-semibold text-amber-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60 transition-colors"
+                      >
+                        {isSharing ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Share2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Story</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })
+          )}
         </div>
       </section>
 

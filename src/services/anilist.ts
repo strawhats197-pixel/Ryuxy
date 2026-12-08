@@ -10,10 +10,17 @@ import {
   MediaType,
   UnifiedFranchiseGroup,
 } from '../types/anime';
-import {TMDB_MOVIE_OFFSET, fetchCinemaDetail} from './tmdb';
+import {
+  TMDB_MOVIE_OFFSET,
+  isBookMedia,
+  normalizeExternalStatus,
+  resolveKnownAnimeStudioAlias,
+} from './mediaUtils';
+import {fetchCinemaDetail} from './tmdb';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {jikanFetchJson} from './jikan';
-import {normalizeExternalStatus, resolveKnownAnimeStudioAlias} from './mediaUtils';
+import {bookToAnimeMedia, getCachedBookMetaById, offlineBookToCatalogItem} from './booksCatalog';
+import {getOfflineBookById} from './offlineBooks';
 export {resolveKnownAnimeStudioAlias};
 import {SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
 
@@ -165,14 +172,47 @@ async function fetchAniListNetwork<T>(
         signal
       );
 
+      const json = (await response.json().catch(() => null)) as {
+        data?: T;
+        errors?: {message?: string; status?: number}[];
+      } | null;
+
+      const hasGraphqlNotFound = Boolean(
+        json?.errors?.some(
+          (e) => e?.status === 404 || (typeof e?.message === 'string' && /not found/i.test(e.message))
+        )
+      );
+
+      // Nullable root lookups (Studio/Staff) return data: { Studio: null } + errors[404] on misses; return cleanly without throwing 404
+      if (
+        hasGraphqlNotFound &&
+        json?.data &&
+        typeof json.data === 'object' &&
+        ('Studio' in json.data || 'Staff' in json.data)
+      ) {
+        return json.data;
+      }
+
+      if (response.status === 404 || hasGraphqlNotFound) {
+        const notFoundErr = new Error(
+          json?.errors?.[0]?.message || 'Requested AniList entry was not found (404).'
+        );
+        notFoundErr.name = 'AniListNotFoundError';
+        lastErr = notFoundErr;
+        // GraphQL 404 from AniList is definitive — do not issue a second 404 request to graphql.anilist.co
+        if (endpoint === ANILIST_ENDPOINT || json !== null) {
+          break;
+        }
+        continue;
+      }
+
       if (!response.ok) {
         lastErr = new Error(`AniList request failed (${response.status})`);
         continue;
       }
 
-      const json = (await response.json()) as {data?: T; errors?: {message: string}[]};
-      if (json.errors?.length || !json.data) {
-        lastErr = new Error(json.errors?.[0]?.message || 'Invalid AniList response');
+      if (!json || json.errors?.length || !json.data) {
+        lastErr = new Error(json?.errors?.[0]?.message || 'Invalid AniList response');
         continue;
       }
 
@@ -537,7 +577,9 @@ export async function fetchWeeklyAllAiring(): Promise<AiringScheduleItem[]> {
 }
 
 export async function fetchWeeklyAiringForIds(mediaIds: number[]): Promise<AiringScheduleItem[]> {
-  const cleanIds = Array.from(new Set(mediaIds.filter((n) => n > 0))).slice(0, 40);
+  const cleanIds = Array.from(
+    new Set(mediaIds.filter((n) => Number.isFinite(n) && n > 0 && n < 40_000_000))
+  ).slice(0, 40);
   if (cleanIds.length === 0) return [];
   const {startSec, endSec} = getLocalWeekBoundsSec();
 
@@ -1874,9 +1916,114 @@ export async function fetchMediaDetail(
   typeHint?: MediaType,
   opts?: {signal?: AbortSignal; onUpdate?: (fresh: AnimeMedia) => void}
 ): Promise<AnimeMedia> {
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new Error('Invalid media ID.');
+  }
+  if (typeHint === 'BOOK' || isBookMedia({id, type: typeHint})) {
+    const cachedBook = getCachedBookMetaById(id);
+    if (cachedBook) return bookToAnimeMedia(cachedBook);
+    const offlineBook = await getOfflineBookById(id).catch(() => null);
+    if (offlineBook) return bookToAnimeMedia(offlineBookToCatalogItem(offlineBook));
+    throw new Error('Book metadata is only available offline or in the Books catalog.');
+  }
   if (typeHint === 'CINEMA' || id >= TMDB_MOVIE_OFFSET) {
     return fetchCinemaDetail(id, undefined, opts);
   }
+  // Jikan synthetic ID range (40_000_000 .. 44_999_999)
+  if (id >= 40_000_000 && id < 45_000_000) {
+    const malId = id - 40_000_000;
+    const malQuery = `
+      query ($idMal: Int) {
+        Media(idMal: $idMal, type: ANIME) {
+          ${MEDIA_CARD_FRAGMENT}
+          trailer { id site thumbnail }
+          streamingEpisodes { title thumbnail url site }
+        }
+      }
+    `;
+    try {
+      const byMal = await queryAniList<{Media: AnimeMedia}>(
+        malQuery,
+        {idMal: malId},
+        `detail_mal_v1_${malId}`,
+        {signal: opts?.signal}
+      );
+      if (byMal?.Media) return byMal.Media;
+    } catch {
+      // Fall back to Jikan directly
+    }
+    const jRes = await jikanFetchJson<{data?: JikanRawSearchRow}>(`/anime/${malId}/full`, {
+      signal: opts?.signal,
+      cacheKey: `detail_jikan_${malId}`,
+    });
+    const mapped = jRes?.data ? normalizeJikanRow(jRes.data) : null;
+    if (mapped) return mapped;
+    throw new Error('Anime details unavailable right now.');
+  }
+  // Kitsu synthetic ID range (45_000_000 .. 49_999_999)
+  if (id >= 45_000_000 && id < 50_000_000) {
+    const kitsuId = id - 45_000_000;
+    const resp = await fetch(`https://kitsu.io/api/edge/anime/${kitsuId}`, {
+      headers: {Accept: 'application/vnd.api+json'},
+      signal: buildTimedSignal(opts?.signal, 6000),
+    });
+    if (resp.ok) {
+      const kJson = (await resp.json().catch(() => null)) as {
+        data?: {
+          id?: string;
+          attributes?: {
+            canonicalTitle?: string;
+            titles?: {en?: string; en_jp?: string; ja_jp?: string};
+            synopsis?: string | null;
+            subtype?: string | null;
+            episodeCount?: number | null;
+            averageRating?: string | null;
+            status?: string | null;
+            startDate?: string | null;
+            posterImage?: {large?: string; medium?: string; original?: string};
+          };
+        };
+      } | null;
+      const attr = kJson?.data?.attributes;
+      if (attr) {
+        const kTitle = (attr.titles?.en || attr.canonicalTitle || attr.titles?.en_jp || 'Anime').trim();
+        const coverUrl =
+          attr.posterImage?.large || attr.posterImage?.medium || attr.posterImage?.original || null;
+        const year = attr.startDate ? Number(attr.startDate.slice(0, 4)) || null : null;
+        const startDate = year ? {year, month: null, day: null} : null;
+        const avg = attr.averageRating ? Math.round(Number(attr.averageRating)) : null;
+        return {
+          id,
+          idMal: null,
+          type: 'ANIME',
+          title: {
+            english: attr.titles?.en || attr.canonicalTitle || null,
+            romaji: attr.titles?.en_jp || attr.canonicalTitle || kTitle,
+            native: attr.titles?.ja_jp || null,
+          },
+          coverImage: {large: coverUrl, extraLarge: coverUrl, color: null},
+          bannerImage: null,
+          description: attr.synopsis || null,
+          genres: [],
+          averageScore: avg && Number.isFinite(avg) ? avg : null,
+          popularity: null,
+          format: mapExternalAnimeFormat(attr.subtype),
+          episodes: attr.episodeCount ?? null,
+          chapters: null,
+          volumes: null,
+          duration: null,
+          status: normalizeExternalStatus(attr.status, startDate),
+          startDate,
+          endDate: null,
+          season: null,
+          seasonYear: year,
+          nextAiringEpisode: null,
+        };
+      }
+    }
+    throw new Error('Anime details unavailable right now.');
+  }
+
   const query = `
     query ($id: Int, $type: MediaType) {
       Media(id: $id, type: $type) {
@@ -1907,17 +2054,40 @@ export async function fetchMediaDetail(
     }
   `;
   const variables: Record<string, unknown> = {id};
-  if (typeHint) variables.type = typeHint;
-  const data = await queryAniList<{Media: AnimeMedia}>(
-    query,
-    variables,
-    `detail_v2_${typeHint || 'ANY'}_${id}`,
-    {
-      signal: opts?.signal,
-      onUpdate: opts?.onUpdate ? (fresh) => opts.onUpdate?.(fresh.Media) : undefined,
+  if (typeHint === 'ANIME' || typeHint === 'MANGA') {
+    variables.type = typeHint;
+  }
+  try {
+    const data = await queryAniList<{Media: AnimeMedia}>(
+      query,
+      variables,
+      `detail_v2_${variables.type || 'ANY'}_${id}`,
+      {
+        signal: opts?.signal,
+        onUpdate: opts?.onUpdate ? (fresh) => opts.onUpdate?.(fresh.Media) : undefined,
+      }
+    );
+    return data.Media;
+  } catch (err) {
+    // If a stale/mismatched typeHint caused a 404, retry once without $type
+    if (
+      variables.type &&
+      err instanceof Error &&
+      (err.name === 'AniListNotFoundError' || /404|not found/i.test(err.message))
+    ) {
+      const untyped = await queryAniList<{Media: AnimeMedia}>(
+        query,
+        {id},
+        `detail_v2_ANY_${id}`,
+        {
+          signal: opts?.signal,
+          onUpdate: opts?.onUpdate ? (fresh) => opts.onUpdate?.(fresh.Media) : undefined,
+        }
+      );
+      return untyped.Media;
     }
-  );
-  return data.Media;
+    throw err;
+  }
 }
 
 export async function fetchAnimeDetail(id: number): Promise<AnimeMedia> {

@@ -4934,12 +4934,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             const topActivities = list.slice(0, 15);
             const reactionPairs = await Promise.all(
               topActivities.map(async (act) => {
-                if (!act.id) return [act.id || '', []] as const;
+                if (!act.id) return [act.id || '', [] as ActivityReaction[]] as const;
                 const rxSnap = await safeGet(
                   () => getDocs(collection(db, 'activity', act.id!, 'reactions')),
                   null
                 );
-                if (!rxSnap) return [act.id, null] as const;
+                if (!rxSnap) return [act.id, null as ActivityReaction[] | null] as const;
                 const rxList: ActivityReaction[] = [];
                 rxSnap.forEach((rDoc) => rxList.push(rDoc.data() as ActivityReaction));
                 return [act.id, rxList] as const;
@@ -6494,13 +6494,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         resolvedMediaStatus = 'RELEASING';
       }
 
-      const isCinema = isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
-      const isManga = !isCinema && (entry.mediaType === 'MANGA' || entry.format === 'MANGA');
+      const isBook = isBookMedia({id: entry.anilistId, type: entry.mediaType, format: entry.format});
+      const isCinema = !isBook && isCinemaMedia({id: entry.anilistId, type: entry.mediaType});
+      const isManga = !isBook && !isCinema && (entry.mediaType === 'MANGA' || entry.format === 'MANGA');
 
       let airedCap = airedCapsRef.current.get(entry.anilistId) ?? null;
       if (
         (!resolvedMediaStatus || (isReleasing && airedCap === null)) &&
+        !isBook &&
         !isCinema &&
+        entry.anilistId > 0 &&
+        entry.anilistId < 40_000_000 &&
         entry.format !== 'MOVIE' &&
         (isReleasing || (entry.totalEpisodes && entry.episodesWatched + 1 >= entry.totalEpisodes))
       ) {
@@ -8976,9 +8980,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       });
       setFriendProfiles((prev) => {
         const next = prev.map((fp) => {
-          if (fp.uid === cleanUid) return {...fp, role: 'sentinel'};
+          if (fp.uid === cleanUid) return {...fp, role: 'sentinel' as StaffRole};
           if (previousInSlot && previousInSlot !== cleanUid && !nextSentinels.includes(previousInSlot) && fp.uid === previousInSlot) {
-            return {...fp, role: 'member'};
+            return {...fp, role: 'member' as StaffRole};
           }
           return fp;
         });
@@ -9046,7 +9050,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }));
       setAdminRecords((prev) => prev.filter((r) => r.uid !== cleanUid));
       setFriendProfiles((prev) => {
-        const next = prev.map((fp) => (fp.uid === cleanUid ? {...fp, role: 'member'} : fp));
+        const next = prev.map((fp) =>
+          fp.uid === cleanUid ? {...fp, role: 'member' as StaffRole} : fp
+        );
         persistFriendProfilesCache(next, user.uid);
         return next;
       });
@@ -9509,6 +9515,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         cleanDisplayName || cleanUid,
         cleanHandle !== undefined ? `@${cleanHandle || 'cleared'}` : cleanUid
       );
+      return {
+        displayName: cleanDisplayName ?? '',
+        username: cleanHandle ?? '',
+      };
     },
     [user, isOwner, writeStaffLog]
   );
@@ -10095,7 +10105,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const entries = input.initialItem
         ? [
             {
-              anilistId: itemAnilistId(input.initialItem.anilistId),
+              anilistId: Number(input.initialItem.anilistId),
               title: input.initialItem.title.slice(0, 180),
               ...(input.initialItem.coverImage
                 ? {coverImage: input.initialItem.coverImage.slice(0, 500)}
@@ -10768,8 +10778,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       // Ignore storage access errors
     }
 
-    const isMonarchNow = userRole === 'monarch' || userRole === 'owner';
-    const isSentinelNow = userRole === 'sentinel' || userRole === 'admin';
+    const isMonarchNow = isOwner;
+    const isSentinelNow = isAdmin;
     if (!isMonarchNow) {
       try {
         localStorage.setItem(roleStorageKey, isSentinelNow ? 'sentinel' : 'member');

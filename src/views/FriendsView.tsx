@@ -620,6 +620,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     window.addEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     return () => window.removeEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
   }, []);
+
+  useEffect(() => {
+    void getOrPreloadVipInviteBlob();
+  }, []);
   const [lbScope, setLbScope] = useState<LeaderboardScope>('global');
   const [lbTimeframe, setLbTimeframe] = useState<LeaderboardTimeframe>('seasonal');
   const [lbCategory, setLbCategory] = useState<LeaderboardCategory>('all');
@@ -1460,10 +1464,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       // ignore cancelled share
     }
   };
-
-  useEffect(() => {
-    void getOrPreloadVipInviteBlob();
-  }, []);
 
   const handleShareReferralInvite = async () => {
     const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
@@ -4218,21 +4218,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </button>
             </div>
 
-            {/* Top 5 Hall of Fame */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>Top 5 Hall of Fame</span>
+            {/* Top 5 Hall of Fame (shown only when friend has pinned favorites) */}
+            {Array.isArray(selectedFriend.topFavorites) && selectedFriend.topFavorites.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-300" />
+                    <span>Top 5 Hall of Fame</span>
+                  </div>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {Math.min(5, selectedFriend.topFavorites.length)}/5
+                  </span>
                 </div>
-                {Array.isArray(selectedFriend.topFavorites) &&
-                  selectedFriend.topFavorites.length > 0 && (
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {Math.min(5, selectedFriend.topFavorites.length)}/5
-                    </span>
-                  )}
-              </div>
-              {Array.isArray(selectedFriend.topFavorites) && selectedFriend.topFavorites.length > 0 ? (
                 <div className="grid grid-cols-5 gap-2">
                   {selectedFriend.topFavorites.slice(0, 5).map((slot, idx) => (
                     <button
@@ -4263,12 +4260,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     </button>
                   ))}
                 </div>
-              ) : (
-                <p className="text-xs text-slate-400">
-                  {selectedFriend.displayName} hasn&apos;t pinned their Top 5 Hall of Fame yet.
-                </p>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* Shows You Both Loved */}
             {selectedFriend.uid !== user.uid && selectedFriendInsights.bothLoved.length > 0 && (

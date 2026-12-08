@@ -7464,7 +7464,7 @@ async function startServer() {
   app.get('/api/viral-milestones', async (_req, res) => {
     const now = Date.now();
     if (viralMilestonesServerCache) {
-      if (viralMilestonesServerCache.items.length > 0 && now - viralMilestonesServerCache.ts < 30 * 60 * 1000) {
+      if (viralMilestonesServerCache.items.length > 0 && now - viralMilestonesServerCache.ts < 25 * 60 * 1000) {
         res.json({ok: true, items: viralMilestonesServerCache.items});
         return;
       }
@@ -7476,7 +7476,7 @@ async function startServer() {
 
     if (!viralMilestonesInFlight) {
       viralMilestonesInFlight = (async (): Promise<ServerViralMilestoneItem[]> => {
-        const fallbackSeeds: ServerViralMilestoneItem[] = [
+        const emergencyFallback: ServerViralMilestoneItem[] = [
           {
             id: 'seed-solo-arise-12',
             anilistId: 176496,
@@ -7490,10 +7490,10 @@ async function startServer() {
             isStaffPinned: false,
           },
           {
-            id: 'seed-frieren-s3-announced',
-            anilistId: 186191,
-            animeTitle: "Frieren: Beyond Journey's End Season 2 / New Arc",
-            seasonEpisodeLabel: 'NEW ANNOUNCEMENT · Production Update & Teaser Key Visual',
+            id: 'seed-frieren-s2-announced',
+            anilistId: 182255,
+            animeTitle: "Frieren: Beyond Journey's End Season 2",
+            seasonEpisodeLabel: 'Upcoming Sequel Series · Production Spotlight',
             rating: 9.4,
             ratingSource: 'IMDb',
             hypeTag: 'NEW ANNOUNCEMENT',
@@ -7502,46 +7502,10 @@ async function startServer() {
             isStaffPinned: false,
           },
           {
-            id: 'seed-black-clover-s2',
-            anilistId: 195604,
-            animeTitle: 'Black Clover Season 2',
-            seasonEpisodeLabel: 'SEASON 2 - ONGOING PEAK · Devil-Binding Ritual',
-            rating: 9.3,
-            ratingSource: 'IMDb',
-            hypeTag: 'TRENDING BREAKOUT',
-            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195604-lQpCzTziSA17.jpg',
-            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195604-tSZcfKbVqSEG.jpg',
-            isStaffPinned: false,
-          },
-          {
-            id: 'seed-one-piece-live-action-s2',
-            animeTitle: 'ONE PIECE Live-Action · Season 2 Grand Line',
-            seasonEpisodeLabel: 'LIVE-ACTION ADAPTATION · Chopper, Drum Island & Baroque Works',
-            rating: 8.9,
-            ratingSource: 'IMDb',
-            hypeTag: 'LIVE-ACTION',
-            storyUrl: 'https://www.imdb.com/title/tt11737520/',
-            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/21-wf37VakJmZqs.jpg',
-            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21-ELSYx3yMPcKM.jpg',
-            isStaffPinned: false,
-          },
-          {
-            id: 'seed-apothecary-s3',
-            anilistId: 195516,
-            animeTitle: 'The Apothecary Diaries Season 3',
-            seasonEpisodeLabel: 'SEASON 3 - RECENT STANDOUT · Imperial Court Intrigue',
-            rating: 9.1,
-            ratingSource: 'IMDb',
-            hypeTag: 'PEAK EPISODE',
-            bannerImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/banner/195516-B5M0cPaQbQXI.jpg',
-            coverImage: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx195516-MJpUZlOberqH.jpg',
-            isStaffPinned: false,
-          },
-          {
             id: 'seed-blockbuster-infinity-castle',
             anilistId: 178788,
             animeTitle: 'Demon Slayer: Kimetsu no Yaiba Infinity Castle',
-            seasonEpisodeLabel: 'THEATRICAL BLOCKBUSTER · Trilogy Box Office Phenomenon',
+            seasonEpisodeLabel: 'Theatrical Trilogy Box Office Event',
             rating: 9.2,
             ratingSource: 'IMDb',
             hypeTag: 'BLOCKBUSTER',
@@ -7568,7 +7532,16 @@ async function startServer() {
                   streamingEpisodes { title thumbnail url site }
                 }
               }
-              upcoming: Page(page: 1, perPage: 5) {
+              newlyAnnounced: Page(page: 1, perPage: 6) {
+                media(type: ANIME, status: NOT_YET_RELEASED, sort: [ID_DESC, POPULARITY_DESC], isAdult: false) {
+                  id idMal type
+                  title { romaji english native }
+                  coverImage { extraLarge large color }
+                  bannerImage averageScore popularity format episodes status
+                  startDate { year month day }
+                }
+              }
+              upcomingTrending: Page(page: 1, perPage: 5) {
                 media(type: ANIME, status: NOT_YET_RELEASED, sort: [TRENDING_DESC, POPULARITY_DESC], isAdult: false) {
                   id idMal type
                   title { romaji english native }
@@ -7605,16 +7578,88 @@ async function startServer() {
               }
             }
           `;
-          const aniResp = await fetch('https://graphql.anilist.co', {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-            body: JSON.stringify({query, variables: {sinceDateInt}}),
-            signal: AbortSignal.timeout(5500),
-          });
-          if (!aniResp.ok) {
-            viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: fallbackSeeds};
-            return fallbackSeeds;
+
+          const tmdbKey = (process.env.TMDB_API_KEY || '').trim();
+          const [aniResp, jikanUpResp, tmdbLiveResp] = await Promise.all([
+            fetch('https://graphql.anilist.co', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+              body: JSON.stringify({query, variables: {sinceDateInt}}),
+              signal: AbortSignal.timeout(5500),
+            }).catch(() => null),
+            fetch('https://api.jikan.moe/v4/seasons/upcoming?limit=6', {
+              headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+              signal: AbortSignal.timeout(3500),
+            }).catch(() => null),
+            tmdbKey
+              ? fetch(
+                  `https://api.themoviedb.org/3/trending/all/day?api_key=${encodeURIComponent(tmdbKey)}`,
+                  {headers: {Accept: 'application/json'}, signal: AbortSignal.timeout(3500)}
+                ).catch(() => null)
+              : Promise.resolve(null),
+          ]);
+
+          const jikanUpcomingData =
+            jikanUpResp && jikanUpResp.ok
+              ? ((await jikanUpResp.json().catch(() => ({}))) as {
+                  data?: Array<{
+                    mal_id: number;
+                    url?: string;
+                    title?: string;
+                    title_english?: string | null;
+                    type?: string | null;
+                    year?: number | null;
+                    images?: {jpg?: {large_image_url?: string}; webp?: {large_image_url?: string}};
+                    trailer?: {images?: {maximum_image_url?: string; large_image_url?: string}};
+                  }>;
+                }).data ?? []
+              : [];
+
+          const tmdbTrendingData =
+            tmdbLiveResp && tmdbLiveResp.ok
+              ? ((await tmdbLiveResp.json().catch(() => ({}))) as {
+                  results?: Array<{
+                    id: number;
+                    media_type?: string;
+                    title?: string;
+                    name?: string;
+                    backdrop_path?: string | null;
+                    poster_path?: string | null;
+                    vote_average?: number;
+                    release_date?: string;
+                    first_air_date?: string;
+                  }>;
+                }).results ?? []
+              : [];
+
+          if (!aniResp || !aniResp.ok) {
+            const altLive: ServerViralMilestoneItem[] = [];
+            for (const ju of jikanUpcomingData.slice(0, 4)) {
+              const title = ju.title_english?.trim() || ju.title?.trim();
+              const img =
+                ju.trailer?.images?.maximum_image_url ||
+                ju.trailer?.images?.large_image_url ||
+                ju.images?.webp?.large_image_url ||
+                ju.images?.jpg?.large_image_url;
+              if (!title || !img) continue;
+              altLive.push({
+                id: `jikan-upcoming-${ju.mal_id}`,
+                animeTitle: title,
+                seasonEpisodeLabel: `${ju.type || 'Anime'} · ${ju.year ? `${ju.year} Release` : 'Upcoming Premiere'}`,
+                rating: 9.0,
+                ratingSource: 'IMDb',
+                hypeTag: 'NEW ANNOUNCEMENT',
+                storyUrl: ju.url,
+                bannerImage: img,
+                coverImage: ju.images?.webp?.large_image_url || ju.images?.jpg?.large_image_url,
+                isStaffPinned: false,
+              });
+            }
+            const out = altLive.length > 0 ? altLive : emergencyFallback;
+            viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: out};
+            return out;
           }
+
           const aniJson = (await aniResp.json()) as {
             data?: {
               releasing?: {media?: Array<{
@@ -7629,8 +7674,17 @@ async function startServer() {
                 bannerImage?: string;
                 streamingEpisodes?: Array<{title?: string; thumbnail?: string}>;
               }>};
-              upcoming?: {media?: Array<{
+              newlyAnnounced?: {media?: Array<{
                 id: number;
+                format?: string;
+                title?: {romaji?: string; english?: string; native?: string};
+                coverImage?: {extraLarge?: string; large?: string};
+                bannerImage?: string;
+                startDate?: {year?: number | null};
+              }>};
+              upcomingTrending?: {media?: Array<{
+                id: number;
+                format?: string;
                 title?: {romaji?: string; english?: string; native?: string};
                 coverImage?: {extraLarge?: string; large?: string};
                 bannerImage?: string;
@@ -7674,7 +7728,7 @@ async function startServer() {
             if (!m?.id || !m.idMal || m.idMal <= 0 || seenIds.has(m.id)) return false;
             seenIds.add(m.id);
             return true;
-          }).slice(0, 6);
+          }).slice(0, 5);
 
           const inferSeason = (title: string) => {
             const m =
@@ -7685,16 +7739,16 @@ async function startServer() {
             return Number.isFinite(n) && n >= 1 && n <= 99 ? n : 1;
           };
 
-          const items: ServerViralMilestoneItem[] = [];
+          const peakEpisodeItems: ServerViralMilestoneItem[] = [];
           const nowMs = Date.now();
           let jikanDown = false;
 
           for (const media of candidates) {
-            if (jikanDown || Date.now() - nowMs > 6500) break;
+            if (jikanDown || Date.now() - nowMs > 6000) break;
             try {
               const p1Resp = await fetch(`https://api.jikan.moe/v4/anime/${media.idMal}/episodes?page=1`, {
                 headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-                signal: AbortSignal.timeout(2500),
+                signal: AbortSignal.timeout(2400),
               });
               if (!p1Resp.ok) {
                 if (p1Resp.status >= 500 || p1Resp.status === 429) jikanDown = true;
@@ -7707,12 +7761,12 @@ async function startServer() {
               let eps = Array.isArray(p1Json.data) ? p1Json.data : [];
               const lastPageNum = Math.max(1, p1Json.pagination?.last_visible_page ?? 1);
               if (lastPageNum > 1) {
-                await new Promise((r) => setTimeout(r, 400));
+                await new Promise((r) => setTimeout(r, 380));
                 const pLastResp = await fetch(
                   `https://api.jikan.moe/v4/anime/${media.idMal}/episodes?page=${lastPageNum}`,
                   {
                     headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-                    signal: AbortSignal.timeout(2500),
+                    signal: AbortSignal.timeout(2400),
                   }
                 );
                 if (pLastResp.ok) {
@@ -7771,7 +7825,7 @@ async function startServer() {
                 streams.find((s) => s.title && s.thumbnail && epRegex.test(s.title))?.thumbnail ||
                 streams[safeEp - 1]?.thumbnail;
 
-              items.push({
+              peakEpisodeItems.push({
                 id: `jikan-ep-${media.id}-${bestEp.mal_id}`,
                 anilistId: media.id,
                 animeTitle,
@@ -7791,20 +7845,20 @@ async function startServer() {
                 isStaffPinned: false,
                 createdAt: bestEp.aired ? Date.parse(bestEp.aired) || nowMs : nowMs,
               });
-              await new Promise((r) => setTimeout(r, 350));
+              await new Promise((r) => setTimeout(r, 300));
             } catch {
               jikanDown = true;
               break;
             }
           }
 
-          if (items.length < 3) {
-            const seenAnilist = new Set(items.map((i) => i.anilistId));
+          if (peakEpisodeItems.length < 3) {
+            const seenAnilist = new Set(peakEpisodeItems.map((i) => i.anilistId));
             for (const media of candidates) {
-              if (items.length >= 4) break;
+              if (peakEpisodeItems.length >= 3) break;
               if (seenAnilist.has(media.id)) continue;
               const avg = media.averageScore ?? 0;
-              if (avg < 80) continue;
+              if (avg < 78) continue;
               seenAnilist.add(media.id);
               const animeTitle =
                 media.title?.english?.trim() ||
@@ -7822,7 +7876,7 @@ async function startServer() {
               const episodeBanner =
                 streams.find((s) => s.title && s.thumbnail && epRegex.test(s.title))?.thumbnail ||
                 streams[airedEp - 1]?.thumbnail;
-              items.push({
+              peakEpisodeItems.push({
                 id: `anilist-trend-${media.id}-${airedEp}`,
                 anilistId: media.id,
                 animeTitle,
@@ -7840,80 +7894,156 @@ async function startServer() {
             }
           }
 
-          for (const up of (aniJson.data?.upcoming?.media ?? []).slice(0, 2)) {
-            const yr = up.startDate?.year ? `${up.startDate.year}` : 'TBA';
-            items.push({
+          const upcomingItems: ServerViralMilestoneItem[] = [];
+          const seenUpIds = new Set<number>();
+          for (const up of [
+            ...(aniJson.data?.upcomingTrending?.media ?? []),
+            ...(aniJson.data?.newlyAnnounced?.media ?? []),
+          ]) {
+            if (!up?.id || seenUpIds.has(up.id)) continue;
+            if (!up.coverImage?.extraLarge && !up.coverImage?.large && !up.bannerImage) continue;
+            seenUpIds.add(up.id);
+            const yr = up.startDate?.year ? `${up.startDate.year} Release` : 'TBA Release';
+            upcomingItems.push({
               id: `pulse-upcoming-${up.id}`,
               anilistId: up.id,
               animeTitle:
                 up.title?.english?.trim() || up.title?.romaji?.trim() || up.title?.native?.trim() || 'Untitled',
-              seasonEpisodeLabel: `NEW ANNOUNCEMENT · Upcoming ${yr} Release`,
+              seasonEpisodeLabel: `${up.format || 'TV'} · ${yr}`,
               rating: 9.0,
               ratingSource: 'IMDb',
               hypeTag: 'NEW ANNOUNCEMENT',
               bannerImage: up.bannerImage || up.coverImage?.extraLarge || up.coverImage?.large || undefined,
               coverImage: up.coverImage?.extraLarge || up.coverImage?.large || undefined,
               isStaffPinned: false,
-              createdAt: nowMs - 1000,
+              createdAt: nowMs - 500,
             });
+            if (upcomingItems.length >= 3) break;
           }
 
-          for (const mv of (aniJson.data?.trendingMovies?.media ?? []).slice(0, 1)) {
-            const avg = mv.averageScore ?? 84;
-            const score10 = Math.min(9.6, Math.max(8.6, Math.round((avg / 10 + 0.3) * 10) / 10));
-            items.push({
-              id: `pulse-movie-${mv.id}`,
-              anilistId: mv.id,
-              animeTitle:
-                mv.title?.english?.trim() || mv.title?.romaji?.trim() || mv.title?.native?.trim() || 'Untitled',
-              seasonEpisodeLabel: 'BLOCKBUSTER FEATURE · Trending Cinema Event',
-              rating: score10,
-              ratingSource: 'IMDb',
-              hypeTag: 'BLOCKBUSTER',
-              bannerImage: mv.bannerImage || mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
-              coverImage: mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
-              isStaffPinned: false,
-              createdAt: nowMs - 2000,
-            });
-          }
-
-          for (const mg of (aniJson.data?.trendingManga?.media ?? []).slice(0, 2)) {
-            const avg = mg.averageScore ?? 85;
-            const score10 = Math.min(9.6, Math.max(8.7, Math.round((avg / 10 + 0.3) * 10) / 10));
-            items.push({
-              id: `pulse-manga-${mg.id}`,
-              anilistId: mg.id,
-              animeTitle:
-                mg.title?.english?.trim() || mg.title?.romaji?.trim() || mg.title?.native?.trim() || 'Untitled',
-              seasonEpisodeLabel: `TRENDING MANGA · ${mg.chapters ? `${mg.chapters} Chapters` : 'Ongoing Serialization'}`,
-              rating: score10,
-              ratingSource: 'IMDb',
-              hypeTag: 'TRENDING MANGA',
-              bannerImage: mg.bannerImage || mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
-              coverImage: mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
-              isStaffPinned: false,
-              createdAt: nowMs - 3000,
-            });
-          }
-
-          if (items.length === 0) {
-            items.push(...fallbackSeeds);
-          } else {
-            const liveActionSeed = fallbackSeeds.find((s) => s.hypeTag === 'LIVE-ACTION');
-            if (liveActionSeed && !items.some((i) => i.hypeTag === 'LIVE-ACTION')) {
-              items.push(liveActionSeed);
+          if (upcomingItems.length < 3 && jikanUpcomingData.length > 0) {
+            for (const ju of jikanUpcomingData) {
+              if (upcomingItems.length >= 3) break;
+              const title = ju.title_english?.trim() || ju.title?.trim();
+              const img =
+                ju.trailer?.images?.maximum_image_url ||
+                ju.trailer?.images?.large_image_url ||
+                ju.images?.webp?.large_image_url ||
+                ju.images?.jpg?.large_image_url;
+              if (!title || !img) continue;
+              upcomingItems.push({
+                id: `jikan-upcoming-${ju.mal_id}`,
+                animeTitle: title,
+                seasonEpisodeLabel: `${ju.type || 'Anime'} · ${ju.year ? `${ju.year} Release` : 'Upcoming Premiere'}`,
+                rating: 9.0,
+                ratingSource: 'IMDb',
+                hypeTag: 'NEW ANNOUNCEMENT',
+                storyUrl: ju.url,
+                bannerImage: img,
+                coverImage: ju.images?.webp?.large_image_url || ju.images?.jpg?.large_image_url,
+                isStaffPinned: false,
+                createdAt: nowMs - 800,
+              });
             }
           }
 
-          const finalItems = items.slice(0, 10);
+          const movieItems: ServerViralMilestoneItem[] = (aniJson.data?.trendingMovies?.media ?? [])
+            .slice(0, 2)
+            .map((mv) => {
+              const avg = mv.averageScore ?? 84;
+              const score10 = Math.min(9.6, Math.max(8.6, Math.round((avg / 10 + 0.3) * 10) / 10));
+              return {
+                id: `pulse-movie-${mv.id}`,
+                anilistId: mv.id,
+                animeTitle:
+                  mv.title?.english?.trim() || mv.title?.romaji?.trim() || mv.title?.native?.trim() || 'Untitled',
+                seasonEpisodeLabel: 'Theatrical Feature · Trending Cinema Event',
+                rating: score10,
+                ratingSource: 'IMDb',
+                hypeTag: 'BLOCKBUSTER',
+                bannerImage: mv.bannerImage || mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
+                coverImage: mv.coverImage?.extraLarge || mv.coverImage?.large || undefined,
+                isStaffPinned: false,
+                createdAt: nowMs - 1500,
+              };
+            });
+
+          const liveCinemaItems: ServerViralMilestoneItem[] = tmdbTrendingData
+            .filter((t) => t && (t.title || t.name) && (t.backdrop_path || t.poster_path))
+            .slice(0, 2)
+            .map((t) => {
+              const kind = t.media_type === 'tv' ? 'tv' : 'movie';
+              const rawTitle = (t.title || t.name || 'Trending Feature').trim();
+              const year = (t.release_date || t.first_air_date || '').slice(0, 4);
+              const score10 =
+                typeof t.vote_average === 'number' && t.vote_average > 0
+                  ? Math.min(9.6, Math.max(7.2, Math.round(t.vote_average * 10) / 10))
+                  : 8.6;
+              return {
+                id: `tmdb-pulse-${kind}-${t.id}`,
+                animeTitle: rawTitle,
+                seasonEpisodeLabel: `${kind === 'tv' ? 'Live-Action Series' : 'Feature Film'}${year ? ` · ${year}` : ''}`,
+                rating: score10,
+                ratingSource: 'IMDb',
+                hypeTag: kind === 'tv' ? 'LIVE-ACTION' : 'BLOCKBUSTER',
+                storyUrl: `https://www.themoviedb.org/${kind}/${t.id}`,
+                bannerImage: t.backdrop_path
+                  ? `https://image.tmdb.org/t/p/w780${t.backdrop_path}`
+                  : t.poster_path
+                  ? `https://image.tmdb.org/t/p/w500${t.poster_path}`
+                  : undefined,
+                coverImage: t.poster_path ? `https://image.tmdb.org/t/p/w500${t.poster_path}` : undefined,
+                isStaffPinned: false,
+                createdAt: nowMs - 1800,
+              };
+            });
+
+          const mangaItems: ServerViralMilestoneItem[] = (aniJson.data?.trendingManga?.media ?? [])
+            .slice(0, 2)
+            .map((mg) => {
+              const avg = mg.averageScore ?? 85;
+              const score10 = Math.min(9.6, Math.max(8.7, Math.round((avg / 10 + 0.3) * 10) / 10));
+              return {
+                id: `pulse-manga-${mg.id}`,
+                anilistId: mg.id,
+                animeTitle:
+                  mg.title?.english?.trim() || mg.title?.romaji?.trim() || mg.title?.native?.trim() || 'Untitled',
+                seasonEpisodeLabel: mg.chapters ? `${mg.chapters} Chapters · Trending Manga` : 'Ongoing Serialization · Trending Manga',
+                rating: score10,
+                ratingSource: 'IMDb',
+                hypeTag: 'TRENDING MANGA',
+                bannerImage: mg.bannerImage || mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
+                coverImage: mg.coverImage?.extraLarge || mg.coverImage?.large || undefined,
+                isStaffPinned: false,
+                createdAt: nowMs - 2000,
+              };
+            });
+
+          const interleaved: ServerViralMilestoneItem[] = [];
+          const maxLen = Math.max(
+            peakEpisodeItems.length,
+            upcomingItems.length,
+            movieItems.length,
+            liveCinemaItems.length,
+            mangaItems.length
+          );
+          for (let i = 0; i < maxLen; i++) {
+            if (peakEpisodeItems[i]) interleaved.push(peakEpisodeItems[i]);
+            if (upcomingItems[i]) interleaved.push(upcomingItems[i]);
+            if (liveCinemaItems[i]) interleaved.push(liveCinemaItems[i]);
+            if (movieItems[i]) interleaved.push(movieItems[i]);
+            if (mangaItems[i]) interleaved.push(mangaItems[i]);
+          }
+
+          const finalItems = interleaved.length > 0 ? interleaved.slice(0, 10) : emergencyFallback;
           viralMilestonesServerCache =
-            finalItems.length > 0
+            interleaved.length > 0
               ? {ts: Date.now(), items: finalItems}
-              : {ts: Date.now(), retryAfter: Date.now() + 5 * 60 * 1000, items: fallbackSeeds};
+              : {ts: Date.now(), retryAfter: Date.now() + 5 * 60 * 1000, items: emergencyFallback};
           return finalItems;
         } catch {
-          viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: fallbackSeeds};
-          return fallbackSeeds;
+          viralMilestonesServerCache = {ts: Date.now(), retryAfter: Date.now() + 2 * 60 * 1000, items: emergencyFallback};
+          return emergencyFallback;
         } finally {
           viralMilestonesInFlight = null;
         }
@@ -7982,6 +8112,9 @@ async function startServer() {
           } catch {
             if (cached) return {status: 200, payload: cached.payload};
             return {status: 502, payload: {errors: [{message: 'Invalid AniList JSON response.'}]}};
+          }
+          if (resp.status === 404 && (parsed.data !== undefined || Array.isArray(parsed.errors))) {
+            return {status: 200, payload: parsed};
           }
           if (resp.ok && parsed.data && !parsed.errors?.length) {
             if (anilistProxyCache.has(cacheKey)) anilistProxyCache.delete(cacheKey);
