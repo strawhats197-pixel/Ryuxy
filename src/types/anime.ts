@@ -457,6 +457,7 @@ export interface FriendProfile {
   favoriteCharacter?: string;
   topFavorites?: FavoriteSlot[];
   top3x3?: FavoriteSlot[];
+  featuredTop5Categories?: ('overall' | 'anime' | 'manga' | 'cinema' | 'arena')[];
   role?: StaffRole;
   episodesWatched: number;
   chaptersRead?: number;
@@ -510,6 +511,7 @@ export interface PublicUserDoc {
   favoriteCharacter?: string;
   topFavorites?: FavoriteSlot[];
   top3x3?: FavoriteSlot[];
+  featuredTop5Categories?: ('overall' | 'anime' | 'manga' | 'cinema' | 'arena')[];
   linkedProviders?: string[];
   role?: StaffRole;
   isOwner?: boolean;
@@ -885,6 +887,18 @@ export type AIProviderId = 'auto' | 'gemini' | 'openrouter' | 'custom';
 
 export type PreferredMusicApp = 'spotify' | 'ytmusic' | 'metrolist';
 
+export type AndroidAppIconVariant =
+  | 'default'
+  | 'monarch'
+  | 'sentinel'
+  | 'transcendent'
+  | 'celestial'
+  | 'eclipse'
+  | 'nova'
+  | 'flame'
+  | 'winter'
+  | 'sakura';
+
 export interface UserPreferences {
   theme: ThemeId;
   bgMode: BgMode;
@@ -906,6 +920,7 @@ export interface UserPreferences {
   coatMode?: 'rank' | 'role';
   navCoatEnabled?: boolean;
   navCoatMode?: 'rank' | 'role';
+  androidAppIcon?: AndroidAppIconVariant;
 }
 
 export interface HeroSpotlightOverride {
@@ -1170,6 +1185,8 @@ export interface ViralMilestoneItem {
   seasonEpisodeLabel: string;
   hypeTag?: string;
   categoryLabel?: string;
+  platformBadge?: string;
+  postMode?: 'insta_link' | 'upload_image' | 'manual_card';
   storyUrl?: string;
   instagramUrl?: string;
   isStaffPinned?: boolean;

@@ -341,6 +341,20 @@ export interface FirestoreErrorInfo {
   };
 }
 
+export function isQuotaExceededError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as {code?: unknown}).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error || '');
+  const lower = `${code} ${msg}`.toLowerCase();
+  return (
+    lower.includes('resource-exhausted') ||
+    lower.includes('quota exceeded') ||
+    lower.includes('quota_exceeded')
+  );
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,

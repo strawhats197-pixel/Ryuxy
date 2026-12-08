@@ -421,20 +421,21 @@ jobs:
               src = p.read_text(encoding="utf-8")
               if "registerPlugin(RyuxyUpdaterPlugin.class);" not in src:
                   raise SystemExit(f"RyuxyUpdaterPlugin registration missing in {p}")
+              if "registerPlugin(DynamicAppIconPlugin.class);" not in src:
+                  raise SystemExit(f"DynamicAppIconPlugin registration missing in {p}")
               print(f"Verified Capacitor plugin & MainActivity registration in {p}")
           EOF
           cat android/variables.gradle || true
           cat android/app/src/main/assets/capacitor.plugins.json || true
 
 
-      - name: Apply Ryuxy Android launcher icons
+      - name: Apply Ryuxy Android launcher icons & Dynamic App Icon aliases
         run: |
           if [ -f "public/pwa-512x512.png" ]; then
-            for dir in android/app/src/main/res/mipmap-*; do
-              [ -f "$dir/ic_launcher.png" ] && cp public/pwa-192x192.png "$dir/ic_launcher.png" || true
-              [ -f "$dir/ic_launcher_round.png" ] && cp public/pwa-192x192.png "$dir/ic_launcher_round.png" || true
-              [ -f "$dir/ic_launcher_foreground.png" ] && cp public/pwa-512x512.png "$dir/ic_launcher_foreground.png" || true
-            done
+            node scripts/generate-dynamic-icons.mjs \
+              --source public/pwa-512x512.png \
+              --res-dir android/app/src/main/res \
+              --manifest android/app/src/main/AndroidManifest.xml
           fi
 
       - name: Setup Gradle & dependency cache

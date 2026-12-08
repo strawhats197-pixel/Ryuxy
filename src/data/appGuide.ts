@@ -39,7 +39,7 @@ export const APP_GUIDE_CATEGORIES: {id: AppGuideCategoryId; label: string}[] = [
   {id: 'all', label: 'All Features'},
   {id: 'tracking', label: 'Tracking & Discovery'},
   {id: 'media', label: 'Stream, Manga & Music'},
-  {id: 'ai', label: 'Raphael AI & Visuals'},
+  {id: 'ai', label: 'Raphael & Visuals'},
   {id: 'social', label: 'Social, Arena & Ranks'},
   {id: 'system', label: 'Themes, Import & Android'},
 ];
@@ -145,7 +145,7 @@ export const APP_GUIDE_FEATURES: AppGuideFeatureCard[] = [
     lines: [
       'Expand Opening & Ending Themes inside Anime Details to stream real OP and ED previews fetched from AnimeThemes with split-cour matching.',
       'Control playback from the floating Mini-Music Player bar across tabs using Play/Pause, Previous/Next track cycling, seekable scrubber, and Mute.',
-      'Connect Spotify (OAuth PKCE) inside Profile → Themes & Playback so Raphael AI plays full Spotify tracks directly in the background without leaving Ryuxy.',
+      'Connect Spotify (OAuth PKCE) inside Profile → Themes & Playback so Raphael plays full Spotify tracks directly in the background without leaving Ryuxy.',
       'If no Spotify player device is awake yet, tap Open Spotify to Wake inside the Mini-Player or theme row to start playback cleanly.',
     ],
   },
@@ -153,10 +153,10 @@ export const APP_GUIDE_FEATURES: AppGuideFeatureCard[] = [
     id: 'raphael-ai-assistant',
     category: 'ai',
     icon: Sparkles,
-    title: 'Raphael AI: Text-to-List, Vision Scanner & Voice',
-    location: 'Header → Raphael AI Pill',
+    title: 'Raphael: Text-to-List, Vision Scanner & Voice',
+    location: 'Header → Raphael Pill',
     lines: [
-      'Open the glowing Raphael AI pill in the top header to add or update titles with natural sentences like "I watched Demon Slayer" or "Reading Solo Leveling ch 45".',
+      'Open the glowing Raphael pill in the top header to add or update titles with natural sentences like "I watched Demon Slayer" or "Reading Solo Leveling ch 45".',
       'Raphael strictly maps "watched"/"finished" to Completed, "watching"/"reading" to Watching, and "dropped" to Dropped with a confirm card — even without an API key.',
       'Upload or paste any anime, manga, or movie screenshot into the Vision Scanner to identify the title and jump straight to its detail sheet.',
       'Connect an optional Gemini, OpenRouter, or OpenAI-compatible key in Profile → AI & Key for voice dictation, deep Q&A, and smarter AI music discovery.',

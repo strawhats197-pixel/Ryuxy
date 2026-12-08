@@ -24,6 +24,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {RaphaelSigilIcon} from './RaphaelSigilIcon';
 import {formatFirestoreErrorMessage} from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {RaphaelHistoryTurn, streamRaphaelAi} from '../services/appMeta';
@@ -912,7 +913,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Raphael AI Page"
+      aria-label="Raphael Page"
       className="fixed inset-0 z-[100] bg-[#09090d] text-white flex flex-col"
     >
       {/* Top App Bar */}
@@ -922,7 +923,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Back from Raphael AI"
+              aria-label="Back from Raphael"
               className="min-h-10 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -930,16 +931,16 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </button>
 
             <div className="flex items-center gap-2 min-w-0">
-              <div className="h-8 w-8 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+              <div className="h-8 w-8 rounded-xl bg-rose-500/12 border border-amber-400/30 flex items-center justify-center shrink-0">
+                <RaphaelSigilIcon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-sm sm:text-base font-bold text-white truncate">
-                    Raphael AI
+                    Raphael
                   </h2>
-                  <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] whitespace-nowrap">
-                    VISION + MEMORY
+                  <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] px-2 py-0.5 rounded-full bg-rose-500/12 border border-amber-400/25 text-amber-200/90 whitespace-nowrap">
+                    WISDOM KING
                   </span>
                 </div>
               </div>
@@ -964,11 +965,33 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         <div className="max-w-3xl mx-auto w-full space-y-4">
           {chatMessages.length === 0 && !streamingReply && (
-            <div className="space-y-2">
-              <p className="text-xs text-slate-400">
-                Multi-turn memory, screenshot identifier, list automation &amp; full-track anime OP/ED player
+            <div className="relative overflow-hidden rounded-2xl border border-white/8 bg-white/[0.02] p-4 sm:p-5 space-y-3">
+              {/* Subtle sacred geometric magic-circle watermark */}
+              <svg
+                viewBox="0 0 180 180"
+                fill="none"
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-8 -bottom-10 w-44 h-44 opacity-[0.07]"
+              >
+                <circle cx="90" cy="90" r="82" stroke="#FBBF24" strokeWidth="1.2" strokeDasharray="5 4" />
+                <circle cx="90" cy="90" r="64" stroke="#E11D48" strokeWidth="1.2" />
+                <rect x="44" y="44" width="92" height="92" stroke="#FBBF24" strokeWidth="1.2" />
+                <rect
+                  x="44"
+                  y="44"
+                  width="92"
+                  height="92"
+                  transform="rotate(45 90 90)"
+                  stroke="#E11D48"
+                  strokeWidth="1.2"
+                />
+                <circle cx="90" cy="90" r="18" stroke="#FEF08A" strokeWidth="1.2" />
+              </svg>
+
+              <p className="relative text-xs text-slate-300 leading-relaxed">
+                Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="relative flex flex-wrap gap-2">
                 {[
                   'Dark psychological thriller like Death Note',
                   'Hype battle shonen with god-tier animation',

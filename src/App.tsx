@@ -38,6 +38,7 @@ import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PublicProfileModal} from './components/PublicProfileModal';
 import {RankUpCeremonyModal} from './components/RankUpCeremonyModal';
+import {RaphaelSigilIcon} from './components/RaphaelSigilIcon';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
@@ -1279,7 +1280,7 @@ const AppShell: React.FC = () => {
               }`}
               title="Open Raphael"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <RaphaelSigilIcon className="w-4 h-4 shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1458,7 +1459,7 @@ const AppShell: React.FC = () => {
               className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
               aria-label="Open Raphael"
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <RaphaelSigilIcon className="w-4 h-4 shrink-0" />
               <span>Raphael</span>
             </button>
             <button

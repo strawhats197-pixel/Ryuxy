@@ -883,7 +883,7 @@ export const SEASONAL_RANK_TIERS: {name: SeasonalRankName; minXp: number; color:
   {name: 'Nova', minXp: 4800, color: '#E11D48'},
   {name: 'Eclipse', minXp: 7800, color: '#8B5CF6'},
   {name: 'Celestial', minXp: 11200, color: '#38BDF8'},
-  {name: 'Transcendent', minXp: 15000, color: '#FACC15'},
+  {name: 'Transcendent', minXp: 15000, color: '#FBBF24'},
 ];
 
 export const LIFETIME_LEVEL_STEPS_1_TO_15 = [
@@ -2552,7 +2552,7 @@ export async function askRaphaelAi(params: {
       },
       params.onStatusChange
     );
-    if (!data.ok) throw new Error(data.error || 'Raphael AI failed.');
+    if (!data.ok) throw new Error(data.error || 'Raphael could not process that request.');
     return {
       reply: data.reply || 'Here is what I found.',
       detectedTitle: data.detectedTitle || '',

@@ -106,7 +106,7 @@ const STEPS: OnboardingStep[] = [
   },
   {
     icon: Sparkles,
-    title: 'Raphael AI & Free Gemini API Key',
+    title: 'Raphael & Free Gemini API Key',
     description:
       'Track shows in plain English ("I finished Frieren"), scan screenshots, and get spoiler-safe "Catch Me Up" recaps.',
     accent: 'from-sky-500/25 to-indigo-500/15',

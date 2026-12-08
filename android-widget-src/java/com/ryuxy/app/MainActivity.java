@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(RyuxyUpdaterPlugin.class);
+        registerPlugin(DynamicAppIconPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

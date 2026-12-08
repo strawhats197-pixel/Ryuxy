@@ -37,8 +37,8 @@ const RANK_CREST_ACCENTS: Record<
     badgeText: 'SOVEREIGN MONARCH',
   },
   sentinel: {
-    primary: '#38BDF8',
-    secondary: '#6366F1',
+    primary: '#2DD4BF',
+    secondary: '#8B5CF6',
     badgeText: 'ASTRAL SENTINEL',
   },
   spark: {
@@ -72,8 +72,8 @@ const RANK_CREST_ACCENTS: Record<
     badgeText: 'CELESTIAL',
   },
   transcendent: {
-    primary: '#F59E0B',
-    secondary: '#38BDF8',
+    primary: '#FBBF24',
+    secondary: '#34D399',
     badgeText: 'TRANSCENDENT',
   },
 };
@@ -119,15 +119,15 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
 
     const fadeTimer = window.setTimeout(() => {
       setFading(true);
-    }, 900);
+    }, 2100);
 
     const doneTimer = window.setTimeout(() => {
       dismissNow();
-    }, 1250);
+    }, 2400);
 
     const watchdogTimer = window.setTimeout(() => {
       dismissNow();
-    }, 1600);
+    }, 2750);
 
     return () => {
       window.clearTimeout(fadeTimer);

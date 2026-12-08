@@ -108,6 +108,7 @@ export interface LeaderboardParticipantInput {
   streak?: number;
   deleted?: boolean;
   isDeleted?: boolean;
+  featuredTop5Categories?: string[];
   watchlistItems?: {
     mediaType?: string;
     format?: string;
@@ -326,18 +327,29 @@ export function computePureLifetimeLevel(lifetimeXP: number): number {
 
 export function resolveInitialCelebratedRank(
   persistedRank: string | null | undefined,
-  currentRank: SeasonalRankName
+  _currentRank?: SeasonalRankName
 ): SeasonalRankName {
   const idx = getSeasonalRankIndex(persistedRank);
   if (idx >= 0) return SEASONAL_RANK_ORDER[idx];
-  return currentRank;
+  return 'Spark';
+}
+
+export function resolveEffectiveCelebratedRank(
+  localStorageRank: string | null | undefined,
+  cloudRank: string | null | undefined
+): SeasonalRankName {
+  const localIdx = getSeasonalRankIndex(localStorageRank);
+  if (localIdx >= 0) return SEASONAL_RANK_ORDER[localIdx];
+  const cloudIdx = getSeasonalRankIndex(cloudRank);
+  if (cloudIdx >= 0) return SEASONAL_RANK_ORDER[cloudIdx];
+  return 'Spark';
 }
 
 export function shouldTriggerRankCeremony(
   prevCelebratedRank: string | null | undefined,
   currentRank: SeasonalRankName
 ): boolean {
-  const prevIdx = getSeasonalRankIndex(prevCelebratedRank);
+  const prevIdx = getSeasonalRankIndex(prevCelebratedRank ?? 'Spark');
   const currIdx = getSeasonalRankIndex(currentRank);
   if (prevIdx < 0 || currIdx <= 0) return false;
   return currIdx > prevIdx;
@@ -657,11 +669,25 @@ export function sortAndRankLeaderboard(
   };
 }
 
+export const VALID_TOP5_BADGE_CATEGORIES: readonly GlobalBadgeCategory[] = [
+  'overall',
+  'anime',
+  'manga',
+  'cinema',
+  'arena',
+];
+
 const BADGE_CATEGORY_META: {
   key: GlobalBadgeCategory;
   lbCategory: LeaderboardCategory;
   label: string;
-}[] = [{key: 'overall', lbCategory: 'all', label: 'Global'}];
+}[] = [
+  {key: 'overall', lbCategory: 'all', label: 'Global'},
+  {key: 'anime', lbCategory: 'anime', label: 'Anime'},
+  {key: 'manga', lbCategory: 'manga', label: 'Manga'},
+  {key: 'cinema', lbCategory: 'cinema', label: 'Cinema'},
+  {key: 'arena', lbCategory: 'arena', label: 'Arena'},
+];
 
 export function computeGlobalTop5Badges(
   allProfiles: LeaderboardParticipantInput[],
@@ -690,6 +716,51 @@ export function computeGlobalTop5Badges(
   }
 
   return badges.sort((a, b) => a.rank - b.rank);
+}
+
+export function resolveDisplayedTop5Badges(
+  earnedBadges: readonly GlobalPrestigeBadge[] | null | undefined,
+  preferredCategories?: readonly string[] | null,
+  maxCount = 2
+): GlobalPrestigeBadge[] {
+  if (!Array.isArray(earnedBadges) || earnedBadges.length === 0 || maxCount <= 0) {
+    return [];
+  }
+
+  const dedupedByCat = new Map<GlobalBadgeCategory, GlobalPrestigeBadge>();
+  for (const badge of earnedBadges) {
+    if (!badge || !VALID_TOP5_BADGE_CATEGORIES.includes(badge.category)) continue;
+    const prev = dedupedByCat.get(badge.category);
+    if (!prev || badge.rank < prev.rank) {
+      dedupedByCat.set(badge.category, badge);
+    }
+  }
+
+  const sortedEarned = Array.from(dedupedByCat.values()).sort((a, b) => a.rank - b.rank);
+  const picked: GlobalPrestigeBadge[] = [];
+  const pickedCats = new Set<GlobalBadgeCategory>();
+
+  if (Array.isArray(preferredCategories)) {
+    for (const rawCat of preferredCategories) {
+      if (picked.length >= maxCount) break;
+      const cat = rawCat as GlobalBadgeCategory;
+      const match = dedupedByCat.get(cat);
+      if (match && !pickedCats.has(cat)) {
+        picked.push(match);
+        pickedCats.add(cat);
+      }
+    }
+  }
+
+  for (const badge of sortedEarned) {
+    if (picked.length >= maxCount) break;
+    if (!pickedCats.has(badge.category)) {
+      picked.push(badge);
+      pickedCats.add(badge.category);
+    }
+  }
+
+  return picked.slice(0, maxCount);
 }
 
 const RANK_COAT_PALETTES: Record<
@@ -733,16 +804,16 @@ const RANK_COAT_PALETTES: Record<
   },
   Celestial: {
     primary: '#38BDF8',
-    secondary: '#7DD3FC',
-    glow: 'rgba(56, 189, 248, 0.32)',
-    darkTint: 'rgba(56, 189, 248, 0.12)',
+    secondary: '#E0F2FE',
+    glow: 'rgba(56, 189, 248, 0.34)',
+    darkTint: 'rgba(2, 132, 199, 0.13)',
     lightTint: 'rgba(2, 132, 199, 0.05)',
   },
   Transcendent: {
-    primary: '#F472B6',
-    secondary: '#FEF08A',
-    glow: 'rgba(244, 114, 182, 0.34)',
-    darkTint: 'rgba(244, 114, 182, 0.12)',
+    primary: '#FBBF24',
+    secondary: '#34D399',
+    glow: 'rgba(251, 191, 36, 0.34)',
+    darkTint: 'rgba(251, 191, 36, 0.11)',
     lightTint: 'rgba(217, 119, 6, 0.06)',
   },
 };
@@ -773,9 +844,9 @@ export function resolveAppCoatingTokens(params: {
     return {
       active: true,
       source: 'monarch',
-      primary: '#E11D48',
-      secondary: '#F5C451',
-      glow: 'rgba(225, 29, 72, 0.34)',
+      primary: '#FBBF24',
+      secondary: '#F43F5E',
+      glow: 'rgba(244, 63, 94, 0.34)',
       surfaceTint: isLight ? 'rgba(225, 29, 72, 0.05)' : 'rgba(136, 19, 55, 0.16)',
     };
   }
@@ -784,10 +855,10 @@ export function resolveAppCoatingTokens(params: {
     return {
       active: true,
       source: 'sentinel',
-      primary: '#38BDF8',
-      secondary: '#818CF8',
-      glow: 'rgba(56, 189, 248, 0.34)',
-      surfaceTint: isLight ? 'rgba(2, 132, 199, 0.05)' : 'rgba(30, 58, 138, 0.16)',
+      primary: '#14B8A6',
+      secondary: '#8B5CF6',
+      glow: 'rgba(20, 184, 166, 0.34)',
+      surfaceTint: isLight ? 'rgba(13, 148, 136, 0.05)' : 'rgba(15, 118, 110, 0.16)',
     };
   }
 
@@ -800,6 +871,117 @@ export function resolveAppCoatingTokens(params: {
     glow: rankPalette.glow,
     surfaceTint: isLight ? rankPalette.lightTint : rankPalette.darkTint,
   };
+}
+
+export type WaveTierKey =
+  | 'spark'
+  | 'ember'
+  | 'flame'
+  | 'nova'
+  | 'eclipse'
+  | 'celestial'
+  | 'transcendent'
+  | 'sentinel'
+  | 'monarch';
+
+export type WaveAccentMotif =
+  | 'none'
+  | 'ember_sparks'
+  | 'copper_braid'
+  | 'star_flares'
+  | 'eclipse_orbit'
+  | 'diamond_glints'
+  | 'star_motes'
+  | 'wing_fins'
+  | 'crown_crest';
+
+export interface WaveEvolutionProfile {
+  tierKey: WaveTierKey;
+  strands: 1 | 2 | 3 | 4 | 5;
+  strokeWidth: number;
+  counterFlow: boolean;
+  accentMotif: WaveAccentMotif;
+  accentCount: number;
+}
+
+const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
+  spark: {
+    tierKey: 'spark',
+    strands: 1,
+    strokeWidth: 0.9,
+    counterFlow: false,
+    accentMotif: 'none',
+    accentCount: 0,
+  },
+  ember: {
+    tierKey: 'ember',
+    strands: 1,
+    strokeWidth: 1.1,
+    counterFlow: false,
+    accentMotif: 'ember_sparks',
+    accentCount: 2,
+  },
+  flame: {
+    tierKey: 'flame',
+    strands: 2,
+    strokeWidth: 1.05,
+    counterFlow: true,
+    accentMotif: 'copper_braid',
+    accentCount: 0,
+  },
+  nova: {
+    tierKey: 'nova',
+    strands: 2,
+    strokeWidth: 1.05,
+    counterFlow: true,
+    accentMotif: 'star_flares',
+    accentCount: 4,
+  },
+  eclipse: {
+    tierKey: 'eclipse',
+    strands: 3,
+    strokeWidth: 0.95,
+    counterFlow: true,
+    accentMotif: 'eclipse_orbit',
+    accentCount: 0,
+  },
+  celestial: {
+    tierKey: 'celestial',
+    strands: 3,
+    strokeWidth: 0.95,
+    counterFlow: true,
+    accentMotif: 'diamond_glints',
+    accentCount: 5,
+  },
+  transcendent: {
+    tierKey: 'transcendent',
+    strands: 4,
+    strokeWidth: 0.9,
+    counterFlow: true,
+    accentMotif: 'star_motes',
+    accentCount: 6,
+  },
+  sentinel: {
+    tierKey: 'sentinel',
+    strands: 4,
+    strokeWidth: 0.85,
+    counterFlow: true,
+    accentMotif: 'wing_fins',
+    accentCount: 2,
+  },
+  monarch: {
+    tierKey: 'monarch',
+    strands: 5,
+    strokeWidth: 0.8,
+    counterFlow: true,
+    accentMotif: 'crown_crest',
+    accentCount: 3,
+  },
+};
+
+export function getWaveEvolutionProfile(coatKey?: WaveTierKey | null): WaveEvolutionProfile {
+  if (!coatKey) return WAVE_EVOLUTION_PROFILES.spark;
+  return WAVE_EVOLUTION_PROFILES[coatKey] ?? WAVE_EVOLUTION_PROFILES.spark;
 }
 
 export function canEvaluateOnboarding(input: OnboardingEvalInput): boolean {
@@ -909,3 +1091,116 @@ export function parseAndValidateVaultBackup(
     },
   };
 }
+
+export interface SharedFavoriteCandidateInput {
+  anilistId: number;
+  title: string;
+  coverImage?: string;
+  mediaType?: string;
+  rating?: number | null;
+}
+
+export interface SharedFavoriteItem {
+  anilistId: number;
+  title: string;
+  coverImage?: string;
+  mediaType?: string;
+  myRating: number;
+  friendRating: number;
+  combinedScore: number;
+}
+
+export function computeSharedHighRatedFavorites(
+  myEntries: readonly SharedFavoriteCandidateInput[],
+  friendEntries: readonly SharedFavoriteCandidateInput[],
+  minRating = 8.5,
+  limit = 12
+): SharedFavoriteItem[] {
+  if (!Array.isArray(myEntries) || !Array.isArray(friendEntries) || limit <= 0) {
+    return [];
+  }
+  const myRatedMap = new Map<number, SharedFavoriteCandidateInput & {score: number}>();
+  for (const item of myEntries) {
+    if (!item || typeof item.anilistId !== 'number') continue;
+    const score = typeof item.rating === 'number' && Number.isFinite(item.rating) ? item.rating : 0;
+    if (score >= minRating) {
+      myRatedMap.set(item.anilistId, {...item, score});
+    }
+  }
+  if (myRatedMap.size === 0) return [];
+
+  const matches: SharedFavoriteItem[] = [];
+  const seen = new Set<number>();
+  for (const item of friendEntries) {
+    if (!item || typeof item.anilistId !== 'number' || seen.has(item.anilistId)) continue;
+    const score = typeof item.rating === 'number' && Number.isFinite(item.rating) ? item.rating : 0;
+    if (score < minRating) continue;
+    const mine = myRatedMap.get(item.anilistId);
+    if (!mine) continue;
+    seen.add(item.anilistId);
+    matches.push({
+      anilistId: item.anilistId,
+      title: mine.title || item.title,
+      coverImage: mine.coverImage || item.coverImage,
+      mediaType: mine.mediaType || item.mediaType,
+      myRating: mine.score,
+      friendRating: score,
+      combinedScore: Math.round((mine.score + score) * 10) / 10,
+    });
+  }
+
+  return matches
+    .sort((a, b) => {
+      if (b.combinedScore !== a.combinedScore) return b.combinedScore - a.combinedScore;
+      return a.anilistId - b.anilistId;
+    })
+    .slice(0, limit);
+}
+
+export interface UnseenRecommendationCandidate {
+  id: number;
+  title: string;
+  coverImage?: string;
+  averageScore?: number;
+  genres?: string[];
+  format?: string;
+  mediaType?: string;
+}
+
+export function pickUnseenFriendRecommendation(params: {
+  myTrackedIds: Iterable<number>;
+  friendTrackedIds: Iterable<number>;
+  candidates: readonly UnseenRecommendationCandidate[];
+  excludeIds?: Iterable<number>;
+}): UnseenRecommendationCandidate | null {
+  const seenByEither = new Set<number>();
+  for (const id of params.myTrackedIds) {
+    if (typeof id === 'number' && Number.isFinite(id)) seenByEither.add(id);
+  }
+  for (const id of params.friendTrackedIds) {
+    if (typeof id === 'number' && Number.isFinite(id)) seenByEither.add(id);
+  }
+  const excluded = new Set<number>(params.excludeIds || []);
+
+  const dedupedPool: UnseenRecommendationCandidate[] = [];
+  const poolIds = new Set<number>();
+  for (const item of params.candidates) {
+    if (!item || typeof item.id !== 'number' || item.id <= 0 || poolIds.has(item.id)) continue;
+    if (seenByEither.has(item.id)) continue;
+    poolIds.add(item.id);
+    dedupedPool.push(item);
+  }
+
+  if (dedupedPool.length === 0) return null;
+
+  const sorted = dedupedPool.sort((a, b) => {
+    const sa = typeof a.averageScore === 'number' ? a.averageScore : 0;
+    const sb = typeof b.averageScore === 'number' ? b.averageScore : 0;
+    if (sb !== sa) return sb - sa;
+    return a.id - b.id;
+  });
+
+  const fresh = sorted.filter((item) => !excluded.has(item.id));
+  return fresh[0] ?? sorted[0] ?? null;
+}
+

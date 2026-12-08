@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import {MediaPosterImage} from './MediaPosterImage';
 import {DirectLinkModal} from './DirectLinkModal';
+import {ShareCardPreviewModal} from './ShareCardPreviewModal';
 import {SubmitLinkModal} from './SubmitLinkModal';
 const MangaReaderOverlay = React.lazy(() =>
   import('./MangaReaderOverlay').then((m) => ({default: m.MangaReaderOverlay}))
@@ -402,6 +403,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   );
   const [airingBellOn, setAiringBellOn] = useState(false);
   const [sharingCard, setSharingCard] = useState(false);
+  const [completionCardPreview, setCompletionCardPreview] = useState<{
+    blob: Blob;
+    fileName: string;
+    title: string;
+    shareText: string;
+  } | null>(null);
 
   const [episodes, setEpisodes] = useState<JikanEpisode[]>([]);
   const [richEpisodes, setRichEpisodes] = useState<AnimeEpisodeInfo[]>([]);
@@ -3009,7 +3016,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       onClick={() => {
                         setSharingCard(true);
                         void import('../services/shareCard')
-                          .then(({generateCompletionShareCardBlob, shareOrDownloadCardBlob}) =>
+                          .then(({generateCompletionShareCardBlob}) =>
                             generateCompletionShareCardBlob({
                               title: displayTitle,
                               formatLabel: isBook
@@ -3026,14 +3033,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               userName:
                                 currentUserProfile.displayName || user?.displayName || 'Hunter',
                               rankTitle: computeSeasonalRank(xpStats.seasonalXP).rank,
-                            }).then((blob) =>
-                              shareOrDownloadCardBlob({
+                            }).then((blob) => {
+                              setCompletionCardPreview({
                                 blob,
                                 fileName: `${displayTitle}-completed-ryuxy.png`,
                                 title: `${displayTitle} — Completed on Ryuxy`,
-                                text: `Completed ${displayTitle} on Ryuxy!`,
-                              })
-                            )
+                                shareText: `Completed ${displayTitle} on Ryuxy!`,
+                              });
+                            })
                           )
                           .catch(() => undefined)
                           .finally(() => setSharingCard(false));
@@ -6277,6 +6284,15 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           </div>,
           document.body
         )}
+      <ShareCardPreviewModal
+        open={Boolean(completionCardPreview)}
+        blob={completionCardPreview?.blob ?? null}
+        fileName={completionCardPreview?.fileName ?? 'ryuxy-completed-card.png'}
+        title={completionCardPreview?.title ?? 'Completed on Ryuxy'}
+        shareText={completionCardPreview?.shareText ?? ''}
+        heading="Completed Title Share Card"
+        onClose={() => setCompletionCardPreview(null)}
+      />
     </div>,
     document.body
   );

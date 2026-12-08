@@ -12,6 +12,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  ExternalLink,
   Film,
   Flame,
   Gift,
@@ -22,6 +23,7 @@ import {
   Loader2,
   MessageCircle,
   MessageSquarePlus,
+  Play,
   Plus,
   Reply,
   Search,
@@ -58,6 +60,7 @@ const TriviaArenaPanel = React.lazy(() =>
 );
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {
+  apiUrl,
   computeEffectiveSeasonalRank,
   computeEffectiveXp,
   computeLifetimeLevel,
@@ -73,6 +76,7 @@ import {
   LeaderboardScope,
   LeaderboardTimeframe,
   RankedLeaderboardEntry,
+  resolveDisplayedTop5Badges,
   sortAndRankLeaderboard,
 } from '../services/part2Logic';
 import {
@@ -149,6 +153,25 @@ function formatCompactChatTime(ts: unknown): string {
 
 const CHAT_REACTION_EMOJIS = ['🔥', '❤️', '😂', '⚡'] as const;
 const CHAT_REACTIONS_STORAGE_KEY = 'ryuxy:community_chat_reactions_v1';
+const VIP_INVITE_IMAGE_PATH = '/ryuxy-invite-card.png';
+
+let preloadedVipInviteBlob: Blob | null = null;
+let vipInviteBlobPromise: Promise<Blob | null> | null = null;
+
+function getOrPreloadVipInviteBlob(): Promise<Blob | null> {
+  if (preloadedVipInviteBlob) return Promise.resolve(preloadedVipInviteBlob);
+  if (vipInviteBlobPromise) return vipInviteBlobPromise;
+  if (typeof fetch === 'undefined') return Promise.resolve(null);
+  vipInviteBlobPromise = fetch(VIP_INVITE_IMAGE_PATH)
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const b = await res.blob();
+      preloadedVipInviteBlob = b;
+      return b;
+    })
+    .catch(() => null);
+  return vipInviteBlobPromise;
+}
 
 function loadStoredChatReactions(): Record<string, Record<string, string[]>> {
   if (typeof window === 'undefined') return {};
@@ -229,9 +252,272 @@ const RoleBadge: React.FC<{role?: StaffRole}> = ({role}) => (
   <StaffRoleBadge role={role} size="xs" />
 );
 
+function toChatTimestampMs(ts: unknown): number {
+  if (!ts) return 0;
+  if (
+    typeof ts === 'object' &&
+    ts !== null &&
+    'toMillis' in ts &&
+    typeof (ts as {toMillis: () => number}).toMillis === 'function'
+  ) {
+    return (ts as {toMillis: () => number}).toMillis();
+  }
+  if (typeof ts === 'object' && ts !== null && 'seconds' in ts) {
+    return Number((ts as {seconds: number}).seconds) * 1000;
+  }
+  if (typeof ts === 'number' && Number.isFinite(ts)) {
+    return ts;
+  }
+  return 0;
+}
+
+function getChatCalendarDayKey(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+    d.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function formatChatDateDividerLabel(ms: number): string {
+  if (!ms) return 'Today';
+  const target = new Date(ms);
+  const now = new Date();
+  const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.round((todayStart - targetStart) / 86_400_000);
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return 'Yesterday';
+  return target.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: target.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  });
+}
+
+function extractFirstHttpUrl(text: string): string | null {
+  const m = text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/i);
+  if (!m?.[0]) return null;
+  return m[0].replace(/[),.;!?]+$/, '');
+}
+
+function parseInstantFallbackPreview(rawUrl: string): {
+  url: string;
+  domain: string;
+  title: string;
+  description: string;
+  image: string;
+  kind: 'youtube' | 'instagram' | 'anilist' | 'imdb' | 'link';
+} | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    const host = parsed.hostname.toLowerCase().replace(/^www\.|^m\./, '');
+    if (host === 'youtube.com' || host === 'youtu.be' || host === 'music.youtube.com') {
+      let vid: string | null = null;
+      if (host === 'youtu.be') {
+        vid = parsed.pathname.split('/').filter(Boolean)[0] || null;
+      } else {
+        vid = parsed.searchParams.get('v');
+        if (!vid) {
+          const segs = parsed.pathname.split('/').filter(Boolean);
+          if (segs.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(segs[0])) {
+            vid = segs[1];
+          }
+        }
+      }
+      if (vid && /^[a-zA-Z0-9_-]{6,20}$/.test(vid)) {
+        return {
+          url: rawUrl,
+          domain: 'youtube.com',
+          title: 'YouTube Video / Trailer',
+          description: 'Tap to watch on YouTube',
+          image: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          kind: 'youtube',
+        };
+      }
+    }
+    const kind: 'instagram' | 'anilist' | 'imdb' | 'link' = /(^|\.)instagram\.com$|(^|\.)instagr\.am$/i.test(host)
+      ? 'instagram'
+      : /(^|\.)anilist\.co$/i.test(host)
+        ? 'anilist'
+        : /(^|\.)imdb\.com$/i.test(host)
+          ? 'imdb'
+          : 'link';
+    const title =
+      kind === 'instagram'
+        ? 'Instagram Reel / Post'
+        : kind === 'anilist'
+          ? 'AniList Link'
+          : kind === 'imdb'
+            ? 'IMDb Title Page'
+            : host;
+    return {
+      url: rawUrl,
+      domain: host,
+      title,
+      description: parsed.pathname !== '/' ? parsed.pathname.slice(0, 80) : host,
+      image: '',
+      kind,
+    };
+  } catch {
+    return null;
+  }
+}
+
+interface RichLinkPreviewData {
+  url: string;
+  domain: string;
+  title: string;
+  description: string;
+  image: string;
+  kind: 'youtube' | 'instagram' | 'anilist' | 'imdb' | 'link';
+}
+
+const chatLinkPreviewCache = new Map<string, RichLinkPreviewData>();
+
+const ChatRichLinkPreviewCard: React.FC<{url: string}> = ({url}) => {
+  const [preview, setPreview] = useState<RichLinkPreviewData | null>(
+    () => chatLinkPreviewCache.get(url) ?? parseInstantFallbackPreview(url)
+  );
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+    const cached = chatLinkPreviewCache.get(url);
+    if (cached) {
+      setPreview(cached);
+      return;
+    }
+    const fallback = parseInstantFallbackPreview(url);
+    if (fallback) setPreview(fallback);
+
+    let cancelled = false;
+    fetch(apiUrl(`/api/link-preview?url=${encodeURIComponent(url)}`), {
+      signal: AbortSignal.timeout(7000),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: (Partial<RichLinkPreviewData> & {ok?: boolean}) | null) => {
+        if (cancelled || !data?.ok || !data.url) return;
+        const resolved: RichLinkPreviewData = {
+          url: data.url,
+          domain: data.domain || fallback?.domain || 'link',
+          title: data.title || fallback?.title || data.domain || 'Open Link',
+          description: data.description || fallback?.description || '',
+          image: data.image || fallback?.image || '',
+          kind: data.kind || fallback?.kind || 'link',
+        };
+        chatLinkPreviewCache.set(url, resolved);
+        setPreview(resolved);
+      })
+      .catch(() => {
+        // Keep fallback card cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [url]);
+
+  if (!preview) return null;
+
+  const badgeTone =
+    preview.kind === 'youtube'
+      ? 'bg-red-500/20 border-red-400/35 text-red-200'
+      : preview.kind === 'instagram'
+        ? 'bg-pink-500/20 border-pink-400/35 text-pink-200'
+        : preview.kind === 'imdb'
+          ? 'bg-amber-500/20 border-amber-400/35 text-amber-200'
+          : preview.kind === 'anilist'
+            ? 'bg-sky-500/20 border-sky-400/35 text-sky-200'
+            : 'bg-white/[0.07] border-white/15 text-slate-200';
+
+  const domainLabel =
+    preview.kind === 'youtube'
+      ? 'YouTube'
+      : preview.kind === 'instagram'
+        ? 'Instagram'
+        : preview.kind === 'anilist'
+          ? 'AniList'
+          : preview.kind === 'imdb'
+            ? 'IMDb'
+            : preview.domain;
+
+  return (
+    <a
+      href={preview.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => e.stopPropagation()}
+      className="rx-keep-white block rounded-xl overflow-hidden bg-[#070a12]/95 border border-white/[0.11] hover:border-white/25 transition-colors max-w-[300px] text-left group/link"
+    >
+      {preview.image && !imgFailed && (
+        <div className="relative h-32 w-full bg-black/60 overflow-hidden">
+          <img
+            src={preview.image}
+            alt={preview.title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            className="w-full h-full object-cover group-hover/link:scale-[1.03] transition-transform duration-300"
+          />
+          {preview.kind === 'youtube' && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/25">
+              <span className="w-9 h-9 rounded-full bg-red-600/90 text-white flex items-center justify-center shadow-lg">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="p-2.5 space-y-1">
+        <div className="flex items-center justify-between gap-2">
+          <span
+            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wider ${badgeTone}`}
+          >
+            {domainLabel}
+          </span>
+          <ExternalLink className="w-3 h-3 text-slate-400 group-hover/link:text-white shrink-0" />
+        </div>
+        <div className="text-xs font-semibold text-white line-clamp-2 leading-snug">
+          {preview.title}
+        </div>
+        {preview.description && (
+          <div className="text-[10.5px] text-slate-400 line-clamp-1">
+            {preview.description}
+          </div>
+        )}
+      </div>
+    </a>
+  );
+};
+
 const SpoilerAwareMessageText: React.FC<{text: string}> = ({text}) => {
   const [revealedParts, setRevealedParts] = useState<Record<number, boolean>>({});
   const parts = useMemo(() => text.split(/(\|\|[^|]+\|\|)/g), [text]);
+
+  const renderUrlLinkedSegment = (segment: string, keyPrefix: string) => {
+    const tokens = segment.split(/(https?:\/\/[^\s<>"{}|\\^`[\]]+)/gi);
+    return tokens.map((tok, tIdx) => {
+      if (/^https?:\/\//i.test(tok)) {
+        const cleanHref = tok.replace(/[),.;!?]+$/, '');
+        const trailing = tok.slice(cleanHref.length);
+        return (
+          <React.Fragment key={`${keyPrefix}-${tIdx}`}>
+            <a
+              href={cleanHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-sky-300 hover:text-sky-200 underline decoration-sky-400/50 underline-offset-2 break-all"
+            >
+              {cleanHref}
+            </a>
+            {trailing}
+          </React.Fragment>
+        );
+      }
+      return <React.Fragment key={`${keyPrefix}-${tIdx}`}>{tok}</React.Fragment>;
+    });
+  };
 
   return (
     <p className="text-[13.5px] text-slate-100 leading-snug break-words whitespace-pre-wrap">
@@ -260,7 +546,7 @@ const SpoilerAwareMessageText: React.FC<{text: string}> = ({text}) => {
             </button>
           );
         }
-        return <React.Fragment key={idx}>{part}</React.Fragment>;
+        return <React.Fragment key={idx}>{renderUrlLinkedSegment(part, String(idx))}</React.Fragment>;
       })}
     </p>
   );
@@ -852,6 +1138,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             episodesWatched: liveSelf.episodesCount,
             chaptersRead: liveSelf.chaptersCount,
             moviesWatched: liveSelf.cinemaCount,
+            featuredTop5Categories: currentUserProfile.featuredTop5Categories,
             astralRank: selfSeasonal.rank,
             level: selfLevel,
           };
@@ -971,6 +1258,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     deletedUidSet,
     currentUserProfile.displayName,
     currentUserProfile.username,
+    currentUserProfile.featuredTop5Categories,
     activeAvatarUrl,
     xpStats.seasonalXP,
     xpStats.lifetimeXP,
@@ -1088,14 +1376,17 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const globalTop5ByUid = useMemo(() => {
     const map = new Map<string, GlobalPrestigeBadge[]>();
+    const participantMap = new Map(leaderboardParticipants.map((p) => [p.uid, p]));
     for (const entry of rankedLeaderboard.topList.slice(0, 25)) {
-      map.set(entry.uid, computeGlobalTop5Badges(leaderboardParticipants, entry.uid));
+      const earned = computeGlobalTop5Badges(leaderboardParticipants, entry.uid);
+      const preferred = participantMap.get(entry.uid)?.featuredTop5Categories;
+      map.set(entry.uid, resolveDisplayedTop5Badges(earned, preferred, 2));
     }
     if (rankedLeaderboard.currentUserEntry && !map.has(rankedLeaderboard.currentUserEntry.uid)) {
-      map.set(
-        rankedLeaderboard.currentUserEntry.uid,
-        computeGlobalTop5Badges(leaderboardParticipants, rankedLeaderboard.currentUserEntry.uid)
-      );
+      const selfUid = rankedLeaderboard.currentUserEntry.uid;
+      const earned = computeGlobalTop5Badges(leaderboardParticipants, selfUid);
+      const preferred = participantMap.get(selfUid)?.featuredTop5Categories;
+      map.set(selfUid, resolveDisplayedTop5Badges(earned, preferred, 2));
     }
     return map;
   }, [leaderboardParticipants, rankedLeaderboard]);
@@ -1170,12 +1461,34 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     }
   };
 
+  useEffect(() => {
+    void getOrPreloadVipInviteBlob();
+  }, []);
+
   const handleShareReferralInvite = async () => {
     const code = friendCode || (user ? `RYX-${user.uid.slice(0, 4).toUpperCase()}` : '');
     if (!code) return;
     const shareUrl = 'https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/latest';
     const shareText = `Join me on Ryuxy to track anime, manga & movies! Use my referral code ${code} to claim +100 XP welcome bonus: ${shareUrl}`;
     try {
+      const inviteBlob = preloadedVipInviteBlob ?? (await getOrPreloadVipInviteBlob());
+      if (inviteBlob) {
+        const {shareOrDownloadCardBlob} = await import('../services/shareCard');
+        const outcome = await shareOrDownloadCardBlob({
+          blob: inviteBlob,
+          fileName: `ryuxy-vip-invite-${code.toLowerCase()}.png`,
+          title: 'Join me on Ryuxy (+100 XP Bonus)',
+          text: shareText,
+          url: shareUrl,
+        });
+        if (outcome === 'shared') return;
+        await navigator.clipboard.writeText(shareText).catch(() => undefined);
+        setReferralMsg({
+          ok: true,
+          text: 'VIP Invite card saved & referral message copied!',
+        });
+        return;
+      }
       if (Capacitor.isNativePlatform()) {
         await Share.share({
           title: 'Join me on Ryuxy (+100 XP Bonus)',
@@ -1237,7 +1550,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const myFriendCode = friendCode || `RYX-${user.uid.slice(0, 4).toUpperCase()}`;
 
   return (
-    <div className={section === 'chat' ? 'space-y-4 pb-20 lg:pb-4' : 'space-y-6 pb-28 lg:pb-8'}>
+    <div
+      className={
+        section === 'chat'
+          ? 'space-y-2 pb-0 -mb-24 lg:mb-0'
+          : 'space-y-6 pb-28 lg:pb-8'
+      }
+    >
       {/* Sub-navigation tabs */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
         <button
@@ -2237,7 +2556,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 suffix={`Lv.${entry.level}`}
                                 size="xs"
                               />
-                              {globalBadges.slice(0, 1).map((gb) => (
+                              {globalBadges.map((gb) => (
                                 <Top5GlobalBadgePill
                                   key={`${entry.uid}-${gb.category}-${gb.rank}`}
                                   rank={gb.rank}
@@ -2277,9 +2596,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     const frameKey = getLuxuryFrameKey(seasonal.rank, resolvedRole);
                     const auraHex =
                       frameKey === 'monarch'
-                        ? '#FACC15'
+                        ? '#FBBF24'
                         : frameKey === 'sentinel'
-                        ? '#22D3EE'
+                        ? '#2DD4BF'
                         : seasonal.color;
                     const globalBadges = globalTop5ByUid.get(entry.uid) ?? [];
 
@@ -2341,7 +2660,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                 suffix={`Lv.${entry.level}`}
                                 size="xs"
                               />
-                              {globalBadges.slice(0, 1).map((gb) => (
+                              {globalBadges.map((gb) => (
                                 <Top5GlobalBadgePill
                                   key={`${entry.uid}-${gb.category}-${gb.rank}`}
                                   rank={gb.rank}
@@ -3114,7 +3433,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       {section === 'chat' && (
         <div
           onClick={() => setActiveChatMsgId(null)}
-          className="rounded-2xl overflow-hidden flex flex-col max-w-4xl bg-[#080b13]/95 border border-white/[0.06] shadow-2xl h-[calc(100dvh-204px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:h-[calc(100dvh-132px)] min-h-[400px]"
+          className="rounded-2xl overflow-hidden flex flex-col max-w-4xl bg-[#080b13]/95 border border-white/[0.06] shadow-2xl h-[calc(100dvh-194px-max(env(safe-area-inset-top,0px),36px)-env(safe-area-inset-bottom,0px))] lg:h-[calc(100dvh-148px)] min-h-[380px]"
         >
           {/* Compact Lounge Header */}
           <div className="px-3.5 py-2.5 sm:px-4 border-b border-white/[0.06] bg-[#0a0e18]/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
@@ -3181,7 +3500,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           </div>
 
           {/* Scrollable Message Stream */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-8 pb-3 sm:px-4 sm:pt-8 sm:pb-3.5 space-y-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-6 pb-3 sm:px-4 sm:pt-7 sm:pb-3.5 space-y-1.5">
             {orderedChatMessages.length === 0 ? (
               <div className="text-center py-12 text-xs text-slate-400">
                 No messages yet. Start the conversation or recommend a title below!
@@ -3199,8 +3518,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 });
                 const resolvedRank = (liveMember?.seasonalRank ?? msg.seasonalRank) || 'Spark';
                 const resolvedPhoto = liveMember?.photoURL || msg.userPhoto;
+                const msgMs = toChatTimestampMs(msg.createdAt);
+                const msgDayKey = getChatCalendarDayKey(msgMs);
                 const prevMsg = idx > 0 ? orderedChatMessages[idx - 1] : null;
-                const isGroupedWithPrev = Boolean(prevMsg && prevMsg.uid === msg.uid);
+                const prevMs = prevMsg ? toChatTimestampMs(prevMsg.createdAt) : 0;
+                const prevDayKey = prevMsg ? getChatCalendarDayKey(prevMs) : '';
+                const showDateDivider = Boolean(msgDayKey && msgDayKey !== prevDayKey) || idx === 0;
+                const isGroupedWithPrev = Boolean(
+                  prevMsg &&
+                    prevMsg.uid === msg.uid &&
+                    (!msgDayKey || !prevDayKey || msgDayKey === prevDayKey)
+                );
+                const firstUrlInMsg = extractFirstHttpUrl(msg.text || '');
                 const isToolbarOpen = activeChatMsgId === msg.id;
                 const isMonarchMsg = resolvedRole === 'monarch';
                 const isSentinelMsg = resolvedRole === 'sentinel';
@@ -3232,12 +3561,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 );
 
                 return (
-                  <div
-                    key={msg.id}
-                    className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'} ${
-                      isGroupedWithPrev ? 'mt-0.5' : 'mt-3'
-                    }`}
-                  >
+                  <React.Fragment key={msg.id}>
+                    {showDateDivider && (
+                      <div className="flex items-center justify-center my-3 select-none">
+                        <span className="px-3 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-[10px] font-semibold tracking-wider uppercase text-slate-400">
+                          {formatChatDateDividerLabel(msgMs)}
+                        </span>
+                      </div>
+                    )}
+                    <div
+                      className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'} ${
+                        isGroupedWithPrev ? 'mt-0.5' : 'mt-3'
+                      }`}
+                    >
                     {!isGroupedWithPrev && (
                       <div
                         className={`flex items-center gap-2 mb-1 max-w-full ${
@@ -3399,6 +3735,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
                         <SpoilerAwareMessageText text={msg.text} />
 
+                        {firstUrlInMsg && <ChatRichLinkPreviewCard url={firstUrlInMsg} />}
+
                         {attached && (
                           <div
                             onClick={(e) => e.stopPropagation()}
@@ -3552,6 +3890,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       )}
                     </div>
                   </div>
+                  </React.Fragment>
                 );
               })
             )}
@@ -3879,15 +4218,23 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </button>
             </div>
 
-            {/* Top 3x3 Favorites */}
+            {/* Top 5 Hall of Fame */}
             <div className="space-y-2.5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                <Sparkles className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                <span>Top 3x3 Favorites</span>
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-white">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span>Top 5 Hall of Fame</span>
+                </div>
+                {Array.isArray(selectedFriend.topFavorites) &&
+                  selectedFriend.topFavorites.length > 0 && (
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {Math.min(5, selectedFriend.topFavorites.length)}/5
+                    </span>
+                  )}
               </div>
               {Array.isArray(selectedFriend.topFavorites) && selectedFriend.topFavorites.length > 0 ? (
-                <div className="grid grid-cols-3 gap-2.5 max-w-md">
-                  {selectedFriend.topFavorites.slice(0, 9).map((slot) => (
+                <div className="grid grid-cols-5 gap-2">
+                  {selectedFriend.topFavorites.slice(0, 5).map((slot, idx) => (
                     <button
                       type="button"
                       key={slot.anilistId}
@@ -3895,7 +4242,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         setSelectedFriend(null);
                         onSelectAnimeId(slot.anilistId);
                       }}
-                      className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-accent)] text-left"
+                      className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/15 hover:border-amber-300/60 text-left transition"
                     >
                       {slot.coverImage ? (
                         <img
@@ -3905,8 +4252,11 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           className="w-full h-full object-cover"
                         />
                       ) : null}
-                      <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/90 via-black/60 to-transparent">
-                        <div className="text-[10px] font-semibold text-white line-clamp-2">
+                      <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                        #{idx + 1}
+                      </span>
+                      <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
+                        <div className="text-[9px] font-semibold text-white line-clamp-1">
                           {slot.title}
                         </div>
                       </div>
@@ -3915,7 +4265,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 </div>
               ) : (
                 <p className="text-xs text-slate-400">
-                  {selectedFriend.displayName} hasn&apos;t pinned a Top 3x3 Favorites grid yet.
+                  {selectedFriend.displayName} hasn&apos;t pinned their Top 5 Hall of Fame yet.
                 </p>
               )}
             </div>

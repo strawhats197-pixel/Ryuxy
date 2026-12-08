@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
+  Award,
   Camera,
   Check,
   Crop,
@@ -16,7 +17,13 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
+import type {FeaturedTop5Category} from '../context/VaultContext';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
+import {
+  GlobalPrestigeBadge,
+  resolveDisplayedTop5Badges,
+  VALID_TOP5_BADGE_CATEGORIES,
+} from '../services/part2Logic';
 import {AnimeMedia, FavoriteSlot} from '../types/anime';
 
 export interface EditProfilePayload {
@@ -27,12 +34,15 @@ export interface EditProfilePayload {
   mood: string;
   favoriteCharacter: string;
   topFavorites: FavoriteSlot[];
+  featuredTop5Categories?: FeaturedTop5Category[];
 }
 
 interface EditProfileModalProps {
   open: boolean;
   initialProfile: EditProfilePayload;
   bannerSuggestionTitles?: string[];
+  earnedTop5Badges?: GlobalPrestigeBadge[];
+  initialFocusSection?: 'hallOfFame' | 'badges' | null;
   onClose: () => void;
   onSave: (payload: EditProfilePayload) => Promise<void>;
   checkUsernameAvailable: (
@@ -120,6 +130,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   open,
   initialProfile,
   bannerSuggestionTitles,
+  earnedTop5Badges = [],
+  initialFocusSection = null,
   onClose,
   onSave,
   checkUsernameAvailable,
@@ -137,7 +149,18 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [loadingBanners, setLoadingBanners] = useState(false);
   const [moodDraft, setMoodDraft] = useState(initialProfile.mood);
   const [favCharDraft, setFavCharDraft] = useState(initialProfile.favoriteCharacter);
-  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(initialProfile.topFavorites);
+  const [topFavsDraft, setTopFavsDraft] = useState<FavoriteSlot[]>(
+    Array.isArray(initialProfile.topFavorites) ? initialProfile.topFavorites.slice(0, 5) : []
+  );
+  const [featuredBadgesDraft, setFeaturedBadgesDraft] = useState<FeaturedTop5Category[]>(() =>
+    resolveDisplayedTop5Badges(
+      earnedTop5Badges,
+      initialProfile.featuredTop5Categories,
+      2
+    )
+      .map((b) => b.category)
+      .filter((c): c is FeaturedTop5Category => c !== 'books')
+  );
 
   const [showUrlInput, setShowUrlInput] = useState(false);
   const [externalUrlDraft, setExternalUrlDraft] = useState('');
@@ -165,6 +188,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const hallOfFameRef = useRef<HTMLDivElement | null>(null);
+  const badgesRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -178,8 +203,26 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setMoodDraft(initialProfile.mood);
     setFavCharDraft(initialProfile.favoriteCharacter);
     setTopFavsDraft(
-      Array.isArray(initialProfile.topFavorites) ? initialProfile.topFavorites : []
+      Array.isArray(initialProfile.topFavorites) ? initialProfile.topFavorites.slice(0, 5) : []
     );
+    const initialFeatured = Array.isArray(initialProfile.featuredTop5Categories)
+      ? initialProfile.featuredTop5Categories
+          .filter((cat): cat is FeaturedTop5Category =>
+            VALID_TOP5_BADGE_CATEGORIES.includes(cat as FeaturedTop5Category)
+          )
+          .slice(0, 2)
+      : [];
+    if (initialFeatured.length > 0) {
+      setFeaturedBadgesDraft(initialFeatured);
+    } else if (earnedTop5Badges.length > 0) {
+      setFeaturedBadgesDraft(
+        resolveDisplayedTop5Badges(earnedTop5Badges, undefined, 2)
+          .map((b) => b.category)
+          .filter((c): c is FeaturedTop5Category => c !== 'books')
+      );
+    } else {
+      setFeaturedBadgesDraft([]);
+    }
     setExternalUrlDraft(
       /^https?:\/\//i.test(initialProfile.photoURL || '') ? initialProfile.photoURL : ''
     );
@@ -189,7 +232,14 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
     setFavMatches([]);
     setUsernameStatus({});
     setErrorMsg(null);
-  }, [open, initialProfile]);
+    if (initialFocusSection) {
+      const targetRef = initialFocusSection === 'hallOfFame' ? hallOfFameRef : badgesRef;
+      const timer = window.setTimeout(() => {
+        targetRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'});
+      }, 90);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, initialProfile, earnedTop5Badges, initialFocusSection]);
 
   useEffect(() => {
     if (!open) return;
@@ -379,7 +429,8 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
         bannerUrl: bannerDraft.trim(),
         mood: moodDraft.trim(),
         favoriteCharacter: favCharDraft.trim(),
-        topFavorites: topFavsDraft,
+        topFavorites: topFavsDraft.slice(0, 5),
+        featuredTop5Categories: featuredBadgesDraft.slice(0, 2),
       });
       onClose();
     } catch (err) {
@@ -415,7 +466,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
             <p className="text-[11px] text-slate-400">
               {cropSource
                 ? 'Drag to reposition inside the circle and adjust zoom'
-                : 'Customize your Avatar Studio, identity, and 3×3 showcase'}
+                : 'Customize your Avatar Studio, identity, and Top 5 Hall of Fame'}
             </p>
           </div>
           <button
@@ -862,11 +913,66 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 </div>
               </div>
 
-              {/* Top 3x3 Favorites Picker */}
-              <div className="space-y-2.5 pt-2 border-t border-white/8">
+              {/* Featured Top-5 Leaderboard Badges (Max 2 when holding 3+) */}
+              {(earnedTop5Badges.length >= 3 || featuredBadgesDraft.length > 0) &&
+                earnedTop5Badges.length > 0 && (
+                  <div ref={badgesRef} className="space-y-2 pt-2 border-t border-white/8">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
+                        <Award className="w-3.5 h-3.5 text-amber-300" />
+                        <span>Featured Leaderboard Badges (Max 2)</span>
+                      </label>
+                      <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                        {featuredBadgesDraft.length}/2 active
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Profiles show up to 2 Top-5 leaderboard badges. Pick which ones to spotlight.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {earnedTop5Badges
+                        .filter((b) => b.category !== 'books')
+                        .map((badge) => {
+                          const cat = badge.category as FeaturedTop5Category;
+                          const isSelected = featuredBadgesDraft.includes(cat);
+                          return (
+                            <button
+                              key={badge.category}
+                              type="button"
+                              onClick={() => {
+                                setFeaturedBadgesDraft((prev) => {
+                                  if (prev.includes(cat)) {
+                                    return prev.filter((c) => c !== cat);
+                                  }
+                                  if (prev.length >= 2) {
+                                    return [prev[1], cat];
+                                  }
+                                  return [...prev, cat];
+                                });
+                              }}
+                              className={`min-h-[34px] px-3 rounded-xl text-xs font-mono font-bold border inline-flex items-center gap-1.5 transition ${
+                                isSelected
+                                  ? 'bg-amber-400/20 border-amber-300/70 text-amber-100 shadow-[0_0_14px_-4px_rgba(251,191,36,0.45)]'
+                                  : 'bg-[var(--rx-bg)]/80 border-white/12 text-slate-300 hover:border-white/30 hover:text-white'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3 h-3 text-amber-300 shrink-0" />}
+                              <span>
+                                #{badge.rank} • {badge.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
+
+              {/* Top 5 Hall of Fame Picker */}
+              <div ref={hallOfFameRef} className="space-y-2.5 pt-2 border-t border-white/8">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-slate-300">
-                    Top 3×3 Favorites Grid ({topFavsDraft.length}/9)
+                  <label className="text-xs font-medium text-slate-300 inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Top 5 Hall of Fame ({topFavsDraft.length}/5)</span>
                   </label>
                   {topFavsDraft.length > 0 && (
                     <button
@@ -874,19 +980,19 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                       onClick={() => setTopFavsDraft([])}
                       className="text-[11px] text-slate-400 hover:text-white"
                     >
-                      Clear grid
+                      Clear shelf
                     </button>
                   )}
                 </div>
 
-                {topFavsDraft.length < 9 && (
+                {topFavsDraft.length < 5 && (
                   <div className="relative">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={favSearch}
                       onChange={(e) => setFavSearch(e.target.value)}
-                      placeholder="Search anime to pin to your 3×3..."
+                      placeholder="Search anime to pin to your Top 5 Hall of Fame..."
                       className="w-full min-h-[40px] rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 pl-9 pr-3 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
                     />
                   </div>
@@ -900,11 +1006,11 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                         key={m.id}
                         onClick={() => {
                           if (
-                            topFavsDraft.length < 9 &&
+                            topFavsDraft.length < 5 &&
                             !topFavsDraft.some((f) => f.anilistId === m.id)
                           ) {
                             setTopFavsDraft((prev) => [
-                              ...prev,
+                              ...prev.slice(0, 4),
                               {
                                 anilistId: m.id,
                                 title: getPreferredTitle(m.title),
@@ -937,11 +1043,11 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                 )}
 
                 {topFavsDraft.length > 0 && (
-                  <div className="grid grid-cols-3 sm:grid-cols-9 gap-2 pt-1">
-                    {topFavsDraft.map((slot) => (
+                  <div className="grid grid-cols-5 gap-2 pt-1">
+                    {topFavsDraft.slice(0, 5).map((slot, idx) => (
                       <div
                         key={slot.anilistId}
-                        className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/10"
+                        className="relative aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-surface)] border border-white/15"
                       >
                         {slot.coverImage && (
                           <img
@@ -951,6 +1057,9 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
                             className="w-full h-full object-cover"
                           />
                         )}
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[9px] font-bold text-amber-200">
+                          #{idx + 1}
+                        </span>
                         <button
                           type="button"
                           onClick={() =>

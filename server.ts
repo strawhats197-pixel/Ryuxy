@@ -2,7 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
+import net from 'net';
 import path from 'path';
+import {lookup as dnsLookup} from 'dns/promises';
 import {Readable} from 'stream';
 import {fileURLToPath} from 'url';
 import {getApp, getApps, initializeApp} from 'firebase-admin/app';
@@ -1248,7 +1250,7 @@ async function startServer() {
         : 'No tracked titles yet.';
 
     const promptText = [
-      'You are Raphael, the concise, razor-sharp anime, manga & cinema strategist inside Ryuxy.',
+      'You are Raphael, the concise, calm, analytical Wisdom-King strategist inside Ryuxy (occasionally opening factual confirmations with a composed "Notice." or "Confirmed." without theatrical excess).',
       'Use prior conversation turns when the user refers to "those", "them", "it", "the second one", or asks a follow-up.',
       'Help the user with natural-language discovery, mood/era filtering, identifying an anime/manga/character from an uploaded frame, OR adding/updating titles in their watchlist.',
       queryText ? `User prompt: ${queryText}` : 'Identify the anime/manga or character in the uploaded image and suggest similar titles.',
@@ -1338,7 +1340,7 @@ async function startServer() {
           })),
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Raphael AI could not process the request.';
+      const msg = err instanceof Error ? err.message : 'Raphael could not process the request.';
       res.status(500).json({ok: false, error: msg});
     }
   });
@@ -1392,7 +1394,7 @@ async function startServer() {
 
     const MARKER = '---SUGGESTIONS_JSON---';
     const streamPrompt = [
-      'You are Raphael, the concise, razor-sharp anime, manga & cinema strategist inside Ryuxy.',
+      'You are Raphael, the concise, calm, analytical Wisdom-King strategist inside Ryuxy (occasionally opening factual confirmations with a composed "Notice." or "Confirmed." without theatrical excess).',
       'Use prior conversation turns whenever the user asks a follow-up (e.g. "add those", "the second one", "why did you pick that?").',
       queryText
         ? `User prompt: ${queryText}`
@@ -1642,7 +1644,7 @@ async function startServer() {
       res.write('data: [DONE]\n\n');
       res.end();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Raphael AI streaming failed.';
+      const msg = err instanceof Error ? err.message : 'Raphael streaming failed.';
       sendEvent({type: 'error', error: msg});
       if (!res.writableEnded) res.end();
     }
@@ -9361,6 +9363,277 @@ async function startServer() {
       if (!res.headersSent) {
         res.status(502).send('Audio stream proxy error');
       }
+    }
+  });
+
+  interface LinkPreviewPayload {
+    ok: boolean;
+    url: string;
+    domain: string;
+    title: string;
+    description: string;
+    image: string;
+    kind: 'youtube' | 'instagram' | 'anilist' | 'imdb' | 'link';
+  }
+  const linkPreviewCache = new Map<string, {ts: number; data: LinkPreviewPayload}>();
+  const LINK_PREVIEW_TTL_MS = 15 * 60 * 1000;
+
+  function isPrivateIpAddress(ip: string): boolean {
+    const cleaned = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+    if (!cleaned) return true;
+    if (cleaned === '::1' || cleaned === '::' || cleaned.startsWith('fe80:') || cleaned.startsWith('fc') || cleaned.startsWith('fd')) {
+      return true;
+    }
+    if (cleaned.startsWith('::ffff:')) {
+      return isPrivateIpAddress(cleaned.slice(7));
+    }
+    if (net.isIPv4(cleaned)) {
+      const parts = cleaned.split('.').map(Number);
+      if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return true;
+      const [a, b] = parts;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a >= 224) return true;
+    }
+    return false;
+  }
+
+  async function validateSafeExternalUrl(rawUrl: string): Promise<URL | null> {
+    const parsed = isPublicHttpUrl(rawUrl);
+    if (!parsed) return null;
+    if (net.isIP(parsed.hostname)) {
+      return isPrivateIpAddress(parsed.hostname) ? null : parsed;
+    }
+    try {
+      const records = await dnsLookup(parsed.hostname, {all: true, verbatim: true});
+      if (!records || records.length === 0) return null;
+      if (records.some((r) => isPrivateIpAddress(r.address))) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  async function safeFetchPreviewHtml(initialUrl: URL, userAgent: string): Promise<{finalUrl: URL; html: string} | null> {
+    let current = initialUrl;
+    for (let hop = 0; hop < 4; hop += 1) {
+      const safeTarget = await validateSafeExternalUrl(current.toString());
+      if (!safeTarget) return null;
+      const resp = await fetch(safeTarget.toString(), {
+        headers: {
+          'User-Agent': userAgent,
+          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(6500),
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location) return null;
+        try {
+          current = new URL(location, safeTarget);
+          continue;
+        } catch {
+          return null;
+        }
+      }
+      if (!resp.ok) return null;
+      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+      if (ctype && !ctype.includes('html') && !ctype.includes('xhtml') && !ctype.includes('text/plain')) {
+        return null;
+      }
+      const reader = resp.body?.getReader();
+      if (!reader) {
+        return {finalUrl: safeTarget, html: (await resp.text()).slice(0, 250_000)};
+      }
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      const decoder = new TextDecoder();
+      while (total < 250_000) {
+        const {value, done} = await reader.read();
+        if (done || !value) break;
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      try {
+        await reader.cancel();
+      } catch {
+        // ignore cancel error
+      }
+      const html = chunks.map((c) => decoder.decode(c, {stream: true})).join('') + decoder.decode();
+      return {finalUrl: safeTarget, html};
+    }
+    return null;
+  }
+
+  function extractHtmlMeta(html: string, keys: string[]): string {
+    for (const key of keys) {
+      const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reA = new RegExp(
+        `<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["'][^>]*>`,
+        'i'
+      );
+      const matchA = html.match(reA);
+      if (matchA?.[1]) return decodeHtmlEntities(matchA[1].trim());
+      const reB = new RegExp(
+        `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["'][^>]*>`,
+        'i'
+      );
+      const matchB = html.match(reB);
+      if (matchB?.[1]) return decodeHtmlEntities(matchB[1].trim());
+    }
+    return '';
+  }
+
+  function extractYouTubeVideoId(urlObj: URL): string | null {
+    const host = urlObj.hostname.toLowerCase().replace(/^www\.|^m\./, '');
+    if (host === 'youtu.be') {
+      const seg = urlObj.pathname.split('/').filter(Boolean)[0];
+      return seg && /^[a-zA-Z0-9_-]{6,20}$/.test(seg) ? seg : null;
+    }
+    if (host === 'youtube.com' || host === 'music.youtube.com') {
+      const v = urlObj.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return v;
+      const parts = urlObj.pathname.split('/').filter(Boolean);
+      if (parts.length >= 2 && ['shorts', 'embed', 'live', 'v'].includes(parts[0])) {
+        return /^[a-zA-Z0-9_-]{6,20}$/.test(parts[1]) ? parts[1] : null;
+      }
+    }
+    return null;
+  }
+
+  app.get('/api/link-preview', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const parsed = await validateSafeExternalUrl(rawUrl);
+    if (!parsed) {
+      res.status(400).json({ok: false, error: 'Invalid or non-public URL.'});
+      return;
+    }
+
+    const cacheKey = parsed.toString();
+    const cached = linkPreviewCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < LINK_PREVIEW_TTL_MS) {
+      res.json(cached.data);
+      return;
+    }
+
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const ytId = extractYouTubeVideoId(parsed);
+
+    try {
+      if (ytId) {
+        let title = 'YouTube Trailer / Video';
+        let author = 'YouTube';
+        let image = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+        try {
+          const oembedRes = await fetch(
+            `https://www.youtube.com/oembed?url=${encodeURIComponent(parsed.toString())}&format=json`,
+            {signal: AbortSignal.timeout(4500)}
+          );
+          if (oembedRes.ok) {
+            const oj = (await oembedRes.json()) as {
+              title?: string;
+              author_name?: string;
+              thumbnail_url?: string;
+            };
+            if (oj.title?.trim()) title = oj.title.trim();
+            if (oj.author_name?.trim()) author = oj.author_name.trim();
+            if (oj.thumbnail_url && isPublicHttpUrl(oj.thumbnail_url)) {
+              image = oj.thumbnail_url;
+            }
+          }
+        } catch {
+          // fallback to deterministic yt thumbnail
+        }
+        const payload: LinkPreviewPayload = {
+          ok: true,
+          url: parsed.toString(),
+          domain: 'youtube.com',
+          title,
+          description: author,
+          image,
+          kind: 'youtube',
+        };
+        if (linkPreviewCache.size >= 200) {
+          const firstKey = linkPreviewCache.keys().next().value;
+          if (firstKey) linkPreviewCache.delete(firstKey);
+        }
+        linkPreviewCache.set(cacheKey, {ts: Date.now(), data: payload});
+        res.json(payload);
+        return;
+      }
+
+      const isInstagram = /(^|\.)instagram\.com$|(^|\.)instagr\.am$/i.test(host);
+      const isAniList = /(^|\.)anilist\.co$/i.test(host);
+      const isImdb = /(^|\.)imdb\.com$/i.test(host);
+      const ua = isInstagram
+        ? 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
+        : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+      const fetched = await safeFetchPreviewHtml(parsed, ua);
+      const html = fetched?.html || '';
+      const finalHost = (fetched?.finalUrl.hostname || host).replace(/^www\./, '');
+
+      const ogTitle =
+        extractHtmlMeta(html, ['og:title', 'twitter:title']) ||
+        decodeHtmlEntities((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '').trim());
+      const ogDesc = extractHtmlMeta(html, ['og:description', 'twitter:description', 'description']);
+      const rawImg = extractHtmlMeta(html, ['og:image:secure_url', 'og:image', 'twitter:image']);
+      let resolvedImg = '';
+      if (rawImg) {
+        try {
+          const candidate = new URL(rawImg, fetched?.finalUrl || parsed).toString();
+          if (isPublicHttpUrl(candidate)) resolvedImg = candidate;
+        } catch {
+          resolvedImg = '';
+        }
+      }
+
+      const kind: LinkPreviewPayload['kind'] = isInstagram
+        ? 'instagram'
+        : isAniList
+          ? 'anilist'
+          : isImdb
+            ? 'imdb'
+            : 'link';
+
+      const fallbackTitle = isInstagram
+        ? 'Instagram Reel / Post'
+        : isAniList
+          ? 'AniList Title'
+          : isImdb
+            ? 'IMDb Title'
+            : finalHost;
+
+      const payload: LinkPreviewPayload = {
+        ok: true,
+        url: parsed.toString(),
+        domain: finalHost,
+        title: (ogTitle || fallbackTitle).slice(0, 180),
+        description: (ogDesc || '').slice(0, 260),
+        image: resolvedImg,
+        kind,
+      };
+      if (linkPreviewCache.size >= 200) {
+        const firstKey = linkPreviewCache.keys().next().value;
+        if (firstKey) linkPreviewCache.delete(firstKey);
+      }
+      linkPreviewCache.set(cacheKey, {ts: Date.now(), data: payload});
+      res.json(payload);
+    } catch {
+      res.json({
+        ok: true,
+        url: parsed.toString(),
+        domain: host,
+        title: host,
+        description: '',
+        image: '',
+        kind: 'link',
+      });
     }
   });
 

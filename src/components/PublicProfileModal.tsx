@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {doc, onSnapshot} from 'firebase/firestore';
+import {doc, getDoc} from 'firebase/firestore';
 import {
   BookOpen,
   Check,
@@ -11,8 +11,10 @@ import {
   Flag,
   Flame,
   Heart,
+  Loader2,
   Lock,
   Send,
+  Shuffle,
   Sparkles,
   Trophy,
   Tv,
@@ -33,7 +35,11 @@ import {
 import {
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
+  computeSharedHighRatedFavorites,
   getEffectiveUserRole,
+  pickUnseenFriendRecommendation,
+  resolveDisplayedTop5Badges,
+  UnseenRecommendationCandidate,
 } from '../services/part2Logic';
 import {
   AnimeMedia,
@@ -52,6 +58,9 @@ import {
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
 import {AvatarEnergyWaveFrame, resolveUserWaveCoatKey} from './NavEnergyWave';
 import {RankCrest, normalizeRankCrestKey} from './RankCrest';
+
+const PUBLIC_USER_CACHE_TTL_MS = 5 * 60 * 1000;
+const publicUserDocCache = new Map<string, {data: PublicUserDoc | null; fetchedAt: number}>();
 
 interface PublicProfileModalProps {
   onSelectAnimeId?: (anilistId: number) => void;
@@ -198,6 +207,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const [sendingRecommend, setSendingRecommend] = useState(false);
   const [recommendFeedback, setRecommendFeedback] = useState<string | null>(null);
 
+  const [unseenPool, setUnseenPool] = useState<UnseenRecommendationCandidate[]>([]);
+  const [pickingUnseen, setPickingUnseen] = useState(false);
+  const [unseenPick, setUnseenPick] = useState<UnseenRecommendationCandidate | null>(null);
+  const [unseenExcludeIds, setUnseenExcludeIds] = useState<number[]>([]);
+  const [unseenError, setUnseenError] = useState<string | null>(null);
+
   useEffect(() => {
     setShelfFilter('all');
     setReportOpen(false);
@@ -207,24 +222,32 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     setRecommendQuery('');
     setRecommendResults([]);
     setRecommendFeedback(null);
+    setUnseenPick(null);
+    setUnseenExcludeIds([]);
+    setUnseenError(null);
     if (!publicProfileUid) {
       setUserProfileDoc(null);
       return;
     }
-    const unsub = onSnapshot(
-      doc(db, 'users', publicProfileUid),
-      (snap) => {
-        if (snap.exists()) {
-          setUserProfileDoc(snap.data() as PublicUserDoc);
-        } else {
-          setUserProfileDoc(null);
-        }
-      },
-      () => {
-        // Non-blocking fallback when user doc is not readable or offline
-      }
-    );
-    return () => unsub();
+    const cached = publicUserDocCache.get(publicProfileUid);
+    if (cached && Date.now() - cached.fetchedAt < PUBLIC_USER_CACHE_TTL_MS) {
+      setUserProfileDoc(cached.data);
+      return;
+    }
+    let cancelled = false;
+    void getDoc(doc(db, 'users', publicProfileUid))
+      .then((snap) => {
+        if (cancelled) return;
+        const data = snap.exists() ? (snap.data() as PublicUserDoc) : null;
+        publicUserDocCache.set(publicProfileUid, {data, fetchedAt: Date.now()});
+        setUserProfileDoc(data);
+      })
+      .catch(() => {
+        // Non-blocking fallback when user doc is not readable, quota-limited, or offline
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [publicProfileUid]);
 
   useEffect(() => {
@@ -382,6 +405,20 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     [watchlistArray]
   );
 
+  const userGroupRawEntries = useMemo(
+    () =>
+      publicProfileUid
+        ? groupWatchlist.filter((w) => w.uid === publicProfileUid)
+        : [],
+    [groupWatchlist, publicProfileUid]
+  );
+
+  const sharedHighRatedFavorites = useMemo(() => {
+    if (!publicProfileUid || publicProfileUid === user?.uid || !isListPublic) return [];
+    const friendCandidateSource = userEntries.length > 0 ? userEntries : userGroupRawEntries;
+    return computeSharedHighRatedFavorites(watchlistArray, friendCandidateSource, 8.5, 10);
+  }, [publicProfileUid, user?.uid, isListPublic, watchlistArray, userEntries, userGroupRawEntries]);
+
   const publicTop5Badges = useMemo(() => {
     if (!publicProfileUid) return [];
     const byUid = new Map<string, GroupWatchlistEntry[]>();
@@ -400,6 +437,17 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           : fpGroup.length > 0
           ? fpGroup
           : fp.watchlistItems;
+      const breakdown =
+        Array.isArray(watchlistItems) && watchlistItems.length > 0
+          ? computeCategoryBreakdown(
+              watchlistItems.map((w) => ({
+                mediaType: (w.mediaType as WatchlistEntry['mediaType']) || 'ANIME',
+                format: (w.format as WatchlistEntry['format']) || 'TV',
+                status: (w.status as WatchlistEntry['status']) || 'watching',
+                episodesWatched: w.episodesWatched || 0,
+              }))
+            )
+          : null;
       return {
         ...fp,
         role: getEffectiveUserRole(fp.uid, docMatch?.role || fp.role, {
@@ -409,11 +457,34 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
         }),
         seasonalXP: Math.max(docMatch?.seasonalXP ?? 0, fp.seasonalXP ?? 0),
         lifetimeXP: Math.max(docMatch?.lifetimeXP ?? 0, docMatch?.xp ?? 0, fp.lifetimeXP ?? 0, fp.xp ?? 0),
+        episodesCount: Math.max(fp.episodesWatched ?? 0, breakdown?.episodesCount ?? 0),
+        chaptersCount: Math.max(fp.chaptersRead ?? 0, breakdown?.chaptersCount ?? 0),
+        booksCount: Math.max(fp.booksCount ?? 0, breakdown?.booksCount ?? 0),
+        cinemaCount: Math.max(fp.moviesWatched ?? 0, fp.cinemaCount ?? 0, breakdown?.cinemaCount ?? 0),
+        animeXp: Math.max(fp.animeXp ?? 0, breakdown?.animeXp ?? 0),
+        mangaXp: Math.max(fp.mangaXp ?? 0, breakdown?.mangaXp ?? 0),
+        booksXp: Math.max(fp.booksXp ?? 0, breakdown?.booksXp ?? 0),
+        cinemaXp: Math.max(fp.cinemaXp ?? 0, breakdown?.cinemaXp ?? 0),
         watchlistItems,
       };
     });
     return computeGlobalTop5Badges(participants, publicProfileUid);
   }, [friendProfiles, groupWatchlist, publicProfileUid, userProfileDoc, sentinelUids, staffSettings]);
+
+  const displayedPublicTop5Badges = useMemo(() => {
+    const preferred =
+      publicProfileUid === user?.uid
+        ? currentUserProfile.featuredTop5Categories
+        : userProfileDoc?.featuredTop5Categories ?? profile?.featuredTop5Categories;
+    return resolveDisplayedTop5Badges(publicTop5Badges, preferred, 2);
+  }, [
+    publicTop5Badges,
+    publicProfileUid,
+    user?.uid,
+    currentUserProfile.featuredTop5Categories,
+    userProfileDoc?.featuredTop5Categories,
+    profile?.featuredTop5Categories,
+  ]);
 
   if (!publicProfileUid) return null;
 
@@ -460,14 +531,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const isFriend = myFriendUids.includes(publicProfileUid);
   const incomingReq = incomingFriendRequests.find((r) => r.fromUid === publicProfileUid) ?? null;
   const outgoingReq = outgoingFriendRequests.find((r) => r.toUid === publicProfileUid) ?? null;
-
-  const userGroupRawEntries = useMemo(
-    () =>
-      publicProfileUid
-        ? groupWatchlist.filter((w) => w.uid === publicProfileUid)
-        : [],
-    [groupWatchlist, publicProfileUid]
-  );
 
   const mergedEntriesForStats = userEntries.length > 0 ? userEntries : userGroupRawEntries;
   const entriesBreakdown =
@@ -548,11 +611,11 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     ? profile!.pastSeasonTrophies.slice(-6)
     : [];
   const topFavs = Array.isArray(profile?.topFavorites) && profile!.topFavorites.length > 0
-    ? profile!.topFavorites.slice(0, 9)
+    ? profile!.topFavorites.slice(0, 5)
     : Array.isArray(userProfileDoc?.topFavorites)
-    ? userProfileDoc!.topFavorites.slice(0, 9)
+    ? userProfileDoc!.topFavorites.slice(0, 5)
     : Array.isArray(profile?.top3x3)
-    ? profile!.top3x3.slice(0, 9)
+    ? profile!.top3x3.slice(0, 5)
     : [];
 
   const displayName =
@@ -647,7 +710,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const heroAccentColor = isMonarchProfile
     ? '#FBBF24'
     : isSentinelProfile
-    ? '#38BDF8'
+    ? '#2DD4BF'
     : seasonalRank.color;
   const heroCrestKey = isMonarchProfile
     ? 'monarch'
@@ -785,7 +848,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 suffix={`Lv.${levelNumber}`}
                 size="xs"
               />
-              {publicTop5Badges.slice(0, 1).map((badge) => (
+              {displayedPublicTop5Badges.map((badge) => (
                 <Top5GlobalBadgePill
                   key={`${badge.category}-${badge.rank}`}
                   rank={badge.rank}
@@ -1215,15 +1278,20 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             compact
           />
 
-          {/* Top Favorites 3x3 */}
+          {/* Top 5 Hall of Fame */}
           {topFavs.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                <span>Top Favorites</span>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Top 5 Hall of Fame</span>
+                </div>
+                <span className="font-mono text-[10px] text-slate-500">
+                  {topFavs.length}/5
+                </span>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {topFavs.map((fav) => (
+              <div className="grid grid-cols-5 gap-2">
+                {topFavs.map((fav, idx) => (
                   <button
                     key={fav.anilistId}
                     type="button"
@@ -1231,7 +1299,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                       closePublicProfile();
                       onSelectAnimeId?.(fav.anilistId);
                     }}
-                    className="group relative aspect-[3/4] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/10 text-left"
+                    className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] border border-white/15 hover:border-amber-300/60 text-left transition"
                   >
                     {fav.coverImage ? (
                       <img
@@ -1243,14 +1311,229 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                     ) : (
                       <div className="p-1.5 text-[10px] text-slate-300">{fav.title}</div>
                     )}
-                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent p-1.5">
-                      <div className="text-[10px] font-semibold text-white line-clamp-1">
+                    <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                      #{idx + 1}
+                    </span>
+                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-1">
+                      <div className="text-[9px] font-semibold text-white line-clamp-1">
                         {fav.title}
                       </div>
                     </div>
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {/* Friend Compatibility Strip: Mutual 8.5+ Shared Favorites & 1-Tap Unseen Picker */}
+          {!isSelf && isListPublic && (
+            <div className="rounded-2xl bg-[var(--rx-bg)]/80 border border-white/10 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                  <Heart className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Compatibility &amp; Dual Watch</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={pickingUnseen}
+                  onClick={async () => {
+                    setPickingUnseen(true);
+                    setUnseenError(null);
+                    try {
+                      let candidates = unseenPool;
+                      if (candidates.length === 0) {
+                        const remote = await searchAnime({
+                          perPage: 30,
+                          sort: 'SCORE_DESC',
+                        }).catch(() => [] as AnimeMedia[]);
+                        const mappedRemote: UnseenRecommendationCandidate[] = remote.map((m) => ({
+                          id: m.id,
+                          title: getPreferredTitle(m.title),
+                          coverImage: m.coverImage?.large || m.coverImage?.extraLarge || undefined,
+                          averageScore: m.averageScore ?? undefined,
+                          genres: m.genres ?? [],
+                          format: m.format ?? undefined,
+                          mediaType: m.type || 'ANIME',
+                        }));
+                        const groupFallbacks: UnseenRecommendationCandidate[] = groupWatchlist
+                          .filter((g) => (g.rating ?? 0) >= 8)
+                          .map((g) => ({
+                            id: g.anilistId,
+                            title: g.title,
+                            coverImage: g.coverImage,
+                            averageScore: typeof g.rating === 'number' ? Math.round(g.rating * 10) : 82,
+                            genres: g.genres ?? [],
+                            format: g.format,
+                            mediaType: g.mediaType || 'ANIME',
+                          }));
+                        candidates = [...mappedRemote, ...groupFallbacks];
+                        setUnseenPool(candidates);
+                      }
+
+                      const nextExclude = unseenPick
+                        ? Array.from(new Set([...unseenExcludeIds, unseenPick.id]))
+                        : unseenExcludeIds;
+                      const picked = pickUnseenFriendRecommendation({
+                        myTrackedIds: watchlistArray.map((w) => w.anilistId),
+                        friendTrackedIds: mergedEntriesForStats.map((w) => w.anilistId),
+                        candidates,
+                        excludeIds: nextExclude,
+                      });
+                      if (!picked) {
+                        setUnseenError('No unseen top-rated titles available right now.');
+                      } else {
+                        setUnseenPick(picked);
+                        setUnseenExcludeIds(
+                          picked.id && nextExclude.includes(picked.id)
+                            ? [picked.id]
+                            : [...nextExclude, picked.id]
+                        );
+                      }
+                    } finally {
+                      setPickingUnseen(false);
+                    }
+                  }}
+                  className="rx-pill-cta min-h-[32px] px-3 rounded-xl text-[11px] font-semibold text-white inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {pickingUnseen ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Shuffle className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {unseenPick ? 'Pick Another' : "Pick Something We Haven't Seen"}
+                  </span>
+                </button>
+              </div>
+
+              {unseenPick && (
+                <div className="rounded-xl bg-white/[0.04] border border-emerald-400/30 p-2.5 flex items-center gap-3">
+                  {unseenPick.coverImage ? (
+                    <img
+                      src={unseenPick.coverImage}
+                      alt={unseenPick.title}
+                      referrerPolicy="no-referrer"
+                      className="w-12 h-16 rounded-lg object-cover shrink-0 border border-white/15"
+                    />
+                  ) : (
+                    <div className="w-12 h-16 rounded-lg bg-white/5 shrink-0" />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/35 text-[9.5px] font-mono font-bold text-emerald-200 uppercase">
+                        Unseen By Both
+                      </span>
+                      {typeof unseenPick.averageScore === 'number' && (
+                        <span className="text-[10px] font-mono font-bold text-amber-300">
+                          ★ {unseenPick.averageScore}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs font-bold text-white truncate">
+                      {unseenPick.title}
+                    </div>
+                    {unseenPick.genres && unseenPick.genres.length > 0 && (
+                      <div className="text-[10px] text-slate-400 truncate">
+                        {unseenPick.genres.slice(0, 3).join(' · ')}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closePublicProfile();
+                          onSelectAnimeId?.(unseenPick.id);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/18 text-[10.5px] font-semibold text-white"
+                      >
+                        Open Details
+                      </button>
+                      {user && (
+                        <button
+                          type="button"
+                          disabled={sendingRecommend}
+                          onClick={async () => {
+                            setSendingRecommend(true);
+                            try {
+                              const handle = usernameHandle ? `@${usernameHandle}` : displayName;
+                              const ok = await sendCommunityMessage({
+                                text: `Dual-watch pick for ${handle}: ${unseenPick.title}`,
+                                attachedMedia: {
+                                  anilistId: unseenPick.id,
+                                  title: unseenPick.title,
+                                  coverImage: unseenPick.coverImage,
+                                  mediaType: (unseenPick.mediaType as AnimeMedia['type']) || 'ANIME',
+                                  format: (unseenPick.format as AnimeMedia['format']) || undefined,
+                                  averageScore: unseenPick.averageScore,
+                                },
+                              });
+                              if (ok) {
+                                setRecommendFeedback(
+                                  `Sent "${unseenPick.title}" dual-watch pick to Lounge!`
+                                );
+                              }
+                            } finally {
+                              setSendingRecommend(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[10.5px] font-semibold text-white"
+                        >
+                          Send Pick
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {unseenError && (
+                <p className="text-[11px] text-slate-400">{unseenError}</p>
+              )}
+
+              {sharedHighRatedFavorites.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Shared Favorites (Both Rated 8.5+)</span>
+                    <span className="font-mono text-emerald-300">
+                      {sharedHighRatedFavorites.length} mutual
+                    </span>
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                    {sharedHighRatedFavorites.map((item) => (
+                      <button
+                        key={`shared-fav-${item.anilistId}`}
+                        type="button"
+                        onClick={() => {
+                          closePublicProfile();
+                          onSelectAnimeId?.(item.anilistId);
+                        }}
+                        className="w-24 shrink-0 rounded-xl overflow-hidden bg-[#0a0e18] border border-white/12 hover:border-emerald-400/50 text-left transition"
+                      >
+                        <div className="relative aspect-[3/4] w-full bg-white/5">
+                          {item.coverImage ? (
+                            <img
+                              src={item.coverImage}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="p-1.5 text-[9.5px] text-slate-400">{item.title}</div>
+                          )}
+                          <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-black/80 font-mono text-[9px] font-bold text-amber-300">
+                            ★{item.myRating}/{item.friendRating}
+                          </span>
+                        </div>
+                        <div className="p-1.5">
+                          <div className="text-[10px] font-semibold text-white line-clamp-1">
+                            {item.title}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -29,14 +29,14 @@ const RANK_COLOR_FALLBACKS: Record<string, string> = {
   nova: '#E11D48',
   eclipse: '#8B5CF6',
   celestial: '#38BDF8',
-  transcendent: '#FACC15',
+  transcendent: '#FBBF24',
   awakened: '#FB923C',
   vanguard: '#F97316',
   sovereign: '#38BDF8',
-  monarch: '#FACC15',
-  owner: '#FACC15',
-  sentinel: '#22D3EE',
-  admin: '#22D3EE',
+  monarch: '#FBBF24',
+  owner: '#FBBF24',
+  sentinel: '#14B8A6',
+  admin: '#14B8A6',
 };
 
 export function resolveRankColor(rank: string, color?: string): string {
@@ -183,7 +183,7 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
       <span className="relative z-10 inline-flex items-center">
         <AstralRankBadge
           rank={rank}
-          color={tierKey === 'transcendent' ? '#38BDF8' : resolvedColor}
+          color={tierKey === 'transcendent' ? '#FBBF24' : resolvedColor}
           size="xs"
           variant="icon"
         />
@@ -191,7 +191,7 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
       <span
         className={`relative z-10 font-extrabold tracking-tight whitespace-nowrap ${
           tierKey === 'transcendent'
-            ? 'bg-gradient-to-r from-slate-50 via-sky-300 via-pink-300 to-amber-200 bg-clip-text text-transparent'
+            ? 'bg-gradient-to-r from-slate-50 via-amber-200 via-yellow-300 to-emerald-300 bg-clip-text text-transparent'
             : ''
         }`}
         style={tierKey === 'transcendent' ? undefined : {color: resolvedColor}}
@@ -243,18 +243,18 @@ export const StaffRoleBadge: React.FC<{
       <span
         className={`rx-luxury-pill rx-pill-monarch rx-foil-gold inline-flex items-center font-black uppercase tracking-[0.08em] shrink-0 ${sizeClass} ${className}`}
       >
-        <span className="relative z-10 inline-flex items-center">
-          <RankGlyph
-            rank="monarch"
-            color="#F5C451"
-            className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
-          />
-        </span>
-        <span className="relative z-10 bg-gradient-to-r from-rose-200 via-amber-200 to-rose-400 bg-clip-text text-transparent">
-          MONARCH
-        </span>
+      <span className="relative z-10 inline-flex items-center">
+        <RankGlyph
+          rank="monarch"
+          color="#FBBF24"
+          className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
+        />
       </span>
-    );
+      <span className="relative z-10 bg-gradient-to-r from-amber-200 via-yellow-200 to-rose-400 bg-clip-text text-transparent">
+        MONARCH
+      </span>
+    </span>
+  );
   }
 
   return (
@@ -264,11 +264,11 @@ export const StaffRoleBadge: React.FC<{
       <span className="relative z-10 inline-flex items-center">
         <RankGlyph
           rank="sentinel"
-          color="#38BDF8"
+          color="#2DD4BF"
           className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
         />
       </span>
-      <span className="relative z-10 bg-gradient-to-r from-cyan-100 via-sky-300 to-indigo-300 bg-clip-text text-transparent">
+      <span className="relative z-10 bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">
         SENTINEL
       </span>
     </span>

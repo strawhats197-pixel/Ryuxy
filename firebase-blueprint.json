@@ -60,6 +60,9 @@
         "top3x3": {
           "type": "array"
         },
+        "featuredTop5Categories": {
+          "type": "array"
+        },
         "role": {
           "type": "string",
           "enum": ["owner", "monarch", "admin", "sentinel", "member"]
@@ -265,6 +268,9 @@
           "type": "array"
         },
         "top3x3": {
+          "type": "array"
+        },
+        "featuredTop5Categories": {
           "type": "array"
         },
         "role": {

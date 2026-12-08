@@ -1236,6 +1236,13 @@ export interface WrappedTopGenreItem {
   count: number;
 }
 
+export interface WrappedJournalHighlightItem {
+  title: string;
+  ep: number;
+  text: string;
+  isManga?: boolean;
+}
+
 export interface WrappedSlideParams {
   slideIndex?: 0 | 1 | 2 | 3 | 4;
   displayName: string;
@@ -1245,6 +1252,7 @@ export interface WrappedSlideParams {
   yearNumber?: string;
   avatarUrl?: string | null;
   backdropImageUrl?: string | null;
+  userRole?: 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
   seasonalRank?: string;
   lifetimeLevel?: number;
   titlesCompleted: number;
@@ -1262,6 +1270,92 @@ export interface WrappedSlideParams {
   topGenres?: WrappedTopGenreItem[];
   topAnimeTitles?: WrappedTopTitleItem[];
   topMangaCinemaTitles?: WrappedTopTitleItem[];
+  journalHighlights?: WrappedJournalHighlightItem[];
+}
+
+function drawCanvasHeraldicCrest(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  rankKey: string,
+  primary: string,
+  secondary: string,
+  labelColor: string
+) {
+  ctx.save();
+  // Outer aura halo
+  const aura = ctx.createRadialGradient(cx, cy, r * 0.25, cx, cy, r * 1.45);
+  aura.addColorStop(0, `${primary}44`);
+  aura.addColorStop(0.6, `${secondary}1F`);
+  aura.addColorStop(1, 'rgba(5, 6, 10, 0)');
+  ctx.fillStyle = aura;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Outer dashed filigree ring
+  ctx.strokeStyle = `${labelColor}99`;
+  ctx.lineWidth = Math.max(1.5, r * 0.045);
+  ctx.setLineDash([r * 0.16, r * 0.12]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Metallic bezel ring
+  const ringGrad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+  ringGrad.addColorStop(0, labelColor);
+  ringGrad.addColorStop(0.45, primary);
+  ringGrad.addColorStop(1, secondary);
+  ctx.strokeStyle = ringGrad;
+  ctx.lineWidth = Math.max(2.5, r * 0.09);
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Obsidian inner medallion disc
+  ctx.fillStyle = '#090B14';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  const lower = rankKey.trim().toLowerCase();
+  ctx.fillStyle = ringGrad;
+  ctx.strokeStyle = labelColor;
+  ctx.lineWidth = Math.max(1.8, r * 0.055);
+
+  if (lower === 'monarch' || lower === 'owner') {
+    // Sovereign crown + crossed royal blades silhouette
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.44, cy + r * 0.24);
+    ctx.lineTo(cx - r * 0.52, cy - r * 0.16);
+    ctx.lineTo(cx - r * 0.22, cy + r * 0.02);
+    ctx.lineTo(cx, cy - r * 0.42);
+    ctx.lineTo(cx + r * 0.22, cy + r * 0.02);
+    ctx.lineTo(cx + r * 0.52, cy - r * 0.16);
+    ctx.lineTo(cx + r * 0.44, cy + r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (lower === 'sentinel' || lower === 'admin') {
+    // Hexagonal Aegis Shield crest
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.48);
+    ctx.lineTo(cx + r * 0.42, cy - r * 0.24);
+    ctx.lineTo(cx + r * 0.36, cy + r * 0.2);
+    ctx.lineTo(cx, cy + r * 0.5);
+    ctx.lineTo(cx - r * 0.36, cy + r * 0.2);
+    ctx.lineTo(cx - r * 0.42, cy - r * 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    // 8-point celestial star-diamond crest
+    drawFourPointSparkle(ctx, cx, cy, r * 0.56, labelColor, 0.96);
+    drawFourPointSparkle(ctx, cx, cy, r * 0.3, primary, 0.92);
+  }
+  ctx.restore();
 }
 
 const DISPLAY_FONT_FAMILY = '"Barlow Condensed", Montserrat, system-ui, sans-serif';
@@ -1481,6 +1575,33 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
   // SLIDE 0: HERO OPENING — Dramatic Full-Bleed Cosmic Violet/Crimson Burst
   // =========================================================================
   if (slideIndex === 0) {
+    // Subtle obsidian cover collage strip behind center stage
+    const collageCovers = topTitles
+      .map((t) => t.coverImage)
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 3);
+    if (collageCovers.length >= 2) {
+      const imgs = await Promise.all(collageCovers.map((u) => loadImageSafe(u)));
+      const cardCoords = [
+        {x: 118, y: 1320, rot: -0.14},
+        {x: w - 278, y: 1300, rot: 0.14},
+        {x: w / 2 - 80, y: 1340, rot: 0},
+      ];
+      imgs.forEach((im, cIdx) => {
+        if (!im) return;
+        const pos = cardCoords[cIdx];
+        if (!pos) return;
+        ctx.save();
+        ctx.globalAlpha = cIdx === 2 ? 0.34 : 0.24;
+        ctx.translate(pos.x + 80, pos.y + 115);
+        ctx.rotate(pos.rot);
+        roundRectPath(ctx, -80, -115, 160, 230, 18);
+        ctx.clip();
+        drawCoverFitImage(ctx, im, -80, -115, 160, 230);
+        ctx.restore();
+      });
+    }
+
     drawFourPointSparkle(ctx, w / 2 - 310, 410, 28, '#C4B5FD', 0.92);
     drawFourPointSparkle(ctx, w / 2 + 300, 620, 24, '#F5E6C4', 0.92);
     drawFourPointSparkle(ctx, w / 2 + 240, 1210, 20, '#FB7185', 0.85);
@@ -1571,7 +1692,7 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       ctx,
       `CURATED FOR ${(params.displayName || 'EXPLORER').toUpperCase().slice(0, 24)}`,
       w / 2,
-      1540,
+      1660,
       3.4,
       'center'
     );
@@ -1888,7 +2009,15 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       2
     );
 
-    ctx.fillStyle = '#D4AF37';
+    const rankRoleKey =
+      params.userRole === 'owner' || params.userRole === 'monarch'
+        ? 'monarch'
+        : params.userRole === 'admin' || params.userRole === 'sentinel'
+        ? 'sentinel'
+        : params.seasonalRank || 'Spark';
+    const rankPal = getTierPalette(rankRoleKey);
+
+    ctx.fillStyle = rankPal.label;
     ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
     ctx.fillText(
       `${(params.seasonalRank || 'Spark').toUpperCase()} TIER  •  LV.${params.lifetimeLevel ?? 1}  •  ${params.streak}D STREAK`,
@@ -1896,8 +2025,19 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       archEndY + 26
     );
 
+    drawCanvasHeraldicCrest(
+      ctx,
+      w / 2,
+      archEndY + 94,
+      40,
+      rankRoleKey,
+      rankPal.primary,
+      rankPal.secondary,
+      rankPal.label
+    );
+
     // True Vault Content Mix Ribbon
-    const mixY = 948;
+    const mixY = 978;
     const rawAnime = Math.max(0, Math.round(params.animePct ?? 0));
     const rawManga = Math.max(0, Math.round(params.mangaPct ?? 0));
     const rawCinema = Math.max(0, Math.round(params.cinemaPct ?? 0));
@@ -2083,8 +2223,28 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     });
   }
 
-  // Bold Bottom Stats Strip (NO bordered inner boxes)
-  const sumY = 1432;
+  // Summary Heraldic Rank Crest badge top-right of portrait
+  const summaryRankKey =
+    params.userRole === 'owner' || params.userRole === 'monarch'
+      ? 'monarch'
+      : params.userRole === 'admin' || params.userRole === 'sentinel'
+      ? 'sentinel'
+      : params.seasonalRank || 'Spark';
+  const summaryPal = getTierPalette(summaryRankKey);
+  drawCanvasHeraldicCrest(
+    ctx,
+    w / 2 + 178,
+    haloCy + 110,
+    46,
+    summaryRankKey,
+    summaryPal.primary,
+    summaryPal.secondary,
+    summaryPal.label
+  );
+
+  // Bold Bottom Stats Strip + Optional Episode Journal Highlight
+  const hasJournals = Array.isArray(params.journalHighlights) && params.journalHighlights.length > 0;
+  const sumY = hasJournals ? 1396 : 1432;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
   ctx.fillRect(76, sumY, w - 152, 1.5);
 
@@ -2102,16 +2262,46 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     const colCenter = 76 + statWidth * idx + statWidth / 2;
     if (idx > 0) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
-      ctx.fillRect(76 + statWidth * idx, sumY + 34, 1.5, 130);
+      ctx.fillRect(76 + statWidth * idx, sumY + 26, 1.5, 118);
     }
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94A3B8';
     ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
-    ctx.fillText(s.label, colCenter, sumY + 68);
+    ctx.fillText(s.label, colCenter, sumY + 56);
     ctx.fillStyle = s.color;
-    ctx.font = `800 72px ${DISPLAY_FONT_FAMILY}`;
-    ctx.fillText(s.value, colCenter, sumY + 148);
+    ctx.font = `800 68px ${DISPLAY_FONT_FAMILY}`;
+    ctx.fillText(s.value, colCenter, sumY + 130);
   });
+
+  if (hasJournals && params.journalHighlights) {
+    const jTopY = sumY + 170;
+    const jBoxW = w - 152;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+    roundRectPath(ctx, 76, jTopY, jBoxW, 206, 22);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#F5E6C4';
+    ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, 'EPISODE JOURNAL HIGHLIGHTS', 108, jTopY + 38, 2.4, 'left');
+
+    params.journalHighlights.slice(0, 2).forEach((jh, jIdx) => {
+      const rowY = jTopY + 78 + jIdx * 62;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `700 20px ${SANS_FONT_FAMILY}`;
+      ctx.fillText(
+        `${jh.title.slice(0, 34)} (${jh.isManga ? 'Ch' : 'Ep'} ${jh.ep})`,
+        108,
+        rowY
+      );
+      ctx.fillStyle = '#CBD5E1';
+      ctx.font = `500 18px ${SANS_FONT_FAMILY}`;
+      ctx.fillText(`"${jh.text.replace(/\s+/g, ' ').slice(0, 68)}"`, 108, rowY + 26);
+    });
+  }
 
   return canvasToBlob(canvas);
 }
@@ -2290,10 +2480,12 @@ export async function generateWrappedStoryVideoBlob(
   if (!ctx) throw new Error('Canvas 2D context unavailable.');
 
   const mimeCandidates = [
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4;codecs=avc1',
+    'video/mp4',
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8',
     'video/webm',
-    'video/mp4',
   ];
   const selectedMime = mimeCandidates.find(
     (mime) => typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(mime)
@@ -2401,6 +2593,7 @@ export async function shareOrDownloadCardBlob(params: {
   fileName: string;
   title: string;
   text: string;
+  url?: string;
 }): Promise<'shared' | 'downloaded'> {
   const safeName = params.fileName.replace(/[^a-z0-9._-]/gi, '_');
   const mimeType = params.blob.type || 'image/png';
@@ -2422,6 +2615,7 @@ export async function shareOrDownloadCardBlob(params: {
       await Share.share({
         title: params.title,
         text: params.text,
+        url: params.url,
         files: [uriResult.uri],
         dialogTitle: params.title,
       });
@@ -2434,10 +2628,16 @@ export async function shareOrDownloadCardBlob(params: {
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
       const file = new File([params.blob], safeName, {type: mimeType});
+      const sharePayload: ShareData = {
+        title: params.title,
+        text: params.text,
+        ...(params.url ? {url: params.url} : {}),
+        files: [file],
+      };
       const canShareFiles =
         typeof navigator.canShare === 'function' ? navigator.canShare({files: [file]}) : false;
       if (canShareFiles) {
-        await navigator.share({title: params.title, text: params.text, files: [file]});
+        await navigator.share(sharePayload);
         return 'shared';
       }
     } catch (err) {

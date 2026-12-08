@@ -25,6 +25,7 @@ import type {
 } from '../services/shareCard';
 import {isCinemaMedia} from '../services/tmdb';
 import {WatchlistEntry} from '../types/anime';
+import {RankCrest, normalizeRankCrestKey} from './RankCrest';
 
 interface RyuxyWrappedModalProps {
   open: boolean;
@@ -113,6 +114,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   initialMode = 'monthly',
 }) => {
   const {
+    userRole,
     watchlistArray,
     currentUserProfile,
     activeAvatarUrl,
@@ -132,6 +134,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   const [sharing, setSharing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [exportingVideo, setExportingVideo] = useState(false);
+  const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
   const [videoProgress, setVideoProgress] = useState(0);
   const [videoNotice, setVideoNotice] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -413,6 +416,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       yearNumber: String(new Date().getFullYear()),
       avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
       backdropImageUrl: periodSummary.backdropImageUrl,
+      userRole,
       seasonalRank: seasonal.rank,
       lifetimeLevel: level,
       titlesCompleted: periodSummary.titlesCompleted,
@@ -430,6 +434,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       topGenres: periodSummary.topGenresList,
       topAnimeTitles: periodSummary.topAnimeTitles,
       topMangaCinemaTitles: periodSummary.topMangaCinemaTitles,
+      journalHighlights: periodSummary.journalHighlights,
     }),
     [
       currentUserProfile.displayName,
@@ -438,6 +443,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       mode,
       activeWrapped.monthLabel,
       periodSummary,
+      userRole,
       seasonal.rank,
       level,
       xpStats.dailyStreak,
@@ -445,9 +451,10 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     ]
   );
 
-  // Clear cached slides whenever underlying stats/mode/persona change
+  // Clear cached slides & video whenever underlying stats/mode/persona change
   useEffect(() => {
     setSlideBlobs({});
+    setVideoBlob(null);
     setPreviewUrls((prev) => {
       Object.values(prev).forEach((u) => {
         if (u) URL.revokeObjectURL(u);
@@ -584,42 +591,83 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     }
   };
 
-  const handleExportStoryVideo = async () => {
+  const ensureRenderedVideoBlob = async (): Promise<Blob> => {
+    if (videoBlob) return videoBlob;
+    const {generateWrappedStoryVideoBlob} = await import('../services/shareCard');
+    const blob = await generateWrappedStoryVideoBlob({
+      ...baseParams,
+      slideIndex,
+      onProgress: (pct) =>
+        setVideoProgress(Math.max(0, Math.min(100, Math.round(pct)))),
+    });
+    setVideoBlob(blob);
+    return blob;
+  };
+
+  const handleExportStoryVideo = async (action: 'share' | 'download') => {
     if (exportingVideo) return;
     setExportingVideo(true);
-    setVideoProgress(0);
+    if (!videoBlob) setVideoProgress(0);
     setVideoNotice(null);
     setFeedback(null);
     try {
-      const {generateWrappedStoryVideoBlob, shareOrDownloadCardBlob} = await import(
-        '../services/shareCard'
-      );
-      const blob = await generateWrappedStoryVideoBlob({
-        ...baseParams,
-        slideIndex,
-        onProgress: (pct) =>
-          setVideoProgress(Math.max(0, Math.min(100, Math.round(pct)))),
-      });
+      const [blob, {saveCardBlobToDevice, shareOrDownloadCardBlob}] = await Promise.all([
+        ensureRenderedVideoBlob(),
+        import('../services/shareCard'),
+      ]);
       const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
-      const res = await shareOrDownloadCardBlob({
-        blob,
-        fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-story.${ext}`,
-        title: `Ryuxy ${activeWrapped.monthLabel} Animated Story`,
-        text: `${currentUserProfile.displayName}'s ${activeWrapped.monthLabel} Animated Wrapped Story on Ryuxy`,
-      });
-      setFeedback(
-        res === 'shared'
-          ? 'Animated 9:16 story video ready to share!'
-          : `Saved 9:16 animated story (${ext.toUpperCase()})!`
-      );
+      const fileName = `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-story.${ext}`;
+      if (action === 'download') {
+        const saveRes = await saveCardBlobToDevice({blob, fileName});
+        setFeedback(
+          saveRes.status === 'downloaded'
+            ? `Saved 9:16 story video (${ext.toUpperCase()})!`
+            : `Saved ${ext.toUpperCase()} story to ${saveRes.pathLabel}!`
+        );
+      } else {
+        const res = await shareOrDownloadCardBlob({
+          blob,
+          fileName,
+          title: `Ryuxy ${activeWrapped.monthLabel} Animated Story`,
+          text: `${currentUserProfile.displayName}'s ${activeWrapped.monthLabel} Animated Wrapped Story on Ryuxy`,
+        });
+        setFeedback(
+          res === 'shared'
+            ? `Story video (${ext.toUpperCase()}) ready to share!`
+            : `Saved 9:16 animated story (${ext.toUpperCase()})!`
+        );
+      }
     } catch (err) {
       const msg =
         err instanceof Error && err.message
           ? err.message
-          : 'Story video capture is unsupported in this browser — use Share Slide or Save Image.';
+          : 'Story video capture is unsupported in this browser — use Download Card (9:16 PNG) below.';
       setVideoNotice(msg);
     } finally {
       setExportingVideo(false);
+    }
+  };
+
+  const handleDownloadFullStoryPng = async () => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const {generateWrappedSlideBlob, saveCardBlobToDevice} = await import('../services/shareCard');
+      const summaryBlob =
+        slideBlobs[4] || (await generateWrappedSlideBlob({...baseParams, slideIndex: 4}));
+      const saveRes = await saveCardBlobToDevice({
+        blob: summaryBlob,
+        fileName: `ryuxy-${mode}-wrapped-${activeWrapped.monthKey}-9x16-card.png`,
+      });
+      setFeedback(
+        saveRes.status === 'downloaded'
+          ? 'Downloaded 9:16 Luxury Story Card PNG!'
+          : `Saved 9:16 Luxury Story Card to ${saveRes.pathLabel}!`
+      );
+    } catch {
+      setFeedback('Could not save 9:16 Story PNG.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -671,8 +719,18 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
 
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-2 px-1">
-          <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5 min-w-0">
-            <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0" />
+          <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-2 min-w-0">
+            <RankCrest
+              rank={
+                userRole === 'owner'
+                  ? 'monarch'
+                  : userRole === 'admin'
+                    ? 'sentinel'
+                    : normalizeRankCrestKey(seasonal.rank)
+              }
+              className="w-6 h-6 shrink-0"
+              animated={false}
+            />
             <span className="truncate">Wrapped · {slideIndex + 1}/5</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -744,8 +802,16 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
             if (delta > 40) goPrevSlide();
             else if (delta < -40) goNextSlide();
           }}
-          className="relative mx-auto w-full max-w-[300px] aspect-[9/16] max-h-[66dvh] rounded-3xl overflow-hidden bg-[#06060A] shadow-[0_24px_70px_rgba(168,85,247,0.28)] flex items-center justify-center select-none"
+          className="relative mx-auto w-full max-w-[300px] aspect-[9/16] max-h-[66dvh] rounded-3xl overflow-hidden bg-[#06060A] border border-amber-400/35 shadow-[0_24px_70px_rgba(168,85,247,0.34)] flex items-center justify-center select-none"
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-10 opacity-45"
+            style={{
+              background:
+                'linear-gradient(125deg, transparent 22%, rgba(254,240,138,0.16) 44%, rgba(255,255,255,0.22) 50%, rgba(168,85,247,0.12) 56%, transparent 78%)',
+            }}
+          />
           {currentPreviewUrl ? (
             <img
               src={currentPreviewUrl}
@@ -871,6 +937,20 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
+            disabled={saving || renderingSlide || exportingVideo}
+            onClick={() => void handleDownload()}
+            className="min-h-11 px-3 rounded-2xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4 text-[#D4AF37]" />
+            )}
+            <span>Download Card</span>
+          </button>
+
+          <button
+            type="button"
             disabled={sharing || renderingSlide || exportingVideo}
             onClick={() => void handleShare()}
             className="rx-pill-cta min-h-11 px-3 rounded-2xl text-xs font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60"
@@ -882,38 +962,48 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
             )}
             <span>Share Slide</span>
           </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            disabled={exportingVideo || sharing || saving}
+            onClick={() => void handleExportStoryVideo('download')}
+            className="min-h-11 px-3 rounded-2xl bg-gradient-to-r from-[#D4AF37]/20 to-[#A855F7]/20 hover:from-[#D4AF37]/30 hover:to-[#A855F7]/30 border border-[#D4AF37]/40 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+          >
+            {exportingVideo ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
+            ) : (
+              <Download className="w-4 h-4 text-[#D4AF37]" />
+            )}
+            <span>
+              {exportingVideo ? `${videoProgress}%` : videoBlob ? 'Download Video' : 'Save Story Video'}
+            </span>
+          </button>
 
           <button
             type="button"
-            disabled={saving || renderingSlide || exportingVideo}
-            onClick={() => void handleDownload()}
-            className="min-h-11 px-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+            disabled={exportingVideo || sharing || saving}
+            onClick={() => void handleExportStoryVideo('share')}
+            className="min-h-11 px-3 rounded-2xl bg-gradient-to-r from-[#A855F7]/25 via-[#F43F5E]/20 to-[#D4AF37]/25 hover:from-[#A855F7]/35 hover:via-[#F43F5E]/30 hover:to-[#D4AF37]/35 border border-[#D4AF37]/40 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition disabled:opacity-60"
           >
-            {saving ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+            {exportingVideo ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
             ) : (
-              <Download className="w-4 h-4" />
+              <Film className="w-4 h-4 text-[#D4AF37]" />
             )}
-            <span>Save Image</span>
+            <span>{exportingVideo ? `Rendering ${videoProgress}%` : 'Share Story Video'}</span>
           </button>
         </div>
 
         <button
           type="button"
-          disabled={exportingVideo || sharing || saving}
-          onClick={() => void handleExportStoryVideo()}
-          className="w-full min-h-11 px-3.5 rounded-2xl bg-gradient-to-r from-[#A855F7]/25 via-[#F43F5E]/20 to-[#D4AF37]/25 hover:from-[#A855F7]/35 hover:via-[#F43F5E]/30 hover:to-[#D4AF37]/35 border border-[#D4AF37]/40 text-xs font-bold text-white flex items-center justify-center gap-2 transition disabled:opacity-60"
+          disabled={saving || exportingVideo}
+          onClick={() => void handleDownloadFullStoryPng()}
+          className="w-full min-h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-[11px] font-semibold text-slate-300 hover:text-white flex items-center justify-center gap-1.5 transition disabled:opacity-50"
         >
-          {exportingVideo ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
-          ) : (
-            <Film className="w-4 h-4 text-[#D4AF37]" />
-          )}
-          <span>
-            {exportingVideo
-              ? `Rendering Story Video (${videoProgress}%)...`
-              : 'Share Story Video (9:16)'}
-          </span>
+          <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
+          <span>Download 9:16 Luxury Summary Card (PNG)</span>
         </button>
       </div>
     </div>,
