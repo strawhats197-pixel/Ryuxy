@@ -49,8 +49,40 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             RAW_VER="${GITHUB_REF_NAME#v}"
           else
-            MAJOR_MINOR=$(node -e "const v = String(require('./package.json').version || '2.1.0').trim().replace(/^v/i, ''); const parts = v.split('.'); console.log((parts[0] || '2') + '.' + (parts[1] || '1'));")
-            RAW_VER="${MAJOR_MINOR}.${{ github.run_number }}"
+            LATEST_JSON=$(curl -fsSL --max-time 8 "https://raw.githubusercontent.com/strawhats197-pixel/Ryuxy-Releases/main/latest.json" 2>/dev/null || echo "")
+            RAW_VER=$(LATEST_JSON="$LATEST_JSON" node -e '
+              const parse = (raw) => {
+                const clean = String(raw || "").trim().replace(/^v/i, "").split("-")[0];
+                const nums = clean.split(".").map((n) => {
+                  const v = parseInt(n, 10);
+                  return Number.isFinite(v) && v >= 0 ? v : 0;
+                });
+                while (nums.length < 3) nums.push(0);
+                return nums.slice(0, 3);
+              };
+              const cmp = (a, b) => {
+                for (let i = 0; i < 3; i += 1) {
+                  if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
+                }
+                return 0;
+              };
+              const pkgVer = String(require("./package.json").version || "3.3.3").trim().replace(/^v/i, "") || "3.3.3";
+              const pkgParts = parse(pkgVer);
+              let latestParts = null;
+              try {
+                const rawJson = process.env.LATEST_JSON || "";
+                if (rawJson) {
+                  const parsed = JSON.parse(rawJson);
+                  const latestTag = String(parsed.version || parsed.tag_name || "").trim();
+                  if (latestTag) latestParts = parse(latestTag);
+                }
+              } catch {}
+              if (!latestParts || cmp(pkgParts, latestParts) > 0) {
+                console.log(pkgParts.join("."));
+              } else {
+                console.log(`${latestParts[0]}.${latestParts[1]}.${latestParts[2] + 1}`);
+              }
+            ')
           fi
           echo "version=$RAW_VER" >> $GITHUB_OUTPUT
           echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
@@ -168,10 +200,10 @@ jobs:
                   sx.write_text(stxt)
 
           # 3) Dynamic versionCode & versionName
-          clean_ver = os.environ.get("BUILD_VER", "2.1.1").lstrip("vV").split("-")[0]
+          clean_ver = os.environ.get("BUILD_VER", "3.3.3").lstrip("vV").split("-")[0]
           parts = [int(p) if p.isdigit() else 0 for p in clean_ver.split(".")]
           while len(parts) < 3: parts.append(0)
-          ver_code = max(1, parts[0] * 1000000 + parts[1] * 10000 + parts[2])
+          ver_code = max(3030003, parts[0] * 1000000 + parts[1] * 10000 + parts[2])
           gp = Path("android/app/build.gradle")
           gt = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", gp.read_text(), count=1)
           gt = re.sub(r"versionName\s+\"[^\"]+\"", f"versionName \"{clean_ver}\"", gt, count=1)
@@ -579,9 +611,18 @@ jobs:
 
           whats_new, improvements, bug_fixes, important_notes = [], [], [], []
           seen = set()
+          internal_governance_re = re.compile(
+              r"\b(?:system\s+console|staff\s+governance|sentinel\s+(?:admin|slot|assign|revoke)|"
+              r"monarch\s+(?:only|hierarchy|controls?|telemetry|admin)|display\s+name\s+reset|"
+              r"name\s+reset|account\s+deletion|role-gated|internal\s+role|"
+              r"moderation\s+(?:queue|panel|tool|action|console))\b",
+              re.I,
+          )
           for subj in raw_subjects:
               s = subj.strip()
               if not s or re.match(r"^merge\b", s, re.I) or "[skip ci]" in s.lower():
+                  continue
+              if internal_governance_re.search(s):
                   continue
               s = re.sub(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", "", s, flags=re.I)
               s = re.sub(r"https?://\S+", "", s, flags=re.I)
@@ -606,8 +647,14 @@ jobs:
                   improvements.append(f"- {s}")
 
           if not (whats_new or improvements or bug_fixes or important_notes):
-              whats_new = ["- New refinements and performance improvements for Ryuxy."]
-              bug_fixes = ["- Stability fixes and reliability improvements across tracking and sync."]
+              whats_new = [
+                  "- 9-Emblem Astral Rank Showcase, Engraved Cosmic Glass Prestige Plaques & Interactive 3D Coverflow.",
+                  "- Per-Rank & Seasonal Dynamic Android Launcher Icons (Winter Solstice, Sakura Season, Ember & Spark).",
+              ]
+              improvements = [
+                  "- Multi-source Cinema & Anime artwork loading with crisp transparent rank emblems.",
+              ]
+              bug_fixes = ["- Performance refinements and reliability improvements across tracking and sync."]
 
           custom_notes = (os.environ.get("CUSTOM_RELEASE_NOTES") or "").strip()
           sections = [f"**Codename: {codename}**"]

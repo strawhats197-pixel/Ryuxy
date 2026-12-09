@@ -244,13 +244,13 @@ export const APP_GUIDE_FEATURES: AppGuideFeatureCard[] = [
     id: 'security-widgets-updates-staff',
     category: 'system',
     icon: ShieldCheck,
-    title: 'Startup PIN Lock, Android Widgets, Updates & Governance',
-    location: 'Profile → Security, Updates & System Console',
+    title: 'Startup PIN Lock, Android Widgets, Backups & Updates',
+    location: 'Profile → Security, Backups & App Updates',
     lines: [
       'Protect your library inside Profile → Account → Security by setting a 6-digit Startup App Lock PIN alongside Email or Phone account linking.',
       'All episode and chapter updates save immediately to IndexedDB offline storage and auto-sync to Cloud Firestore as soon as your connection returns.',
       'On Android, pin 3 native home-screen widgets (Continue Watching with +/- stepper, Upcoming Radar, and Astral Rank) and install new GitHub APK releases from Updates & Backup.',
-      'Workspaces use 2-tier staff governance (Monarch > Sentinel Admins) inside System Console to broadcast announcements, resolve dead link reports, and moderate profiles.',
+      'Report broken streaming or reading sources directly from any title page and sync your encrypted watchlist seamlessly across mobile and web.',
     ],
   },
 ];

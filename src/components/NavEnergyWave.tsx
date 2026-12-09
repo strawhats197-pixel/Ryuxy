@@ -1319,3 +1319,5 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     </div>
   );
 };
+
+export const RankAvatarRing = AvatarEnergyWaveFrame;

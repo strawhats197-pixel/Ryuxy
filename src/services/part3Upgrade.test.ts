@@ -10,6 +10,11 @@ import {
   mergeDuplicateWatchlistGroup,
   normalizeWatchlistDedupeKey,
 } from './part3Logic';
+import {
+  isCinemaTitleRelevant,
+  isGenuineLandscapeBanner,
+  upgradeItunesArtworkUrl,
+} from './mediaUtils';
 import type {WatchlistEntry, XpHighWaterLedger} from '../types/anime';
 
 function makeEntry(overrides: Partial<WatchlistEntry> & {anilistId: number; title: string}): WatchlistEntry {
@@ -246,3 +251,41 @@ test('evaluateXpLedgerMutation blocks delete+re-add XP farming and enforces 10-m
   });
   assert.equal(step5.xpDelta, 0);
 });
+
+test('isCinemaTitleRelevant rejects unrelated keyword matches and accepts exact/year-tagged matches', () => {
+  assert.equal(isCinemaTitleRelevant('Heart of the Beast', "Marvel Studios' X-Men"), false);
+  assert.equal(isCinemaTitleRelevant('Heart of the Beast', 'X-Men: Days of Future Past'), false);
+  assert.equal(isCinemaTitleRelevant('Heart of the Beast', 'Beauty and the Beast'), false);
+  assert.equal(isCinemaTitleRelevant('Heart of the Beast', 'Heart of the Beast (2026 film)'), true);
+
+  assert.equal(isCinemaTitleRelevant('The Odyssey', '2001: A Space Odyssey'), false);
+  assert.equal(isCinemaTitleRelevant('The Odyssey', 'The Odyssey (2026 film)'), true);
+  assert.equal(isCinemaTitleRelevant('The Odyssey (2026)', 'Odyssey'), true);
+});
+
+test('upgradeItunesArtworkUrl upgrades dimensions to 600x900bb and rejects invalid/svg URLs', () => {
+  assert.equal(
+    upgradeItunesArtworkUrl('https://is1-ssl.mzstatic.com/image/thumb/Video/100x100bb.jpg'),
+    'https://is1-ssl.mzstatic.com/image/thumb/Video/600x900bb.jpg'
+  );
+  assert.equal(upgradeItunesArtworkUrl('https://example.com/poster.svg'), null);
+  assert.equal(upgradeItunesArtworkUrl(''), null);
+});
+
+test('isGenuineLandscapeBanner rejects vertical poster URLs, duplicates, and anime fallback banner', () => {
+  const poster = 'https://image.tmdb.org/t/p/w500/abc123.jpg';
+  const backdrop = 'https://image.tmdb.org/t/p/w1280/xyz987.jpg';
+
+  assert.equal(isGenuineLandscapeBanner(backdrop, poster), true);
+  assert.equal(isGenuineLandscapeBanner(poster, poster), false);
+  assert.equal(isGenuineLandscapeBanner(poster, null), false);
+  assert.equal(
+    isGenuineLandscapeBanner('/src/assets/images/anivault_hero_backdrop_1795958439511.jpg', poster),
+    false
+  );
+  assert.equal(
+    isGenuineLandscapeBanner('https://is1-ssl.mzstatic.com/image/thumb/Video/600x900bb.jpg', ''),
+    false
+  );
+});
+

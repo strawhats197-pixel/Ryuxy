@@ -124,6 +124,7 @@ import {
 import {
   getConciseMediaStatusLabel,
   isBookMedia,
+  isGenuineLandscapeBanner,
   isStrictlyUnreleasedMedia,
   stripCinemaTrailingYear,
 } from '../services/mediaUtils';
@@ -232,8 +233,6 @@ function parseStreamingEpNumberAndTitle(raw: string): {num: number; title: strin
   if (!title || isGenericEpTitle(title, num)) return null;
   return {num, title};
 }
-
-const FALLBACK_BANNER = '/src/assets/images/anivault_hero_backdrop_1795958439511.jpg';
 
 const RELATION_PRIORITY: Record<string, number> = {
   PARENT: 1,
@@ -521,6 +520,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   } | null>(null);
   const [spotlightWorks, setSpotlightWorks] = useState<AnimeMedia[]>([]);
   const [spotlightLoading, setSpotlightLoading] = useState(false);
+  const [bannerRatioLandscape, setBannerRatioLandscape] = useState<boolean | null>(null);
   const launcherSectionRef = useRef<HTMLElement | null>(null);
   const lastAutoScrollKeyRef = useRef<string>('');
 
@@ -542,6 +542,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     if (!animeId) return;
     const snap = initialMedia && initialMedia.id === animeId ? initialMedia : null;
     setDetail(snap);
+    setBannerRatioLandscape(null);
     setResolvedMalId(snap?.idMal ?? null);
     setKitsuEpTitles({});
     setFranchiseEntries([]);
@@ -2115,10 +2116,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     await reportBrokenLink(link, 'Broken or dead link reported by user');
   };
 
-  const bannerSrc = preferences.dataSaver ? '' : detail?.bannerImage || FALLBACK_BANNER;
+  const rawBannerSrc = preferences.dataSaver ? '' : detail?.bannerImage || '';
   const coverSrc = preferences.dataSaver
     ? detail?.coverImage?.large || detail?.coverImage?.extraLarge || ''
     : detail?.coverImage?.extraLarge || detail?.coverImage?.large || '';
+  const hasLandscapeBanner = Boolean(
+    isGenuineLandscapeBanner(rawBannerSrc, coverSrc) && bannerRatioLandscape !== false
+  );
   const studioOrAuthor = isCinema
     ? detail?.productionStudios?.[0] || detail?.studios?.nodes?.[0]?.name || null
     : isManga
@@ -2558,38 +2562,48 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       </div>
 
       <div className="max-w-5xl mx-auto pb-24">
-        {/* Hero Banner (Full-bleed dynamic blurred atmospheric backdrop with smooth obsidian vignette) */}
+        {/* Hero Banner (Genuine landscape backdrop or blurred ambient poster fallback) */}
         <div
           className={`relative ${
-            preferences.dataSaver ? 'h-20 sm:h-24' : 'h-32 sm:h-40'
+            preferences.dataSaver ? 'h-20 sm:h-24' : 'h-36 sm:h-48'
           } w-full overflow-hidden bg-[var(--rx-surface)]`}
         >
-          {(bannerSrc || coverSrc) && !preferences.dataSaver ? (
-            <>
-              {(coverSrc || bannerSrc) && (
-                <img
-                  src={coverSrc || bannerSrc}
-                  alt=""
-                  aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 w-full h-full object-cover backdrop-blur-2xl blur-2xl scale-125 opacity-60"
-                />
-              )}
-              {bannerSrc && bannerSrc !== FALLBACK_BANNER && (
-                <img
-                  src={bannerSrc}
-                  alt={displayTitle}
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display = 'none';
-                  }}
-                  className="relative w-full h-full object-cover opacity-85 brightness-90"
-                />
-              )}
-            </>
+          {!preferences.dataSaver && hasLandscapeBanner && rawBannerSrc ? (
+            <img
+              key={rawBannerSrc}
+              src={rawBannerSrc}
+              alt={displayTitle}
+              referrerPolicy="no-referrer"
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (
+                  img.naturalWidth > 0 &&
+                  img.naturalHeight > 0 &&
+                  img.naturalWidth <= img.naturalHeight * 1.15
+                ) {
+                  setBannerRatioLandscape(false);
+                } else {
+                  setBannerRatioLandscape(true);
+                }
+              }}
+              onError={() => setBannerRatioLandscape(false)}
+              className="w-full h-full object-cover object-center opacity-60"
+            />
+          ) : !preferences.dataSaver && (coverSrc || rawBannerSrc) ? (
+            <img
+              key={`blur-${coverSrc || rawBannerSrc}`}
+              src={coverSrc || rawBannerSrc}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
+              className="w-full h-full object-cover object-center blur-xl scale-110 opacity-40"
+            />
           ) : (
             <div
-              className="w-full h-full opacity-40"
+              className="w-full h-full opacity-45"
               style={{
                 background:
                   'radial-gradient(circle at top right, var(--rx-accent-soft), transparent 70%)',
@@ -2597,10 +2611,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             />
           )}
           <div
-            className="absolute inset-0 backdrop-blur-[2px]"
+            className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'linear-gradient(to top, #090d16 0%, rgba(9,13,22,0.82) 34%, rgba(9,13,22,0.22) 72%, rgba(9,13,22,0.35) 100%)',
+                'linear-gradient(to top, #090d16 0%, rgba(9,13,22,0.85) 38%, rgba(9,13,22,0.28) 76%, rgba(9,13,22,0.42) 100%)',
             }}
           />
         </div>
@@ -2613,13 +2627,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           <div>
             {/* Top Row: Poster on Left + "Watch Order" Pill on Right Only */}
             <div className="flex items-end justify-between gap-3">
-              <div className="w-28 sm:w-36 aspect-[2/3] rounded-2xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shrink-0 shadow-2xl">
+              <div className="aspect-[2/3] w-[108px] sm:w-[124px] shrink-0 rounded-xl overflow-hidden bg-[var(--rx-surface)] border border-white/15 shadow-2xl">
                 <MediaPosterImage
                   src={coverSrc}
                   alt={displayTitle}
                   mediaType={detail?.type}
                   format={detail?.format}
-                  className="w-full h-full object-cover"
+                  isManga={isManga}
+                  isBook={isBook}
+                  isCinema={isCinema}
+                  imgClassName="w-full h-full object-cover object-top"
+                  className="w-full h-full"
                 />
               </div>
 

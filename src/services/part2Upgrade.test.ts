@@ -93,6 +93,7 @@ test('normalizePulseItem forces IMDb badge and pulse seeds include diverse categ
 import {
   computeGlobalTop5Badges,
   computeSharedHighRatedFavorites,
+  formatSeasonLabel,
   getWaveEvolutionProfile,
   pickUnseenFriendRecommendation,
   resolveAppCoatingTokens,
@@ -234,4 +235,46 @@ test('friend compatibility helpers filter mutual 8.5+ ratings and unseen picks',
   });
   assert.equal(unseen?.id, 40);
 });
+
+import {
+  normalizeVersionLabelPure,
+  resolveInstalledSemver,
+} from './part2Logic.ts';
+import {APP_VERSION, sanitizeGithubReleaseNotes} from './appMeta.ts';
+
+test('formatSeasonLabel formats raw season keys into clean human labels', () => {
+  assert.equal(formatSeasonLabel('FALL_2026'), 'Fall 2026 Season');
+  assert.equal(formatSeasonLabel('2026-WINTER'), 'Winter 2026 Season');
+  assert.equal(formatSeasonLabel('spring_2027'), 'Spring 2027 Season');
+  assert.equal(formatSeasonLabel(''), 'Seasonal Archive');
+});
+
+test('app version defaults resolve cleanly to v3.3.3', () => {
+  assert.equal(APP_VERSION, 'v3.3.3');
+  assert.equal(normalizeVersionLabelPure(''), 'v3.3.3');
+  assert.equal(resolveInstalledSemver(null, ''), 'v3.3.3');
+  assert.equal(resolveInstalledSemver('1.0.0', ''), 'v3.3.3');
+});
+
+test('sanitizeGithubReleaseNotes strips internal governance/staff/admin lines while keeping player updates', () => {
+  const dirtyNotes = [
+    '## What\'s New',
+    '- feat: 9-Emblem Astral Rank Showcase and Coverflow Gallery',
+    '- feat: Add System Console moderation queue and Sentinel admin slot controls',
+    '- fix: Prevent Monarch telemetry and display name reset audit leaks',
+    '- fix: Faster watchlist sync and crisp transparent rank emblems',
+    '- chore: account deletion & internal role access checks',
+  ].join('\n');
+
+  const clean = sanitizeGithubReleaseNotes(dirtyNotes);
+  assert.match(clean, /9-Emblem Astral Rank Showcase and Coverflow Gallery/);
+  assert.match(clean, /Faster watchlist sync and crisp transparent rank emblems/);
+  assert.doesNotMatch(clean, /System Console/i);
+  assert.doesNotMatch(clean, /Sentinel admin/i);
+  assert.doesNotMatch(clean, /Monarch telemetry/i);
+  assert.doesNotMatch(clean, /name reset/i);
+  assert.doesNotMatch(clean, /account deletion/i);
+  assert.doesNotMatch(clean, /internal role/i);
+});
+
 

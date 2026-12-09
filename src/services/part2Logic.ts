@@ -193,7 +193,7 @@ export interface FullVaultBackupData {
   friendIds?: string[];
 }
 
-export function normalizeVersionLabelPure(version: string, fallback = 'v2.1.0'): string {
+export function normalizeVersionLabelPure(version: string, fallback = 'v3.3.3'): string {
   const clean = (version || '').trim().replace(/^v/i, '');
   if (!clean) return fallback;
   return `v${clean}`;
@@ -253,7 +253,7 @@ export function compareSemverPure(latestTag: string, currentTag: string): number
 export function resolveInstalledSemver(
   nativeVersion: string | null | undefined,
   bundleVersion: string,
-  fallback = 'v2.1.0'
+  fallback = 'v3.3.3'
 ): string {
   const normalizedBundle = normalizeVersionLabelPure(bundleVersion, fallback);
   const rawNative = (nativeVersion || '').trim();
@@ -995,7 +995,7 @@ export function serializeFullVaultBackup(data: FullVaultBackupData): string {
   const payload: FullVaultBackupData = {
     version: 2,
     exportedAt: data.exportedAt || new Date().toISOString(),
-    appVersion: data.appVersion || 'v2.1.0',
+    appVersion: data.appVersion || 'v3.3.3',
     watchlist: Array.isArray(data.watchlist) ? data.watchlist : [],
     customLists: Array.isArray(data.customLists) ? data.customLists : [],
     customLinks: Array.isArray(data.customLinks) ? data.customLinks : [],
@@ -1079,7 +1079,7 @@ export function parseAndValidateVaultBackup(
     data: {
       version: typeof obj.version === 'number' ? obj.version : 1,
       exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
-      appVersion: typeof obj.appVersion === 'string' ? obj.appVersion : 'v2.1.0',
+      appVersion: typeof obj.appVersion === 'string' ? obj.appVersion : 'v3.3.3',
       watchlist: validWatchlist,
       customLists,
       customLinks,
@@ -1202,5 +1202,38 @@ export function pickUnseenFriendRecommendation(params: {
 
   const fresh = sorted.filter((item) => !excluded.has(item.id));
   return fresh[0] ?? sorted[0] ?? null;
+}
+
+export function formatSeasonLabel(seasonKey?: string | null): string {
+  const raw = (seasonKey ?? '').trim();
+  if (!raw) return 'Seasonal Archive';
+
+  const parts = raw
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'Seasonal Archive';
+
+  const seasons = new Set(['WINTER', 'SPRING', 'SUMMER', 'FALL', 'AUTUMN']);
+  let seasonWord = '';
+  let yearWord = '';
+
+  for (const part of parts) {
+    const upper = part.toUpperCase();
+    if (seasons.has(upper)) {
+      seasonWord = upper.charAt(0) + upper.slice(1).toLowerCase();
+    } else if (/^\d{4}$/.test(part)) {
+      yearWord = part;
+    }
+  }
+
+  if (seasonWord && yearWord) {
+    return `${seasonWord} ${yearWord} Season`;
+  }
+  if (seasonWord) {
+    return `${seasonWord} Season`;
+  }
+  return raw;
 }
 

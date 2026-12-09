@@ -4,6 +4,8 @@ import {
   ArrowUp,
   Building2,
   Calendar,
+  Check,
+  ChevronDown,
   Clapperboard,
   Dices,
   EyeOff,
@@ -15,7 +17,6 @@ import {
   Play,
   RotateCcw,
   Search,
-  SlidersHorizontal,
   Sparkles,
   Tv,
   X,
@@ -62,7 +63,7 @@ interface ExploreDisplayPrefs extends CardBadgePrefs {
 }
 
 const EXPLORE_PREFS_KEY = 'ryuxy_explore_display_prefs_v1';
-const EXPLORE_SWR_KEY = 'ryuxy_explore_swr_v1';
+const EXPLORE_SWR_KEY = 'ryuxy_explore_swr_v2';
 const EXPLORE_SWR_TTL_MS = SWR_DEFAULT_TTL_MS; // 12 minutes
 
 interface ExploreSwrEntry {
@@ -142,13 +143,15 @@ const STATUS_OPTIONS: {value: MediaStatus | ''; label: string}[] = [
   {value: 'FINISHED', label: 'Finished'},
 ];
 
-const ANIME_SORT_OPTIONS: {
-  value: 'POPULARITY_DESC' | 'TRENDING_DESC' | 'SCORE_DESC' | 'START_DATE_DESC';
+const ANIME_MODE_OPTIONS: {
+  value: 'TRENDING_DESC' | 'SEASONAL' | 'SCORE_DESC' | 'UPCOMING' | 'POPULARITY_DESC' | 'START_DATE_DESC';
   label: string;
 }[] = [
   {value: 'TRENDING_DESC', label: 'Trending'},
-  {value: 'POPULARITY_DESC', label: 'Most Popular'},
+  {value: 'SEASONAL', label: 'Seasonal Chart'},
   {value: 'SCORE_DESC', label: 'Top Rated'},
+  {value: 'UPCOMING', label: 'Upcoming'},
+  {value: 'POPULARITY_DESC', label: 'Most Popular'},
   {value: 'START_DATE_DESC', label: 'Newest'},
 ];
 
@@ -158,15 +161,15 @@ const CINEMA_SORT_OPTIONS: {
 }[] = [
   {value: 'trending', label: 'Trending'},
   {value: 'popular', label: 'Most Popular'},
-  {value: 'top_rated', label: 'Top IMDb Rated'},
+  {value: 'top_rated', label: 'Top Rated'},
   {value: 'newest', label: 'Newest'},
 ];
 
-const CINEMA_KIND_OPTIONS: {value: CinemaKindFilter; label: string}[] = [
-  {value: 'all', label: 'All Cinema'},
-  {value: 'movie', label: 'Movies'},
-  {value: 'tv', label: 'TV & Web Series'},
-  {value: 'kdrama', label: 'K-Dramas'},
+const CINEMA_KIND_OPTIONS: {value: CinemaKindFilter; label: string; shortLabel: string}[] = [
+  {value: 'all', label: 'All Cinema', shortLabel: 'All'},
+  {value: 'movie', label: 'Movies', shortLabel: 'Movies'},
+  {value: 'tv', label: 'TV & Web Series', shortLabel: 'TV'},
+  {value: 'kdrama', label: 'K-Dramas', shortLabel: 'K-Dramas'},
 ];
 
 export const ExploreView: React.FC<ExploreViewProps> = ({
@@ -205,6 +208,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [seasonMode, setSeasonMode] = useState<'current' | 'next'>('current');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [discoverMenuPos, setDiscoverMenuPos] = useState<{top: number; right: number}>({
+    top: 0,
+    right: 12,
+  });
+  const discoverBtnRef = React.useRef<HTMLButtonElement | null>(null);
   const [displayPrefs, setDisplayPrefs] = useState<ExploreDisplayPrefs>(loadDisplayPrefs);
 
   type DiceFilter = 'ALL' | 'ANIME' | 'MANGA' | 'CINEMA' | 'SHORT';
@@ -672,6 +681,15 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!discoverOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDiscoverOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [discoverOpen]);
+
   return (
     <div className="space-y-2.5 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
@@ -681,6 +699,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             type="button"
             onClick={() => {
               setExploreMode('anime');
+              setDiscoverOpen(false);
               setShowWallpapers(false);
               setMatchedStudio(null);
             }}
@@ -697,6 +716,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             type="button"
             onClick={() => {
               setExploreMode('cinema');
+              setDiscoverOpen(false);
               setShowSeasonal(false);
               setShowWallpapers(false);
               setHindiDubOnly(false);
@@ -783,19 +803,41 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
         />
       </div>
 
-      {/* Single Horizontal Scrollable Toolbar Row (Sort, Filters, Quick Chips, Anime-only Hindi Dub, Single Reset) */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
-        <div className="flex items-center gap-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-3 min-h-[36px] shrink-0">
-          <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+      {/* Compact Ergonomic Filter Bar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+        <div className="relative inline-flex items-center rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-2.5 py-1.5 min-h-[34px] shrink-0">
           {exploreMode === 'anime' ? (
             <select
-              value={animeSort}
-              onChange={(e) => setAnimeSort(e.target.value as typeof animeSort)}
-              disabled={showSeasonal}
+              value={
+                showSeasonal
+                  ? 'SEASONAL'
+                  : status === 'NOT_YET_RELEASED' && animeSort === 'POPULARITY_DESC'
+                  ? 'UPCOMING'
+                  : animeSort
+              }
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === 'SEASONAL') {
+                  setShowSeasonal(true);
+                  setShowAi(false);
+                  setShowWallpapers(false);
+                  return;
+                }
+                setShowSeasonal(false);
+                if (val === 'UPCOMING') {
+                  setStatus('NOT_YET_RELEASED');
+                  setAnimeSort('POPULARITY_DESC');
+                  return;
+                }
+                if (status === 'NOT_YET_RELEASED') {
+                  setStatus('');
+                }
+                setAnimeSort(val as typeof animeSort);
+              }}
               aria-label="Sort anime"
-              className="bg-transparent text-xs font-semibold text-[var(--rx-text)] focus:outline-none disabled:opacity-50"
+              className="appearance-none bg-transparent pr-4 text-xs font-semibold text-[var(--rx-text)] focus:outline-none cursor-pointer"
             >
-              {ANIME_SORT_OPTIONS.map((opt) => (
+              {ANIME_MODE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
                   {opt.label}
                 </option>
@@ -806,7 +848,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               value={cinemaSort}
               onChange={(e) => setCinemaSort(e.target.value as typeof cinemaSort)}
               aria-label="Sort cinema"
-              className="bg-transparent text-xs font-semibold text-[var(--rx-text)] focus:outline-none"
+              className="appearance-none bg-transparent pr-4 text-xs font-semibold text-[var(--rx-text)] focus:outline-none cursor-pointer"
             >
               {CINEMA_SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value} className="bg-[var(--rx-surface)] text-[var(--rx-text)]">
@@ -815,139 +857,172 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               ))}
             </select>
           )}
+          <ChevronDown className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
         </div>
 
         <button
           type="button"
           onClick={() => setFiltersOpen(true)}
-          className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 ${
             activeFilterCount > 0
               ? 'rx-pill-cta border-transparent text-white'
               : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)] hover:border-[var(--rx-accent)]/60'
           }`}
         >
-          <Filter className="w-3.5 h-3.5" />
+          <Filter className="w-3 h-3" />
           <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
         </button>
 
-        {!isActiveSearch && (
+        {exploreMode === 'anime' ? (
           <>
+            {!isActiveSearch && (
+              <button
+                type="button"
+                onClick={() => setCombineSeasons((v) => !v)}
+                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                  combineSeasons
+                    ? 'rx-pill-cta border-transparent text-white'
+                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+                }`}
+              >
+                <Layers className="w-3 h-3 text-[var(--rx-secondary)]" />
+                <span>Combine</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => {
-                setShowAi((v) => !v);
-                setShowWallpapers(false);
-              }}
-              className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                showAi
-                  ? 'rx-pill-cta border-transparent text-white'
-                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+              onClick={() => setHindiDubOnly((v) => !v)}
+              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                hindiDubOnly
+                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-amber-400/50 text-[var(--rx-text)]'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-              <span>AI Picks</span>
+              <span className="text-[10px] font-extrabold text-amber-400">HI</span>
+              <span>Dub</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setDiceOpen(true);
-                void rollRandomPick(diceFilter);
-              }}
-              className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-              <span>Random Pick</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))
-              }
-              className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text)] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-            >
-              <ImageIcon className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-              <span>Wallpaper Studio</span>
-            </button>
-
-            {exploreMode === 'anime' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowSeasonal((v) => !v);
-                    setShowAi(false);
-                    setShowWallpapers(false);
-                  }}
-                  className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    showSeasonal
-                      ? 'rx-pill-cta border-transparent text-white'
-                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                  <span>Seasonal Chart</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCombineSeasons((v) => !v)}
-                  className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    combineSeasons
-                      ? 'rx-pill-cta border-transparent text-white'
-                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                  <span>Combine Seasons</span>
-                </button>
-              </>
-            ) : (
-              CINEMA_KIND_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setCinemaKind(opt.value)}
-                  className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                    cinemaKind === opt.value
-                      ? 'rx-pill-cta border-transparent text-white'
-                      : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))
+            {!isActiveSearch && (
+              <button
+                ref={discoverBtnRef}
+                type="button"
+                aria-expanded={discoverOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  if (discoverBtnRef.current && typeof window !== 'undefined') {
+                    const rect = discoverBtnRef.current.getBoundingClientRect();
+                    setDiscoverMenuPos({
+                      top: Math.min(rect.bottom + 6, window.innerHeight - 160),
+                      right: Math.max(12, window.innerWidth - rect.right),
+                    });
+                  }
+                  setDiscoverOpen((v) => !v);
+                }}
+                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
+                  showAi || discoverOpen
+                    ? 'rx-pill-cta border-transparent text-white'
+                    : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-[var(--rx-text)]'
+                }`}
+              >
+                <Sparkles className="w-3 h-3 text-[var(--rx-secondary)]" />
+                <span>Discover</span>
+              </button>
             )}
           </>
-        )}
-
-        {exploreMode === 'anime' && (
-          <button
-            type="button"
-            onClick={() => setHindiDubOnly((v) => !v)}
-            className={`min-h-[36px] px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              hindiDubOnly
-                ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                : 'bg-[var(--rx-surface)] border-[var(--rx-border)] hover:border-amber-400/50 text-[var(--rx-text)]'
-            }`}
-          >
-            <span className="text-[10px] font-extrabold text-amber-400">HI</span>
-            <span>Hindi Dub</span>
-          </button>
+        ) : (
+          CINEMA_KIND_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setCinemaKind(opt.value)}
+              className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                cinemaKind === opt.value
+                  ? 'rx-pill-cta border-transparent text-white'
+                  : 'bg-[var(--rx-surface)] border-[var(--rx-border)] text-[var(--rx-text)]'
+              }`}
+            >
+              {opt.shortLabel}
+            </button>
+          ))
         )}
 
         {hasAnyActiveFilter && (
           <button
             type="button"
             onClick={clearFilters}
-            className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/60 text-xs font-semibold text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
+            <RotateCcw className="w-3 h-3" />
             <span>Reset</span>
           </button>
         )}
       </div>
+
+      {/* Discover Popover (AI Picks vs Random Pick) */}
+      {discoverOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-[95]"
+              aria-hidden="true"
+              onClick={() => setDiscoverOpen(false)}
+            />
+            <div
+              role="menu"
+              aria-label="Discovery tools"
+              style={{top: discoverMenuPos.top, right: discoverMenuPos.right}}
+              className="fixed z-[96] w-60 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] p-1.5 shadow-2xl space-y-1"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setShowAi((v) => !v);
+                  setShowWallpapers(false);
+                  setDiscoverOpen(false);
+                }}
+                className={`w-full px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors ${
+                  showAi
+                    ? 'bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]'
+                    : 'hover:bg-[var(--rx-bg)] text-[var(--rx-text)]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)] shrink-0" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold">AI Picks</span>
+                    <span className="block text-[10px] text-[var(--rx-text-muted)]">
+                      Tailored gems from your vault
+                    </span>
+                  </span>
+                </span>
+                {showAi && <Check className="w-3.5 h-3.5 shrink-0" />}
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setDiscoverOpen(false);
+                  setDiceOpen(true);
+                  void rollRandomPick(diceFilter);
+                }}
+                className="w-full px-3 py-2 rounded-xl text-left flex items-center gap-2 hover:bg-[var(--rx-bg)] text-[var(--rx-text)] transition-colors"
+              >
+                <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold">Random Pick</span>
+                  <span className="block text-[10px] text-[var(--rx-text-muted)]">
+                    Roll the dice for a surprise
+                  </span>
+                </span>
+              </button>
+            </div>
+          </>,
+          document.body
+        )}
 
       {showWallpapers && <WallpaperFinderPanel />}
       {showAi && <AIRecommenderPanel onSelectMedia={onSelectAnime} />}
@@ -1164,6 +1239,54 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Studio & Discovery Utilities moved from main filter bar */}
+              <div className="pt-3 border-t border-[var(--rx-border)] space-y-2">
+                <div className="text-xs font-medium text-[var(--rx-text-muted)]">
+                  Explore Tools
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeOpen(false);
+                      setShowAi((v) => !v);
+                      setShowWallpapers(false);
+                    }}
+                    className={`min-h-[36px] px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 ${
+                      showAi
+                        ? 'rx-pill-cta border-transparent text-white'
+                        : 'bg-[var(--rx-bg)] border-[var(--rx-border)] text-[var(--rx-text)]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--rx-secondary)] shrink-0" />
+                    <span className="truncate">AI Picks</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeOpen(false);
+                      setDiceOpen(true);
+                      void rollRandomPick(diceFilter);
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Dices className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span className="truncate">Random</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeOpen(false);
+                      window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'));
+                    }}
+                    className="min-h-[36px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                    <span className="truncate">Wallpapers</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>,

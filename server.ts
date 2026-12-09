@@ -11,7 +11,12 @@ import {getApp, getApps, initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {GoogleGenAI, Type} from '@google/genai';
 import {createServer as createViteServer} from 'vite';
-import {isAllowlistedBookUrl} from './src/services/mediaUtils.ts';
+import {
+  isAllowlistedBookUrl,
+  isCinemaTitleRelevant,
+  stripCinemaTitleParentheticals,
+  upgradeItunesArtworkUrl,
+} from './src/services/mediaUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2229,7 +2234,10 @@ async function startServer() {
   async function resolveImdbPosterCached(imdbId: string, titleQuery: string): Promise<string | null> {
     if (keylessPosterCache.has(imdbId)) return keylessPosterCache.get(imdbId) || null;
     const rows = await lookupImdbSuggestion(titleQuery);
-    const match = rows.find((r) => r.id === imdbId) || rows[0];
+    const match =
+      rows.find((r) => r.id === imdbId) ||
+      rows.find((r) => Boolean(r.l && isCinemaTitleRelevant(titleQuery, r.l))) ||
+      null;
     const url = match?.i?.imageUrl || '';
     if (url) {
       const resized = url.replace(/_V1_\..*$/, '_V1_SX500.jpg');
@@ -2237,6 +2245,114 @@ async function startServer() {
       return resized;
     }
     return null;
+  }
+
+  function isValidServerWikiPoster(url?: string | null): url is string {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!/^https?:\/\//i.test(trimmed)) return false;
+    if (/\.svg(\?|$)|commons-logo|disambig|question_book|no_image|placeholder|ambox|padlock/i.test(trimmed)) {
+      return false;
+    }
+    return true;
+  }
+
+  async function fetchServerWikipediaCinemaSummary(
+    titleHint: string,
+    kind: 'movie' | 'tv' | 'multi' = 'multi',
+    yearHint?: number | null
+  ): Promise<{title: string; description?: string; extract?: string; posterUrl?: string | null; year?: number | null} | null> {
+    const cleanTitle = stripCinemaTitleParentheticals(titleHint);
+    if (!cleanTitle) return null;
+
+    const isCinemaContext = (desc: string, extract: string, pageTitle: string): boolean => {
+      const combined = `${pageTitle} ${desc} ${extract}`.toLowerCase();
+      if (/\b(film|movie|motion picture|directed by|screenplay|feature film)\b/.test(combined)) {
+        return kind !== 'tv' || /\b(television|tv series|miniseries)\b/.test(combined);
+      }
+      if (/\b(television series|tv series|television drama|miniseries|streaming series|created by)\b/.test(combined)) {
+        return true;
+      }
+      return false;
+    };
+
+    const fetchSlug = async (slug: string) => {
+      try {
+        const encoded = encodeURIComponent(slug.replace(/\s+/g, '_'));
+        const resp = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`, {
+          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!resp.ok) return null;
+        const json = (await resp.json()) as {
+          type?: string;
+          title?: string;
+          description?: string;
+          extract?: string;
+          originalimage?: {source?: string};
+          thumbnail?: {source?: string};
+        };
+        if (!json?.title || json.type === 'disambiguation') return null;
+        if (!isCinemaTitleRelevant(cleanTitle, json.title)) return null;
+        const desc = (json.description || '').trim();
+        const extract = (json.extract || '').trim();
+        if (!isCinemaContext(desc, extract, json.title)) return null;
+        const rawImg = json.originalimage?.source || json.thumbnail?.source || null;
+        const posterUrl = isValidServerWikiPoster(rawImg) ? rawImg : null;
+        const yrMatch = `${desc} ${extract.slice(0, 180)}`.match(/\b(19\d{2}|20\d{2})\b/);
+        return {
+          title: stripCinemaTitleParentheticals(json.title) || cleanTitle,
+          description: desc,
+          extract,
+          posterUrl,
+          year: yrMatch ? Number(yrMatch[1]) : null,
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    const slugs: string[] = [];
+    if (kind !== 'tv') {
+      if (yearHint && yearHint >= 1900) slugs.push(`${cleanTitle} (${yearHint} film)`);
+      slugs.push(`${cleanTitle} (film)`);
+    }
+    if (kind !== 'movie') {
+      if (yearHint && yearHint >= 1900) slugs.push(`${cleanTitle} (${yearHint} TV series)`);
+      slugs.push(`${cleanTitle} (TV series)`);
+    }
+    for (const s of slugs) {
+      const hit = await fetchSlug(s);
+      if (hit && (hit.posterUrl || (hit.extract && hit.extract.length >= 40))) return hit;
+    }
+
+    try {
+      const mediaKw = kind === 'tv' ? 'television series' : 'film';
+      const srTerm = `${cleanTitle}${yearHint ? ` ${yearHint}` : ''} ${mediaKw}`;
+      const srResp = await fetch(
+        `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+          srTerm
+        )}&format=json&origin=*&srlimit=5`,
+        {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4000)}
+      );
+      if (srResp.ok) {
+        const srJson = (await srResp.json()) as {
+          query?: {search?: {title?: string; snippet?: string}[]};
+        };
+        for (const row of srJson.query?.search ?? []) {
+          const hitTitle = (row.title || '').trim();
+          if (!hitTitle || !isCinemaTitleRelevant(cleanTitle, hitTitle)) continue;
+          const snippet = (row.snippet || '').replace(/<[^>]+>/g, ' ');
+          if (!isCinemaContext(snippet, '', hitTitle)) continue;
+          const summary = await fetchSlug(hitTitle);
+          if (summary) return summary;
+        }
+      }
+    } catch {
+      // ignore search failure
+    }
+
+    return fetchSlug(cleanTitle);
   }
 
   type TvMazeRawShow = {
@@ -2338,7 +2454,7 @@ async function startServer() {
       original_name: show.name || 'Untitled',
       overview: cleanSummary,
       poster_path: show.image?.medium || show.image?.original || null,
-      backdrop_path: show.image?.original || show.image?.medium || null,
+      backdrop_path: null,
       vote_average: typeof show.rating?.average === 'number' ? show.rating.average : 0,
       popularity: typeof show.weight === 'number' ? show.weight : 50,
       first_air_date: show.premiered || '',
@@ -2417,7 +2533,7 @@ async function startServer() {
                 title: match.l || title,
                 overview: entry.summary?.label || '',
                 poster_path: rawPoster,
-                backdrop_path: rawPoster,
+                backdrop_path: null,
                 vote_average: 7.4,
                 popularity: 92,
                 release_date: releaseStr || (match.y ? `${match.y}-01-01` : ''),
@@ -2456,7 +2572,7 @@ async function startServer() {
           title: m.title,
           overview: m.overview,
           poster_path: poster,
-          backdrop_path: poster,
+          backdrop_path: null,
           vote_average: m.rating,
           popularity: 95,
           release_date: `${m.year}-01-01`,
@@ -2976,10 +3092,10 @@ async function startServer() {
           .then((json) => {
             for (const m of json.results ?? []) {
               const title = String(m.trackName || '').trim();
-              if (!title) continue;
-              const art = typeof m.artworkUrl100 === 'string'
-                ? m.artworkUrl100.replace('100x100bb', '600x900bb')
-                : null;
+              if (!title || !isCinemaTitleRelevant(clean, title)) continue;
+              const art = upgradeItunesArtworkUrl(
+                typeof m.artworkUrl100 === 'string' ? m.artworkUrl100 : null
+              );
               results.push({
                 id: Number(m.trackId) || 1,
                 internal_source: 'imdb',
@@ -2987,7 +3103,7 @@ async function startServer() {
                 title,
                 overview: String(m.longDescription || m.shortDescription || ''),
                 poster_path: art,
-                backdrop_path: art,
+                backdrop_path: null,
                 release_date: typeof m.releaseDate === 'string' ? m.releaseDate.slice(0, 10) : '',
                 genres: m.primaryGenreName ? [{id: 1, name: String(m.primaryGenreName)}] : [],
                 runtime:
@@ -3015,11 +3131,11 @@ async function startServer() {
             for (const s of json.results ?? []) {
               const rawName = String(s.collectionName || s.artistName || '').trim();
               const name = rawName.replace(/,\s*(?:Season|Series|Vol\.?|Book)\s*\d+.*$/i, '').trim();
-              if (!name || seenColl.has(name.toLowerCase())) continue;
+              if (!name || !isCinemaTitleRelevant(clean, name) || seenColl.has(name.toLowerCase())) continue;
               seenColl.add(name.toLowerCase());
-              const art = typeof s.artworkUrl100 === 'string'
-                ? s.artworkUrl100.replace('100x100bb', '600x900bb')
-                : null;
+              const art = upgradeItunesArtworkUrl(
+                typeof s.artworkUrl100 === 'string' ? s.artworkUrl100 : null
+              );
               results.push({
                 id: Number(s.collectionId || s.artistId) || 1,
                 internal_source: 'imdb',
@@ -3027,7 +3143,7 @@ async function startServer() {
                 name,
                 overview: String(s.longDescription || s.shortDescription || ''),
                 poster_path: art,
-                backdrop_path: art,
+                backdrop_path: null,
                 first_air_date: typeof s.releaseDate === 'string' ? s.releaseDate.slice(0, 10) : '',
                 genres: s.primaryGenreName ? [{id: 1, name: String(s.primaryGenreName)}] : [],
               });
@@ -3112,7 +3228,7 @@ async function startServer() {
             name: isTv ? row.l || 'Untitled' : undefined,
             overview: row.s || '',
             poster_path: poster,
-            backdrop_path: poster,
+            backdrop_path: null,
             release_date: !isTv && row.y ? `${row.y}-01-01` : '',
             first_air_date: isTv && row.y ? `${row.y}-01-01` : '',
             imdb_id: row.id,
@@ -3163,6 +3279,37 @@ async function startServer() {
         seenKeys.add(k);
         return true;
       });
+      const exactNoPoster = deduped.find(
+        (item) =>
+          isCinemaTitleRelevant(q, String(item.title || item.name || '')) &&
+          !item.poster_path
+      );
+      if (deduped.length === 0 || exactNoPoster) {
+        const yrHint = exactNoPoster
+          ? Number(String(exactNoPoster.release_date || exactNoPoster.first_air_date || '').slice(0, 4)) || null
+          : null;
+        const wikiHit = await fetchServerWikipediaCinemaSummary(q, kind, yrHint).catch(() => null);
+        if (wikiHit && exactNoPoster) {
+          if (wikiHit.posterUrl) exactNoPoster.poster_path = wikiHit.posterUrl;
+          if (!exactNoPoster.overview && wikiHit.extract) exactNoPoster.overview = wikiHit.extract;
+        } else if (wikiHit && deduped.length === 0) {
+          const isWikiTv =
+            kind === 'tv' ||
+            (kind === 'multi' && /\b(television|tv series|miniseries)\b/i.test(wikiHit.description || ''));
+          deduped.push({
+            id: 900_000 + q.split('').reduce((a, c) => a + c.charCodeAt(0), 0),
+            internal_source: 'imdb',
+            media_type: isWikiTv ? 'tv' : 'movie',
+            title: isWikiTv ? undefined : wikiHit.title,
+            name: isWikiTv ? wikiHit.title : undefined,
+            overview: wikiHit.extract || '',
+            poster_path: wikiHit.posterUrl || null,
+            backdrop_path: null,
+            release_date: !isWikiTv && wikiHit.year ? `${wikiHit.year}-01-01` : '',
+            first_air_date: isWikiTv && wikiHit.year ? `${wikiHit.year}-01-01` : '',
+          });
+        }
+      }
       return deduped.sort((a, b) => scoreSearchCandidate(b) - scoreSearchCandidate(a));
     };
 
@@ -3211,7 +3358,7 @@ async function startServer() {
               name: entry.kind === 'tv' ? match.l || entry.title : undefined,
               overview: match.s || '',
               poster_path: poster,
-              backdrop_path: poster,
+              backdrop_path: null,
               release_date: entry.kind === 'movie' && match.y ? `${match.y}-01-01` : '',
               first_air_date: entry.kind === 'tv' && match.y ? `${match.y}-01-01` : '',
               imdb_id: match.id,
@@ -3709,8 +3856,17 @@ async function startServer() {
         if (title === 'Untitled' && fallbackHint) title = fallbackHint;
         if (title === 'Untitled') {
           const sug = await lookupImdbSuggestion(ttId);
-          const hit = sug.find((r) => r.id === ttId) || sug[0];
+          const hit = sug.find((r) => r.id === ttId);
           if (hit?.l) title = hit.l;
+        }
+
+        if ((!poster || overview.trim().length < 40) && title && title !== 'Untitled') {
+          const relYear = releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) || null : null;
+          const wikiHit = await fetchServerWikipediaCinemaSummary(title, mediaKind, relYear).catch(() => null);
+          if (wikiHit) {
+            if (!poster && wikiHit.posterUrl) poster = wikiHit.posterUrl;
+            if (overview.trim().length < 40 && wikiHit.extract) overview = wikiHit.extract;
+          }
         }
 
         res.json({
@@ -3723,7 +3879,7 @@ async function startServer() {
             name: mediaKind === 'tv' ? title : undefined,
             overview,
             poster_path: poster,
-            backdrop_path: poster,
+            backdrop_path: null,
             vote_average: rating ?? 0,
             release_date: mediaKind === 'movie' ? releaseDate : '',
             first_air_date: mediaKind === 'tv' ? releaseDate : '',
@@ -3760,9 +3916,9 @@ async function startServer() {
         return;
       }
 
-      // ISP-Block-Proof Fallback: OMDb (plot=full) + iTunes Search + Wikipedia REST Summary
+      // ISP-Block-Proof Fallback: OMDb (plot=full) + iTunes Search + TVmaze + Wikipedia REST Summary
       if (titleHint || /^tt\d{5,12}$/i.test(imdbParam)) {
-        const cleanTitle = titleHint.replace(/\s*\(\d{4}\)\s*$/, '').trim();
+        const cleanTitle = stripCinemaTitleParentheticals(titleHint);
         const omdbFetch = async () => {
           if (!userOmdbKey) return null;
           const omdbUrl = /^tt\d{5,12}$/i.test(imdbParam)
@@ -3781,7 +3937,7 @@ async function startServer() {
           if (!cleanTitle) return null;
           const itunesUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&media=${
             resolvedKind === 'tv' ? 'tvShow' : 'movie'
-          }&limit=3`;
+          }&limit=6`;
           const resp = await fetch(itunesUrl, {
             headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
             signal: AbortSignal.timeout(3500),
@@ -3789,33 +3945,57 @@ async function startServer() {
           if (!resp.ok) return null;
           const j = (await resp.json()) as {results?: Record<string, unknown>[]};
           const lower = cleanTitle.toLowerCase();
+          const relevant = (j.results ?? []).filter((item) =>
+            isCinemaTitleRelevant(cleanTitle, String(item.trackName || item.collectionName || ''))
+          );
+          if (relevant.length === 0) return null;
           return (
-            (j.results ?? []).find((item) =>
-              String(item.trackName || item.collectionName || '')
-                .toLowerCase()
-                .includes(lower)
-            ) ||
-            j.results?.[0] ||
-            null
+            relevant.find((item) =>
+              String(item.trackName || item.collectionName || '').toLowerCase() === lower
+            ) || relevant[0]
           );
         };
 
-        const [omdbRes, itunesRes] = await Promise.allSettled([
+        const tvMazeFetch = async () => {
+          if (resolvedKind !== 'tv' || !cleanTitle) return null;
+          const resp = await fetch(
+            `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(cleanTitle)}&embed=cast`,
+            {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(3500)}
+          );
+          if (!resp.ok) return null;
+          const show = (await resp.json()) as TvMazeRawShow;
+          if (!show?.name || !isCinemaTitleRelevant(cleanTitle, show.name)) return null;
+          return show;
+        };
+
+        const [omdbRes, itunesRes, tvMazeRes, wikiRes] = await Promise.allSettled([
           omdbFetch(),
           itunesFetch(),
+          tvMazeFetch(),
+          fetchServerWikipediaCinemaSummary(cleanTitle, resolvedKind),
         ]);
         const omdb = omdbRes.status === 'fulfilled' ? omdbRes.value : null;
         const itunes = itunesRes.status === 'fulfilled' ? itunesRes.value : null;
+        const tvMaze = tvMazeRes.status === 'fulfilled' ? tvMazeRes.value : null;
+        const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
 
-        if (omdb || itunes) {
+        if (omdb || itunes || tvMaze || wiki) {
           const resolvedTitle =
             (omdb?.Title && omdb.Title !== 'N/A' ? omdb.Title : '') ||
+            tvMaze?.name ||
             String(itunes?.trackName || itunes?.collectionName || '') ||
+            wiki?.title ||
             cleanTitle ||
             'Untitled';
+          const tvSummaryClean = tvMaze?.summary
+            ? tvMaze.summary.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+            : '';
           const overview =
             (omdb?.Plot && omdb.Plot !== 'N/A' ? omdb.Plot : '') ||
-            String(itunes?.longDescription || itunes?.shortDescription || itunes?.description || '');
+            tvSummaryClean ||
+            String(itunes?.longDescription || itunes?.shortDescription || itunes?.description || '') ||
+            wiki?.extract ||
+            '';
           const omdbRuntime =
             omdb?.Runtime && omdb.Runtime !== 'N/A'
               ? parseInt(omdb.Runtime, 10) || null
@@ -3824,18 +4004,23 @@ async function startServer() {
             typeof itunes?.trackTimeMillis === 'number' && itunes.trackTimeMillis > 0
               ? Math.round(itunes.trackTimeMillis / 60000)
               : null;
+          const tvRuntime = tvMaze?.averageRuntime || tvMaze?.runtime || null;
           const omdbGenres =
             omdb?.Genre && omdb.Genre !== 'N/A'
               ? omdb.Genre.split(',').map((g) => g.trim()).filter(Boolean)
               : [];
           const itunesGenre =
             typeof itunes?.primaryGenreName === 'string' ? [itunes.primaryGenreName] : [];
-          const genreNames = omdbGenres.length > 0 ? omdbGenres : itunesGenre;
+          const genreNames = omdbGenres.length > 0 ? omdbGenres : tvMaze?.genres?.length ? tvMaze.genres : itunesGenre;
+          const itunesPoster = upgradeItunesArtworkUrl(
+            typeof itunes?.artworkUrl100 === 'string' ? itunes.artworkUrl100 : null
+          );
           const poster =
             (omdb?.Poster && omdb.Poster !== 'N/A' ? omdb.Poster : null) ||
-            (typeof itunes?.artworkUrl100 === 'string'
-              ? itunes.artworkUrl100.replace('100x100bb', '600x600bb')
-              : null) ||
+            itunesPoster ||
+            tvMaze?.image?.medium ||
+            tvMaze?.image?.original ||
+            wiki?.posterUrl ||
             null;
           const directorName =
             omdb?.Director && omdb.Director !== 'N/A'
@@ -3843,25 +4028,41 @@ async function startServer() {
               : typeof itunes?.artistName === 'string'
               ? itunes.artistName
               : '';
-          const actorsList =
+          const omdbActors =
             omdb?.Actors && omdb.Actors !== 'N/A'
               ? omdb.Actors.split(',')
                   .map((a) => a.trim())
                   .filter(Boolean)
                   .map((name, idx) => ({id: idx + 1, name, character: 'Cast', profile_path: null}))
               : [];
+          const tvActors = (tvMaze?._embedded?.cast ?? [])
+            .filter((c) => Boolean(c?.person?.name))
+            .slice(0, 12)
+            .map((c, idx) => ({
+              id: c.person?.id || idx + 1,
+              name: c.person?.name || 'Actor',
+              character: c.character?.name || 'Cast',
+              profile_path: c.person?.image?.medium || c.person?.image?.original || null,
+            }));
+          const actorsList = omdbActors.length > 0 ? omdbActors : tvActors;
           const releaseRaw =
             omdb?.Released && omdb.Released !== 'N/A'
               ? (() => {
                   const d = new Date(omdb.Released);
                   return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
                 })()
+              : tvMaze?.premiered
+              ? tvMaze.premiered.slice(0, 10)
               : typeof itunes?.releaseDate === 'string'
               ? itunes.releaseDate.slice(0, 10)
+              : wiki?.year
+              ? `${wiki.year}-01-01`
               : '';
           const imdbScore =
             omdb?.imdbRating && omdb.imdbRating !== 'N/A'
               ? Number(omdb.imdbRating) || 0
+              : typeof tvMaze?.rating?.average === 'number'
+              ? tvMaze.rating.average
               : 0;
 
           res.json({
@@ -3874,13 +4075,13 @@ async function startServer() {
               name: resolvedKind === 'tv' ? resolvedTitle : undefined,
               overview,
               poster_path: poster,
-              backdrop_path: poster,
+              backdrop_path: null,
               vote_average: imdbScore,
               release_date: resolvedKind === 'movie' ? releaseRaw : '',
               first_air_date: resolvedKind === 'tv' ? releaseRaw : '',
-              runtime: omdbRuntime ?? itunesRuntime,
+              runtime: omdbRuntime ?? itunesRuntime ?? tvRuntime,
               genres: genreNames.map((g, idx) => ({id: idx + 1, name: g})),
-              imdb_id: (omdb?.imdbID && /^tt\d+/i.test(omdb.imdbID) ? omdb.imdbID : imdbParam) || null,
+              imdb_id: (omdb?.imdbID && /^tt\d+/i.test(omdb.imdbID) ? omdb.imdbID : imdbParam) || tvMaze?.externals?.imdb || null,
               credits: {
                 cast: actorsList,
                 crew: directorName
@@ -4188,7 +4389,7 @@ async function startServer() {
                 title: trackName,
                 overview: String(m.longDescription || m.shortDescription || ''),
                 poster_path: art,
-                backdrop_path: art,
+                backdrop_path: null,
                 release_date: String(m.releaseDate || '').slice(0, 10),
                 genres: m.primaryGenreName ? [{id: 1, name: String(m.primaryGenreName)}] : [],
               });

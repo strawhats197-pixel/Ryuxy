@@ -2,7 +2,8 @@ import {App as CapApp} from '@capacitor/app';
 import {Capacitor, CapacitorHttp, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {idbCacheGet, idbCacheSet} from './idbCache';
-import {resolveInstalledSemver} from './part2Logic';
+import {formatSeasonLabel, resolveInstalledSemver} from './part2Logic';
+export {formatSeasonLabel};
 import {resolveCompleteAnimeEpisodes} from './fillerList';
 import {fetchMalScore} from './jikan';
 import {
@@ -30,10 +31,10 @@ import {
 } from '../types/anime';
 
 export const GITHUB_RELEASE_REPO = 'strawhats197-pixel/Ryuxy-Releases';
-const RAW_APP_VERSION = (import.meta.env.VITE_APP_VERSION || 'v2.1.0').trim();
+const RAW_APP_VERSION = (import.meta.env?.VITE_APP_VERSION || 'v3.3.3').trim();
 const CLEAN_APP_VERSION = RAW_APP_VERSION.replace(/^v/i, '');
-export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v2.1.0';
-export const BUILD_DATE = (import.meta.env.VITE_BUILD_DATE || '2026-12-06').trim();
+export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v3.3.3';
+export const BUILD_DATE = (import.meta.env?.VITE_BUILD_DATE || '2026-12-09').trim();
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
 export interface AIKeyConfig {
@@ -1258,7 +1259,7 @@ export function selectApkAssetFromRelease(
 }
 
 const RELEASE_NOTES_FALLBACK =
-  'Stability improvements, UI refinements, and bug fixes for Ryuxy.';
+  'Astral Emblem Showcase overhaul, per-rank & seasonal Android launcher icons, engraved prestige plaques, and faster watchlist sync.';
 
 export function isCustomBase64Avatar(url?: string | null): boolean {
   return typeof url === 'string' && url.trim().toLowerCase().startsWith('data:image/');
@@ -1407,6 +1408,9 @@ function stripConventionalCommitPrefix(rawText: string): {
   return {clean: capitalized, commitBucket};
 }
 
+const INTERNAL_GOVERNANCE_NOTE_RE =
+  /\b(?:system\s+console|staff\s+governance|sentinel\s+(?:admin|slot|assign|revoke)|monarch\s+(?:only|hierarchy|controls?|telemetry|admin)|display\s+name\s+reset|name\s+reset|account\s+deletion|role-gated|internal\s+role|moderation\s+(?:queue|panel|tool|action|console))\b/i;
+
 export function sanitizeGithubReleaseNotes(rawBody?: string): string {
   if (!rawBody || typeof rawBody !== 'string') return '';
 
@@ -1440,8 +1444,8 @@ export function sanitizeGithubReleaseNotes(rawBody?: string): string {
       continue;
     }
 
-    // Skip contributor intro bullets if encountered outside the heading
-    if (/made their first contribution/i.test(trimmed)) {
+    // Skip contributor intro bullets or internal governance/admin tooling references
+    if (/made their first contribution/i.test(trimmed) || INTERNAL_GOVERNANCE_NOTE_RE.test(trimmed)) {
       continue;
     }
 
@@ -1540,23 +1544,23 @@ const CURATED_RELEASE_HIGHLIGHTS: Array<{
 }> = [
   {
     bucket: 'whatsNew',
-    text: 'In-App OP/ED Music Player & Spotify Launcher',
-    keywords: ['op/ed', 'opening & ending', 'soundtrack', 'music player', 'spotify'],
+    text: '9-Emblem Astral Rank Showcase & Interactive 3D Coverflow Gallery',
+    keywords: ['coverflow', 'emblem', 'crest', 'rank showcase'],
   },
   {
     bucket: 'whatsNew',
-    text: '9:16 Wrapped Story Card Generator',
-    keywords: ['wrapped', 'story card', '9:16'],
+    text: 'Engraved Cosmic Glass Prestige Plaques & Animated Crest Ceremonies',
+    keywords: ['prestige plaque', 'assembly', 'ceremony', 'engraved'],
   },
   {
-    bucket: 'bugFixes',
-    text: 'Squad Leaderboard & Avatar Deduplication Fixes',
-    keywords: ['leaderboard', 'avatar', 'dedup'],
+    bucket: 'whatsNew',
+    text: 'Per-Rank & Seasonal Dynamic Android Launcher Icons',
+    keywords: ['app icon', 'launcher icon', 'winter solstice', 'sakura season'],
   },
   {
     bucket: 'improvements',
-    text: 'Automatic Astral XP sync & streamlined update version skipping',
-    keywords: ['astral xp', 'xp sync', 'skip', 'release notes'],
+    text: 'Multi-Source Cinema & Anime Artwork + Faster Watchlist Sync',
+    keywords: ['artwork', 'poster', 'backdrop', 'watchlist sync', 'astral xp'],
   },
 ];
 

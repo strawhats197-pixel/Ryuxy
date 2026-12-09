@@ -92,6 +92,28 @@ const VARIANTS = [
     badgeTint: '#FDBA74',
   },
   {
+    id: 'ember',
+    alias: 'LauncherEmber',
+    label: 'Ryuxy Ember',
+    isDefault: false,
+    bgStart: '#231307',
+    bgEnd: '#0C0704',
+    ringPrimary: '#F59E0B',
+    ringSecondary: '#FB923C',
+    badgeTint: '#FDE68A',
+  },
+  {
+    id: 'spark',
+    alias: 'LauncherSpark',
+    label: 'Ryuxy Spark',
+    isDefault: false,
+    bgStart: '#121928',
+    bgEnd: '#070910',
+    ringPrimary: '#E2E8F0',
+    ringSecondary: '#93C5FD',
+    badgeTint: '#F8FAFC',
+  },
+  {
     id: 'winter',
     alias: 'LauncherWinter',
     label: 'Ryuxy Winter',
@@ -126,6 +148,7 @@ const MIPMAP_DENSITIES = [
 function parseCliArgs(argv) {
   const out = {
     source: path.resolve('public/pwa-512x512.png'),
+    crestsDir: path.resolve('public/crests'),
     resDir: path.resolve('android/app/src/main/res'),
     manifest: path.resolve('android/app/src/main/AndroidManifest.xml'),
   };
@@ -133,6 +156,9 @@ function parseCliArgs(argv) {
     const arg = argv[i];
     if (arg === '--source' && argv[i + 1]) {
       out.source = path.resolve(argv[i + 1]);
+      i += 1;
+    } else if (arg === '--crests-dir' && argv[i + 1]) {
+      out.crestsDir = path.resolve(argv[i + 1]);
       i += 1;
     } else if (arg === '--res-dir' && argv[i + 1]) {
       out.resDir = path.resolve(argv[i + 1]);
@@ -147,31 +173,26 @@ function parseCliArgs(argv) {
 
 function buildBackgroundSvg(variant, size = 512) {
   const c = size / 2;
-  const accentMotif =
-    variant.id === 'monarch'
-      ? `<path d="M${c - 64} ${Math.round(size * 0.16)}L${c - 42} ${Math.round(size * 0.08)}L${c} ${Math.round(size * 0.13)}L${c + 42} ${Math.round(size * 0.08)}L${c + 64} ${Math.round(size * 0.16)}Z" fill="${variant.ringPrimary}" opacity="0.9"/>`
-      : variant.id === 'winter'
-      ? `<circle cx="${c}" cy="${Math.round(size * 0.14)}" r="10" fill="${variant.ringSecondary}" opacity="0.85"/>`
-      : variant.id === 'sakura'
-      ? `<circle cx="${Math.round(size * 0.22)}" cy="${Math.round(size * 0.2)}" r="12" fill="${variant.ringPrimary}" opacity="0.65"/><circle cx="${Math.round(size * 0.79)}" cy="${Math.round(size * 0.78)}" r="10" fill="${variant.ringPrimary}" opacity="0.55"/>`
-      : '';
-
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
     <defs>
-      <radialGradient id="bg" cx="50%" cy="38%" r="68%">
+      <radialGradient id="bg" cx="38%" cy="30%" r="74%">
         <stop offset="0%" stop-color="${variant.bgStart}" />
         <stop offset="100%" stop-color="${variant.bgEnd}" />
       </radialGradient>
+      <radialGradient id="nebula" cx="50%" cy="48%" r="48%">
+        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.24" />
+        <stop offset="52%" stop-color="${variant.ringSecondary}" stop-opacity="0.1" />
+        <stop offset="100%" stop-color="${variant.bgEnd}" stop-opacity="0" />
+      </radialGradient>
       <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
         <stop offset="0%" stop-color="${variant.ringPrimary}" />
-        <stop offset="50%" stop-color="${variant.badgeTint}" />
+        <stop offset="55%" stop-color="${variant.badgeTint}" />
         <stop offset="100%" stop-color="${variant.ringSecondary}" />
       </linearGradient>
     </defs>
     <rect width="${size}" height="${size}" fill="url(#bg)" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.43)}" fill="none" stroke="url(#ring)" stroke-width="${Math.max(4, Math.round(size * 0.025))}" stroke-opacity="0.92" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.37)}" fill="none" stroke="${variant.ringSecondary}" stroke-width="${Math.max(2, Math.round(size * 0.01))}" stroke-opacity="0.45" stroke-dasharray="14 8" />
-    ${accentMotif}
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.45)}" fill="url(#nebula)" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.43)}" fill="none" stroke="url(#ring)" stroke-width="${Math.max(3, Math.round(size * 0.012))}" stroke-opacity="0.48" />
   </svg>`;
 }
 
@@ -179,19 +200,105 @@ function buildOverlayRingSvg(variant, size = 512) {
   const c = size / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
     <defs>
+      <radialGradient id="fgAura" cx="50%" cy="48%" r="46%">
+        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.26" />
+        <stop offset="55%" stop-color="${variant.ringSecondary}" stop-opacity="0.1" />
+        <stop offset="100%" stop-color="${variant.ringSecondary}" stop-opacity="0" />
+      </radialGradient>
       <linearGradient id="fgRing" x1="0%" y1="0%" x2="100%" y2="100%">
         <stop offset="0%" stop-color="${variant.ringPrimary}" />
         <stop offset="55%" stop-color="${variant.badgeTint}" />
         <stop offset="100%" stop-color="${variant.ringSecondary}" />
       </linearGradient>
     </defs>
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.31)}" fill="none" stroke="url(#fgRing)" stroke-width="${Math.max(3, Math.round(size * 0.016))}" stroke-opacity="0.88" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.36)}" fill="url(#fgAura)" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.325)}" fill="none" stroke="url(#fgRing)" stroke-width="${Math.max(2, Math.round(size * 0.008))}" stroke-opacity="0.42" />
   </svg>`;
 }
 
-async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
-  const fgLogoSize = 310;
-  const resizedLogo = await sharp(sourceBuf)
+function buildSeasonalCrestSvg(variantId, size = 512) {
+  if (variantId === 'winter') {
+    const blades = [0, 60, 120, 180, 240, 300]
+      .map(
+        (deg) => `<g transform="rotate(${deg} 50 50)">
+          <polygon points="50,10 54.5,27 50,42 45.5,27" fill="url(#rx-ice-blade)" stroke="#E0F2FE" stroke-width="0.6" />
+          <path d="M44 23 L50 18 L56 23" fill="none" stroke="#BAE6FD" stroke-width="1.3" stroke-linecap="round" />
+        </g>`
+      )
+      .join('\n');
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="rx-ice-blade" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#F0F9FF" />
+          <stop offset="48%" stop-color="#67E8F9" />
+          <stop offset="100%" stop-color="#0284C7" />
+        </linearGradient>
+      </defs>
+      <circle cx="50" cy="50" r="38" fill="none" stroke="#67E8F9" stroke-opacity="0.35" stroke-width="1.2" />
+      <polygon points="50,18 76,34 76,66 50,82 24,66 24,34" fill="none" stroke="#E0F2FE" stroke-opacity="0.45" stroke-width="1.2" />
+      ${blades}
+      <polygon points="50,36 60,50 50,64 40,50" fill="#FFFFFF" fill-opacity="0.92" stroke="#38BDF8" stroke-width="1.2" />
+      <circle cx="50" cy="50" r="4.2" fill="#ECFEFF" />
+    </svg>`;
+  }
+
+  const petals = [0, 72, 144, 216, 288]
+    .map(
+      (deg) => `<g transform="rotate(${deg} 50 50)">
+        <path d="M50 47 C41 35, 36 22, 44 13 L50 19 L56 13 C64 22, 59 35, 50 47 Z" fill="url(#rx-sakura-petal)" stroke="#FDF2F8" stroke-opacity="0.7" stroke-width="0.7" />
+      </g>`
+    )
+    .join('\n');
+
+  const stamens = [36, 108, 180, 252, 324]
+    .map((deg) => {
+      const x2 = (50 + Math.cos((deg * Math.PI) / 180) * 14).toFixed(2);
+      const y2 = (50 + Math.sin((deg * Math.PI) / 180) * 14).toFixed(2);
+      return `<line x1="50" y1="50" x2="${x2}" y2="${y2}" stroke="#FDE68A" stroke-width="1.1" stroke-linecap="round" />`;
+    })
+    .join('\n');
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
+    <defs>
+      <radialGradient id="rx-sakura-petal" cx="50%" cy="35%" r="68%">
+        <stop offset="0%" stop-color="#FFF1F2" />
+        <stop offset="55%" stop-color="#F9A8D4" />
+        <stop offset="100%" stop-color="#DB2777" />
+      </radialGradient>
+    </defs>
+    <circle cx="50" cy="50" r="38" fill="none" stroke="#F472B6" stroke-opacity="0.32" stroke-width="1.2" />
+    ${petals}
+    ${stamens}
+    <circle cx="50" cy="50" r="5.5" fill="#FDE68A" stroke="#F59E0B" stroke-width="1" />
+  </svg>`;
+}
+
+function resolveVariantArtwork(sourceBuf, variant, crestsDir) {
+  if (variant.isDefault) {
+    return {artBuf: sourceBuf, fgLogoSize: 310, legacyLogoSize: 360};
+  }
+  if (variant.id === 'winter' || variant.id === 'sakura') {
+    return {
+      artBuf: Buffer.from(buildSeasonalCrestSvg(variant.id, 512)),
+      fgLogoSize: 340,
+      legacyLogoSize: 396,
+    };
+  }
+  const crestPath = path.join(crestsDir, `${variant.id}.png`);
+  if (fs.existsSync(crestPath)) {
+    return {
+      artBuf: fs.readFileSync(crestPath),
+      fgLogoSize: 344,
+      legacyLogoSize: 396,
+    };
+  }
+  return {artBuf: sourceBuf, fgLogoSize: 310, legacyLogoSize: 360};
+}
+
+async function generateVariantMasterBuffers(sharp, sourceBuf, variant, crestsDir) {
+  const {artBuf, fgLogoSize, legacyLogoSize} = resolveVariantArtwork(sourceBuf, variant, crestsDir);
+  const resizedLogo = await sharp(artBuf)
     .resize(fgLogoSize, fgLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
     .png()
     .toBuffer();
@@ -217,10 +324,9 @@ async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
     .png()
     .toBuffer();
 
-  // Legacy full launcher bitmap (background + logo)
+  // Legacy full launcher bitmap (background + emblem)
   const bgBuf = Buffer.from(buildBackgroundSvg(variant, 512));
-  const legacyLogoSize = 360;
-  const resizedLegacyLogo = await sharp(sourceBuf)
+  const resizedLegacyLogo = await sharp(artBuf)
     .resize(legacyLogoSize, legacyLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
     .png()
     .toBuffer();
@@ -376,7 +482,7 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
 
 export async function runDynamicIconGeneration(options) {
   const {default: sharp} = await import('sharp');
-  const {source, resDir, manifest} = options;
+  const {source, crestsDir = path.resolve('public/crests'), resDir, manifest} = options;
   if (!fs.existsSync(source)) {
     throw new Error(`Source launcher icon missing: ${source}`);
   }
@@ -391,7 +497,8 @@ export async function runDynamicIconGeneration(options) {
     const {foregroundMaster, fullMaster, roundMaster} = await generateVariantMasterBuffers(
       sharp,
       sourceBuf,
-      variant
+      variant,
+      crestsDir
     );
 
     for (const density of MIPMAP_DENSITIES) {

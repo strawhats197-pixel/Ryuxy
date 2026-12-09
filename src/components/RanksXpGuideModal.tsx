@@ -255,7 +255,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
       }}
     >
       <div
-        className="w-full max-w-lg sm:max-w-2xl max-h-[88dvh] rounded-3xl overflow-hidden flex flex-col border border-white/12 shadow-2xl bg-[#030407]"
+        className="w-full max-w-lg sm:max-w-2xl max-h-[88dvh] rounded-3xl overflow-hidden flex flex-col border border-white/12 shadow-2xl bg-[#05060a]"
         style={{
           boxShadow:
             '0 28px 64px -16px rgba(0, 0, 0, 0.98), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
@@ -374,10 +374,10 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
               <span className="text-[11px] text-slate-400">Exclusive Governance Plaques</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-2 gap-3">
               {/* MONARCH Jet-Obsidian Plaque with 24k Gold & Pigeon-Blood Crimson Nebula */}
               <div
-                className="relative rounded-2xl bg-[#06070a] border border-amber-400/50 px-5 py-6 flex flex-col items-center justify-between text-center overflow-hidden"
+                className="relative rounded-2xl bg-[#05060a] border border-amber-400/50 px-3 sm:px-5 py-4 sm:py-6 flex flex-col items-center justify-between text-center overflow-hidden"
                 style={{
                   boxShadow:
                     '0 24px 48px -18px rgba(0,0,0,0.98), 0 0 36px -12px rgba(251, 191, 36, 0.30), inset 0 1px 0 rgba(254, 240, 138, 0.22), inset 0 -1px 0 rgba(225, 29, 72, 0.20)',
@@ -392,17 +392,22 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       'radial-gradient(ellipse 80% 56% at 50% 28%, rgba(251,191,36,0.16) 0%, rgba(225,29,72,0.12) 42%, transparent 76%)',
                   }}
                 />
+                {/* Double-hairline metallic filigree inner bevel */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-1.5 rounded-[12px] border border-amber-300/20 pointer-events-none"
+                />
                 {/* Drifting gold star-dust specks */}
                 <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-                  <span className="rx-gold-fleck absolute top-7 left-7 w-1.5 h-1.5 rounded-full bg-amber-200 shadow-[0_0_8px_#FBBF24]" />
-                  <span className="rx-star-twinkle absolute top-14 right-8 w-1 h-1 rounded-full bg-rose-300 shadow-[0_0_8px_#FB7185]" />
-                  <span className="rx-gold-fleck absolute top-32 left-6 w-1 h-1 rounded-full bg-amber-300/80 shadow-[0_0_6px_#F59E0B]" />
-                  <span className="rx-star-twinkle absolute top-36 right-7 w-1.5 h-1.5 rounded-full bg-amber-100 shadow-[0_0_8px_#FEF08A]" />
+                  <span className="rx-gold-fleck absolute top-7 left-5 w-1.5 h-1.5 rounded-full bg-amber-200 shadow-[0_0_8px_#FBBF24]" />
+                  <span className="rx-star-twinkle absolute top-14 right-6 w-1 h-1 rounded-full bg-rose-300 shadow-[0_0_8px_#FB7185]" />
+                  <span className="rx-gold-fleck absolute top-28 left-5 w-1 h-1 rounded-full bg-amber-300/80 shadow-[0_0_6px_#F59E0B]" />
+                  <span className="rx-star-twinkle absolute top-32 right-5 w-1.5 h-1.5 rounded-full bg-amber-100 shadow-[0_0_8px_#FEF08A]" />
                 </div>
                 <PlaqueCornerBrackets borderColor="rgba(251, 191, 36, 0.68)" />
 
-                <div className="relative flex flex-col items-center space-y-2.5 w-full">
-                  <div className="relative w-48 h-48 flex items-center justify-center overflow-visible">
+                <div className="relative flex flex-col items-center space-y-2 w-full">
+                  <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
                     <div
                       aria-hidden="true"
                       className="absolute -inset-6 rounded-full blur-2xl pointer-events-none"
@@ -422,30 +427,35 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     <RankCrest
                       rank="monarch"
                       animated
-                      className="relative z-10 w-48 h-48"
+                      className="relative z-10 w-32 h-32 sm:w-36 sm:h-36"
                     />
                   </div>
 
-                  <span className="px-3 py-0.5 rounded-full bg-amber-400/10 border border-amber-300/45 text-[9.5px] font-mono font-bold uppercase tracking-[0.2em] text-amber-200">
-                    SUPREME SOVEREIGN APEX
-                  </span>
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400/14 border border-amber-300/50 text-[9px] font-mono font-bold uppercase tracking-[0.16em] text-amber-200">
+                      TIER ∞
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-300/40 text-[8.5px] sm:text-[9.5px] font-mono font-bold uppercase tracking-[0.14em] text-amber-100">
+                      SUPREME SOVEREIGN APEX
+                    </span>
+                  </div>
 
-                  <h3 className="font-display text-2xl font-black uppercase tracking-[0.18em] bg-gradient-to-r from-amber-100 via-amber-300 via-rose-200 to-rose-400 bg-clip-text text-transparent">
+                  <h3 className="font-display text-lg sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r from-amber-100 via-amber-300 via-rose-200 to-rose-400 bg-clip-text text-transparent">
                     MONARCH
                   </h3>
 
                   <StaffRoleBadge role="owner" size="sm" />
 
-                  <div className="w-16 h-px bg-gradient-to-r from-transparent via-amber-400/55 to-transparent" />
+                  <div className="w-14 h-px bg-gradient-to-r from-transparent via-amber-400/55 to-transparent" />
 
-                  <p className="text-xs text-slate-200/90 leading-relaxed max-w-xs">
+                  <p className="text-[11px] sm:text-xs text-slate-200/90 leading-relaxed max-w-xs line-clamp-3">
                     Supreme founder authority governing Sentinel appointments, global Hero Spotlights, broadcast announcements, and system architecture.
                   </p>
 
                   <button
                     type="button"
                     onClick={() => triggerRankCeremonyPreview('Monarch')}
-                    className="mt-1 min-h-[40px] px-4 rounded-xl bg-amber-400/12 hover:bg-amber-400/24 border border-amber-300/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 transition cursor-pointer"
+                    className="mt-1 min-h-[38px] px-3.5 rounded-xl bg-amber-400/12 hover:bg-amber-400/24 border border-amber-300/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>Preview</span>
@@ -455,7 +465,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
               {/* SENTINEL Jet-Obsidian Plaque with Electric Teal-Jade & Royal Amethyst Nebula */}
               <div
-                className="relative rounded-2xl bg-[#06070a] border border-teal-400/50 px-5 py-6 flex flex-col items-center justify-between text-center overflow-hidden"
+                className="relative rounded-2xl bg-[#05060a] border border-teal-400/50 px-3 sm:px-5 py-4 sm:py-6 flex flex-col items-center justify-between text-center overflow-hidden"
                 style={{
                   boxShadow:
                     '0 24px 48px -18px rgba(0,0,0,0.98), 0 0 36px -12px rgba(20, 184, 166, 0.30), inset 0 1px 0 rgba(153, 246, 228, 0.22), inset 0 -1px 0 rgba(139, 92, 246, 0.20)',
@@ -470,17 +480,22 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       'radial-gradient(ellipse 80% 56% at 50% 28%, rgba(20,184,166,0.16) 0%, rgba(139,92,246,0.12) 42%, transparent 76%)',
                   }}
                 />
+                {/* Double-hairline metallic filigree inner bevel */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-1.5 rounded-[12px] border border-teal-300/20 pointer-events-none"
+                />
                 {/* Drifting astral star-dust specks */}
                 <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-                  <span className="rx-star-twinkle absolute top-7 left-7 w-1.5 h-1.5 rounded-full bg-teal-200 shadow-[0_0_8px_#2DD4BF]" />
-                  <span className="rx-gold-fleck absolute top-14 right-8 w-1 h-1 rounded-full bg-violet-300 shadow-[0_0_8px_#8B5CF6]" />
-                  <span className="rx-star-twinkle absolute top-32 left-6 w-1 h-1 rounded-full bg-cyan-300/85 shadow-[0_0_6px_#22D3EE]" />
-                  <span className="rx-gold-fleck absolute top-36 right-7 w-1.5 h-1.5 rounded-full bg-teal-100 shadow-[0_0_8px_#99F6E4]" />
+                  <span className="rx-star-twinkle absolute top-7 left-5 w-1.5 h-1.5 rounded-full bg-teal-200 shadow-[0_0_8px_#2DD4BF]" />
+                  <span className="rx-gold-fleck absolute top-14 right-6 w-1 h-1 rounded-full bg-violet-300 shadow-[0_0_8px_#8B5CF6]" />
+                  <span className="rx-star-twinkle absolute top-28 left-5 w-1 h-1 rounded-full bg-cyan-300/85 shadow-[0_0_6px_#22D3EE]" />
+                  <span className="rx-gold-fleck absolute top-32 right-5 w-1.5 h-1.5 rounded-full bg-teal-100 shadow-[0_0_8px_#99F6E4]" />
                 </div>
                 <PlaqueCornerBrackets borderColor="rgba(45, 212, 191, 0.68)" />
 
-                <div className="relative flex flex-col items-center space-y-2.5 w-full">
-                  <div className="relative w-48 h-48 flex items-center justify-center overflow-visible">
+                <div className="relative flex flex-col items-center space-y-2 w-full">
+                  <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
                     <div
                       aria-hidden="true"
                       className="absolute -inset-6 rounded-full blur-2xl pointer-events-none"
@@ -500,31 +515,36 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     <RankCrest
                       rank="sentinel"
                       animated
-                      className="relative z-10 w-48 h-48"
+                      className="relative z-10 w-32 h-32 sm:w-36 sm:h-36"
                     />
                   </div>
 
-                  <span className="px-3 py-0.5 rounded-full bg-teal-400/10 border border-teal-400/45 text-[9.5px] font-mono font-bold uppercase tracking-[0.2em] text-teal-100 inline-flex items-center gap-1">
-                    <Shield className="w-2.5 h-2.5 text-teal-300" />
-                    <span>SOVEREIGN GUARDIAN</span>
-                  </span>
+                  <div className="flex flex-wrap items-center justify-center gap-1">
+                    <span className="px-2 py-0.5 rounded-full bg-teal-400/14 border border-teal-300/50 text-[9px] font-mono font-bold uppercase tracking-[0.16em] text-teal-200">
+                      TIER S+
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-teal-400/10 border border-teal-400/40 text-[8.5px] sm:text-[9.5px] font-mono font-bold uppercase tracking-[0.14em] text-teal-100 inline-flex items-center gap-1">
+                      <Shield className="w-2.5 h-2.5 text-teal-300" />
+                      <span>SOVEREIGN GUARDIAN</span>
+                    </span>
+                  </div>
 
-                  <h3 className="font-display text-2xl font-black uppercase tracking-[0.18em] bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">
+                  <h3 className="font-display text-lg sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">
                     SENTINEL
                   </h3>
 
                   <StaffRoleBadge role="admin" size="sm" />
 
-                  <div className="w-16 h-px bg-gradient-to-r from-transparent via-teal-400/55 to-transparent" />
+                  <div className="w-14 h-px bg-gradient-to-r from-transparent via-teal-400/55 to-transparent" />
 
-                  <p className="text-xs text-slate-200/90 leading-relaxed max-w-xs">
+                  <p className="text-[11px] sm:text-xs text-slate-200/90 leading-relaxed max-w-xs line-clamp-3">
                     Appointed Sovereign Guardian entrusted with resolving link reports, curating stream templates, safeguarding community spaces, and maintaining vault fidelity.
                   </p>
 
                   <button
                     type="button"
                     onClick={() => triggerRankCeremonyPreview('Sentinel')}
-                    className="mt-1 min-h-[40px] px-4 rounded-xl bg-teal-400/12 hover:bg-teal-400/24 border border-teal-300/45 text-xs font-bold text-teal-100 inline-flex items-center gap-1.5 transition cursor-pointer"
+                    className="mt-1 min-h-[38px] px-3.5 rounded-xl bg-teal-400/12 hover:bg-teal-400/24 border border-teal-300/45 text-xs font-bold text-teal-100 inline-flex items-center gap-1.5 transition cursor-pointer"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     <span>Preview</span>
@@ -553,7 +573,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
             {/* 3D Stacked Coverflow Deck Stage */}
             <div
-              className="relative h-[470px] sm:h-[480px] w-full flex items-center justify-center overflow-hidden select-none touch-pan-y"
+              className="relative h-[485px] sm:h-[500px] w-full flex items-center justify-center overflow-hidden select-none touch-pan-y"
               onPointerDown={handleStagePointerDown}
               onPointerUp={handleStagePointerUp}
             >
@@ -570,7 +590,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 const translateY = absOffset === 0 ? 0 : absOffset === 1 ? 8 : 16;
                 const scale = absOffset === 0 ? 1 : absOffset === 1 ? 0.88 : 0.76;
                 const rotateY = offset === 0 ? 0 : offset < 0 ? 16 : -16;
-                const opacity = isHidden ? 0 : absOffset === 0 ? 1 : absOffset === 1 ? 0.65 : 0.25;
+                const opacity = isHidden ? 0 : absOffset === 0 ? 1 : absOffset === 1 ? 0.75 : 0.25;
                 const zIndex = isHidden ? 0 : 30 - absOffset * 10;
 
                 return (
@@ -589,8 +609,8 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         setActiveTierIndex(idx);
                       }
                     }}
-                    className={`absolute w-[268px] rounded-2xl bg-[#06070a] border px-5 py-6 flex flex-col items-center text-center overflow-hidden transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isCenter ? 'cursor-default' : isHidden ? 'pointer-events-none' : 'cursor-pointer hover:opacity-85'
+                    className={`absolute w-[268px] sm:w-[276px] rounded-2xl bg-[#05060a] border px-4 py-4 flex flex-col items-center text-center overflow-hidden transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isCenter ? 'cursor-default' : isHidden ? 'pointer-events-none' : 'cursor-pointer hover:opacity-90'
                     }`}
                     style={{
                       zIndex,
@@ -610,6 +630,11 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         background: `radial-gradient(ellipse 80% 54% at 50% 24%, ${meta.accentHex}1c 0%, ${meta.secondaryHex}10 42%, transparent 74%)`,
                       }}
                     />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-1.5 rounded-[12px] border pointer-events-none"
+                      style={{borderColor: `${meta.accentHex}24`}}
+                    />
                     <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
                       <span
                         className="rx-star-twinkle absolute top-6 left-6 w-1 h-1 rounded-full"
@@ -624,9 +649,13 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       borderColor={isCenter ? `${meta.accentHex}85` : `${meta.accentHex}42`}
                     />
 
-                    <div className="relative flex flex-col items-center space-y-2.5 w-full">
-                      {/* Large Unframed Emblem Over Custom Multi-Layered Cosmic Nebula Backlight */}
-                      <div className="relative w-44 h-44 flex items-center justify-center overflow-visible">
+                    <div className="relative flex flex-col items-center space-y-1.5 w-full">
+                      {/* Large Unframed Emblem (~18% enlarged on center focal card) Over Cosmic Nebula Backlight */}
+                      <div
+                        className={`relative flex items-center justify-center overflow-visible transition-[width,height] duration-300 ${
+                          isCenter ? 'w-52 h-52' : 'w-44 h-44'
+                        }`}
+                      >
                         <div
                           aria-hidden="true"
                           className="absolute -inset-6 rounded-full blur-2xl pointer-events-none"
@@ -644,7 +673,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         <RankCrest
                           rank={tier.name}
                           animated={isCenter}
-                          className="relative z-10 w-44 h-44"
+                          className={`relative z-10 ${isCenter ? 'w-52 h-52' : 'w-44 h-44'}`}
                         />
                       </div>
 
@@ -679,7 +708,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                         {meta.materialTitle}
                       </div>
 
-                      <p className="text-xs text-slate-300 leading-relaxed line-clamp-3 min-h-[3.25rem]">
+                      <p className="text-xs text-slate-300 leading-snug line-clamp-3 min-h-[2.75rem]">
                         {meta.subtitle}
                       </p>
 
@@ -690,7 +719,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                           e.stopPropagation();
                           if (isCenter) triggerRankCeremonyPreview(tier.name);
                         }}
-                        className="mt-0.5 min-h-[40px] px-4 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer disabled:pointer-events-none"
+                        className="mt-0.5 min-h-[38px] px-4 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer disabled:pointer-events-none"
                         style={{
                           backgroundColor: `${meta.accentHex}16`,
                           borderColor: `${meta.accentHex}52`,

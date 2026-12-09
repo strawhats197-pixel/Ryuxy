@@ -291,3 +291,104 @@ export function resolveKnownAnimeStudioAlias(rawQuery: string): string | null {
   return null;
 }
 
+const CINEMA_TITLE_STOPWORDS = new Set([
+  'the',
+  'a',
+  'an',
+  'of',
+  'and',
+  'in',
+  'on',
+  'at',
+  'to',
+  'for',
+  'with',
+  'from',
+  'by',
+]);
+
+export function stripCinemaTitleParentheticals(raw: string): string {
+  return raw
+    .replace(/\s*\([^)]*(?:film|movie|tv|series|miniseries|season|19\d{2}|20\d{2})[^)]*\)\s*/gi, ' ')
+    .replace(/\s*\((?:19|20)\d{2}\)\s*$/u, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenizeCinemaTitle(raw: string): string[] {
+  const norm = normalizeDedupeTitleKey(stripCinemaTitleParentheticals(raw));
+  if (!norm) return [];
+  const allTokens = norm.split(/\s+/).filter(Boolean);
+  const core = allTokens.filter((t) => !CINEMA_TITLE_STOPWORDS.has(t));
+  return core.length > 0 ? core : allTokens;
+}
+
+/**
+ * Guards fallback Cinema providers (iTunes, IMDb suggestion, Wikipedia) against unrelated
+ * franchise/keyword matches (e.g. X-Men appearing when searching "Heart of the Beast").
+ */
+export function isCinemaTitleRelevant(queryTitle: string, candidateTitle: string): boolean {
+  const cleanQuery = stripCinemaTitleParentheticals(queryTitle);
+  const cleanCandidate = stripCinemaTitleParentheticals(candidateTitle);
+  const normQuery = normalizeDedupeTitleKey(cleanQuery);
+  const normCand = normalizeDedupeTitleKey(cleanCandidate);
+  if (!normQuery || !normCand) return false;
+
+  const stripLeadArticle = (s: string) => s.replace(/^(?:the|a|an)\s+/i, '').trim();
+  const baseQuery = stripLeadArticle(normQuery);
+  const baseCand = stripLeadArticle(normCand);
+
+  if (normQuery === normCand || (baseQuery && baseQuery === baseCand)) {
+    return true;
+  }
+
+  // Exact prefix or full-phrase containment when multi-word or substantial query
+  if (normQuery.length >= 5 && (normCand.startsWith(`${normQuery} `) || normCand.includes(` ${normQuery} `) || normCand.endsWith(` ${normQuery}`))) {
+    return true;
+  }
+
+  const qTokens = tokenizeCinemaTitle(cleanQuery);
+  const cTokens = tokenizeCinemaTitle(cleanCandidate);
+  if (qTokens.length === 0 || cTokens.length === 0) return false;
+
+  const cSet = new Set(cTokens);
+  const matched = qTokens.filter((t) => cSet.has(t)).length;
+
+  if (qTokens.length === 1) {
+    // Single-core-token query (e.g. "The Odyssey"): reject bloated unrelated titles like "2001 A Space Odyssey"
+    if (matched !== 1) return false;
+    return cTokens.length <= 2 || baseCand.startsWith(baseQuery);
+  }
+
+  if (qTokens.length === 2) {
+    // 2 core words (e.g. "Heart of the Beast" -> ["heart", "beast"]): BOTH must match
+    return matched === 2;
+  }
+
+  const coverage = matched / qTokens.length;
+  return coverage >= 0.75;
+}
+
+export function upgradeItunesArtworkUrl(url?: string | null): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  if (/\.svg(\?|$)/i.test(trimmed)) return null;
+  return trimmed.replace(/\d+x\d+bb\./i, '600x900bb.');
+}
+
+export function isGenuineLandscapeBanner(
+  bannerUrl?: string | null,
+  coverUrl?: string | null
+): boolean {
+  const banner = (bannerUrl || '').trim();
+  const cover = (coverUrl || '').trim();
+  if (!banner) return false;
+  if (cover && banner === cover) return false;
+  if (/anivault_hero_backdrop_/i.test(banner)) return false;
+  if (/600x900bb|500x750|\/t\/p\/w(?:185|342|500)\/|_V1_SX\d+|static\.tvmaze\.com\/uploads\/images/i.test(banner)) {
+    return false;
+  }
+  return true;
+}
+

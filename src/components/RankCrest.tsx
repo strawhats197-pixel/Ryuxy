@@ -18,6 +18,8 @@ export interface RankCrestProps {
   sizeVariant?: 'medallion' | 'micro';
   /** Render full emblem or isolate a modular layer for assembly ceremonies */
   layer?: 'all' | 'outerRing' | 'wings' | 'coreSigil';
+  /** Disable wide pale outer drop-shadow wash so crest keeps razor-sharp contrast on cards */
+  crisp?: boolean;
   /** Override class names per modular layer inside an assembled crest */
   outerRingClassName?: string;
   wingsClassName?: string;
@@ -36,6 +38,7 @@ export const RankCrest: React.FC<RankCrestProps> = ({
   animated = true,
   sizeVariant = 'medallion',
   layer = 'all',
+  crisp = false,
   outerRingClassName = '',
   wingsClassName = '',
   coreSigilClassName = '',
@@ -46,34 +49,15 @@ export const RankCrest: React.FC<RankCrestProps> = ({
   const palette = CREST_THEME_PALETTES[key];
   const imgSrc = getCrestImagePath(key);
   const imgFailed = failedKey === key;
-  const tierGlowDropShadow = `drop-shadow(0 0 16px ${palette.dropShadowColor}) drop-shadow(0 0 32px ${palette.dropShadowPeakColor.replace(/[\d.]+\)$/, '0.26)')})`;
+  const tierGlowDropShadow = `drop-shadow(0 0 10px ${palette.dropShadowColor}) drop-shadow(0 0 20px ${palette.dropShadowPeakColor.replace(/[\d.]+\)$/, '0.22)')})`;
 
   if (layer === 'all' && !imgFailed) {
     const isMicro = sizeVariant === 'micro';
-    const imgGlowStyle = !isMicro ? {filter: tierGlowDropShadow} : undefined;
-
-    if (!animated) {
-      return (
-        <div
-          aria-hidden="true"
-          className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
-          style={style}
-        >
-          <img
-            src={imgSrc}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            loading="eager"
-            decoding="sync"
-            referrerPolicy="no-referrer"
-            onError={() => setFailedKey(key)}
-            style={imgGlowStyle}
-            className="w-full h-full object-contain p-0 select-none pointer-events-none"
-          />
-        </div>
-      );
-    }
+    const imgGlowStyle = isMicro
+      ? undefined
+      : crisp
+      ? {filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.65))'}
+      : {filter: tierGlowDropShadow};
 
     return (
       <div
@@ -91,32 +75,8 @@ export const RankCrest: React.FC<RankCrestProps> = ({
           referrerPolicy="no-referrer"
           onError={() => setFailedKey(key)}
           style={imgGlowStyle}
-          className="w-full h-full object-contain p-0 select-none pointer-events-none"
+          className="w-full h-full object-contain p-0 select-none pointer-events-none mix-blend-normal"
         />
-        {!isMicro && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 overflow-hidden pointer-events-none"
-            style={{
-              mixBlendMode: 'overlay',
-              WebkitMaskImage: `url(${imgSrc})`,
-              maskImage: `url(${imgSrc})`,
-              WebkitMaskSize: 'contain',
-              maskSize: 'contain',
-              WebkitMaskPosition: 'center',
-              maskPosition: 'center',
-              WebkitMaskRepeat: 'no-repeat',
-              maskRepeat: 'no-repeat',
-            }}
-          >
-            <div
-              className="rx-crest-foil-sweep-5s absolute -inset-y-4 -left-2/3 w-1/2 pointer-events-none"
-              style={{
-                background: `linear-gradient(105deg, transparent 0%, ${palette.sweepTint} 44%, rgba(255,255,255,0.85) 52%, ${palette.sweepTint} 60%, transparent 100%)`,
-              }}
-            />
-          </div>
-        )}
       </div>
     );
   }

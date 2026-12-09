@@ -230,18 +230,28 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
             </h2>
           </div>
 
-          {/* Transition & XP Milestone Pill */}
-          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-2xl bg-black/55 border border-white/15 text-xs text-slate-200 font-mono tabular-nums">
-            <span className="text-slate-400">{prevRank}</span>
-            <ArrowRight className="w-3.5 h-3.5 text-amber-300" />
-            <span className="font-bold" style={{color: accentColor}}>
-              {newRank}
-            </span>
-            <span className="text-white/25">•</span>
-            <span>{seasonalXP.toLocaleString()} Seasonal XP</span>
-            <span className="text-white/25">•</span>
-            <span className="text-slate-400">{lifetimeXP.toLocaleString()} Lifetime</span>
-          </div>
+          {/* Sovereign Governance Subtitle or Transition & XP Milestone Pill */}
+          {isMonarch || isSentinel ? (
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-2 rounded-2xl bg-black/55 border border-white/15 text-xs text-slate-200 font-mono">
+              <span className="font-bold uppercase tracking-wider" style={{color: accentColor}}>
+                {isMonarch ? 'Supreme Sovereign Apex' : 'Sovereign Guardian'}
+              </span>
+              <span className="text-white/25">•</span>
+              <span className="text-slate-300">Appointed Role</span>
+            </div>
+          ) : (
+            <div className="inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-2xl bg-black/55 border border-white/15 text-xs text-slate-200 font-mono tabular-nums">
+              <span className="text-slate-400">{prevRank}</span>
+              <ArrowRight className="w-3.5 h-3.5 text-amber-300" />
+              <span className="font-bold" style={{color: accentColor}}>
+                {newRank}
+              </span>
+              <span className="text-white/25">•</span>
+              <span>{seasonalXP.toLocaleString()} Seasonal XP</span>
+              <span className="text-white/25">•</span>
+              <span className="text-slate-400">{lifetimeXP.toLocaleString()} Lifetime</span>
+            </div>
+          )}
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
             <button

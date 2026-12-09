@@ -47,6 +47,19 @@ const MONARCH_GOLD_DUST = [
   {x: '94px', y: '60px', delay: '1360ms', size: 'w-1.5 h-1.5'},
 ] as const;
 
+const IDLE_COSMIC_MOTES = [
+  {left: '16%', bottom: '8%', drift: '-14px', delay: '1150ms', size: 'w-1 h-1', alt: false},
+  {left: '28%', bottom: '18%', drift: '10px', delay: '1620ms', size: 'w-1.5 h-1.5', alt: true},
+  {left: '38%', bottom: '6%', drift: '-8px', delay: '2100ms', size: 'w-1 h-1', alt: false},
+  {left: '52%', bottom: '12%', drift: '14px', delay: '1420ms', size: 'w-1 h-1', alt: true},
+  {left: '64%', bottom: '16%', drift: '-12px', delay: '1920ms', size: 'w-1.5 h-1.5', alt: false},
+  {left: '74%', bottom: '10%', drift: '16px', delay: '2480ms', size: 'w-1 h-1', alt: true},
+  {left: '84%', bottom: '20%', drift: '-10px', delay: '2820ms', size: 'w-1 h-1', alt: false},
+  {left: '22%', bottom: '26%', drift: '12px', delay: '3180ms', size: 'w-1 h-1', alt: true},
+  {left: '44%', bottom: '22%', drift: '-16px', delay: '2680ms', size: 'w-1.5 h-1.5', alt: false},
+  {left: '69%', bottom: '24%', drift: '8px', delay: '3480ms', size: 'w-1 h-1', alt: true},
+] as const;
+
 export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
   crestKey,
   sizeClass = 'w-64 h-64',
@@ -115,7 +128,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
       ? '#E11D48'
       : palette.secondary;
 
-  const tierDropShadow = `drop-shadow(0 0 18px ${palette.dropShadowColor}) drop-shadow(0 0 34px ${palette.dropShadowPeakColor})`;
+  const tierDropShadow = `drop-shadow(0 0 12px ${palette.dropShadowColor}) drop-shadow(0 0 22px ${palette.dropShadowPeakColor.replace(/[\d.]+\)$/, '0.24)')})`;
 
   if (reducedMotion) {
     return (
@@ -356,7 +369,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
           </>
         );
 
-      // 7. TRANSCENDENT: Rotating outer gold-sapphire astrolabe halo + expanding auroral wings + divine star-pillar drop
+      // 7. TRANSCENDENT: Rotating outer gold-sapphire astrolabe halo + counter-rotating aura + auroral wings + divine star-pillar drop
       case 'transcendent':
         return (
           <>
@@ -368,6 +381,15 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
                 filter: tierDropShadow,
                 WebkitMaskImage: 'radial-gradient(circle, transparent 40%, black 47%)',
                 maskImage: 'radial-gradient(circle, transparent 40%, black 47%)',
+              }}
+            />
+            <img
+              {...sharedImgProps}
+              className="rx-asm-transcendent-ring-ccw absolute inset-0 w-full h-full object-contain p-0 opacity-75"
+              style={{
+                filter: tierDropShadow,
+                WebkitMaskImage: 'radial-gradient(circle, transparent 43%, black 50%)',
+                maskImage: 'radial-gradient(circle, transparent 43%, black 50%)',
               }}
             />
             <img
@@ -397,7 +419,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
           </>
         );
 
-      // 8. SENTINEL: Outer guardian halo + twin side blades slamming inward + center spear drop
+      // 8. SENTINEL: Outer guardian halo + feathered twin blades slamming inward + center spear drop
       case 'sentinel':
         return (
           <>
@@ -407,8 +429,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-stage1-ring-slice absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                WebkitMaskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
-                maskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
+                WebkitMaskImage: 'radial-gradient(circle, transparent 38%, black 50%)',
+                maskImage: 'radial-gradient(circle, transparent 38%, black 50%)',
               }}
             />
             <img
@@ -416,7 +438,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-sentinel-blade-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(0 0, 42% 0, 42% 100%, 0 100%)',
+                WebkitMaskImage: 'linear-gradient(90deg, black 0%, black 35%, transparent 51%)',
+                maskImage: 'linear-gradient(90deg, black 0%, black 35%, transparent 51%)',
               }}
             />
             <img
@@ -424,7 +447,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-sentinel-blade-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(58% 0, 100% 0, 100% 100%, 58% 100%)',
+                WebkitMaskImage: 'linear-gradient(270deg, black 0%, black 35%, transparent 51%)',
+                maskImage: 'linear-gradient(270deg, black 0%, black 35%, transparent 51%)',
               }}
             />
             <img
@@ -432,13 +456,14 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-sentinel-center-drop absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(34% 0, 66% 0, 66% 100%, 34% 100%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 34% 78% at 50% 52%, black 52%, transparent 94%)',
+                maskImage: 'radial-gradient(ellipse 34% 78% at 50% 52%, black 52%, transparent 94%)',
               }}
             />
           </>
         );
 
-      // 9. MONARCH: 5-Stage Imperial Coronation (Outer gold ring -> wide seraph wings sweeping open -> vertical obsidian-ruby pillar -> 24k Crown drop-in)
+      // 9. MONARCH: 5-Stage Imperial Coronation with feathered gradient masks & central light merge (zero vertical seam lines)
       case 'monarch':
       default:
         return (
@@ -449,8 +474,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-monarch-s1-ring absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                WebkitMaskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
-                maskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
+                WebkitMaskImage: 'radial-gradient(circle, transparent 38%, black 50%)',
+                maskImage: 'radial-gradient(circle, transparent 38%, black 50%)',
               }}
             />
             <img
@@ -458,7 +483,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-monarch-s2-wing-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(0 12%, 42% 12%, 42% 100%, 0 100%)',
+                WebkitMaskImage: 'linear-gradient(90deg, black 0%, black 34%, transparent 52%)',
+                maskImage: 'linear-gradient(90deg, black 0%, black 34%, transparent 52%)',
               }}
             />
             <img
@@ -466,7 +492,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-monarch-s2-wing-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(58% 12%, 100% 12%, 100% 100%, 58% 100%)',
+                WebkitMaskImage: 'linear-gradient(270deg, black 0%, black 34%, transparent 52%)',
+                maskImage: 'linear-gradient(270deg, black 0%, black 34%, transparent 52%)',
               }}
             />
             <img
@@ -474,7 +501,8 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-monarch-s3-pillar absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(34% 24%, 66% 24%, 66% 100%, 34% 100%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 36% 74% at 50% 58%, black 52%, transparent 95%)',
+                maskImage: 'radial-gradient(ellipse 36% 74% at 50% 58%, black 52%, transparent 95%)',
               }}
             />
             <img
@@ -482,7 +510,16 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               className="rx-asm-monarch-s4-crown absolute inset-0 w-full h-full object-contain p-0"
               style={{
                 filter: tierDropShadow,
-                clipPath: 'polygon(20% 0, 80% 0, 74% 34%, 26% 34%)',
+                WebkitMaskImage: 'radial-gradient(ellipse 46% 36% at 50% 18%, black 54%, transparent 94%)',
+                maskImage: 'radial-gradient(ellipse 46% 36% at 50% 18%, black 54%, transparent 94%)',
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="rx-asm-monarch-burst absolute -inset-6 rounded-full blur-xl pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(255,251,235,0.92) 0%, rgba(251,191,36,0.58) 28%, rgba(225,29,72,0.34) 52%, transparent 76%)',
               }}
             />
           </>
@@ -497,25 +534,45 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
       data-image-ready={isImageReady ? '1' : '0'}
       className={`relative flex items-center justify-center bg-transparent overflow-visible select-none pointer-events-none ${sizeClass} ${className}`}
     >
-      {/* Seamless Cosmic Nebula Backdrop Mist (Zero extra border circles, squares, or crosshair lines) */}
+      {/* Seamless Cosmic Nebula Backdrop Mist with Continuous Breathing Pulse */}
       <div
         aria-hidden="true"
-        className="rx-asm-stage4-aura absolute -inset-12 rounded-full blur-3xl pointer-events-none"
+        className="rx-crest-idle-aura absolute -inset-12 rounded-full blur-3xl pointer-events-none"
         style={{
           background:
             key === 'monarch'
-              ? 'radial-gradient(circle, rgba(251,191,36,0.30) 0%, rgba(225,29,72,0.18) 44%, transparent 74%)'
+              ? 'radial-gradient(circle, rgba(251,191,36,0.34) 0%, rgba(225,29,72,0.20) 44%, transparent 74%)'
               : key === 'sentinel'
-              ? 'radial-gradient(circle, rgba(20,184,166,0.28) 0%, rgba(139,92,246,0.18) 44%, transparent 74%)'
+              ? 'radial-gradient(circle, rgba(20,184,166,0.32) 0%, rgba(139,92,246,0.20) 44%, transparent 74%)'
               : key === 'transcendent'
-              ? 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(56,189,248,0.20) 44%, transparent 74%)'
-              : `radial-gradient(circle, ${palette.primary}44 0%, ${secondaryWaveColor}28 46%, transparent 74%)`,
+              ? 'radial-gradient(circle, rgba(251,191,36,0.32) 0%, rgba(56,189,248,0.22) 44%, transparent 74%)'
+              : `radial-gradient(circle, ${palette.primary}4a 0%, ${secondaryWaveColor}2e 46%, transparent 74%)`,
         }}
       />
 
       {/* Gate animation start until crest PNG is decoded in memory to eliminate first-frame pop/flicker */}
       {isImageReady && (
         <>
+          {/* Continuous Rising Cosmic Starlight Motes Drifting Upward Behind the Emblem */}
+          <div aria-hidden="true" className="absolute -inset-6 pointer-events-none z-[3]">
+            {IDLE_COSMIC_MOTES.map((mote, idx) => (
+              <span
+                key={`idle-mote-${idx}`}
+                className={`rx-cosmic-mote-rise absolute rounded-full ${mote.size}`}
+                style={
+                  {
+                    left: mote.left,
+                    bottom: mote.bottom,
+                    backgroundColor: mote.alt ? palette.highlight : palette.primary,
+                    boxShadow: `0 0 8px ${mote.alt ? palette.primary : secondaryWaveColor}`,
+                    '--rx-drift': mote.drift,
+                    animationDelay: mote.delay,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+
           {/* Soft Pure-Nebula Tier Energy Pulses (No hard SVG strokes or bordered rings) */}
           {key === 'spark' && (
             <div
@@ -560,14 +617,32 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
           )}
 
           {key === 'nova' && (
-            <div
-              aria-hidden="true"
-              className="rx-asm-nova-implode absolute -inset-4 rounded-full blur-2xl pointer-events-none"
-              style={{
-                background:
-                  'radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(251,113,133,0.42) 38%, rgba(253,186,116,0.22) 60%, transparent 78%)',
-              }}
-            />
+            <>
+              <div
+                aria-hidden="true"
+                className="rx-asm-nova-implode absolute -inset-4 rounded-full blur-2xl pointer-events-none"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(251,113,133,0.42) 38%, rgba(253,186,116,0.22) 60%, transparent 78%)',
+                }}
+              />
+              <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+                {[0, 45, 90, 135, 180, 225, 270, 315].map((deg) => (
+                  <span
+                    key={deg}
+                    className="rx-asm-nova-spike absolute left-1/2 top-1/2 w-28 h-[2px] rounded-full"
+                    style={
+                      {
+                        '--rx-deg': `${deg}deg`,
+                        background:
+                          'linear-gradient(90deg, rgba(255,255,255,0.92) 0%, rgba(251,113,133,0.8) 55%, transparent 100%)',
+                        boxShadow: '0 0 10px rgba(251,113,133,0.6)',
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </div>
+            </>
           )}
 
           {key === 'eclipse' && (
@@ -659,47 +734,48 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
             </div>
           )}
 
-          {/* Unframed True-Alpha Emblem Slices & Crossfade Lock-In Stage */}
+          {/* Unframed True-Alpha Emblem Slices + Crossfade Lock-In + Live Post-Assembly Vertical Float */}
           {!imgFailed ? (
-            <div className="rx-asm-stage4-jolt relative z-10 w-full h-full flex items-center justify-center bg-transparent overflow-visible">
-              {renderTierSlices()}
+            <div className="rx-crest-idle-breath relative z-10 w-full h-full flex items-center justify-center bg-transparent overflow-visible">
+              <div className="rx-asm-stage4-jolt relative w-full h-full flex items-center justify-center bg-transparent overflow-visible">
+                {renderTierSlices()}
 
-              {/* Unified Final Lock-In Crest eliminating any slice seam cleanly */}
-              <img
-                {...sharedImgProps}
-                className="rx-asm-stage4-locked absolute inset-0 w-full h-full object-contain p-0"
-                style={{filter: tierDropShadow}}
-              />
-
-              {/* Diagonal Metallic Light-Sweep Shimmer masked cleanly to transparent RGBA contour */}
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 overflow-hidden pointer-events-none"
-                style={{
-                  mixBlendMode: 'overlay',
-                  WebkitMaskImage: `url(${imgSrc})`,
-                  maskImage: `url(${imgSrc})`,
-                  WebkitMaskSize: 'contain',
-                  maskSize: 'contain',
-                  WebkitMaskPosition: 'center',
-                  maskPosition: 'center',
-                  WebkitMaskRepeat: 'no-repeat',
-                  maskRepeat: 'no-repeat',
-                }}
-              >
-                <div
-                  className="rx-asm-stage4-shimmer absolute -inset-y-6 -left-2/3 w-1/2 pointer-events-none"
-                  style={{
-                    background: `linear-gradient(105deg, transparent 0%, ${palette.sweepTint} 44%, rgba(255,255,255,0.9) 52%, ${palette.sweepTint} 60%, transparent 100%)`,
-                  }}
+                {/* Unified Final Lock-In Crest eliminating any slice seam cleanly */}
+                <img
+                  {...sharedImgProps}
+                  className="rx-asm-stage4-locked absolute inset-0 w-full h-full object-contain p-0"
+                  style={{filter: tierDropShadow}}
                 />
+
+                {/* Diagonal Metallic Light-Sweep Shimmer masked cleanly to transparent RGBA contour */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 overflow-hidden pointer-events-none"
+                  style={{
+                    WebkitMaskImage: `url(${imgSrc})`,
+                    maskImage: `url(${imgSrc})`,
+                    WebkitMaskSize: 'contain',
+                    maskSize: 'contain',
+                    WebkitMaskPosition: 'center',
+                    maskPosition: 'center',
+                    WebkitMaskRepeat: 'no-repeat',
+                    maskRepeat: 'no-repeat',
+                  }}
+                >
+                  <div
+                    className="rx-asm-stage4-shimmer absolute -inset-y-6 -left-2/3 w-1/2 pointer-events-none"
+                    style={{
+                      background: `linear-gradient(105deg, transparent 0%, ${palette.sweepTint} 44%, rgba(255,255,255,0.45) 52%, ${palette.sweepTint} 60%, transparent 100%)`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
           ) : (
             <RankCrest
               rank={key}
               animated
-              className="relative z-10 w-full h-full"
+              className="rx-crest-idle-breath relative z-10 w-full h-full"
               outerRingClassName="rx-asm-stage1-ring-slice"
               wingsClassName="rx-asm-stage2-wing-left"
               coreSigilClassName="rx-asm-stage3-core"

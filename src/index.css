@@ -2214,12 +2214,39 @@
 .rx-asm-sentinel-blade-right { will-change: transform, opacity; animation: rx-asm-sentinel-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
 .rx-asm-sentinel-center-drop { will-change: transform, opacity; animation: rx-asm-sentinel-center-drop-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
 
-.rx-asm-monarch-s1-ring { will-change: transform, opacity; animation: rx-asm-monarch-s1-ring-kf 400ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
-.rx-asm-monarch-s2-wing-left { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-left-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
-.rx-asm-monarch-s2-wing-right { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-right-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
-.rx-asm-monarch-s3-pillar { will-change: transform, opacity; animation: rx-asm-monarch-s3-pillar-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
-.rx-asm-monarch-s4-crown { will-change: transform, opacity; animation: rx-asm-monarch-s4-crown-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) 760ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+@keyframes rx-asm-monarch-burst-kf {
+  0% { opacity: 0; transform: scale(0.25); }
+  45% { opacity: 0.96; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1.75); }
+}
+
+@keyframes rx-crest-idle-breath-kf {
+  0%, 100% { transform: translate3d(0, -4px, 0); }
+  50% { transform: translate3d(0, 4px, 0); }
+}
+
+@keyframes rx-crest-idle-aura-kf {
+  0%, 100% { opacity: 0.72; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@keyframes rx-cosmic-mote-rise-kf {
+  0% { opacity: 0; transform: translate3d(0, 28px, 0) scale(0.4); }
+  22% { opacity: 0.85; transform: translate3d(calc(var(--rx-drift, 8px) * 0.3), 4px, 0) scale(1); }
+  75% { opacity: 0.65; }
+  100% { opacity: 0; transform: translate3d(var(--rx-drift, 12px), -148px, 0) scale(0.35); }
+}
+
+.rx-asm-monarch-s1-ring { will-change: transform, opacity; animation: rx-asm-monarch-s1-ring-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 260ms ease-out 920ms forwards; }
+.rx-asm-monarch-s2-wing-left { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-left-kf 460ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both, rx-asm-slice-handoff-kf 260ms ease-out 920ms forwards; }
+.rx-asm-monarch-s2-wing-right { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-right-kf 460ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both, rx-asm-slice-handoff-kf 260ms ease-out 920ms forwards; }
+.rx-asm-monarch-s3-pillar { will-change: transform, opacity; animation: rx-asm-monarch-s3-pillar-kf 420ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both, rx-asm-slice-handoff-kf 260ms ease-out 920ms forwards; }
+.rx-asm-monarch-s4-crown { will-change: transform, opacity; animation: rx-asm-monarch-s4-crown-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both, rx-asm-slice-handoff-kf 260ms ease-out 920ms forwards; }
+.rx-asm-monarch-burst { will-change: transform, opacity; animation: rx-asm-monarch-burst-kf 620ms cubic-bezier(0.16, 1, 0.3, 1) 740ms both; }
 .rx-asm-monarch-dust { will-change: transform, opacity; animation: rx-asm-monarch-dust-kf 1500ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both; }
+.rx-crest-idle-breath { will-change: transform; animation: rx-crest-idle-breath-kf 3.8s ease-in-out 1350ms infinite; }
+.rx-crest-idle-aura { will-change: transform, opacity; animation: rx-asm-stage4-aura-kf 2100ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-crest-idle-aura-kf 4.2s ease-in-out 2100ms infinite; }
+.rx-cosmic-mote-rise { will-change: transform, opacity; animation: rx-cosmic-mote-rise-kf 3.6s ease-out infinite both; }
 
 /* Rank / Role-Coated Luxury Bottom Navigation Bar (scoped strictly to Mobile Pill Dock) */
 @keyframes rx-nav-glint-sweep {
@@ -2685,7 +2712,11 @@
 [data-data-saver="true"] .rx-asm-monarch-s2-wing-right,
 [data-data-saver="true"] .rx-asm-monarch-s3-pillar,
 [data-data-saver="true"] .rx-asm-monarch-s4-crown,
-[data-data-saver="true"] .rx-asm-monarch-dust {
+[data-data-saver="true"] .rx-asm-monarch-burst,
+[data-data-saver="true"] .rx-asm-monarch-dust,
+[data-data-saver="true"] .rx-crest-idle-breath,
+[data-data-saver="true"] .rx-crest-idle-aura,
+[data-data-saver="true"] .rx-cosmic-mote-rise {
   animation: none !important;
 }
 
@@ -2806,7 +2837,11 @@
   .rx-asm-monarch-s2-wing-right,
   .rx-asm-monarch-s3-pillar,
   .rx-asm-monarch-s4-crown,
-  .rx-asm-monarch-dust {
+  .rx-asm-monarch-burst,
+  .rx-asm-monarch-dust,
+  .rx-crest-idle-breath,
+  .rx-crest-idle-aura,
+  .rx-cosmic-mote-rise {
     animation: none !important;
   }
 }

@@ -45,13 +45,16 @@ import {
 } from 'lucide-react';
 import {
   AstralRankPill,
-  getAvatarHaloClass,
   getLuxuryFrameKey,
   RankGlyph,
   resolveRankColor,
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from '../components/AstralRankBadge';
+import {
+  AvatarEnergyWaveFrame,
+  resolveUserWaveCoatKey,
+} from '../components/NavEnergyWave';
 import {SubmitLinkModal} from '../components/SubmitLinkModal';
 import {useVault} from '../context/VaultContext';
 
@@ -1753,11 +1756,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             onClick={() => openPublicProfile(fp.uid)}
                             className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                           >
-                            <div
-                              className={`rx-avatar-halo ${getAvatarHaloClass(
-                                matchSeasonal.rank,
-                                resolvedFpRole
-                              )} shrink-0`}
+                            <AvatarEnergyWaveFrame
+                              coatKey={resolveUserWaveCoatKey({
+                                rank: matchSeasonal.rank,
+                                role: resolvedFpRole,
+                                sentinelUids,
+                                staffSettings,
+                              })}
+                              enabled={preferences?.navCoatEnabled !== false}
+                              size="sm"
+                              className="shrink-0"
                             >
                               {fp.photoURL ? (
                                 <img
@@ -1771,7 +1779,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                   {fp.displayName.charAt(0).toUpperCase()}
                                 </div>
                               )}
-                            </div>
+                            </AvatarEnergyWaveFrame>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-xs font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
@@ -2065,11 +2073,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         onClick={() => openPublicProfile(fp.uid)}
                         className="relative z-10 flex items-center gap-3.5 min-w-0 flex-1 text-left"
                       >
-                        <div
-                          className={`rx-avatar-halo ${getAvatarHaloClass(
-                            seasonal.rank,
-                            resolvedFpRole
-                          )} shrink-0`}
+                        <AvatarEnergyWaveFrame
+                          coatKey={resolveUserWaveCoatKey({
+                            rank: seasonal.rank,
+                            role: resolvedFpRole,
+                            sentinelUids,
+                            staffSettings,
+                          })}
+                          enabled={preferences?.navCoatEnabled !== false}
+                          size="lg"
+                          className="shrink-0"
                         >
                           {fp.photoURL ? (
                             <img
@@ -2083,7 +2096,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               {fp.displayName.charAt(0).toUpperCase()}
                             </div>
                           )}
-                        </div>
+                        </AvatarEnergyWaveFrame>
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-semibold text-white truncate hover:text-[var(--rx-accent-text)]">
@@ -2509,11 +2522,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               <span>#{entry.rank}</span>
                             </span>
 
-                            <div
-                              className={`rx-avatar-halo ${getAvatarHaloClass(
-                                seasonal.rank,
-                                resolvedRole
-                              )} shrink-0`}
+                            <AvatarEnergyWaveFrame
+                              coatKey={resolveUserWaveCoatKey({
+                                rank: seasonal.rank,
+                                role: resolvedRole,
+                                sentinelUids,
+                                staffSettings,
+                              })}
+                              enabled={preferences?.navCoatEnabled !== false}
+                              size="lg"
+                              className="shrink-0"
                             >
                               {entry.avatar ? (
                                 <img
@@ -2535,7 +2553,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                   {entry.displayName.charAt(0).toUpperCase()}
                                 </div>
                               )}
-                            </div>
+                            </AvatarEnergyWaveFrame>
 
                             <div className="w-full min-w-0">
                               <div className="text-xs sm:text-sm font-bold text-white truncate">
@@ -2624,11 +2642,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               #{entry.rank}
                             </span>
 
-                            <div
-                              className={`rx-avatar-halo ${getAvatarHaloClass(
-                                seasonal.rank,
-                                resolvedRole
-                              )} shrink-0`}
+                            <AvatarEnergyWaveFrame
+                              coatKey={resolveUserWaveCoatKey({
+                                rank: seasonal.rank,
+                                role: resolvedRole,
+                                sentinelUids,
+                                staffSettings,
+                              })}
+                              enabled={preferences?.navCoatEnabled !== false}
+                              size="sm"
+                              className="shrink-0"
                             >
                               {entry.avatar ? (
                                 <img
@@ -2642,7 +2665,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                                   {entry.displayName.charAt(0).toUpperCase()}
                                 </div>
                               )}
-                            </div>
+                            </AvatarEnergyWaveFrame>
 
                             <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
                               <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[140px] sm:max-w-[210px]">
@@ -3535,7 +3558,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 const isSentinelMsg = resolvedRole === 'sentinel';
                 const isTranscendentMsg =
                   !isMonarchMsg && !isSentinelMsg && resolvedRank === 'Transcendent';
-                const haloClass = getAvatarHaloClass(resolvedRank, resolvedRole);
+                const chatCoatKey = resolveUserWaveCoatKey({
+                  rank: resolvedRank,
+                  role: resolvedRole,
+                  sentinelUids,
+                  staffSettings,
+                });
                 const rankTint = isMonarchMsg
                   ? '#FDE68A'
                   : isSentinelMsg
@@ -3586,21 +3614,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             e.stopPropagation();
                             openPublicProfile(msg.uid);
                           }}
-                          className={`rx-avatar-halo ${haloClass} shrink-0 leading-none transition-transform hover:scale-105`}
+                          className="shrink-0 leading-none transition-transform hover:scale-105"
                           title={`View ${msg.userName}'s profile`}
                         >
-                          {resolvedPhoto ? (
-                            <img
-                              src={resolvedPhoto}
-                              alt={msg.userName}
-                              referrerPolicy="no-referrer"
-                              className="w-[34px] h-[34px] rounded-full object-cover bg-[#080b13]"
-                            />
-                          ) : (
-                            <div className="w-[34px] h-[34px] rounded-full bg-[#0c111d] text-white text-xs font-bold flex items-center justify-center">
-                              {msg.userName.charAt(0).toUpperCase()}
-                            </div>
-                          )}
+                          <AvatarEnergyWaveFrame
+                            coatKey={chatCoatKey}
+                            enabled={preferences?.navCoatEnabled !== false}
+                            size="sm"
+                          >
+                            {resolvedPhoto ? (
+                              <img
+                                src={resolvedPhoto}
+                                alt={msg.userName}
+                                referrerPolicy="no-referrer"
+                                className="w-[34px] h-[34px] rounded-full object-cover bg-[#080b13]"
+                              />
+                            ) : (
+                              <div className="w-[34px] h-[34px] rounded-full bg-[#0c111d] text-white text-xs font-bold flex items-center justify-center">
+                                {msg.userName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                          </AvatarEnergyWaveFrame>
                         </button>
 
                         <div
@@ -4152,25 +4186,30 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 );
                 return (
                   <div className="flex items-center gap-3.5 min-w-0">
-                    <div
-                      className={`rx-avatar-halo rx-avatar-halo-rounded ${getAvatarHaloClass(
-                        sfSeasonal.rank,
-                        sfRole
-                      )} shrink-0`}
+                    <AvatarEnergyWaveFrame
+                      coatKey={resolveUserWaveCoatKey({
+                        rank: sfSeasonal.rank,
+                        role: sfRole,
+                        sentinelUids,
+                        staffSettings,
+                      })}
+                      enabled={preferences?.navCoatEnabled !== false}
+                      size="lg"
+                      className="shrink-0"
                     >
                       {sfAvatar ? (
                         <img
                           src={sfAvatar}
                           alt={selectedFriend.displayName}
                           referrerPolicy="no-referrer"
-                          className="w-14 h-14 rounded-2xl object-cover border border-white/15 bg-[var(--rx-bg)]"
+                          className="w-14 h-14 rounded-full object-cover border border-white/15 bg-[var(--rx-bg)]"
                         />
                       ) : (
-                        <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] font-display text-xl font-bold flex items-center justify-center">
+                        <div className="w-14 h-14 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-bright)] font-display text-xl font-bold flex items-center justify-center">
                           {selectedFriend.displayName.charAt(0).toUpperCase()}
                         </div>
                       )}
-                    </div>
+                    </AvatarEnergyWaveFrame>
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h3 className="font-display text-lg font-bold text-white truncate">

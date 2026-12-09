@@ -22,7 +22,16 @@ function buildTmdbSignal(externalSignal?: AbortSignal, timeoutMs = 9500): AbortS
   return externalSignal;
 }
 
-import {isCinemaMedia, TMDB_MOVIE_OFFSET} from './mediaUtils';
+import {
+  isCinemaMedia,
+  isCinemaTitleRelevant,
+  isFutureReleaseDate,
+  isGenuineLandscapeBanner,
+  normalizeExternalStatus,
+  stripCinemaTitleParentheticals,
+  TMDB_MOVIE_OFFSET,
+  upgradeItunesArtworkUrl,
+} from './mediaUtils';
 export {isCinemaMedia, TMDB_MOVIE_OFFSET};
 export const TMDB_TV_OFFSET = 200_000_000;
 export const TVMAZE_SHOW_OFFSET = 300_000_000;
@@ -215,13 +224,9 @@ function mapCountry(countries?: string[], lang?: string): CountryCode | null {
   return null;
 }
 
-function mapTmdbStatus(status?: string, isMovie?: boolean): MediaStatus {
-  const s = (status || '').toLowerCase();
-  if (s.includes('returning') || s.includes('production')) return 'RELEASING';
-  if (s.includes('planned') || s.includes('rumored')) return 'NOT_YET_RELEASED';
-  if (s.includes('canceled') || s.includes('cancelled')) return 'CANCELLED';
-  if (s.includes('ended') || s.includes('released') || isMovie) return 'FINISHED';
-  return 'FINISHED';
+function mapTmdbStatus(status?: string, startDate?: {year: number | null; month: number | null; day: number | null}): MediaStatus {
+  if (isFutureReleaseDate(startDate)) return 'NOT_YET_RELEASED';
+  return normalizeExternalStatus(status, startDate);
 }
 
 export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movie' | 'tv'): AnimeMedia {
@@ -243,10 +248,14 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
   const format: MediaFormat = kind === 'movie' ? 'MOVIE' : 'TV';
   const titleText = (raw.title || raw.name || raw.original_title || raw.original_name || 'Untitled').trim();
   const originalTitle = (raw.original_title || raw.original_name || '').trim() || null;
-  const posterSource = raw.poster_path || raw.backdrop_path || null;
+  const posterSource = raw.poster_path || null;
   const posterCard = resolveCinemaImageUrl(posterSource, 'w342');
   const posterLarge = resolveCinemaImageUrl(posterSource, 'w500');
-  const backdrop = resolveCinemaImageUrl(raw.backdrop_path || raw.poster_path, 'w1280');
+  const rawBackdropUrl =
+    raw.backdrop_path && raw.backdrop_path !== raw.poster_path
+      ? resolveCinemaImageUrl(raw.backdrop_path, 'w1280')
+      : null;
+  const backdrop = isGenuineLandscapeBanner(rawBackdropUrl, posterLarge) ? rawBackdropUrl : null;
   const dateStr = raw.release_date || raw.first_air_date || '';
   const year = dateStr ? Number(dateStr.slice(0, 4)) || null : null;
   const month = dateStr && dateStr.length >= 7 ? Number(dateStr.slice(5, 7)) || null : null;
@@ -410,7 +419,7 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
     seasonsCount: kind === 'tv' ? raw.number_of_seasons ?? (filteredSeasons.length || null) : null,
     runtimeMinutes: runtime,
     duration: runtime,
-    status: mapTmdbStatus(raw.status, kind === 'movie'),
+    status: mapTmdbStatus(raw.status, {year, month, day}),
     startDate: {year, month, day},
     endDate: null,
     season: null,
@@ -525,7 +534,7 @@ function tvMazeShowToRaw(show: TvMazeClientShow): RawTmdbResult {
     original_name: show.name || 'Untitled',
     overview: cleanSummary,
     poster_path: show.image?.medium || show.image?.original || null,
-    backdrop_path: show.image?.original || show.image?.medium || null,
+    backdrop_path: null,
     vote_average: typeof show.rating?.average === 'number' ? show.rating.average : 0,
     popularity: typeof show.weight === 'number' ? show.weight : 50,
     first_air_date: show.premiered || '',
@@ -552,6 +561,136 @@ function tvMazeShowToRaw(show: TvMazeClientShow): RawTmdbResult {
       poster_path: s.image?.medium || null,
     })),
   };
+}
+
+function isValidWikipediaPosterUrl(url?: string | null): url is string {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  if (/\.svg(\?|$)|commons-logo|disambig|question_book|no_image|placeholder|ambox|padlock/i.test(trimmed)) {
+    return false;
+  }
+  return true;
+}
+
+interface WikipediaSummaryResult {
+  title: string;
+  description?: string;
+  extract?: string;
+  posterUrl?: string | null;
+  year?: number | null;
+}
+
+async function fetchWikipediaCinemaSummary(
+  titleHint: string,
+  kind: 'movie' | 'tv' | 'all' = 'all',
+  yearHint?: number | null,
+  externalSignal?: AbortSignal
+): Promise<WikipediaSummaryResult | null> {
+  const cleanTitle = stripCinemaTitleParentheticals(titleHint);
+  if (!cleanTitle) return null;
+
+  const isCinemaContext = (desc: string, extract: string, pageTitle: string): boolean => {
+    const combined = `${pageTitle} ${desc} ${extract}`.toLowerCase();
+    if (/\b(film|movie|motion picture|directed by|screenplay|upcoming.*film|feature film)\b/.test(combined)) {
+      return kind !== 'tv' || /\b(television|tv series|miniseries)\b/.test(combined);
+    }
+    if (/\b(television series|tv series|television drama|miniseries|streaming series|created by)\b/.test(combined)) {
+      return true;
+    }
+    return false;
+  };
+
+  const fetchSummarySlug = async (
+    slug: string,
+    requireCinemaContext: boolean
+  ): Promise<WikipediaSummaryResult | null> => {
+    try {
+      const encoded = encodeURIComponent(slug.replace(/\s+/g, '_'));
+      const resp = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`, {
+        headers: {Accept: 'application/json'},
+        signal: buildTmdbSignal(externalSignal, 4000),
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as {
+        type?: string;
+        title?: string;
+        description?: string;
+        extract?: string;
+        originalimage?: {source?: string; width?: number; height?: number};
+        thumbnail?: {source?: string; width?: number; height?: number};
+      };
+      if (!json?.title || json.type === 'disambiguation') return null;
+      if (!isCinemaTitleRelevant(cleanTitle, json.title)) return null;
+      const desc = (json.description || '').trim();
+      const extract = (json.extract || '').trim();
+      if (requireCinemaContext && !isCinemaContext(desc, extract, json.title)) return null;
+
+      const rawImg = json.originalimage?.source || json.thumbnail?.source || null;
+      const posterUrl = isValidWikipediaPosterUrl(rawImg) ? rawImg : null;
+      const yrMatch = `${desc} ${extract.slice(0, 180)}`.match(/\b(19\d{2}|20\d{2})\b/);
+      return {
+        title: stripCinemaTitleParentheticals(json.title) || cleanTitle,
+        description: desc,
+        extract,
+        posterUrl,
+        year: yrMatch ? Number(yrMatch[1]) : null,
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const candidateSlugs: {slug: string; requireContext: boolean}[] = [];
+  if (kind !== 'tv') {
+    if (yearHint && yearHint >= 1900) {
+      candidateSlugs.push({slug: `${cleanTitle} (${yearHint} film)`, requireContext: true});
+    }
+    candidateSlugs.push({slug: `${cleanTitle} (film)`, requireContext: true});
+  }
+  if (kind !== 'movie') {
+    if (yearHint && yearHint >= 1900) {
+      candidateSlugs.push({slug: `${cleanTitle} (${yearHint} TV series)`, requireContext: true});
+    }
+    candidateSlugs.push({slug: `${cleanTitle} (TV series)`, requireContext: true});
+  }
+
+  for (const cand of candidateSlugs) {
+    const hit = await fetchSummarySlug(cand.slug, cand.requireContext);
+    if (hit && (hit.posterUrl || (hit.extract && hit.extract.length >= 40))) {
+      return hit;
+    }
+  }
+
+  // Fallback: Wikipedia Action Search (CORS-safe via origin=*) scoped to film/TV
+  try {
+    const mediaKeyword = kind === 'tv' ? 'television series' : 'film';
+    const srTerm = `${cleanTitle}${yearHint ? ` ${yearHint}` : ''} ${mediaKeyword}`;
+    const srResp = await fetch(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+        srTerm
+      )}&format=json&origin=*&srlimit=5`,
+      {signal: buildTmdbSignal(externalSignal, 4000)}
+    );
+    if (srResp.ok) {
+      const srJson = (await srResp.json()) as {
+        query?: {search?: {title?: string; snippet?: string}[]};
+      };
+      for (const row of srJson.query?.search ?? []) {
+        const hitTitle = (row.title || '').trim();
+        if (!hitTitle || !isCinemaTitleRelevant(cleanTitle, hitTitle)) continue;
+        const snippet = (row.snippet || '').replace(/<[^>]+>/g, ' ');
+        if (!isCinemaContext(snippet, '', hitTitle)) continue;
+        const summary = await fetchSummarySlug(hitTitle, true);
+        if (summary) return summary;
+      }
+    }
+  } catch {
+    // ignore Wikipedia search error
+  }
+
+  // Last resort: bare title if Wikipedia summary proves it's a movie/TV series
+  return fetchSummarySlug(cleanTitle, true);
 }
 
 async function fetchDirectClientFallback(params: {
@@ -594,13 +733,14 @@ async function fetchDirectClientFallback(params: {
             .filter((row) => {
               if (!row?.id) return false;
               const qid = (row.qid || '').toLowerCase();
-              if (kind === 'movie') return qid === 'movie' || qid === 'tvmovie';
+              if (kind === 'movie') return qid === 'movie' || qid === 'tvmovie' || qid === 'feature';
               if (kind === 'tv' || kind === 'kdrama') {
                 return qid === 'tvseries' || qid === 'tvminiseries';
               }
               return (
                 qid === 'movie' ||
                 qid === 'tvmovie' ||
+                qid === 'feature' ||
                 qid === 'tvseries' ||
                 qid === 'tvminiseries'
               );
@@ -619,7 +759,7 @@ async function fetchDirectClientFallback(params: {
                   name: isTv ? row.l || 'Untitled' : undefined,
                   overview: row.s || '',
                   poster_path: poster,
-                  backdrop_path: poster,
+                  backdrop_path: null,
                   release_date: !isTv && row.y ? `${row.y}-01-01` : '',
                   first_air_date: isTv && row.y ? `${row.y}-01-01` : '',
                   imdb_id: row.id,
@@ -664,32 +804,81 @@ async function fetchDirectClientFallback(params: {
                 : {results: []}
             )
             .then((json) =>
-              (json.results ?? []).map((m) => {
-                const art = m.artworkUrl100
-                  ? m.artworkUrl100.replace('100x100bb', '600x900bb')
-                  : null;
-                return normalizeTmdbToAnimeMedia(
-                  {
-                    id: m.trackId,
-                    internal_source: 'imdb',
-                    media_type: 'movie',
-                    title: m.trackName || 'Untitled',
-                    overview: m.longDescription || m.shortDescription || '',
-                    poster_path: art,
-                    backdrop_path: art,
-                    release_date: (m.releaseDate || '').slice(0, 10),
-                    genres: m.primaryGenreName ? [{id: 1, name: m.primaryGenreName}] : [],
-                    runtime: m.trackTimeMillis ? Math.round(m.trackTimeMillis / 60000) : null,
-                  },
-                  'movie'
-                );
-              })
+              (json.results ?? [])
+                .filter((m) => isCinemaTitleRelevant(clean, m.trackName || ''))
+                .map((m) => {
+                  const art = upgradeItunesArtworkUrl(m.artworkUrl100);
+                  return normalizeTmdbToAnimeMedia(
+                    {
+                      id: m.trackId,
+                      internal_source: 'imdb',
+                      media_type: 'movie',
+                      title: m.trackName || 'Untitled',
+                      overview: m.longDescription || m.shortDescription || '',
+                      poster_path: art,
+                      backdrop_path: null,
+                      release_date: (m.releaseDate || '').slice(0, 10),
+                      genres: m.primaryGenreName ? [{id: 1, name: m.primaryGenreName}] : [],
+                      runtime: m.trackTimeMillis ? Math.round(m.trackTimeMillis / 60000) : null,
+                    },
+                    'movie'
+                  );
+                })
             ),
     ]);
 
     if (tvRes.status === 'fulfilled') items.push(...tvRes.value);
     if (imdbRes.status === 'fulfilled') items.push(...imdbRes.value);
     if (movieRes.status === 'fulfilled') items.push(...movieRes.value);
+
+    // Enrich missing-poster matches (or provide fallback entry) via Wikipedia REST Summary API
+    const exactWithoutPoster = items.find(
+      (i) =>
+        isCinemaTitleRelevant(clean, i.title.english || i.title.romaji || '') &&
+        !i.coverImage?.large &&
+        !i.coverImage?.extraLarge
+    );
+    if (items.length === 0 || exactWithoutPoster) {
+      const wikiKind: 'movie' | 'tv' | 'all' =
+        kind === 'movie' ? 'movie' : kind === 'tv' || kind === 'kdrama' ? 'tv' : 'all';
+      const wikiHit = await fetchWikipediaCinemaSummary(
+        clean,
+        wikiKind,
+        exactWithoutPoster?.seasonYear ?? null
+      ).catch(() => null);
+      if (wikiHit && exactWithoutPoster) {
+        if (wikiHit.posterUrl) {
+          exactWithoutPoster.coverImage = {
+            large: wikiHit.posterUrl,
+            extraLarge: wikiHit.posterUrl,
+            color: null,
+          };
+        }
+        if (!exactWithoutPoster.description && wikiHit.extract) {
+          exactWithoutPoster.description = wikiHit.extract;
+        }
+      } else if (wikiHit && items.length === 0) {
+        const isWikiTv = wikiKind === 'tv' || /\b(television|tv series|miniseries)\b/i.test(wikiHit.description || '');
+        items.push(
+          normalizeTmdbToAnimeMedia(
+            {
+              id: 900_000 + clean.split('').reduce((a, c) => a + c.charCodeAt(0), 0),
+              internal_source: 'imdb',
+              media_type: isWikiTv ? 'tv' : 'movie',
+              title: isWikiTv ? undefined : wikiHit.title,
+              name: isWikiTv ? wikiHit.title : undefined,
+              overview: wikiHit.extract || '',
+              poster_path: wikiHit.posterUrl || null,
+              backdrop_path: null,
+              release_date: !isWikiTv && wikiHit.year ? `${wikiHit.year}-01-01` : '',
+              first_air_date: isWikiTv && wikiHit.year ? `${wikiHit.year}-01-01` : '',
+            },
+            isWikiTv ? 'tv' : 'movie'
+          )
+        );
+      }
+    }
+
     const seenKeys = new Set<string>();
     const deduped = items.filter((item) => {
       const titleKey = (item.title.english || item.title.romaji || '')
@@ -794,7 +983,7 @@ async function fetchDirectClientFallback(params: {
                   title: e['im:name']?.label || 'Movie',
                   overview: e.summary?.label || '',
                   poster_path: art,
-                  backdrop_path: art,
+                  backdrop_path: null,
                   release_date: (e['im:releaseDate']?.label || '').slice(0, 10),
                   genres: e.category?.attributes?.label ? [{id: 1, name: e.category.attributes.label}] : [],
                 },
@@ -957,11 +1146,13 @@ async function fetchClientStudioSamples(
         );
         if (r.ok) {
           const json = (await r.json()) as {results?: Record<string, unknown>[]};
-          const m = json.results?.[0];
+          const m = (json.results ?? []).find((row) =>
+            isCinemaTitleRelevant(entry.title, String(row.trackName || ''))
+          );
           if (m?.trackName) {
-            const art = typeof m.artworkUrl100 === 'string'
-              ? m.artworkUrl100.replace('100x100bb', '600x900bb')
-              : null;
+            const art = upgradeItunesArtworkUrl(
+              typeof m.artworkUrl100 === 'string' ? m.artworkUrl100 : null
+            );
             return normalizeTmdbToAnimeMedia(
               {
                 id: Number(m.trackId) || 1,
@@ -970,7 +1161,7 @@ async function fetchClientStudioSamples(
                 title: String(m.trackName),
                 overview: String(m.longDescription || m.shortDescription || ''),
                 poster_path: art,
-                backdrop_path: art,
+                backdrop_path: null,
                 release_date: typeof m.releaseDate === 'string' ? m.releaseDate.slice(0, 10) : '',
                 genres: m.primaryGenreName ? [{id: 1, name: String(m.primaryGenreName)}] : [],
               },
@@ -1012,7 +1203,7 @@ export async function fetchTrendingCinema(
   signal?: AbortSignal,
   onUpdate?: (res: {items: AnimeMedia[]; error?: string}) => void
 ): Promise<{items: AnimeMedia[]; error?: string}> {
-  const swrKey = `tmdb:trending:${kind}:${page}`;
+  const swrKey = `tmdb:trending:v2:${kind}:${page}`;
   return swrFetch<{items: AnimeMedia[]; error?: string}>(
     swrKey,
     async (sig) => {
@@ -1074,7 +1265,7 @@ export async function searchCinema(params: {
   onUpdate?: (res: {items: AnimeMedia[]; matchedStudio?: string; error?: string}) => void;
 }): Promise<{items: AnimeMedia[]; matchedStudio?: string; error?: string}> {
   const {query = '', kind = 'all', genreId = '', sort = 'popular', page = 1, signal, onUpdate} = params;
-  const swrKey = `tmdb:search:v2:${query.trim().toLowerCase()}:${kind}:${genreId}:${sort}:${page}`;
+  const swrKey = `tmdb:search:v3:${query.trim().toLowerCase()}:${kind}:${genreId}:${sort}:${page}`;
   const clientMatchedStudio = query.trim() ? matchClientCinemaStudio(query.trim())?.name : undefined;
 
   return swrFetch<{items: AnimeMedia[]; matchedStudio?: string; error?: string}>(
@@ -1218,7 +1409,7 @@ async function fetchCinemaPublicEnrichment(
   imdbId?: string | null,
   externalSignal?: AbortSignal
 ): Promise<PublicCinemaEnrichment | null> {
-  const cleanTitle = titleHint.replace(/\s*\(\d{4}\)\s*$/, '').trim();
+  const cleanTitle = stripCinemaTitleParentheticals(titleHint);
   const validImdb = imdbId && /^tt\d{5,12}$/i.test(imdbId) ? imdbId : null;
   if (!cleanTitle && !validImdb) return null;
 
@@ -1265,43 +1456,72 @@ async function fetchCinemaPublicEnrichment(
     try {
       const url = `https://itunes.apple.com/search?term=${encodeURIComponent(cleanTitle)}&media=${
         kind === 'tv' ? 'tvShow' : 'movie'
-      }&limit=3`;
+      }&limit=6`;
       const resp = await fetch(url, {signal: buildTmdbSignal(externalSignal, 3500)});
       if (!resp.ok) return null;
       const json = (await resp.json()) as {results?: Record<string, unknown>[]};
       const lower = cleanTitle.toLowerCase();
+      const candidates = (json.results ?? []).filter((item) =>
+        isCinemaTitleRelevant(cleanTitle, String(item.trackName || item.collectionName || ''))
+      );
+      if (candidates.length === 0) return null;
       return (
-        (json.results ?? []).find((item) =>
-          String(item.trackName || item.collectionName || '')
-            .toLowerCase()
-            .includes(lower)
+        candidates.find((item) =>
+          String(item.trackName || item.collectionName || '').toLowerCase() === lower
         ) ||
-        json.results?.[0] ||
-        null
+        candidates[0]
       );
     } catch {
       return null;
     }
   };
 
-  const [omdbRes, itunesRes] = await Promise.allSettled([
+  const fetchTvMazeFallback = async (): Promise<TvMazeClientShow | null> => {
+    if (kind !== 'tv' || !cleanTitle) return null;
+    try {
+      const resp = await fetch(
+        `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(cleanTitle)}&embed=cast`,
+        {signal: buildTmdbSignal(externalSignal, 3500)}
+      );
+      if (!resp.ok) return null;
+      const show = (await resp.json()) as TvMazeClientShow;
+      if (!show?.name || !isCinemaTitleRelevant(cleanTitle, show.name)) return null;
+      return show;
+    } catch {
+      return null;
+    }
+  };
+
+  const [omdbRes, itunesRes, tvMazeRes, wikiRes] = await Promise.allSettled([
     fetchOmdb(),
     fetchItunes(),
+    fetchTvMazeFallback(),
+    fetchWikipediaCinemaSummary(cleanTitle, kind, null, externalSignal),
   ]);
 
   const omdb = omdbRes.status === 'fulfilled' ? omdbRes.value : null;
   const itunes = itunesRes.status === 'fulfilled' ? itunesRes.value : null;
+  const tvMaze = tvMazeRes.status === 'fulfilled' ? tvMazeRes.value : null;
+  const wiki = wikiRes.status === 'fulfilled' ? wikiRes.value : null;
 
-  if (!omdb && !itunes) return null;
+  if (!omdb && !itunes && !tvMaze && !wiki) return null;
 
   const title =
     (omdb?.Title && omdb.Title !== 'N/A' ? omdb.Title : '') ||
+    tvMaze?.name ||
     String(itunes?.trackName || itunes?.collectionName || '') ||
+    wiki?.title ||
     cleanTitle;
 
+  const tvSummaryClean = tvMaze?.summary
+    ? tvMaze.summary.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    : '';
   const description =
     (omdb?.Plot && omdb.Plot !== 'N/A' ? omdb.Plot : '') ||
-    String(itunes?.longDescription || itunes?.shortDescription || itunes?.description || '');
+    tvSummaryClean ||
+    String(itunes?.longDescription || itunes?.shortDescription || itunes?.description || '') ||
+    wiki?.extract ||
+    '';
 
   const directorOrCreator =
     omdb?.Director && omdb.Director !== 'N/A'
@@ -1310,7 +1530,7 @@ async function fetchCinemaPublicEnrichment(
       ? itunes.artistName.trim()
       : null;
 
-  const cast =
+  const omdbCast =
     omdb?.Actors && omdb.Actors !== 'N/A'
       ? omdb.Actors.split(',')
           .map((s) => s.trim())
@@ -1322,6 +1542,16 @@ async function fetchCinemaPublicEnrichment(
             profileUrl: null,
           }))
       : [];
+  const tvCast = (tvMaze?._embedded?.cast ?? [])
+    .filter((c) => Boolean(c?.person?.name))
+    .slice(0, 12)
+    .map((c, idx) => ({
+      id: c.person?.id || idx + 1,
+      name: c.person?.name || 'Cast',
+      character: c.character?.name || 'Cast',
+      profileUrl: c.person?.image?.medium || c.person?.image?.original || null,
+    }));
+  const cast = omdbCast.length > 0 ? omdbCast : tvCast;
 
   const omdbRuntime =
     omdb?.Runtime && omdb.Runtime !== 'N/A' ? parseInt(omdb.Runtime, 10) || null : null;
@@ -1329,7 +1559,8 @@ async function fetchCinemaPublicEnrichment(
     typeof itunes?.trackTimeMillis === 'number' && itunes.trackTimeMillis > 0
       ? Math.round(itunes.trackTimeMillis / 60000)
       : null;
-  const runtimeMinutes = omdbRuntime ?? itunesRuntime;
+  const tvRuntime = tvMaze?.averageRuntime || tvMaze?.runtime || null;
+  const runtimeMinutes = omdbRuntime ?? itunesRuntime ?? tvRuntime;
 
   let releaseDateFull: string | null = null;
   if (omdb?.Released && omdb.Released !== 'N/A') {
@@ -1337,28 +1568,41 @@ async function fetchCinemaPublicEnrichment(
     if (!Number.isNaN(parsedDate.getTime())) {
       releaseDateFull = parsedDate.toISOString().slice(0, 10);
     }
+  } else if (tvMaze?.premiered) {
+    releaseDateFull = tvMaze.premiered.slice(0, 10);
   } else if (typeof itunes?.releaseDate === 'string' && itunes.releaseDate.length >= 10) {
     releaseDateFull = itunes.releaseDate.slice(0, 10);
+  } else if (wiki?.year) {
+    releaseDateFull = `${wiki.year}-01-01`;
   }
 
   const genres =
     omdb?.Genre && omdb.Genre !== 'N/A'
       ? omdb.Genre.split(',').map((g) => g.trim()).filter(Boolean)
+      : tvMaze?.genres?.length
+      ? tvMaze.genres
       : typeof itunes?.primaryGenreName === 'string' && itunes.primaryGenreName.trim()
       ? [itunes.primaryGenreName.trim()]
       : [];
 
   const imdbScoreRaw =
     omdb?.imdbRating && omdb.imdbRating !== 'N/A' ? Number(omdb.imdbRating) : NaN;
+  const tvRatingRaw = typeof tvMaze?.rating?.average === 'number' ? tvMaze.rating.average : NaN;
   const imdbRating = Number.isFinite(imdbScoreRaw) && imdbScoreRaw > 0
     ? Math.round(imdbScoreRaw * 10) / 10
+    : Number.isFinite(tvRatingRaw) && tvRatingRaw > 0
+    ? Math.round(tvRatingRaw * 10) / 10
     : null;
 
+  const itunesArt = upgradeItunesArtworkUrl(
+    typeof itunes?.artworkUrl100 === 'string' ? itunes.artworkUrl100 : null
+  );
   const coverImage =
     (omdb?.Poster && omdb.Poster !== 'N/A' ? omdb.Poster : null) ||
-    (typeof itunes?.artworkUrl100 === 'string'
-      ? itunes.artworkUrl100.replace('100x100bb', '600x600bb')
-      : null) ||
+    itunesArt ||
+    tvMaze?.image?.medium ||
+    tvMaze?.image?.original ||
+    wiki?.posterUrl ||
     null;
 
   return {
@@ -1369,7 +1613,7 @@ async function fetchCinemaPublicEnrichment(
     runtimeMinutes,
     releaseDateFull,
     genres,
-    imdbId: (omdb?.imdbID && /^tt\d+/i.test(omdb.imdbID) ? omdb.imdbID : validImdb) || null,
+    imdbId: (omdb?.imdbID && /^tt\d+/i.test(omdb.imdbID) ? omdb.imdbID : validImdb) || tvMaze?.externals?.imdb || null,
     imdbRating,
     coverImage,
   };
@@ -1388,6 +1632,7 @@ function mergeCinemaEnrichment(
     const year = enrichment.releaseDateFull
       ? Number(enrichment.releaseDateFull.slice(0, 4)) || null
       : null;
+    const startDate = {year, month: null, day: null};
     return {
       id: internalId,
       idMal: null,
@@ -1403,7 +1648,7 @@ function mergeCinemaEnrichment(
         extraLarge: enrichment.coverImage ?? null,
         color: '#E11D48',
       },
-      bannerImage: enrichment.coverImage ?? null,
+      bannerImage: null,
       description: enrichment.description ?? null,
       genres: enrichment.genres ?? [],
       averageScore: enrichment.imdbRating ? Math.round(enrichment.imdbRating * 10) : null,
@@ -1411,8 +1656,8 @@ function mergeCinemaEnrichment(
       format,
       episodes: kind === 'movie' ? 1 : null,
       duration: enrichment.runtimeMinutes ?? null,
-      status: 'FINISHED',
-      startDate: {year, month: null, day: null},
+      status: isFutureReleaseDate(startDate) ? 'NOT_YET_RELEASED' : 'FINISHED',
+      startDate,
       endDate: null,
       season: null,
       seasonYear: year,
@@ -1437,6 +1682,10 @@ function mergeCinemaEnrichment(
   const mergedCast = existingCast.length > 0 ? existingCast : (enrichment.cast ?? []);
   const existingDesc = (base.description || '').trim();
   const enrichedDesc = (enrichment.description || '').trim();
+  const nextStartYear = base.startDate?.year || (enrichment.releaseDateFull ? Number(enrichment.releaseDateFull.slice(0, 4)) || null : null);
+  const nextStatus = isFutureReleaseDate({year: nextStartYear, month: base.startDate?.month ?? null, day: base.startDate?.day ?? null})
+    ? 'NOT_YET_RELEASED'
+    : base.status;
 
   return {
     ...base,
@@ -1447,11 +1696,14 @@ function mergeCinemaEnrichment(
       extraLarge: base.coverImage?.extraLarge || enrichment.coverImage || null,
       color: base.coverImage?.color || '#E11D48',
     },
-    bannerImage: base.bannerImage || enrichment.coverImage || null,
+    bannerImage: isGenuineLandscapeBanner(base.bannerImage, base.coverImage?.extraLarge || base.coverImage?.large)
+      ? base.bannerImage
+      : null,
     genres: base.genres?.length ? base.genres : (enrichment.genres ?? []),
     runtimeMinutes: base.runtimeMinutes ?? enrichment.runtimeMinutes ?? null,
     duration: base.duration ?? enrichment.runtimeMinutes ?? null,
     releaseDateFull: base.releaseDateFull || enrichment.releaseDateFull || null,
+    status: nextStatus,
     imdbId: base.imdbId || enrichment.imdbId || null,
     imdbRating: base.imdbRating ?? enrichment.imdbRating ?? null,
     cinemaCredits: {
@@ -1471,7 +1723,7 @@ export async function fetchCinemaDetail(
     throw new Error('Invalid Cinema ID');
   }
 
-  const swrKey = `tmdb:detail_v3:${internalId}`;
+  const swrKey = `tmdb:detail_v4:${internalId}`;
   return swrFetch<AnimeMedia>(
     swrKey,
     async (sig) => {
@@ -1524,6 +1776,7 @@ export async function fetchCinemaDetail(
 
       const needsEnrichment =
         !detailMedia ||
+        !(detailMedia.coverImage?.large || detailMedia.coverImage?.extraLarge) ||
         !(detailMedia.description && detailMedia.description.trim().length >= 60) ||
         !detailMedia.cinemaCredits?.directorOrCreator ||
         !(detailMedia.cinemaCredits?.cast && detailMedia.cinemaCredits.cast.length > 0) ||
