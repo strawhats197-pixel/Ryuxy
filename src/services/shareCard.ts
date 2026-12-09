@@ -935,10 +935,10 @@ export async function generateRankShareCardBlob(params: {
   const hasGlobalBadges = Array.isArray(params.globalBadges) && params.globalBadges.length > 0;
   const heroH = hasGlobalBadges ? 396 : 354;
 
-  const heroBg = ctx.createLinearGradient(heroX, heroY, heroX + heroW, heroY + heroH);
-  heroBg.addColorStop(0, 'rgba(18, 16, 26, 0.92)');
-  heroBg.addColorStop(0.5, 'rgba(10, 12, 20, 0.96)');
-  heroBg.addColorStop(1, 'rgba(22, 18, 28, 0.9)');
+  const heroBg = ctx.createLinearGradient(heroX, heroY, heroX, heroY + heroH);
+  heroBg.addColorStop(0, '#0A0B10');
+  heroBg.addColorStop(0.55, '#06070A');
+  heroBg.addColorStop(1, '#030406');
   ctx.fillStyle = heroBg;
   roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
   ctx.fill();
@@ -954,57 +954,66 @@ export async function generateRankShareCardBlob(params: {
     'rgba(255, 255, 255, 0.14)'
   );
 
-  // Diagonal foil highlight inside hero card
+  // Diagonal foil highlight + subtle hairline micro-grid inside hero plaque
   ctx.save();
   roundRectPath(ctx, heroX, heroY, heroW, heroH, 32);
   ctx.clip();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+  ctx.lineWidth = 1;
+  for (let gx = heroX + 24; gx < heroX + heroW; gx += 32) {
+    ctx.beginPath();
+    ctx.moveTo(gx, heroY);
+    ctx.lineTo(gx, heroY + heroH);
+    ctx.stroke();
+  }
+  for (let gy = heroY + 24; gy < heroY + heroH; gy += 32) {
+    ctx.beginPath();
+    ctx.moveTo(heroX, gy);
+    ctx.lineTo(heroX + heroW, gy);
+    ctx.stroke();
+  }
   const foilGrad = ctx.createLinearGradient(heroX + 120, heroY - 40, heroX + 460, heroY + heroH + 40);
   foilGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-  foilGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.075)');
+  foilGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.065)');
   foilGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
   ctx.fillStyle = foilGrad;
   ctx.fillRect(heroX, heroY, heroW, heroH);
   ctx.restore();
 
-  // Decorative emblem crest on right side of Rank card
-  const embX = heroX + heroW - 122;
+  // Unframed floating emblem crest on right side of Rank card (no #000000 disc or circular border)
+  const embX = heroX + heroW - 128;
   const embY = heroY + 132;
+  const isTransparentSovereign = roleKey === 'monarch' || roleKey === 'sentinel';
   if (crestImg) {
     ctx.save();
-    const glow = ctx.createRadialGradient(embX, embY, 12, embX, embY, 96);
-    glow.addColorStop(0, `${pal.primary}40`);
-    glow.addColorStop(0.55, `${pal.secondary}22`);
-    glow.addColorStop(1, 'rgba(5, 6, 10, 0)');
+    const glow = ctx.createRadialGradient(embX, embY, 8, embX, embY, 124);
+    if (roleKey === 'monarch') {
+      glow.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
+      glow.addColorStop(0.42, 'rgba(244, 63, 94, 0.11)');
+      glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
+    } else if (roleKey === 'sentinel') {
+      glow.addColorStop(0, 'rgba(45, 212, 191, 0.24)');
+      glow.addColorStop(0.42, 'rgba(139, 92, 246, 0.12)');
+      glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
+    } else {
+      glow.addColorStop(0, `${pal.primary}42`);
+      glow.addColorStop(0.48, `${pal.secondary}22`);
+      glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
+    }
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(embX, embY, 96, 0, Math.PI * 2);
+    ctx.arc(embX, embY, 124, 0, Math.PI * 2);
     ctx.fill();
-    const radius = 78;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(embX, embY, radius, 0, Math.PI * 2);
-    ctx.fillStyle = '#000000';
-    ctx.fill();
-    ctx.clip();
-    const padSize = radius * 2 * 0.9;
-    ctx.drawImage(crestImg, embX - padSize / 2, embY - padSize / 2, padSize, padSize);
-    ctx.restore();
-    ctx.strokeStyle = `${pal.primary}55`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(embX, embY, radius, 0, Math.PI * 2);
-    ctx.stroke();
+
+    const drawSize = isTransparentSovereign ? 196 : 172;
+    if (!isTransparentSovereign) {
+      ctx.globalCompositeOperation = 'lighten';
+    }
+    ctx.drawImage(crestImg, embX - drawSize / 2, embY - drawSize / 2, drawSize, drawSize);
     ctx.restore();
   } else {
     ctx.save();
-    ctx.strokeStyle = `${pal.primary}75`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(embX, embY, 64, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = `${pal.primary}22`;
-    ctx.fill();
-    drawFourPointSparkle(ctx, embX, embY, 42, pal.label, 0.95);
+    drawFourPointSparkle(ctx, embX, embY, 44, pal.label, 0.95);
     ctx.restore();
   }
 

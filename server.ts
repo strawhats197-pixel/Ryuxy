@@ -11,7 +11,7 @@ import {getApp, getApps, initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 import {GoogleGenAI, Type} from '@google/genai';
 import {createServer as createViteServer} from 'vite';
-import {isAllowlistedBookUrl} from './src/services/mediaUtils';
+import {isAllowlistedBookUrl} from './src/services/mediaUtils.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

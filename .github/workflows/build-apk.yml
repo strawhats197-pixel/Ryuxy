@@ -364,6 +364,7 @@ jobs:
                   tag = re.sub(r"android:launchMode=\"[^\"]*\"", "android:launchMode=\"singleTask\"", tag) if "android:launchMode=" in tag else tag + " android:launchMode=\"singleTask\""
                   tag = re.sub(r"android:configChanges=\"[^\"]*\"", f"android:configChanges=\"{req_cfg}\"", tag) if "android:configChanges=" in tag else tag + f" android:configChanges=\"{req_cfg}\""
                   tag = re.sub(r"android:exported=\"[^\"]*\"", "android:exported=\"true\"", tag) if "android:exported=" in tag else tag + " android:exported=\"true\""
+                  tag = re.sub(r"android:alwaysRetainTaskState=\"[^\"]*\"", "android:alwaysRetainTaskState=\"true\"", tag) if "android:alwaysRetainTaskState=" in tag else tag + " android:alwaysRetainTaskState=\"true\""
                   return tag + end
               xml = re.sub(r"(<activity\b[^>]*android:name=\"[^\"]*MainActivity\"[^>]*?)(\s*/?>)", patch_main, xml, count=1)
               if "android:scheme=\"ryuxy\"" not in xml:

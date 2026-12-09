@@ -62,6 +62,10 @@ public class DynamicAppIconPlugin extends Plugin {
                 // Ignore missing component query errors on unpatched builds
             }
         }
+        String defaultAlias = ALIAS_MAP.get("default");
+        if (defaultAlias != null && isAliasEffectivelyEnabled(pm, ctx, "default", defaultAlias)) {
+            return "default";
+        }
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String saved = prefs.getString(KEY_ACTIVE_ICON, "default");
         return ALIAS_MAP.containsKey(saved) ? saved : "default";
@@ -88,6 +92,8 @@ public class DynamicAppIconPlugin extends Plugin {
         Context ctx = getContext();
         PackageManager pm = ctx.getPackageManager();
         try {
+            String currentActiveKey = resolveCurrentlyEnabledKey();
+            String currentActiveAlias = ALIAS_MAP.get(currentActiveKey);
             boolean targetAlreadyEnabled = isAliasEffectivelyEnabled(pm, ctx, normalized, targetAlias);
             boolean othersAlreadyDisabled = true;
             for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
@@ -99,7 +105,7 @@ public class DynamicAppIconPlugin extends Plugin {
             }
 
             SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            if (targetAlreadyEnabled && othersAlreadyDisabled) {
+            if (targetAlias.equals(currentActiveAlias) && targetAlreadyEnabled && othersAlreadyDisabled) {
                 if (!normalized.equals(prefs.getString(KEY_ACTIVE_ICON, ""))) {
                     prefs.edit().putString(KEY_ACTIVE_ICON, normalized).apply();
                 }
@@ -112,8 +118,7 @@ public class DynamicAppIconPlugin extends Plugin {
             }
 
             // Enable the target alias first only if not already explicitly enabled
-            int targetState = pm.getComponentEnabledSetting(new ComponentName(ctx, targetAlias));
-            if (targetState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+            if (!targetAlreadyEnabled) {
                 pm.setComponentEnabledSetting(
                     new ComponentName(ctx, targetAlias),
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED,

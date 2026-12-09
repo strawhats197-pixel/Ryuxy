@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  COLD_BOOT_STORAGE_KEY,
   CREST_ASSEMBLY_TIMINGS,
   CREST_MEDALLION_BEZELS,
   CREST_THEME_PALETTES,
@@ -9,6 +10,8 @@ import {
   getCrestImagePath,
   getCrestMedallionBezel,
   getCrestThemePalette,
+  hasColdBootPlayed,
+  markColdBootPlayed,
   normalizeRankCrestKey,
 } from './crestEmblems';
 
@@ -83,4 +86,30 @@ test('CREST_ASSEMBLY_TIMINGS aligns with the 2.4s 4-stage mechanical assembly sc
   assert.equal(getActiveAssemblyStage(700), 3);
   assert.equal(getActiveAssemblyStage(1100), 4);
   assert.equal(getActiveAssemblyStage(2400), 4);
+});
+
+test('cold-boot guard uses sessionStorage ryuxy_cold_boot_played so LaunchCrestOverlay runs only once per session', () => {
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as {window?: unknown}).window;
+  (globalThis as {window?: unknown}).window = {
+    sessionStorage: {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+    },
+  };
+  try {
+    assert.equal(COLD_BOOT_STORAGE_KEY, 'ryuxy_cold_boot_played');
+    assert.equal(hasColdBootPlayed(), false);
+    markColdBootPlayed();
+    assert.equal(store.get('ryuxy_cold_boot_played'), '1');
+    assert.equal(hasColdBootPlayed(), true);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as {window?: unknown}).window;
+    } else {
+      (globalThis as {window?: unknown}).window = prevWindow;
+    }
+  }
 });

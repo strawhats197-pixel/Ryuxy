@@ -1,6 +1,19 @@
-import React, {useEffect} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Award, Crown, Flame, Play, Shield, Sparkles, Star, Trophy, X, Zap} from 'lucide-react';
+import {
+  Award,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Flame,
+  Play,
+  Shield,
+  Sparkles,
+  Star,
+  Trophy,
+  X,
+  Zap,
+} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {
   computeEffectiveSeasonalRank,
@@ -40,10 +53,11 @@ interface RankShowcaseMeta {
   materialTitle: string;
   subtitle: string;
   tierClass: string;
-  bodyEffectClass: string;
-  auraGradient: string;
-  secondaryGlow: string;
+  titleGradient: string;
   accentHex: string;
+  secondaryHex: string;
+  cardTopHex: string;
+  cardMidHex: string;
   badgeColor: string;
   tagLabel: string;
 }
@@ -54,12 +68,11 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Smoked Quartz',
     subtitle: 'Initiate astral glimmer forged in smoked quartz and silver-rose mist.',
     tierClass: 'rx-tier-spark',
-    bodyEffectClass: '',
-    auraGradient:
-      'radial-gradient(circle at 92% 8%, rgba(244, 180, 198, 0.24) 0%, rgba(148, 163, 184, 0.14) 34%, transparent 68%)',
-    secondaryGlow:
-      'radial-gradient(circle at 12% 95%, rgba(203, 213, 225, 0.08) 0%, transparent 50%)',
+    titleGradient: 'from-slate-100 via-slate-200 to-rose-200',
     accentHex: '#E2E8F0',
+    secondaryHex: '#FDA4AF',
+    cardTopHex: '#141720',
+    cardMidHex: '#0a0c12',
     badgeColor: '#CBD5E1',
     tagLabel: 'TIER I • 0 XP',
   },
@@ -68,12 +81,11 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Molten Bronze',
     subtitle: 'Smoldering bronze-amber core radiating steady rising ember warmth.',
     tierClass: 'rx-tier-ember',
-    bodyEffectClass: '',
-    auraGradient:
-      'radial-gradient(circle at 92% 10%, rgba(251, 146, 60, 0.34) 0%, rgba(217, 119, 6, 0.16) 38%, transparent 70%)',
-    secondaryGlow:
-      'radial-gradient(circle at 18% 92%, rgba(251, 191, 36, 0.14) 0%, transparent 55%)',
+    titleGradient: 'from-amber-100 via-orange-300 to-amber-500',
     accentHex: '#FB923C',
+    secondaryHex: '#F59E0B',
+    cardTopHex: '#1c1108',
+    cardMidHex: '#0d0907',
     badgeColor: '#FB923C',
     tagLabel: 'TIER II • 1,000 XP',
   },
@@ -82,12 +94,11 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Liquid Copper',
     subtitle: 'Burnished copper-gold alloy swept by diagonal solar heat waves.',
     tierClass: 'rx-tier-flame',
-    bodyEffectClass: 'rx-heat-wave',
-    auraGradient:
-      'radial-gradient(circle at 90% 10%, rgba(249, 115, 22, 0.38) 0%, rgba(251, 191, 36, 0.18) 38%, transparent 72%)',
-    secondaryGlow:
-      'radial-gradient(circle at 10% 88%, rgba(234, 88, 12, 0.15) 0%, transparent 55%)',
+    titleGradient: 'from-amber-100 via-orange-400 to-yellow-300',
     accentHex: '#F97316',
+    secondaryHex: '#FBBF24',
+    cardTopHex: '#211108',
+    cardMidHex: '#0e0907',
     badgeColor: '#F97316',
     tagLabel: 'TIER III • 2,500 XP',
   },
@@ -96,12 +107,11 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Crimson Supernova',
     subtitle: 'Detonating crimson-magenta stellar core cut by razor starlight glints.',
     tierClass: 'rx-tier-nova',
-    bodyEffectClass: 'rx-glint-sweep',
-    auraGradient:
-      'radial-gradient(circle at 92% 8%, rgba(225, 29, 72, 0.42) 0%, rgba(236, 72, 153, 0.22) 38%, transparent 72%)',
-    secondaryGlow:
-      'radial-gradient(circle at 15% 92%, rgba(244, 63, 94, 0.16) 0%, transparent 55%)',
+    titleGradient: 'from-rose-100 via-rose-400 to-amber-200',
     accentHex: '#FB7185',
+    secondaryHex: '#FDBA74',
+    cardTopHex: '#220b14',
+    cardMidHex: '#0e070c',
     badgeColor: '#E11D48',
     tagLabel: 'TIER IV • 4,800 XP',
   },
@@ -110,12 +120,11 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Cosmic Ultraviolet',
     subtitle: 'Obsidian lunar umbra ringed by an endlessly orbiting ultraviolet corona.',
     tierClass: 'rx-tier-eclipse',
-    bodyEffectClass: '',
-    auraGradient:
-      'radial-gradient(circle at 90% 10%, rgba(139, 92, 246, 0.44) 0%, rgba(99, 102, 241, 0.22) 38%, transparent 72%)',
-    secondaryGlow:
-      'radial-gradient(circle at 12% 90%, rgba(192, 132, 252, 0.14) 0%, transparent 55%)',
+    titleGradient: 'from-violet-100 via-purple-300 to-indigo-400',
     accentHex: '#C084FC',
+    secondaryHex: '#6366F1',
+    cardTopHex: '#150c24',
+    cardMidHex: '#0a0714',
     badgeColor: '#8B5CF6',
     tagLabel: 'TIER V • 7,800 XP',
   },
@@ -124,12 +133,11 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Prismatic Sapphire',
     subtitle: 'Diamond-sapphire crystal prism shimmering beneath living ice-blue starlight.',
     tierClass: 'rx-tier-celestial',
-    bodyEffectClass: 'rx-foil-sheen',
-    auraGradient:
-      'radial-gradient(circle at 90% 8%, rgba(56, 189, 248, 0.44) 0%, rgba(2, 132, 199, 0.24) 40%, transparent 74%)',
-    secondaryGlow:
-      'radial-gradient(circle at 14% 90%, rgba(125, 211, 252, 0.16) 0%, transparent 55%)',
+    titleGradient: 'from-sky-100 via-cyan-300 to-blue-400',
     accentHex: '#38BDF8',
+    secondaryHex: '#0284C7',
+    cardTopHex: '#091826',
+    cardMidHex: '#070c14',
     badgeColor: '#38BDF8',
     tagLabel: 'TIER VI • 11,200 XP',
   },
@@ -138,36 +146,19 @@ const RANK_SHOWCASE_META: Record<SeasonalRankName, RankShowcaseMeta> = {
     materialTitle: 'Solar Champagne & Emerald-Aurora',
     subtitle: 'Divine champagne-gold & emerald-aurora collector crest reserved for quarterly legends.',
     tierClass: 'rx-tier-transcendent',
-    bodyEffectClass: 'rx-foil-aurora',
-    auraGradient:
-      'radial-gradient(circle at 50% 18%, rgba(251, 191, 36, 0.34) 0%, rgba(52, 211, 153, 0.24) 42%, rgba(254, 240, 138, 0.16) 66%, transparent 82%)',
-    secondaryGlow:
-      'radial-gradient(circle at 50% 96%, rgba(16, 185, 129, 0.22) 0%, transparent 58%)',
+    titleGradient: 'from-slate-50 via-amber-200 via-yellow-300 to-emerald-300',
     accentHex: '#FBBF24',
+    secondaryHex: '#34D399',
+    cardTopHex: '#15180c',
+    cardMidHex: '#08110e',
     badgeColor: '#FBBF24',
     tagLabel: 'APEX TIER • 15,000+ XP',
   },
 };
 
-const CELESTIAL_STARS = [
-  {top: '18%', right: '28%', delay: '0s', size: 'w-2 h-2', color: '#E0F2FE'},
-  {top: '62%', right: '14%', delay: '0.9s', size: 'w-1.5 h-1.5', color: '#38BDF8'},
-  {top: '34%', right: '42%', delay: '1.6s', size: 'w-1.5 h-1.5', color: '#7DD3FC'},
-  {top: '76%', right: '32%', delay: '2.1s', size: 'w-2 h-2', color: '#0284C7'},
-];
-
-const PLAQUE_MOTES = [
-  {top: '14%', left: '16%', delay: '0s', size: 'w-1.5 h-1.5'},
-  {top: '22%', right: '14%', delay: '0.6s', size: 'w-2 h-2'},
-  {top: '48%', left: '10%', delay: '1.2s', size: 'w-1.5 h-1.5'},
-  {top: '54%', right: '12%', delay: '1.7s', size: 'w-1.5 h-1.5'},
-  {top: '78%', left: '20%', delay: '2.1s', size: 'w-2 h-2'},
-  {top: '82%', right: '22%', delay: '2.5s', size: 'w-1.5 h-1.5'},
-];
-
 function PlaqueCornerBrackets({borderColor}: {borderColor: string}) {
   return (
-    <div aria-hidden="true" className="absolute inset-2.5 pointer-events-none z-[3]">
+    <div aria-hidden="true" className="absolute inset-2.5 pointer-events-none">
       <span
         className="absolute top-0 left-0 w-4 h-4 border-t-2 border-l-2 rounded-tl-[4px]"
         style={{borderColor}}
@@ -194,11 +185,34 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   xpStats,
 }) => {
   const {triggerRankCeremonyPreview, triggerLevelMilestonePreview} = useVault();
+  const effectiveRankXp = resolveEffectiveSeasonalRankXp(xpStats);
+  const seasonal = computeEffectiveSeasonalRank(xpStats);
+  const lifetime = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0);
+  const nextStreak = getNextStreakMilestone(xpStats?.dailyStreak ?? 0);
+
+  const currentRankIndex = Math.max(
+    0,
+    SEASONAL_RANK_TIERS.findIndex((t) => t.name === seasonal.rank)
+  );
+  const [activeTierIndex, setActiveTierIndex] = useState<number>(currentRankIndex);
+  const dragStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setActiveTierIndex(currentRankIndex);
+    }
+  }, [open, currentRankIndex]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowLeft') {
+        setActiveTierIndex((prev) => Math.max(0, prev - 1));
+      } else if (e.key === 'ArrowRight') {
+        setActiveTierIndex((prev) => Math.min(SEASONAL_RANK_TIERS.length - 1, prev + 1));
+      }
     };
     const onShareCard = () => onClose();
     window.addEventListener('keydown', onKey);
@@ -211,14 +225,28 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
   if (!open) return null;
 
-  const effectiveRankXp = resolveEffectiveSeasonalRankXp(xpStats);
-  const seasonal = computeEffectiveSeasonalRank(xpStats);
-  const lifetime = computeLifetimeLevel(xpStats?.lifetimeXP ?? 0);
-  const nextStreak = getNextStreakMilestone(xpStats?.dailyStreak ?? 0);
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStartXRef.current = e.clientX;
+  };
+
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (dragStartXRef.current === null) return;
+    const delta = e.clientX - dragStartXRef.current;
+    dragStartXRef.current = null;
+    if (Math.abs(delta) < 36) return;
+    if (delta < 0) {
+      setActiveTierIndex((prev) => Math.min(SEASONAL_RANK_TIERS.length - 1, prev + 1));
+    } else {
+      setActiveTierIndex((prev) => Math.max(0, prev - 1));
+    }
+  };
+
+  const activeTier = SEASONAL_RANK_TIERS[activeTierIndex] ?? SEASONAL_RANK_TIERS[0];
+  const activeMeta = RANK_SHOWCASE_META[activeTier.name];
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-2.5 sm:p-4 bg-black/85 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-label="Astral Ranks, Sovereign Roles and XP Guide"
@@ -227,10 +255,10 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
       }}
     >
       <div
-        className="w-full max-w-lg sm:max-w-2xl max-h-[88dvh] rounded-3xl overflow-hidden flex flex-col border border-white/12 shadow-2xl bg-gradient-to-b from-[#06070b] via-[#040508] to-[#020305]"
+        className="w-full max-w-lg sm:max-w-2xl max-h-[88dvh] rounded-3xl overflow-hidden flex flex-col border border-white/12 shadow-2xl bg-[#030407]"
         style={{
           boxShadow:
-            '0 28px 64px -16px rgba(0, 0, 0, 0.96), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+            '0 28px 64px -16px rgba(0, 0, 0, 0.98), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
         }}
       >
         {/* Obsidian Museum Header */}
@@ -336,298 +364,397 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             </div>
           </div>
 
-          {/* SECTION 1: SOVEREIGN & GUARDIAN ROLES (Tall Centered Collector Plaques) */}
-          <div className="space-y-3">
+          {/* SECTION 1: SOVEREIGN ROLES (Multi-Layered Obsidian Luxury Plaques — Never in Carousel) */}
+          <div className="space-y-3" data-testid="sovereign-roles-section">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-bold uppercase tracking-[0.14em] text-amber-200/90 flex items-center gap-2">
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
-                <span>Sovereign &amp; Guardian Roles</span>
+                <span>Sovereign Roles</span>
               </div>
               <span className="text-[11px] text-slate-400">Exclusive Governance Plaques</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {/* MONARCH Tall Monumental Collector Plaque */}
-              <div className="rx-collector-card rx-tier-monarch">
-                <div className="rx-collector-body bg-[#050609] px-5 py-6 sm:py-7 min-h-[290px] flex flex-col items-center justify-center text-center">
-                  <div className="rx-guilloche-texture opacity-40" />
-                  <PlaqueCornerBrackets borderColor="rgba(245, 196, 81, 0.45)" />
-                  {/* Subtle top-edge radial ambient spotlight */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background: `radial-gradient(circle at 50% 0%, ${getCrestMedallionBezel('monarch').spotlightColor} 0%, transparent 68%)`,
-                    }}
-                  />
+              {/* MONARCH Obsidian-Crimson & 24k Gold Luxury Collector Card */}
+              <div
+                className="relative rounded-2xl bg-gradient-to-b from-[#1f0d12] via-[#0c090d] to-[#050507] border border-amber-400/55 px-5 py-6 flex flex-col items-center justify-between text-center overflow-hidden"
+                style={{
+                  boxShadow:
+                    '0 24px 48px -18px rgba(0,0,0,0.98), 0 0 34px -10px rgba(251, 191, 36, 0.34), inset 0 1px 0 rgba(254, 240, 138, 0.24), inset 0 -1px 0 rgba(225, 29, 72, 0.22)',
+                }}
+              >
+                <div className="rx-collector-texture opacity-75" />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 24%, rgba(251,191,36,0.22) 0%, rgba(225,29,72,0.14) 36%, transparent 72%)',
+                  }}
+                />
+                {/* Drifting gold star-dust specks */}
+                <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+                  <span className="rx-gold-fleck absolute top-7 left-7 w-1.5 h-1.5 rounded-full bg-amber-200 shadow-[0_0_8px_#FBBF24]" />
+                  <span className="rx-star-twinkle absolute top-14 right-8 w-1 h-1 rounded-full bg-rose-300 shadow-[0_0_8px_#FB7185]" />
+                  <span className="rx-gold-fleck absolute top-32 left-6 w-1 h-1 rounded-full bg-amber-300/80 shadow-[0_0_6px_#F59E0B]" />
+                  <span className="rx-star-twinkle absolute top-36 right-7 w-1.5 h-1.5 rounded-full bg-amber-100 shadow-[0_0_8px_#FEF08A]" />
+                </div>
+                <PlaqueCornerBrackets borderColor="rgba(251, 191, 36, 0.65)" />
 
-                  {/* Centered 96px Animated Monarch Circular Medallion */}
-                  <div className="relative z-10 flex flex-col items-center space-y-3">
-                    <div className="relative w-24 h-24 flex items-center justify-center overflow-visible">
-                      <RankCrest
-                        rank="monarch"
-                        animated
-                        className="relative z-10 w-full h-full"
-                      />
-                    </div>
-
-                    <span className="rx-engraved-tag px-3 py-0.5 rounded-full border border-amber-300/35 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-amber-200">
-                      Sovereign Architect • Owner
-                    </span>
-
-                    <div className="flex items-center justify-center gap-2">
-                      <h3 className="font-display text-xl sm:text-2xl font-black uppercase tracking-[0.12em] bg-gradient-to-r from-amber-100 via-amber-300 via-rose-200 to-rose-400 bg-clip-text text-transparent">
-                        MONARCH
-                      </h3>
-                    </div>
-
-                    <StaffRoleBadge role="owner" size="sm" />
-
-                    <div className="w-16 h-px bg-gradient-to-r from-transparent via-amber-400/45 to-transparent" />
-
-                    <p className="text-xs text-slate-300 leading-relaxed max-w-xs">
-                      Supreme founder authority governing Sentinel appointments, global Hero Spotlights, broadcast announcements, and system architecture.
-                    </p>
-
-                    <button
-                      type="button"
-                      onClick={() => triggerRankCeremonyPreview('Monarch')}
-                      className="min-h-[34px] px-3.5 rounded-xl bg-amber-400/12 hover:bg-amber-400/22 border border-amber-300/35 text-[11px] font-bold text-amber-200 inline-flex items-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>Preview</span>
-                    </button>
+                <div className="relative flex flex-col items-center space-y-2.5 w-full">
+                  <div className="relative w-44 h-44 flex items-center justify-center overflow-visible">
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-5 rounded-full blur-xl pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(244,63,94,0.16) 46%, transparent 74%)',
+                      }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-3 rounded-full pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(254,240,138,0.18) 0%, rgba(225,29,72,0.12) 44%, transparent 72%)',
+                      }}
+                    />
+                    <RankCrest
+                      rank="monarch"
+                      animated
+                      className="relative z-10 w-44 h-44"
+                    />
                   </div>
+
+                  <span className="px-3 py-0.5 rounded-full bg-amber-400/12 border border-amber-300/45 text-[9.5px] font-mono font-bold uppercase tracking-[0.18em] text-amber-200">
+                    SUPREME SOVEREIGN APEX
+                  </span>
+
+                  <h3 className="font-display text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r from-amber-100 via-amber-300 via-rose-200 to-rose-400 bg-clip-text text-transparent">
+                    MONARCH
+                  </h3>
+
+                  <StaffRoleBadge role="owner" size="sm" />
+
+                  <div className="w-16 h-px bg-gradient-to-r from-transparent via-amber-400/55 to-transparent" />
+
+                  <p className="text-xs text-slate-200/90 leading-relaxed max-w-xs">
+                    Supreme founder authority governing Sentinel appointments, global Hero Spotlights, broadcast announcements, and system architecture.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => triggerRankCeremonyPreview('Monarch')}
+                    className="mt-1 min-h-[36px] px-4 rounded-xl bg-amber-400/15 hover:bg-amber-400/26 border border-amber-300/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Preview</span>
+                  </button>
                 </div>
               </div>
 
-              {/* SENTINEL Tall Monumental Collector Plaque */}
-              <div className="rx-collector-card rx-tier-sentinel">
-                <div className="rx-collector-body bg-[#050609] px-5 py-6 sm:py-7 min-h-[290px] flex flex-col items-center justify-center text-center">
-                  <div className="rx-guilloche-texture opacity-40" />
-                  <PlaqueCornerBrackets borderColor="rgba(45, 212, 191, 0.45)" />
-                  {/* Subtle top-edge radial ambient spotlight */}
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background: `radial-gradient(circle at 50% 0%, ${getCrestMedallionBezel('sentinel').spotlightColor} 0%, transparent 68%)`,
-                    }}
-                  />
+              {/* SENTINEL Obsidian-Teal & Royal-Amethyst Luxury Collector Card */}
+              <div
+                className="relative rounded-2xl bg-gradient-to-b from-[#0a1b1e] via-[#0c0a18] to-[#050508] border border-teal-400/55 px-5 py-6 flex flex-col items-center justify-between text-center overflow-hidden"
+                style={{
+                  boxShadow:
+                    '0 24px 48px -18px rgba(0,0,0,0.98), 0 0 34px -10px rgba(20, 184, 166, 0.34), inset 0 1px 0 rgba(153, 246, 228, 0.24), inset 0 -1px 0 rgba(139, 92, 246, 0.22)',
+                }}
+              >
+                <div className="rx-collector-texture opacity-75" />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 24%, rgba(45,212,191,0.22) 0%, rgba(139,92,246,0.14) 36%, transparent 72%)',
+                  }}
+                />
+                {/* Drifting astral star-dust specks */}
+                <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+                  <span className="rx-star-twinkle absolute top-7 left-7 w-1.5 h-1.5 rounded-full bg-teal-200 shadow-[0_0_8px_#2DD4BF]" />
+                  <span className="rx-gold-fleck absolute top-14 right-8 w-1 h-1 rounded-full bg-violet-300 shadow-[0_0_8px_#8B5CF6]" />
+                  <span className="rx-star-twinkle absolute top-32 left-6 w-1 h-1 rounded-full bg-cyan-300/85 shadow-[0_0_6px_#22D3EE]" />
+                  <span className="rx-gold-fleck absolute top-36 right-7 w-1.5 h-1.5 rounded-full bg-teal-100 shadow-[0_0_8px_#99F6E4]" />
+                </div>
+                <PlaqueCornerBrackets borderColor="rgba(45, 212, 191, 0.65)" />
 
-                  {/* Centered 96px Animated Sentinel Circular Medallion */}
-                  <div className="relative z-10 flex flex-col items-center space-y-3">
-                    <div className="relative w-24 h-24 flex items-center justify-center overflow-visible">
-                      <RankCrest
-                        rank="sentinel"
-                        animated
-                        className="relative z-10 w-full h-full"
-                      />
-                    </div>
-
-                    <span className="rx-engraved-tag px-3 py-0.5 rounded-full border border-teal-400/35 text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-teal-200 inline-flex items-center gap-1">
-                      <Shield className="w-2.5 h-2.5 text-teal-300" />
-                      <span>Sovereign Guardian • Admin</span>
-                    </span>
-
-                    <h3 className="font-display text-xl sm:text-2xl font-black uppercase tracking-[0.12em] bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">
-                      SENTINEL
-                    </h3>
-
-                    <StaffRoleBadge role="admin" size="sm" />
-
-                    <div className="w-16 h-px bg-gradient-to-r from-transparent via-teal-400/45 to-transparent" />
-
-                    <p className="text-xs text-slate-300 leading-relaxed max-w-xs">
-                      Appointed Sovereign Guardian entrusted with resolving link reports, curating stream templates, safeguarding community spaces, and maintaining vault fidelity.
-                    </p>
-
-                    <button
-                      type="button"
-                      onClick={() => triggerRankCeremonyPreview('Sentinel')}
-                      className="min-h-[34px] px-3.5 rounded-xl bg-teal-400/12 hover:bg-teal-400/22 border border-teal-300/35 text-[11px] font-bold text-teal-200 inline-flex items-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>Preview</span>
-                    </button>
+                <div className="relative flex flex-col items-center space-y-2.5 w-full">
+                  <div className="relative w-44 h-44 flex items-center justify-center overflow-visible">
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-5 rounded-full blur-xl pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(45,212,191,0.28) 0%, rgba(139,92,246,0.16) 46%, transparent 74%)',
+                      }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-3 rounded-full pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(circle, rgba(153,246,228,0.18) 0%, rgba(139,92,246,0.12) 44%, transparent 72%)',
+                      }}
+                    />
+                    <RankCrest
+                      rank="sentinel"
+                      animated
+                      className="relative z-10 w-44 h-44"
+                    />
                   </div>
+
+                  <span className="px-3 py-0.5 rounded-full bg-teal-400/12 border border-teal-400/45 text-[9.5px] font-mono font-bold uppercase tracking-[0.18em] text-teal-100 inline-flex items-center gap-1">
+                    <Shield className="w-2.5 h-2.5 text-teal-300" />
+                    <span>SOVEREIGN GUARDIAN</span>
+                  </span>
+
+                  <h3 className="font-display text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">
+                    SENTINEL
+                  </h3>
+
+                  <StaffRoleBadge role="admin" size="sm" />
+
+                  <div className="w-16 h-px bg-gradient-to-r from-transparent via-teal-400/55 to-transparent" />
+
+                  <p className="text-xs text-slate-200/90 leading-relaxed max-w-xs">
+                    Appointed Sovereign Guardian entrusted with resolving link reports, curating stream templates, safeguarding community spaces, and maintaining vault fidelity.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => triggerRankCeremonyPreview('Sentinel')}
+                    className="mt-1 min-h-[36px] px-4 rounded-xl bg-teal-400/15 hover:bg-teal-400/26 border border-teal-300/45 text-xs font-bold text-teal-100 inline-flex items-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Preview</span>
+                  </button>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* SECTION 2: QUARTERLY SEASONAL ASTRAL RANKS */}
-          <div className="space-y-3">
+          {/* SECTION 2: HORIZONTAL 3D STACKED COVERFLOW COLLECTOR CAROUSEL (7 Astral Ranks Only) */}
+          <div className="space-y-3" data-testid="astral-ranks-coverflow">
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-bold uppercase tracking-[0.14em] text-slate-200 flex items-center gap-2">
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
                   <span>Quarterly Seasonal Astral Ranks</span>
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">7 Collector Tiers</span>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {activeTierIndex + 1} / {SEASONAL_RANK_TIERS.length} Tiers
+                </span>
               </div>
               <p className="text-xs text-slate-400 leading-relaxed">
-                Seasonal XP resets each anime quarter (Winter / Spring / Summer / Fall), banking your peak rank as a permanent Season Trophy while Lifetime XP never resets.
+                Swipe or tap adjacent collector cards to inspect all 7 seasonal Astral Ranks. Seasonal XP resets each quarter while banking your peak rank trophy.
               </p>
             </div>
 
-            <div className="space-y-3">
-              {SEASONAL_RANK_TIERS.map((tier) => {
+            {/* 3D Stacked Coverflow Deck Stage */}
+            <div
+              className="relative h-[438px] sm:h-[454px] w-full flex items-center justify-center overflow-hidden select-none touch-pan-y"
+              onPointerDown={handleStagePointerDown}
+              onPointerUp={handleStagePointerUp}
+            >
+              {SEASONAL_RANK_TIERS.map((tier, idx) => {
+                const offset = idx - activeTierIndex;
+                const absOffset = Math.abs(offset);
                 const meta = RANK_SHOWCASE_META[tier.name];
-                const isCurrent = seasonal.rank === tier.name;
-                const isTranscendent = tier.name === 'Transcendent';
-                const isCelestial = tier.name === 'Celestial';
-                const isEmber = tier.name === 'Ember';
-
                 const bezel = getCrestMedallionBezel(tier.name);
+                const isCenter = offset === 0;
+                const isCurrent = seasonal.rank === tier.name;
+                const isHidden = absOffset > 2;
 
-                // Tall Monumental Centered Collector Plaque for Apex Tier TRANSCENDENT
-                if (isTranscendent) {
-                  return (
-                    <div
-                      key={tier.name}
-                      className={`rx-collector-card ${meta.tierClass} ${
-                        isCurrent ? 'ring-1 ring-amber-300/60' : ''
-                      }`}
-                    >
-                      <div className="rx-collector-body bg-[#050609] px-5 py-7 sm:py-8 min-h-[296px] flex flex-col items-center justify-center text-center">
-                        <div className="rx-guilloche-texture opacity-40" />
-                        <PlaqueCornerBrackets borderColor="rgba(251, 191, 36, 0.45)" />
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 pointer-events-none"
-                          style={{
-                            background: `radial-gradient(circle at 50% 0%, ${bezel.spotlightColor} 0%, transparent 68%)`,
-                          }}
-                        />
+                const translateXPercent = offset * 52;
+                const translateY = absOffset === 0 ? 0 : absOffset === 1 ? 8 : 16;
+                const scale = absOffset === 0 ? 1 : absOffset === 1 ? 0.88 : 0.76;
+                const rotateY = offset === 0 ? 0 : offset < 0 ? 16 : -16;
+                const opacity = isHidden ? 0 : absOffset === 0 ? 1 : absOffset === 1 ? 0.65 : 0.25;
+                const zIndex = isHidden ? 0 : 30 - absOffset * 10;
 
-                        <div className="relative z-10 flex flex-col items-center space-y-3">
-                          <div className="relative w-24 h-24 flex items-center justify-center overflow-visible">
-                            <RankCrest
-                              rank="Transcendent"
-                              animated
-                              className="relative z-10 w-full h-full"
-                            />
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-center gap-2">
-                            <span className="rx-engraved-tag px-3 py-0.5 rounded-full border border-amber-300/40 text-[10px] font-mono font-bold tracking-[0.16em] text-amber-100 tabular-nums">
-                              {meta.tagLabel}
-                            </span>
-                            {isCurrent && (
-                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border border-emerald-300/60 bg-emerald-400/15 text-emerald-100">
-                                Active Rank
-                              </span>
-                            )}
-                          </div>
-
-                          <h3 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-[0.14em] bg-gradient-to-r from-slate-50 via-amber-200 via-yellow-300 to-emerald-300 bg-clip-text text-transparent">
-                            TRANSCENDENT
-                          </h3>
-
-                          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-200/85">
-                            {meta.materialTitle}
-                          </div>
-
-                          <div className="w-20 h-px bg-gradient-to-r from-transparent via-amber-300/50 to-transparent" />
-
-                          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-md">
-                            {meta.subtitle}
-                          </p>
-
-                          <button
-                            type="button"
-                            onClick={() => triggerRankCeremonyPreview('Transcendent')}
-                            className="min-h-[34px] px-4 rounded-xl bg-amber-400/12 hover:bg-amber-400/22 border border-amber-300/40 text-[11px] font-bold text-amber-100 inline-flex items-center gap-1.5 transition cursor-pointer"
-                          >
-                            <Play className="w-3 h-3 fill-current" />
-                            <span>Preview</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                }
-
-                // Standard Collector Tier Cards I – VI on ultra-deep obsidian-black luxury surfaces (#050609)
                 return (
                   <div
                     key={tier.name}
-                    className={`rx-collector-card ${meta.tierClass} ${
-                      isCurrent ? 'ring-1 ring-white/40' : ''
+                    role={isCenter ? undefined : 'button'}
+                    tabIndex={isCenter || isHidden ? -1 : 0}
+                    aria-label={isCenter ? undefined : `Focus ${tier.name} rank card`}
+                    aria-hidden={isHidden}
+                    onClick={() => {
+                      if (!isCenter && !isHidden) setActiveTierIndex(idx);
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isCenter && !isHidden && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        setActiveTierIndex(idx);
+                      }
+                    }}
+                    className={`absolute w-[250px] sm:w-[270px] rounded-2xl border px-5 py-6 flex flex-col items-center text-center overflow-hidden transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isCenter ? 'cursor-default' : isHidden ? 'pointer-events-none' : 'cursor-pointer hover:opacity-85'
                     }`}
+                    style={{
+                      zIndex,
+                      opacity,
+                      background: `linear-gradient(180deg, ${meta.cardTopHex} 0%, ${meta.cardMidHex} 56%, #050508 100%)`,
+                      borderColor: isCenter ? `${meta.accentHex}85` : `${meta.accentHex}42`,
+                      transform: `perspective(1000px) translate3d(${translateXPercent}%, ${translateY}px, 0) scale(${scale}) rotateY(${rotateY}deg)`,
+                      boxShadow: isCenter
+                        ? `0 26px 52px -18px rgba(0,0,0,0.98), 0 0 38px -10px ${meta.accentHex}55, inset 0 1px 0 rgba(255,255,255,0.18)`
+                        : '0 18px 34px -16px rgba(0,0,0,0.96)',
+                    }}
                   >
-                    <div className="rx-collector-body bg-[#050609] p-4 sm:p-4.5">
-                      <div className="rx-collector-texture opacity-40" />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `radial-gradient(circle at 50% 0%, ${bezel.spotlightColor} 0%, transparent 68%)`,
-                        }}
+                    <div className="rx-collector-texture opacity-70" />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background: `radial-gradient(circle at 50% 22%, ${meta.accentHex}2e 0%, ${meta.secondaryHex}1a 40%, transparent 72%)`,
+                      }}
+                    />
+                    <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+                      <span
+                        className="rx-star-twinkle absolute top-6 left-6 w-1 h-1 rounded-full"
+                        style={{backgroundColor: meta.accentHex, boxShadow: `0 0 8px ${meta.accentHex}`}}
                       />
-                      <PlaqueCornerBrackets borderColor={`${meta.accentHex}45`} />
+                      <span
+                        className="rx-gold-fleck absolute top-14 right-6 w-1 h-1 rounded-full"
+                        style={{backgroundColor: meta.secondaryHex, boxShadow: `0 0 8px ${meta.secondaryHex}`}}
+                      />
+                    </div>
+                    <PlaqueCornerBrackets
+                      borderColor={isCenter ? `${meta.accentHex}85` : `${meta.accentHex}42`}
+                    />
 
-                      <div className="relative z-10 flex items-center gap-4">
-                        <div className="relative w-16 h-16 flex items-center justify-center shrink-0 overflow-visible">
-                          <RankCrest
-                            rank={tier.name}
-                            animated
-                            className="relative z-10 w-full h-full"
-                          />
-                        </div>
-
-                        <div className="min-w-0 flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2 min-w-0">
-                              <h3
-                                className="font-display font-black tracking-wide text-sm sm:text-base"
-                                style={{color: meta.accentHex}}
-                              >
-                                {tier.name}
-                              </h3>
-                              <span className="text-[11px] font-medium text-slate-400">
-                                · {meta.materialTitle}
-                              </span>
-                              {isCurrent && (
-                                <span
-                                  className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border"
-                                  style={{
-                                    color: meta.accentHex,
-                                    borderColor: `${meta.accentHex}70`,
-                                    backgroundColor: `${meta.accentHex}18`,
-                                  }}
-                                >
-                                  Active Rank
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="rx-engraved-tag px-2.5 py-0.5 rounded-full border border-white/12 text-[10px] font-mono font-bold tracking-wider tabular-nums text-slate-200">
-                                {meta.tagLabel}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => triggerRankCeremonyPreview(tier.name)}
-                                aria-label={`Preview ${tier.name} rank ceremony`}
-                                className="min-h-[34px] px-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.11] border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition cursor-pointer"
-                              >
-                                <Play className="w-3 h-3 fill-current" style={{color: meta.accentHex}} />
-                                <span>Preview</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          <p className="text-xs text-slate-300 leading-relaxed max-w-lg">
-                            {meta.subtitle}
-                          </p>
-                        </div>
+                    <div className="relative flex flex-col items-center space-y-2.5 w-full">
+                      {/* Large Unframed Emblem Over Luminous Backlit Radial Aura */}
+                      <div className="relative w-40 h-40 flex items-center justify-center overflow-visible">
+                        <div
+                          aria-hidden="true"
+                          className="absolute -inset-4 rounded-full blur-xl pointer-events-none"
+                          style={{
+                            background: `radial-gradient(circle, ${meta.accentHex}34 0%, ${meta.secondaryHex}1e 45%, transparent 74%)`,
+                          }}
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="absolute -inset-2 rounded-full pointer-events-none"
+                          style={{
+                            background: `radial-gradient(circle, ${bezel.spotlightColor} 0%, transparent 70%)`,
+                          }}
+                        />
+                        <RankCrest
+                          rank={tier.name}
+                          animated={isCenter}
+                          className="relative z-10 w-40 h-40"
+                        />
                       </div>
+
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <span
+                          className="px-2.5 py-0.5 rounded-full border text-[9.5px] font-mono font-bold tracking-[0.15em] tabular-nums"
+                          style={{
+                            color: meta.accentHex,
+                            borderColor: `${meta.accentHex}48`,
+                            backgroundColor: `${meta.accentHex}14`,
+                          }}
+                        >
+                          {meta.tagLabel}
+                        </span>
+                        {isCurrent && (
+                          <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider border border-emerald-300/60 bg-emerald-400/15 text-emerald-100">
+                            Active
+                          </span>
+                        )}
+                      </div>
+
+                      <h3
+                        className={`font-display text-xl sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r ${meta.titleGradient} bg-clip-text text-transparent`}
+                      >
+                        {tier.name}
+                      </h3>
+
+                      <div
+                        className="text-[10.5px] font-semibold uppercase tracking-[0.16em]"
+                        style={{color: `${meta.accentHex}cc`}}
+                      >
+                        {meta.materialTitle}
+                      </div>
+
+                      <p className="text-xs text-slate-300 leading-relaxed line-clamp-3 min-h-[3.25rem]">
+                        {meta.subtitle}
+                      </p>
+
+                      <button
+                        type="button"
+                        disabled={!isCenter}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (isCenter) triggerRankCeremonyPreview(tier.name);
+                        }}
+                        className="mt-0.5 min-h-[36px] px-4 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer disabled:pointer-events-none"
+                        style={{
+                          backgroundColor: `${meta.accentHex}1a`,
+                          borderColor: `${meta.accentHex}55`,
+                          color: meta.accentHex,
+                        }}
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Preview</span>
+                      </button>
                     </div>
                   </div>
                 );
               })}
+
+              {/* Left / Right Coverflow Stepper Controls */}
+              <button
+                type="button"
+                aria-label="Previous Astral Rank"
+                disabled={activeTierIndex === 0}
+                onClick={() => setActiveTierIndex((prev) => Math.max(0, prev - 1))}
+                className="absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-40 w-9 h-9 rounded-full bg-black/80 hover:bg-black border border-white/15 text-slate-200 hover:text-white flex items-center justify-center backdrop-blur-md transition disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next Astral Rank"
+                disabled={activeTierIndex === SEASONAL_RANK_TIERS.length - 1}
+                onClick={() =>
+                  setActiveTierIndex((prev) => Math.min(SEASONAL_RANK_TIERS.length - 1, prev + 1))
+                }
+                className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-40 w-9 h-9 rounded-full bg-black/80 hover:bg-black border border-white/15 text-slate-200 hover:text-white flex items-center justify-center backdrop-blur-md transition disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Pagination Dots */}
+            <div className="flex flex-col items-center gap-2 pt-0.5">
+              <div className="flex items-center justify-center gap-2">
+                {SEASONAL_RANK_TIERS.map((tier, idx) => {
+                  const meta = RANK_SHOWCASE_META[tier.name];
+                  const active = idx === activeTierIndex;
+                  return (
+                    <button
+                      key={tier.name}
+                      type="button"
+                      aria-label={`Select ${tier.name} (${meta.tagLabel})`}
+                      aria-pressed={active}
+                      onClick={() => setActiveTierIndex(idx)}
+                      className="h-2 rounded-full transition-all duration-300 cursor-pointer"
+                      style={{
+                        width: active ? '22px' : '8px',
+                        backgroundColor: active ? meta.accentHex : 'rgba(255,255,255,0.22)',
+                        boxShadow: active ? `0 0 10px ${meta.accentHex}88` : 'none',
+                      }}
+                    />
+                  );
+                })}
+              </div>
+              <div className="text-[10px] font-mono uppercase tracking-[0.18em] text-slate-400">
+                Tier {activeMeta.numeral} • {activeTier.name}
+              </div>
             </div>
           </div>
 

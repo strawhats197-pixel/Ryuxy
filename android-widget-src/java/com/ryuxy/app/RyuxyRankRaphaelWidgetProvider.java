@@ -71,7 +71,7 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
             if (rootIntent == null) {
                 rootIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://home"));
             }
-            rootIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            rootIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent rootPending = PendingIntent.getActivity(
                     context,
                     301,
@@ -83,7 +83,7 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
             Intent raphaelIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://raphael"));
             raphaelIntent.setPackage(context.getPackageName());
             raphaelIntent.putExtra("open_raphael", true);
-            raphaelIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            raphaelIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent raphaelPending = PendingIntent.getActivity(
                     context,
                     302,

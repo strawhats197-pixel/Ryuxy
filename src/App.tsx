@@ -933,7 +933,61 @@ const AppShell: React.FC = () => {
     }
   };
 
-  // Native Android hardware/gesture back button + deep link + widget resume sync
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const detailIdRef = useRef(detailId);
+  detailIdRef.current = detailId;
+  const raphaelOpenRef = useRef(raphaelOpen);
+  raphaelOpenRef.current = raphaelOpen;
+  const wallpaperModalOpenRef = useRef(wallpaperModalOpen);
+  wallpaperModalOpenRef.current = wallpaperModalOpen;
+  const sharedPreviewRef = useRef(sharedPreview);
+  sharedPreviewRef.current = sharedPreview;
+  const signInPromptOpenRef = useRef(signInPromptOpen);
+  signInPromptOpenRef.current = signInPromptOpen;
+  const setSignInPromptOpenRef = useRef(setSignInPromptOpen);
+  setSignInPromptOpenRef.current = setSignInPromptOpen;
+  const syncPendingWidgetUpdatesRef = useRef(syncPendingWidgetUpdates);
+  syncPendingWidgetUpdatesRef.current = syncPendingWidgetUpdates;
+  const closeSharedPreviewRef = useRef(closeSharedPreview);
+  closeSharedPreviewRef.current = closeSharedPreview;
+  const openMediaByIdRef = useRef<(id: number, options?: {scrollTo?: 'launcher'}) => void>(() => {});
+  const savedBackgroundScrollYRef = useRef<number | null>(null);
+
+  // Preserve scroll position & perform only lightweight silent sync on resume (never reset tab/modal/splash)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (typeof window !== 'undefined') {
+          savedBackgroundScrollYRef.current = window.scrollY;
+        }
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        if (typeof window !== 'undefined' && savedBackgroundScrollYRef.current !== null) {
+          const prevY = savedBackgroundScrollYRef.current;
+          savedBackgroundScrollYRef.current = null;
+          if (prevY > 0 && window.scrollY === 0) {
+            requestAnimationFrame(() => {
+              if (window.scrollY === 0) {
+                window.scrollTo({top: prevY, behavior: 'auto'});
+              }
+            });
+          }
+        }
+        if (Capacitor.isNativePlatform()) {
+          void syncPendingWidgetUpdatesRef.current();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  // Native Android hardware/gesture back button + deep link + widget resume sync (mount-only so getLaunchUrl never re-fires)
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     let active = true;
@@ -949,7 +1003,7 @@ const AppShell: React.FC = () => {
       if (mediaMatch) {
         const mediaId = Number(mediaMatch[1]);
         if (Number.isFinite(mediaId) && mediaId > 0) {
-          openMediaById(mediaId);
+          openMediaByIdRef.current(mediaId);
         }
       }
     };
@@ -970,9 +1024,24 @@ const AppShell: React.FC = () => {
       .catch(() => undefined);
 
     CapApp.addListener('appStateChange', (state) => {
-      if (state.isActive) {
-        void syncPendingWidgetUpdates();
+      if (!state.isActive) {
+        if (typeof window !== 'undefined') {
+          savedBackgroundScrollYRef.current = window.scrollY;
+        }
+        return;
       }
+      if (typeof window !== 'undefined' && savedBackgroundScrollYRef.current !== null) {
+        const prevY = savedBackgroundScrollYRef.current;
+        savedBackgroundScrollYRef.current = null;
+        if (prevY > 0 && window.scrollY === 0) {
+          requestAnimationFrame(() => {
+            if (window.scrollY === 0) {
+              window.scrollTo({top: prevY, behavior: 'auto'});
+            }
+          });
+        }
+      }
+      void syncPendingWidgetUpdatesRef.current();
     })
       .then((l) => {
         if (active) handles.push(l);
@@ -985,27 +1054,27 @@ const AppShell: React.FC = () => {
         readerCloseRef.current();
         return;
       }
-      if (sharedPreview) {
-        closeSharedPreview();
+      if (sharedPreviewRef.current) {
+        closeSharedPreviewRef.current();
         return;
       }
-      if (wallpaperModalOpen) {
+      if (wallpaperModalOpenRef.current) {
         setWallpaperModalOpen(false);
         return;
       }
-      if (raphaelOpen) {
+      if (raphaelOpenRef.current) {
         setRaphaelOpen(false);
         return;
       }
-      if (detailId !== null) {
+      if (detailIdRef.current !== null) {
         setDetailId(null);
         return;
       }
-      if (signInPromptOpen) {
-        setSignInPromptOpen(false);
+      if (signInPromptOpenRef.current) {
+        setSignInPromptOpenRef.current(false);
         return;
       }
-      if (activeTab !== 'explore') {
+      if (activeTabRef.current !== 'explore') {
         setActiveTab('explore');
         return;
       }
@@ -1031,16 +1100,7 @@ const AppShell: React.FC = () => {
       active = false;
       handles.forEach((h) => void h.remove().catch(() => undefined));
     };
-  }, [
-    detailId,
-    raphaelOpen,
-    wallpaperModalOpen,
-    sharedPreview,
-    signInPromptOpen,
-    activeTab,
-    setSignInPromptOpen,
-    syncPendingWidgetUpdates,
-  ]);
+  }, []);
 
   useEffect(() => {
     const onOpenWallpapersEvent = () => setWallpaperModalOpen(true);
@@ -1113,6 +1173,7 @@ const AppShell: React.FC = () => {
     }
     setDetailId(id);
   };
+  openMediaByIdRef.current = openMediaById;
 
   const switchToTab = useCallback(
     (tab: TabKey, extra?: () => void) => {

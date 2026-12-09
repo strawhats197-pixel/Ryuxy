@@ -35,6 +35,7 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
     /android:configChanges="orientation\|keyboardHidden\|keyboard\|screenSize\|locale\|smallestScreenSize\|screenLayout\|uiMode\|navigation"/
   );
   assert.match(once, /<activity[\s\S]*?android:exported="true"/);
+  assert.match(once, /<activity[\s\S]*?android:alwaysRetainTaskState="true"/);
   assert.match(once, /android:scheme="ryuxy"/);
   assert.match(once, /com\.ryuxy\.app\.LauncherDefault[\s\S]*?android:enabled="true"/);
   assert.match(once, /com\.ryuxy\.app\.LauncherMonarch[\s\S]*?android:enabled="false"/);

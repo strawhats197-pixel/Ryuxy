@@ -1,6 +1,5 @@
 import React, {useId, useState} from 'react';
 import {
-  CREST_MEDALLION_BEZELS,
   CREST_THEME_PALETTES,
   RankCrestKey,
   getCrestImagePath,
@@ -45,21 +44,29 @@ export const RankCrest: React.FC<RankCrestProps> = ({
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const key = normalizeRankCrestKey(rank);
   const palette = CREST_THEME_PALETTES[key];
-  const bezel = CREST_MEDALLION_BEZELS[key];
   const imgSrc = getCrestImagePath(key);
   const imgFailed = failedKey === key;
+  const isTransparentSovereign = key === 'monarch' || key === 'sentinel';
+  const sovereignDropShadow =
+    key === 'monarch'
+      ? 'drop-shadow(0 0 18px rgba(251,191,36,0.42)) drop-shadow(0 0 36px rgba(244,63,94,0.25))'
+      : key === 'sentinel'
+      ? 'drop-shadow(0 0 18px rgba(45,212,191,0.42)) drop-shadow(0 0 36px rgba(139,92,246,0.25))'
+      : undefined;
 
   if (layer === 'all' && !imgFailed) {
     const isMicro = sizeVariant === 'micro';
-    const imgPaddingClass = isMicro ? 'p-0.5' : 'p-1.5';
-    const rimClass = isMicro ? 'border border-white/15' : bezel.rimClass;
+    const imgGlowStyle =
+      isTransparentSovereign && !isMicro && sovereignDropShadow
+        ? {filter: sovereignDropShadow}
+        : undefined;
 
     if (!animated) {
       return (
         <div
           aria-hidden="true"
-          className={`relative inline-flex items-center justify-center rounded-full bg-[#000000] overflow-hidden select-none pointer-events-none ${rimClass} ${className}`}
-          style={style}
+          className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
+          style={isTransparentSovereign ? style : {mixBlendMode: 'lighten', ...style}}
         >
           <img
             src={imgSrc}
@@ -70,7 +77,10 @@ export const RankCrest: React.FC<RankCrestProps> = ({
             decoding="sync"
             referrerPolicy="no-referrer"
             onError={() => setFailedKey(key)}
-            className={`w-full h-full object-contain ${imgPaddingClass} select-none pointer-events-none`}
+            style={imgGlowStyle}
+            className={`w-full h-full object-contain p-0 select-none pointer-events-none ${
+              isTransparentSovereign ? '' : 'mix-blend-lighten'
+            }`}
           />
         </div>
       );
@@ -79,14 +89,8 @@ export const RankCrest: React.FC<RankCrestProps> = ({
     return (
       <div
         aria-hidden="true"
-        className={`relative inline-flex items-center justify-center rounded-full bg-[#000000] overflow-hidden rx-crest-ambient-pulse select-none pointer-events-none ${rimClass} ${className}`}
-        style={
-          {
-            '--rx-crest-glow-a': palette.dropShadowColor,
-            '--rx-crest-glow-b': palette.dropShadowPeakColor,
-            ...style,
-          } as React.CSSProperties
-        }
+        className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
+        style={isTransparentSovereign ? style : {mixBlendMode: 'lighten', ...style}}
       >
         <img
           src={imgSrc}
@@ -97,13 +101,30 @@ export const RankCrest: React.FC<RankCrestProps> = ({
           decoding="sync"
           referrerPolicy="no-referrer"
           onError={() => setFailedKey(key)}
-          className={`w-full h-full object-contain ${imgPaddingClass} select-none pointer-events-none`}
+          style={imgGlowStyle}
+          className={`w-full h-full object-contain p-0 select-none pointer-events-none ${
+            isTransparentSovereign ? '' : 'mix-blend-lighten'
+          }`}
         />
         {!isMicro && (
           <div
             aria-hidden="true"
-            className="absolute inset-0 rounded-full overflow-hidden pointer-events-none"
-            style={{mixBlendMode: 'overlay'}}
+            className="absolute inset-0 overflow-hidden pointer-events-none"
+            style={
+              isTransparentSovereign
+                ? {
+                    mixBlendMode: 'overlay',
+                    WebkitMaskImage: `url(${imgSrc})`,
+                    maskImage: `url(${imgSrc})`,
+                    WebkitMaskSize: 'contain',
+                    maskSize: 'contain',
+                    WebkitMaskPosition: 'center',
+                    maskPosition: 'center',
+                    WebkitMaskRepeat: 'no-repeat',
+                    maskRepeat: 'no-repeat',
+                  }
+                : {mixBlendMode: 'overlay'}
+            }
           >
             <div
               className="rx-crest-foil-sweep-5s absolute -inset-y-4 -left-2/3 w-1/2 pointer-events-none"

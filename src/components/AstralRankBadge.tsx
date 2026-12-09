@@ -107,7 +107,7 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
         title={`${rank} Rank`}
         aria-label={`${rank} Rank`}
         className={`inline-flex items-center justify-center shrink-0 ${animatedTierClass} ${className}`}
-        style={{filter: `drop-shadow(0 0 6px ${resolvedColor}75)`}}
+        style={{mixBlendMode: 'lighten'}}
       >
         <RankGlyph rank={rank} color={resolvedColor} className={iconSize} />
       </span>

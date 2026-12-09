@@ -337,6 +337,14 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
       } else {
         updated += ` android:configChanges="${requiredConfigChanges}"`;
       }
+      if (/android:alwaysRetainTaskState="[^"]*"/.test(updated)) {
+        updated = updated.replace(
+          /android:alwaysRetainTaskState="[^"]*"/,
+          'android:alwaysRetainTaskState="true"'
+        );
+      } else {
+        updated += ' android:alwaysRetainTaskState="true"';
+      }
       return `${updated}${end}`;
     }
   );

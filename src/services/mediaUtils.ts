@@ -1,4 +1,4 @@
-import {AnimeMedia, FuzzyDate, MediaFormat, MediaStatus, MediaType, WatchStatus} from '../types/anime';
+import type {AnimeMedia, FuzzyDate, MediaFormat, MediaStatus, MediaType, WatchStatus} from '../types/anime.ts';
 
 export const BOOK_ID_OFFSET = 50_000_000;
 export const BOOK_ID_RANGE_SIZE = 49_000_000;

@@ -6,9 +6,12 @@ import {
   readCachedLaunchCrest,
 } from '../services/appMeta';
 import {
+  COLD_BOOT_STORAGE_KEY,
   CREST_ASSEMBLY_TIMINGS,
   CREST_THEME_PALETTES,
   RankCrestKey,
+  hasColdBootPlayed,
+  markColdBootPlayed,
   normalizeRankCrestKey,
 } from '../services/crestEmblems';
 import {StaffRole, XpStats} from '../types/anime';
@@ -33,25 +36,7 @@ interface LaunchCrestOverlayProps {
   };
 }
 
-export const COLD_BOOT_STORAGE_KEY = 'ryuxy_cold_boot_played';
-
-export function hasColdBootPlayed(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.sessionStorage.getItem(COLD_BOOT_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function markColdBootPlayed(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.setItem(COLD_BOOT_STORAGE_KEY, '1');
-  } catch {
-    // Ignore storage restriction errors
-  }
-}
+export {COLD_BOOT_STORAGE_KEY, hasColdBootPlayed, markColdBootPlayed};
 
 export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   authReady = false,
@@ -70,6 +55,13 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   const [visible, setVisible] = useState(() => !alreadyPlayedOnMount);
   const [fading, setFading] = useState(false);
   const dismissedRef = useRef(alreadyPlayedOnMount);
+  const enabledRef = useRef(enabled);
+  const dataSaverRef = useRef(dataSaver);
+  const cachedDisabledRef = useRef(
+    Boolean(cachedCrest && (!cachedCrest.launchCrestEnabled || cachedCrest.dataSaver))
+  );
+  enabledRef.current = enabled;
+  dataSaverRef.current = dataSaver;
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
@@ -83,7 +75,8 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
   }, []);
 
   useEffect(() => {
-    if (alreadyPlayedOnMount) {
+    if (alreadyPlayedOnMount || hasColdBootPlayed()) {
+      dismissedRef.current = true;
       setVisible(false);
       onCompleteRef.current?.();
       return;
@@ -94,8 +87,7 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    const cachedDisabled = cachedCrest && (!cachedCrest.launchCrestEnabled || cachedCrest.dataSaver);
-    if (!enabled || dataSaver || cachedDisabled || prefersReduced) {
+    if (!enabledRef.current || dataSaverRef.current || cachedDisabledRef.current || prefersReduced) {
       dismissNow();
       return;
     }
@@ -119,7 +111,9 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       window.clearTimeout(doneTimer);
       window.clearTimeout(watchdogTimer);
     };
-  }, [alreadyPlayedOnMount, cachedCrest, dataSaver, dismissNow, enabled]);
+    // Mount-only lifecycle: parent auth/profile updates or background resume must never re-arm timers
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (alreadyPlayedOnMount || !visible || appLocked || !enabled || dataSaver) return null;
   if (cachedCrest && (!cachedCrest.launchCrestEnabled || cachedCrest.dataSaver)) return null;
@@ -186,23 +180,24 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
       aria-label="Skip launch animation"
       data-testid="launch-crest-overlay"
       onClick={dismissNow}
-      className={`fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-[#000000] transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[120] flex items-center justify-center overflow-hidden transition-opacity duration-300 ease-out ${
         fading ? 'opacity-0 pointer-events-none' : 'opacity-100 cursor-pointer'
       }`}
+      style={{
+        backgroundColor: '#040407',
+        backgroundImage:
+          crestKey === 'monarch'
+            ? 'radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.22) 0%, rgba(225, 29, 72, 0.14) 26%, rgba(31, 13, 18, 0.85) 54%, #050507 86%)'
+            : crestKey === 'sentinel'
+            ? 'radial-gradient(circle at 50% 42%, rgba(45, 212, 191, 0.22) 0%, rgba(139, 92, 246, 0.14) 26%, rgba(10, 27, 30, 0.85) 54%, #050508 86%)'
+            : `radial-gradient(circle at 50% 42%, ${palette.primary}28 0%, ${palette.secondary}18 28%, #07090f 58%, #040508 88%)`,
+      }}
     >
-      {/* Pure #000000 jet-black stage with subtle ambient rim glow centered behind 240px medallion */}
-      <div
-        className="absolute inset-0 bg-[#000000]"
-        style={{
-          backgroundImage: `radial-gradient(circle at 50% 45%, ${palette.primary}18 0%, ${palette.secondary}0c 26%, #000000 54%)`,
-        }}
-      />
-
-      {/* Centered 240px 4-Stage COD Prestige Emblem Assembly Showcase */}
-      <div className="relative flex flex-col items-center justify-center px-6 text-center overflow-visible select-none">
+      {/* Centered 256px 4-Stage COD Prestige Emblem Assembly Showcase */}
+      <div className="relative flex flex-col items-center justify-center px-6 text-center bg-transparent overflow-visible select-none">
         <CrestAssemblyStage
           crestKey={crestKey}
-          sizeClass="w-60 h-60"
+          sizeClass="w-64 h-64 bg-transparent"
         />
 
         {/* Engraved metallic title revealing into Sovereign Ignition */}

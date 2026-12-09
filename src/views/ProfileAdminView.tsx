@@ -2336,33 +2336,48 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     className="rounded-2xl border p-3.5 sm:p-4 space-y-3 relative overflow-hidden"
                     style={{
                       background:
-                        'linear-gradient(145deg, #07090f 0%, #0d111c 56%, #090c14 100%)',
-                      borderColor: `${barAccent}42`,
-                      boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(0,0,0,0.7), 0 10px 26px -14px ${barAccent}55`,
+                        'linear-gradient(180deg, #0a0b10 0%, #06070a 56%, #030406 100%)',
+                      borderColor: `${barAccent}48`,
+                      boxShadow: `inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -1px 0 rgba(0,0,0,0.72), 0 12px 28px -14px ${barAccent}55`,
                     }}
                   >
+                    <div className="rx-collector-texture opacity-65" />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none opacity-25"
+                      style={{
+                        backgroundImage:
+                          'linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px)',
+                        backgroundSize: '22px 22px',
+                      }}
+                    />
                     <div
                       aria-hidden="true"
                       className="absolute inset-0 pointer-events-none"
                       style={{
-                        background: `radial-gradient(circle at 92% 10%, ${barAccent}24 0%, transparent 55%), radial-gradient(circle at 12% 95%, ${barSecondary}18 0%, transparent 50%)`,
+                        background: `radial-gradient(circle at 92% 10%, ${barAccent}1f 0%, transparent 55%), radial-gradient(circle at 12% 95%, ${barSecondary}18 0%, transparent 50%)`,
                       }}
                     />
 
                     <div className="relative z-10 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="relative w-16 h-16 flex items-center justify-center shrink-0 overflow-visible">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="relative w-20 h-20 flex items-center justify-center shrink-0 overflow-visible">
                           <div
                             aria-hidden="true"
-                            className="absolute -inset-1 rounded-full blur-md pointer-events-none"
+                            className="absolute -inset-2.5 rounded-full pointer-events-none"
                             style={{
-                              background: `radial-gradient(circle, ${barAccent}44 0%, transparent 72%)`,
+                              background:
+                                xpCrestKey === 'monarch'
+                                  ? 'radial-gradient(circle, rgba(251,191,36,0.18) 0%, rgba(244,63,94,0.09) 42%, transparent 72%)'
+                                  : xpCrestKey === 'sentinel'
+                                  ? 'radial-gradient(circle, rgba(45,212,191,0.18) 0%, rgba(139,92,246,0.10) 42%, transparent 72%)'
+                                  : `radial-gradient(circle, ${barAccent}2b 0%, ${barSecondary}14 45%, transparent 72%)`,
                             }}
                           />
                           <RankCrest
                             rank={xpCrestKey}
                             animated
-                            className="relative z-10 w-full h-full ring-1 ring-white/12"
+                            className="relative z-10 w-full h-full"
                           />
                         </div>
                         <div className="min-w-0">

@@ -142,7 +142,7 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         if (launchIntent == null) {
             launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://home"));
         }
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(
                 context,
                 201,
@@ -154,7 +154,7 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         if (id1 > 0) {
             Intent row1Intent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://media/" + id1));
             row1Intent.setPackage(context.getPackageName());
-            row1Intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            row1Intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent row1Pi = PendingIntent.getActivity(
                     context,
                     203,
@@ -167,7 +167,7 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         if (hasSecond && id2 > 0) {
             Intent row2Intent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://media/" + id2));
             row2Intent.setPackage(context.getPackageName());
-            row2Intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            row2Intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent row2Pi = PendingIntent.getActivity(
                     context,
                     204,

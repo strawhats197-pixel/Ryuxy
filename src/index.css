@@ -1998,6 +1998,229 @@
   animation: rx-asm-stage4-shimmer-kf 3.2s cubic-bezier(0.22, 1, 0.36, 1) 1140ms infinite;
 }
 
+/* Tier-Specific COD Prestige Choreographies (All 9 Distinct Ranks & Roles) */
+@keyframes rx-asm-spark-pinpoint-kf {
+  0% { opacity: 0; transform: scale(0.08) rotate(45deg); }
+  38% { opacity: 1; transform: scale(1.42) rotate(0deg); }
+  100% { opacity: 0; transform: scale(0.6) rotate(0deg); }
+}
+@keyframes rx-asm-spark-shard-tl-kf {
+  0% { opacity: 0; transform: translate3d(-44px, -44px, 0) scale(0.84); }
+  75% { opacity: 1; transform: translate3d(2px, 2px, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes rx-asm-spark-shard-tr-kf {
+  0% { opacity: 0; transform: translate3d(44px, -44px, 0) scale(0.84); }
+  75% { opacity: 1; transform: translate3d(-2px, 2px, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes rx-asm-spark-shard-bl-kf {
+  0% { opacity: 0; transform: translate3d(-44px, 44px, 0) scale(0.84); }
+  75% { opacity: 1; transform: translate3d(2px, -2px, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes rx-asm-spark-shard-br-kf {
+  0% { opacity: 0; transform: translate3d(44px, 44px, 0) scale(0.84); }
+  75% { opacity: 1; transform: translate3d(-2px, -2px, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes rx-asm-ember-rise-kf {
+  0% { opacity: 0; transform: translate3d(0, 74px, 0) scale(0.45); }
+  24% { opacity: 0.95; }
+  100% { opacity: 0; transform: translate3d(var(--rx-px, 12px), -118px, 0) scale(1.1); }
+}
+@keyframes rx-asm-ember-wing-left-kf {
+  0% { opacity: 0; transform: translate3d(-34px, 52px, 0) rotate(-14deg); }
+  72% { opacity: 1; transform: translate3d(2px, -3px, 0) rotate(1deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes rx-asm-ember-wing-right-kf {
+  0% { opacity: 0; transform: translate3d(34px, 52px, 0) rotate(14deg); }
+  72% { opacity: 1; transform: translate3d(-2px, -3px, 0) rotate(-1deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes rx-asm-ember-core-rise-kf {
+  0% { opacity: 0; transform: translate3d(0, 46px, 0) scale(0.82); }
+  75% { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.03); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes rx-asm-flame-vortex-kf {
+  0% { opacity: 0; transform: scale(1.26) rotate(-240deg); }
+  100% { opacity: 0.92; transform: scale(1) rotate(0deg); }
+}
+@keyframes rx-asm-flame-blade-top-kf {
+  0% { opacity: 0; transform: translate3d(0, -58px, 0) scaleY(1.2); }
+  74% { opacity: 1; transform: translate3d(0, 3px, 0) scaleY(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleY(1); }
+}
+@keyframes rx-asm-flame-blade-left-kf {
+  0% { opacity: 0; transform: translate3d(-54px, 24px, 0) rotate(-10deg); }
+  74% { opacity: 1; transform: translate3d(3px, -2px, 0) rotate(0deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes rx-asm-flame-blade-right-kf {
+  0% { opacity: 0; transform: translate3d(54px, 24px, 0) rotate(10deg); }
+  74% { opacity: 1; transform: translate3d(-3px, -2px, 0) rotate(0deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+
+@keyframes rx-asm-nova-implode-kf {
+  0% { opacity: 0; transform: scale(1.68) rotate(32deg); }
+  65% { opacity: 0.95; transform: scale(0.82) rotate(0deg); }
+  100% { opacity: 0.2; transform: scale(0.74) rotate(0deg); }
+}
+@keyframes rx-asm-nova-spike-kf {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--rx-deg, 0deg)) scaleX(0.15); }
+  25% { opacity: 1; transform: translate(-50%, -50%) rotate(var(--rx-deg, 0deg)) scaleX(1.2); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--rx-deg, 0deg)) scaleX(1.75); }
+}
+
+@keyframes rx-asm-eclipse-cw-kf {
+  0% { opacity: 0; transform: scale(1.22) rotate(-180deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes rx-asm-eclipse-ccw-kf {
+  0% { opacity: 0; transform: scale(0.84) rotate(180deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes rx-asm-eclipse-umbra-kf {
+  0% { opacity: 0; transform: translate3d(-34px, 0, 0) scale(0.94); }
+  75% { opacity: 1; transform: translate3d(2px, 0, 0) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes rx-asm-eclipse-corona-kf {
+  0% { opacity: 0; transform: scale(0.75); }
+  28% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 0; transform: scale(1.65); }
+}
+
+@keyframes rx-asm-celestial-beam-kf {
+  0% { opacity: 0; transform: translate3d(0, -110px, 0) scaleY(1.85); }
+  45% { opacity: 0.95; transform: translate3d(0, 0, 0) scaleY(1); }
+  100% { opacity: 0; transform: translate3d(0, 40px, 0) scaleY(0.6); }
+}
+@keyframes rx-asm-celestial-fan-left-kf {
+  0% { opacity: 0; transform: translate3d(26px, 0, 0) scaleX(0.28) rotate(12deg); }
+  75% { opacity: 1; transform: translate3d(-2px, 0, 0) scaleX(1.02) rotate(0deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) rotate(0deg); }
+}
+@keyframes rx-asm-celestial-fan-right-kf {
+  0% { opacity: 0; transform: translate3d(-26px, 0, 0) scaleX(0.28) rotate(-12deg); }
+  75% { opacity: 1; transform: translate3d(2px, 0, 0) scaleX(1.02) rotate(0deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) rotate(0deg); }
+}
+
+@keyframes rx-asm-transcendent-ring-cw-kf {
+  0% { opacity: 0; transform: scale(1.22) rotate(-135deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes rx-asm-transcendent-ring-ccw-kf {
+  0% { opacity: 0; transform: scale(0.86) rotate(135deg); }
+  100% { opacity: 0.95; transform: scale(1) rotate(0deg); }
+}
+@keyframes rx-asm-transcendent-cross-v-kf {
+  0% { opacity: 0; transform: scaleY(1.48) scaleX(0.75); }
+  75% { opacity: 1; transform: scaleY(0.98) scaleX(1.02); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes rx-asm-transcendent-cross-h-kf {
+  0% { opacity: 0; transform: scaleX(1.48) scaleY(0.75); }
+  75% { opacity: 1; transform: scaleX(0.98) scaleY(1.02); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes rx-asm-sentinel-blade-left-kf {
+  0% { opacity: 0; transform: translate3d(-76px, 0, 0); }
+  74% { opacity: 1; transform: translate3d(3px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes rx-asm-sentinel-blade-right-kf {
+  0% { opacity: 0; transform: translate3d(76px, 0, 0); }
+  74% { opacity: 1; transform: translate3d(-3px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes rx-asm-sentinel-center-drop-kf {
+  0% { opacity: 0; transform: translate3d(0, -82px, 0); }
+  76% { opacity: 1; transform: translate3d(0, 3px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes rx-asm-monarch-s1-ring-kf {
+  0% { opacity: 0; transform: scale(1.26) rotate(-60deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes rx-asm-monarch-s2-wing-left-kf {
+  0% { opacity: 0; transform: translate3d(26px, 14px, 0) scaleX(0.32) rotate(14deg); }
+  74% { opacity: 1; transform: translate3d(-2px, 0, 0) scaleX(1.03) rotate(-1deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) rotate(0deg); }
+}
+@keyframes rx-asm-monarch-s2-wing-right-kf {
+  0% { opacity: 0; transform: translate3d(-26px, 14px, 0) scaleX(0.32) rotate(-14deg); }
+  74% { opacity: 1; transform: translate3d(2px, 0, 0) scaleX(1.03) rotate(1deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleX(1) rotate(0deg); }
+}
+@keyframes rx-asm-monarch-s3-pillar-kf {
+  0% { opacity: 0; transform: translate3d(0, 42px, 0) scaleY(0.75); }
+  75% { opacity: 1; transform: translate3d(0, -2px, 0) scaleY(1.02); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scaleY(1); }
+}
+@keyframes rx-asm-monarch-s4-crown-kf {
+  0% { opacity: 0; transform: translate3d(0, -56px, 0) scale(1.22); }
+  75% { opacity: 1; transform: translate3d(0, 3px, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes rx-asm-monarch-dust-kf {
+  0% { opacity: 0; transform: translate3d(-50%, -50%, 0) scale(0.4); }
+  25% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate3d(calc(-50% + var(--rx-px, 0px)), calc(-50% + var(--rx-py, -48px)), 0) scale(1.05); }
+}
+
+.rx-asm-spark-pinpoint { will-change: transform, opacity; animation: rx-asm-spark-pinpoint-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
+.rx-asm-spark-shard-tl { will-change: transform, opacity; animation: rx-asm-spark-shard-tl-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-tr { will-change: transform, opacity; animation: rx-asm-spark-shard-tr-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-bl { will-change: transform, opacity; animation: rx-asm-spark-shard-bl-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 320ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-br { will-change: transform, opacity; animation: rx-asm-spark-shard-br-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+
+.rx-asm-ember-rise { will-change: transform, opacity; animation: rx-asm-ember-rise-kf 1350ms cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.rx-asm-ember-wing-left { will-change: transform, opacity; animation: rx-asm-ember-wing-left-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-ember-wing-right { will-change: transform, opacity; animation: rx-asm-ember-wing-right-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-ember-core-rise { will-change: transform, opacity; animation: rx-asm-ember-core-rise-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 640ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+
+.rx-asm-flame-vortex { will-change: transform, opacity; animation: rx-asm-flame-vortex-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
+.rx-asm-flame-blade-top { will-change: transform, opacity; animation: rx-asm-flame-blade-top-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-flame-blade-left { will-change: transform, opacity; animation: rx-asm-flame-blade-left-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-flame-blade-right { will-change: transform, opacity; animation: rx-asm-flame-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+
+.rx-asm-nova-implode { will-change: transform, opacity; animation: rx-asm-nova-implode-kf 620ms cubic-bezier(0.4, 0, 0.2, 1) 0ms both; }
+.rx-asm-nova-spike { will-change: transform, opacity; animation: rx-asm-nova-spike-kf 680ms cubic-bezier(0.16, 1, 0.3, 1) 1040ms both; }
+
+.rx-asm-eclipse-cw { will-change: transform, opacity; animation: rx-asm-eclipse-cw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-eclipse-ccw { will-change: transform, opacity; animation: rx-asm-eclipse-ccw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
+.rx-asm-eclipse-umbra { will-change: transform, opacity; animation: rx-asm-eclipse-umbra-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 540ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-eclipse-corona { will-change: transform, opacity; animation: rx-asm-eclipse-corona-kf 760ms cubic-bezier(0.16, 1, 0.3, 1) 1060ms both; }
+
+.rx-asm-celestial-beam { will-change: transform, opacity; animation: rx-asm-celestial-beam-kf 760ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
+.rx-asm-celestial-fan-left { will-change: transform, opacity; animation: rx-asm-celestial-fan-left-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-celestial-fan-right { will-change: transform, opacity; animation: rx-asm-celestial-fan-right-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+
+.rx-asm-transcendent-ring-cw { will-change: transform, opacity; animation: rx-asm-transcendent-ring-cw-kf 720ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-transcendent-ring-ccw { will-change: transform, opacity; animation: rx-asm-transcendent-ring-ccw-kf 720ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
+.rx-asm-transcendent-cross-v { will-change: transform, opacity; animation: rx-asm-transcendent-cross-v-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-transcendent-cross-h { will-change: transform, opacity; animation: rx-asm-transcendent-cross-h-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+
+.rx-asm-sentinel-blade-left { will-change: transform, opacity; animation: rx-asm-sentinel-blade-left-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-sentinel-blade-right { will-change: transform, opacity; animation: rx-asm-sentinel-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-sentinel-center-drop { will-change: transform, opacity; animation: rx-asm-sentinel-center-drop-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+
+.rx-asm-monarch-s1-ring { will-change: transform, opacity; animation: rx-asm-monarch-s1-ring-kf 400ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
+.rx-asm-monarch-s2-wing-left { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-left-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
+.rx-asm-monarch-s2-wing-right { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-right-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
+.rx-asm-monarch-s3-pillar { will-change: transform, opacity; animation: rx-asm-monarch-s3-pillar-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
+.rx-asm-monarch-s4-crown { will-change: transform, opacity; animation: rx-asm-monarch-s4-crown-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) 760ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
+.rx-asm-monarch-dust { will-change: transform, opacity; animation: rx-asm-monarch-dust-kf 1500ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both; }
+
 /* Rank / Role-Coated Luxury Bottom Navigation Bar (scoped strictly to Mobile Pill Dock) */
 @keyframes rx-nav-glint-sweep {
   0%, 72% {
@@ -2427,7 +2650,42 @@
 [data-data-saver="true"] .rx-asm-stage4-shockwave-secondary,
 [data-data-saver="true"] .rx-asm-stage4-aura,
 [data-data-saver="true"] .rx-asm-stage4-particle,
-[data-data-saver="true"] .rx-asm-stage4-shimmer {
+[data-data-saver="true"] .rx-asm-stage4-shimmer,
+[data-data-saver="true"] .rx-asm-spark-pinpoint,
+[data-data-saver="true"] .rx-asm-spark-shard-tl,
+[data-data-saver="true"] .rx-asm-spark-shard-tr,
+[data-data-saver="true"] .rx-asm-spark-shard-bl,
+[data-data-saver="true"] .rx-asm-spark-shard-br,
+[data-data-saver="true"] .rx-asm-ember-rise,
+[data-data-saver="true"] .rx-asm-ember-wing-left,
+[data-data-saver="true"] .rx-asm-ember-wing-right,
+[data-data-saver="true"] .rx-asm-ember-core-rise,
+[data-data-saver="true"] .rx-asm-flame-vortex,
+[data-data-saver="true"] .rx-asm-flame-blade-top,
+[data-data-saver="true"] .rx-asm-flame-blade-left,
+[data-data-saver="true"] .rx-asm-flame-blade-right,
+[data-data-saver="true"] .rx-asm-nova-implode,
+[data-data-saver="true"] .rx-asm-nova-spike,
+[data-data-saver="true"] .rx-asm-eclipse-cw,
+[data-data-saver="true"] .rx-asm-eclipse-ccw,
+[data-data-saver="true"] .rx-asm-eclipse-umbra,
+[data-data-saver="true"] .rx-asm-eclipse-corona,
+[data-data-saver="true"] .rx-asm-celestial-beam,
+[data-data-saver="true"] .rx-asm-celestial-fan-left,
+[data-data-saver="true"] .rx-asm-celestial-fan-right,
+[data-data-saver="true"] .rx-asm-transcendent-ring-cw,
+[data-data-saver="true"] .rx-asm-transcendent-ring-ccw,
+[data-data-saver="true"] .rx-asm-transcendent-cross-v,
+[data-data-saver="true"] .rx-asm-transcendent-cross-h,
+[data-data-saver="true"] .rx-asm-sentinel-blade-left,
+[data-data-saver="true"] .rx-asm-sentinel-blade-right,
+[data-data-saver="true"] .rx-asm-sentinel-center-drop,
+[data-data-saver="true"] .rx-asm-monarch-s1-ring,
+[data-data-saver="true"] .rx-asm-monarch-s2-wing-left,
+[data-data-saver="true"] .rx-asm-monarch-s2-wing-right,
+[data-data-saver="true"] .rx-asm-monarch-s3-pillar,
+[data-data-saver="true"] .rx-asm-monarch-s4-crown,
+[data-data-saver="true"] .rx-asm-monarch-dust {
   animation: none !important;
 }
 
@@ -2513,7 +2771,42 @@
   .rx-asm-stage4-shockwave-secondary,
   .rx-asm-stage4-aura,
   .rx-asm-stage4-particle,
-  .rx-asm-stage4-shimmer {
+  .rx-asm-stage4-shimmer,
+  .rx-asm-spark-pinpoint,
+  .rx-asm-spark-shard-tl,
+  .rx-asm-spark-shard-tr,
+  .rx-asm-spark-shard-bl,
+  .rx-asm-spark-shard-br,
+  .rx-asm-ember-rise,
+  .rx-asm-ember-wing-left,
+  .rx-asm-ember-wing-right,
+  .rx-asm-ember-core-rise,
+  .rx-asm-flame-vortex,
+  .rx-asm-flame-blade-top,
+  .rx-asm-flame-blade-left,
+  .rx-asm-flame-blade-right,
+  .rx-asm-nova-implode,
+  .rx-asm-nova-spike,
+  .rx-asm-eclipse-cw,
+  .rx-asm-eclipse-ccw,
+  .rx-asm-eclipse-umbra,
+  .rx-asm-eclipse-corona,
+  .rx-asm-celestial-beam,
+  .rx-asm-celestial-fan-left,
+  .rx-asm-celestial-fan-right,
+  .rx-asm-transcendent-ring-cw,
+  .rx-asm-transcendent-ring-ccw,
+  .rx-asm-transcendent-cross-v,
+  .rx-asm-transcendent-cross-h,
+  .rx-asm-sentinel-blade-left,
+  .rx-asm-sentinel-blade-right,
+  .rx-asm-sentinel-center-drop,
+  .rx-asm-monarch-s1-ring,
+  .rx-asm-monarch-s2-wing-left,
+  .rx-asm-monarch-s2-wing-right,
+  .rx-asm-monarch-s3-pillar,
+  .rx-asm-monarch-s4-crown,
+  .rx-asm-monarch-dust {
     animation: none !important;
   }
 }

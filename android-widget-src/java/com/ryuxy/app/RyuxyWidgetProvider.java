@@ -305,7 +305,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                 launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://home"));
             }
         }
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context,
                 100,

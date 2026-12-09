@@ -119,7 +119,7 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[130] flex items-center justify-center p-4 overflow-hidden select-none bg-[#000000]"
+      className="fixed inset-0 z-[130] flex items-center justify-center p-4 overflow-hidden select-none"
       role="dialog"
       aria-modal="true"
       aria-label={`${isPreview ? 'Preview Ceremony' : 'Rank Ascended'}: ${newRank}`}
@@ -129,14 +129,14 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
         }
       }}
       style={{
-        backgroundColor: '#000000',
+        backgroundColor: '#040407',
         backgroundImage: isMonarch
-          ? 'radial-gradient(circle at 50% 42%, rgba(28, 6, 12, 0.48) 0%, rgba(0, 0, 0, 0) 56%)'
+          ? 'radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.22) 0%, rgba(225, 29, 72, 0.14) 26%, rgba(31, 13, 18, 0.85) 54%, #050507 86%)'
           : isSentinel
-          ? 'radial-gradient(circle at 50% 42%, rgba(8, 22, 26, 0.48) 0%, rgba(0, 0, 0, 0) 56%)'
+          ? 'radial-gradient(circle at 50% 42%, rgba(45, 212, 191, 0.22) 0%, rgba(139, 92, 246, 0.14) 26%, rgba(10, 27, 30, 0.85) 54%, #050508 86%)'
           : isTranscendent
-          ? 'radial-gradient(circle at 50% 42%, rgba(16, 24, 18, 0.48) 0%, rgba(0, 0, 0, 0) 56%)'
-          : `radial-gradient(circle at 50% 42%, ${accentColor}1c 0%, rgba(0, 0, 0, 0) 56%)`,
+          ? 'radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.22) 0%, rgba(52, 211, 153, 0.15) 28%, rgba(10, 22, 18, 0.85) 56%, #050608 88%)'
+          : `radial-gradient(circle at 50% 42%, ${accentColor}2a 0%, ${secondaryColor}18 28%, #07090f 58%, #040508 88%)`,
       }}
     >
       {/* Phase 1: Pure GPU transform/opacity shockwave + tier-distinct backdrop geometry */}
@@ -176,9 +176,9 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
           {crestKey === 'monarch' && (
             <>
               <div
-                className="rx-ceremony-streak absolute w-[2px] h-80 -top-4 opacity-50"
+                className="rx-ceremony-streak absolute inset-y-0 w-[2px] opacity-45"
                 style={{
-                  background: `linear-gradient(180deg, transparent, #FEF08A, #E11D48, transparent)`,
+                  background: `linear-gradient(180deg, transparent 10%, rgba(254,240,138,0.85) 45%, rgba(225,29,72,0.85) 60%, transparent 90%)`,
                 }}
               />
               <div
@@ -205,17 +205,17 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
           {crestKey === 'transcendent' && (
             <>
               <div
-                className="rx-ceremony-aurora-beam absolute w-48 h-80"
+                className="rx-ceremony-aurora-beam absolute inset-y-0 w-48"
                 style={{
                   background:
-                    'linear-gradient(180deg, transparent 0%, rgba(251,191,36,0.22) 35%, rgba(52,211,153,0.22) 65%, transparent 100%)',
+                    'linear-gradient(180deg, transparent 8%, rgba(251,191,36,0.22) 38%, rgba(52,211,153,0.22) 62%, transparent 92%)',
                 }}
               />
               <div
-                className="rx-ceremony-streak absolute w-[2px] h-72 opacity-45"
+                className="rx-ceremony-streak absolute inset-y-0 w-[2px] opacity-45"
                 style={{
                   background:
-                    'linear-gradient(180deg, transparent, #F8FAFC, #FEF08A, #34D399, transparent)',
+                    'linear-gradient(180deg, transparent 10%, #F8FAFC 35%, #FEF08A 50%, #34D399 68%, transparent 90%)',
                 }}
               />
             </>
@@ -255,9 +255,9 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
       )}
 
       {/* Main Ceremony Stage */}
-      <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center space-y-6">
-        {/* Phase 2: 240px COD Prestige 4-Part Emblem Assembly Stage */}
-        <div className="relative flex items-center justify-center w-[264px] h-[264px] overflow-visible">
+      <div className="relative z-10 w-full max-w-md flex flex-col items-center text-center space-y-6 bg-transparent">
+        {/* Phase 2: 256px COD Prestige 4-Part Emblem Assembly Stage */}
+        <div className="relative flex items-center justify-center w-[288px] h-[288px] bg-transparent overflow-visible">
           {/* Outer Ring / Eclipse Umbra / Hexagonal / Octagonal Geometry */}
           {crestKey === 'eclipse' ? (
             <>
@@ -309,7 +309,6 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
                 phase >= 2 ? 'opacity-100 scale-100' : 'opacity-0 scale-50'
               }`}
               style={{
-                border: `1.5px solid ${accentColor}75`,
                 background: isTranscendent
                   ? 'radial-gradient(circle, rgba(251,191,36,0.18) 0%, rgba(52,211,153,0.14) 55%, transparent 78%)'
                   : isMonarch
@@ -358,10 +357,10 @@ export const RankUpCeremonyModal: React.FC<RankUpCeremonyModalProps> = ({onShare
               </div>
             )}
 
-          {/* 240px 4-Stage COD Prestige Emblem Assembly Showcase */}
+          {/* 256px 4-Stage COD Prestige Emblem Assembly Showcase */}
           <CrestAssemblyStage
             crestKey={crestKey}
-            sizeClass="relative z-10 w-60 h-60"
+            sizeClass="relative z-10 w-64 h-64 bg-transparent"
             reducedMotion={reducedMotion}
           />
         </div>

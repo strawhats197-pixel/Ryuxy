@@ -249,3 +249,23 @@ export function getActiveAssemblyStage(elapsedMs: number): 1 | 2 | 3 | 4 {
   if (elapsedMs >= CREST_ASSEMBLY_TIMINGS.stage2Wings.startMs) return 2;
   return 1;
 }
+
+export const COLD_BOOT_STORAGE_KEY = 'ryuxy_cold_boot_played';
+
+export function hasColdBootPlayed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(COLD_BOOT_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markColdBootPlayed(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(COLD_BOOT_STORAGE_KEY, '1');
+  } catch {
+    // Ignore storage restriction errors
+  }
+}

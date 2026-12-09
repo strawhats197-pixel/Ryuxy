@@ -147,6 +147,15 @@ export async function applyAndroidAppIcon(
   }
 
   try {
+    const current = await DynamicAppIconPlugin.getActiveIcon().catch(() => null);
+    if (current?.supported && current.activeIcon === icon) {
+      return {
+        ok: true,
+        nativeApplied: true,
+        message: 'This Android launcher icon is already active.',
+      };
+    }
+
     const res = await DynamicAppIconPlugin.setIcon({icon});
     if (res?.applied) {
       return {
