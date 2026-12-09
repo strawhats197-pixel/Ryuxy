@@ -187,10 +187,12 @@ export const LaunchCrestOverlay: React.FC<LaunchCrestOverlayProps> = ({
         backgroundColor: '#040407',
         backgroundImage:
           crestKey === 'monarch'
-            ? 'radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.22) 0%, rgba(225, 29, 72, 0.14) 26%, rgba(31, 13, 18, 0.85) 54%, #050507 86%)'
+            ? 'radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.24) 0%, rgba(225, 29, 72, 0.14) 28%, rgba(8, 8, 12, 0.94) 56%, #040407 88%)'
             : crestKey === 'sentinel'
-            ? 'radial-gradient(circle at 50% 42%, rgba(45, 212, 191, 0.22) 0%, rgba(139, 92, 246, 0.14) 26%, rgba(10, 27, 30, 0.85) 54%, #050508 86%)'
-            : `radial-gradient(circle at 50% 42%, ${palette.primary}28 0%, ${palette.secondary}18 28%, #07090f 58%, #040508 88%)`,
+            ? 'radial-gradient(circle at 50% 42%, rgba(20, 184, 166, 0.22) 0%, rgba(139, 92, 246, 0.14) 28%, rgba(7, 9, 14, 0.94) 56%, #040407 88%)'
+            : crestKey === 'transcendent'
+            ? 'radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.24) 0%, rgba(56, 189, 248, 0.16) 28%, rgba(7, 9, 15, 0.94) 56%, #040407 88%)'
+            : `radial-gradient(circle at 50% 42%, ${palette.primary}28 0%, ${palette.secondary}18 28%, #06070a 56%, #040407 88%)`,
       }}
     >
       {/* Centered 256px 4-Stage COD Prestige Emblem Assembly Showcase */}

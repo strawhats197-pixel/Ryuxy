@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   CREST_THEME_PALETTES,
   RankCrestKey,
@@ -47,11 +47,9 @@ const MONARCH_GOLD_DUST = [
   {x: '94px', y: '60px', delay: '1360ms', size: 'w-1.5 h-1.5'},
 ] as const;
 
-const NOVA_8_SPIKE_ANGLES = [0, 45, 90, 135] as const;
-
 export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
   crestKey,
-  sizeClass = 'w-60 h-60',
+  sizeClass = 'w-64 h-64',
   reducedMotion = false,
   className = '',
 }) => {
@@ -59,16 +57,74 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
   const palette = CREST_THEME_PALETTES[key];
   const imgSrc = getCrestImagePath(key);
   const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [readySrc, setReadySrc] = useState<string | null>(null);
+
   const imgFailed = failedKey === key;
+  const isImageReady = readySrc === imgSrc;
+
+  useEffect(() => {
+    if (reducedMotion) return;
+    let cancelled = false;
+    setReadySrc(null);
+
+    if (typeof Image === 'undefined') {
+      setReadySrc(imgSrc);
+      return;
+    }
+
+    const loader = new Image();
+    loader.decoding = 'sync';
+    loader.referrerPolicy = 'no-referrer';
+    loader.src = imgSrc;
+
+    const finalizeReady = () => {
+      if (cancelled) return;
+      if (typeof loader.decode === 'function') {
+        loader
+          .decode()
+          .catch(() => {})
+          .finally(() => {
+            if (!cancelled) setReadySrc(imgSrc);
+          });
+      } else {
+        setReadySrc(imgSrc);
+      }
+    };
+
+    if (loader.complete && loader.naturalWidth > 0) {
+      finalizeReady();
+    } else {
+      loader.onload = finalizeReady;
+      loader.onerror = () => {
+        if (!cancelled) {
+          setFailedKey(key);
+          setReadySrc(imgSrc);
+        }
+      };
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [imgSrc, key, reducedMotion]);
+
+  const secondaryWaveColor =
+    key === 'transcendent'
+      ? '#38BDF8'
+      : key === 'monarch'
+      ? '#E11D48'
+      : palette.secondary;
+
+  const tierDropShadow = `drop-shadow(0 0 18px ${palette.dropShadowColor}) drop-shadow(0 0 34px ${palette.dropShadowPeakColor})`;
 
   if (reducedMotion) {
     return (
       <div className={`relative flex items-center justify-center ${sizeClass} ${className}`}>
         <div
           aria-hidden="true"
-          className="absolute inset-2 rounded-full blur-xl pointer-events-none"
+          className="absolute -inset-6 rounded-full blur-2xl pointer-events-none"
           style={{
-            background: `radial-gradient(circle, ${palette.primary}38 0%, ${palette.secondary}24 55%, transparent 78%)`,
+            background: `radial-gradient(circle, ${palette.primary}3d 0%, ${secondaryWaveColor}24 52%, transparent 78%)`,
           }}
         />
         <RankCrest rank={key} animated={false} className="relative z-10 w-full h-full" />
@@ -86,23 +142,9 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
     referrerPolicy: 'no-referrer' as const,
   };
 
-  const isTransparentSovereign = key === 'monarch' || key === 'sentinel';
-  const sovereignDropShadow =
-    key === 'monarch'
-      ? 'drop-shadow(0 0 18px rgba(251,191,36,0.42)) drop-shadow(0 0 36px rgba(244,63,94,0.25))'
-      : key === 'sentinel'
-      ? 'drop-shadow(0 0 18px rgba(45,212,191,0.42)) drop-shadow(0 0 36px rgba(139,92,246,0.25))'
-      : undefined;
-  const secondaryWaveColor =
-    key === 'transcendent'
-      ? '#34D399'
-      : key === 'monarch'
-      ? '#E11D48'
-      : palette.secondary;
-
   const renderTierSlices = () => {
     switch (key) {
-      // 1. SPARK: Crisp pinpoint starlight flash + diagonal 4-point platinum shard convergence
+      // 1. SPARK: Soft quartz-platinum starlight core + 4-quadrant shard lock-in
       case 'spark':
         return (
           <>
@@ -111,38 +153,38 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-spark-shard-tl absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(0 0, 50% 0, 50% 50%, 0 50%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(0 0, 50.5% 0, 50.5% 50.5%, 0 50.5%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-spark-shard-tr absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(50% 0, 100% 0, 100% 50%, 50% 50%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(49.5% 0, 100% 0, 100% 50.5%, 49.5% 50.5%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-spark-shard-bl absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(0 50%, 50% 50%, 50% 100%, 0 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(0 49.5%, 50.5% 49.5%, 50.5% 100%, 0 100%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-spark-shard-br absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(50% 50%, 100% 50%, 100% 100%, 50% 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(49.5% 49.5%, 100% 49.5%, 100% 100%, 49.5% 100%)',
               }}
             />
           </>
         );
 
-      // 2. EMBER: Rising ember particles from below + twin bronze feather blades sweeping upward into place
+      // 2. EMBER: Rising ember sparks + outer halo ring + bronze wings sweeping upward + core rise
       case 'ember':
         return (
           <>
@@ -151,16 +193,16 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-stage1-ring-slice absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                WebkitMaskImage: 'radial-gradient(circle, transparent 41%, black 47%)',
-                maskImage: 'radial-gradient(circle, transparent 41%, black 47%)',
+                filter: tierDropShadow,
+                WebkitMaskImage: 'radial-gradient(circle, transparent 39%, black 46%)',
+                maskImage: 'radial-gradient(circle, transparent 39%, black 46%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-ember-wing-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(0 0, 44% 0, 44% 100%, 0 100%)',
               }}
             />
@@ -168,7 +210,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-ember-wing-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(56% 0, 100% 0, 100% 100%, 56% 100%)',
               }}
             />
@@ -176,46 +218,55 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-ember-core-rise absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(34% 0, 66% 0, 66% 100%, 34% 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(33% 0, 67% 0, 67% 100%, 33% 100%)',
               }}
             />
           </>
         );
 
-      // 3. FLAME: Fast solar vortex spin + 3 copper-gold flame blades snapping inward with warm heat-wave ripple
+      // 3. FLAME: Copper-gold flame vortex blades snapping inward cleanly
       case 'flame':
         return (
           <>
             <img
               {...sharedImgProps}
               onError={() => setFailedKey(key)}
+              className="rx-asm-stage1-ring-slice absolute inset-0 w-full h-full object-contain p-0"
+              style={{
+                filter: tierDropShadow,
+                WebkitMaskImage: 'radial-gradient(circle, transparent 39%, black 46%)',
+                maskImage: 'radial-gradient(circle, transparent 39%, black 46%)',
+              }}
+            />
+            <img
+              {...sharedImgProps}
               className="rx-asm-flame-blade-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(0 0, 45% 0, 50% 100%, 0 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(0 0, 45% 0, 45% 100%, 0 100%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-flame-blade-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(55% 0, 100% 0, 100% 100%, 50% 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(55% 0, 100% 0, 100% 100%, 55% 100%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-flame-blade-top absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(26% 0, 74% 0, 56% 74%, 44% 74%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(30% 0, 70% 0, 66% 100%, 34% 100%)',
               }}
             />
           </>
         );
 
-      // 4. NOVA: Imploding crimson-rose starlight burst + 8-point supernova shockwave expansion
+      // 4. NOVA: Crimson-rose supernova flare + twin wing implosion + stellar core snap
       case 'nova':
         return (
           <>
@@ -224,7 +275,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-stage2-wing-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(0 0, 46% 0, 46% 100%, 0 100%)',
               }}
             />
@@ -232,7 +283,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-stage2-wing-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(54% 0, 100% 0, 100% 100%, 54% 100%)',
               }}
             />
@@ -240,14 +291,14 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-stage3-core absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(32% 0, 68% 0, 68% 100%, 32% 100%)',
               }}
             />
           </>
         );
 
-      // 5. ECLIPSE: Counter-rotating dark-violet lunar rings locking into an eclipse totality corona flash
+      // 5. ECLIPSE: Orbiting violet outer corona ring locking around central black-hole umbra
       case 'eclipse':
         return (
           <>
@@ -256,7 +307,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-eclipse-cw absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 WebkitMaskImage: 'radial-gradient(circle, transparent 39%, black 46%)',
                 maskImage: 'radial-gradient(circle, transparent 39%, black 46%)',
               }}
@@ -265,7 +316,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-eclipse-umbra absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 WebkitMaskImage: 'radial-gradient(circle, black 40%, transparent 47%)',
                 maskImage: 'radial-gradient(circle, black 40%, transparent 47%)',
               }}
@@ -273,7 +324,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
           </>
         );
 
-      // 6. CELESTIAL: Top-down sapphire star-beam descent + crystalline ice-diamond rays fanning outward
+      // 6. CELESTIAL: Sapphire star-beam + crystalline wings fanning outward + spear core drop
       case 'celestial':
         return (
           <>
@@ -282,7 +333,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-celestial-fan-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(0 0, 46% 0, 46% 100%, 0 100%)',
               }}
             />
@@ -290,7 +341,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-celestial-fan-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
+                filter: tierDropShadow,
                 clipPath: 'polygon(54% 0, 100% 0, 100% 100%, 54% 100%)',
               }}
             />
@@ -298,14 +349,14 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-stage3-core absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(34% 0, 66% 0, 66% 100%, 34% 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(33% 0, 67% 0, 67% 100%, 33% 100%)',
               }}
             />
           </>
         );
 
-      // 7. TRANSCENDENT: Dual counter-rotating gold & emerald astrolabe rings + 4-point divine star-cross locking simultaneously with prism aurora shockwave
+      // 7. TRANSCENDENT: Rotating outer gold-sapphire astrolabe halo + expanding auroral wings + divine star-pillar drop
       case 'transcendent':
         return (
           <>
@@ -314,31 +365,39 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-transcendent-ring-cw absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                WebkitMaskImage: 'radial-gradient(circle, transparent 41%, black 47%)',
-                maskImage: 'radial-gradient(circle, transparent 41%, black 47%)',
-              }}
-            />
-            <img
-              {...sharedImgProps}
-              className="rx-asm-transcendent-cross-v absolute inset-0 w-full h-full object-contain p-0"
-              style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(38% 0, 62% 0, 62% 100%, 38% 100%)',
+                filter: tierDropShadow,
+                WebkitMaskImage: 'radial-gradient(circle, transparent 40%, black 47%)',
+                maskImage: 'radial-gradient(circle, transparent 40%, black 47%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-transcendent-cross-h absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                mixBlendMode: 'lighten',
-                clipPath: 'polygon(0 36%, 100% 36%, 100% 64%, 0 64%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(0 0, 46% 0, 46% 100%, 0 100%)',
+              }}
+            />
+            <img
+              {...sharedImgProps}
+              className="rx-asm-transcendent-cross-h absolute inset-0 w-full h-full object-contain p-0"
+              style={{
+                filter: tierDropShadow,
+                clipPath: 'polygon(54% 0, 100% 0, 100% 100%, 54% 100%)',
+              }}
+            />
+            <img
+              {...sharedImgProps}
+              className="rx-asm-transcendent-cross-v absolute inset-0 w-full h-full object-contain p-0"
+              style={{
+                filter: tierDropShadow,
+                clipPath: 'polygon(33% 0, 67% 0, 67% 100%, 33% 100%)',
               }}
             />
           </>
         );
 
-      // 8. SENTINEL (Transparent RGBA): Twin angular platinum-gold side-blades slamming inward horizontally while vertical teal-amethyst guardian blade drops straight down
+      // 8. SENTINEL: Outer guardian halo + twin side blades slamming inward + center spear drop
       case 'sentinel':
         return (
           <>
@@ -347,7 +406,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-stage1-ring-slice absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 WebkitMaskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
                 maskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
               }}
@@ -356,7 +415,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-sentinel-blade-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 clipPath: 'polygon(0 0, 42% 0, 42% 100%, 0 100%)',
               }}
             />
@@ -364,7 +423,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-sentinel-blade-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 clipPath: 'polygon(58% 0, 100% 0, 100% 100%, 58% 100%)',
               }}
             />
@@ -372,14 +431,14 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-sentinel-center-drop absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 clipPath: 'polygon(34% 0, 66% 0, 66% 100%, 34% 100%)',
               }}
             />
           </>
         );
 
-      // 9. MONARCH (Transparent RGBA): 5-Stage Imperial Coronation (Outer gold ring -> wide seraph wings sweeping open -> vertical crimson-obsidian pillar -> 24k Imperial Crown descending onto apex -> double crimson-gold shockwave)
+      // 9. MONARCH: 5-Stage Imperial Coronation (Outer gold ring -> wide seraph wings sweeping open -> vertical obsidian-ruby pillar -> 24k Crown drop-in)
       case 'monarch':
       default:
         return (
@@ -389,7 +448,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               onError={() => setFailedKey(key)}
               className="rx-asm-monarch-s1-ring absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 WebkitMaskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
                 maskImage: 'radial-gradient(circle, transparent 42%, black 48%)',
               }}
@@ -398,7 +457,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-monarch-s2-wing-left absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 clipPath: 'polygon(0 12%, 42% 12%, 42% 100%, 0 100%)',
               }}
             />
@@ -406,7 +465,7 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-monarch-s2-wing-right absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 clipPath: 'polygon(58% 12%, 100% 12%, 100% 100%, 58% 100%)',
               }}
             />
@@ -414,15 +473,15 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
               {...sharedImgProps}
               className="rx-asm-monarch-s3-pillar absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
-                clipPath: 'polygon(35% 24%, 65% 24%, 65% 100%, 35% 100%)',
+                filter: tierDropShadow,
+                clipPath: 'polygon(34% 24%, 66% 24%, 66% 100%, 34% 100%)',
               }}
             />
             <img
               {...sharedImgProps}
               className="rx-asm-monarch-s4-crown absolute inset-0 w-full h-full object-contain p-0"
               style={{
-                filter: sovereignDropShadow,
+                filter: tierDropShadow,
                 clipPath: 'polygon(20% 0, 80% 0, 74% 34%, 26% 34%)',
               }}
             />
@@ -435,359 +494,218 @@ export const CrestAssemblyStage: React.FC<CrestAssemblyStageProps> = ({
     <div
       data-testid="crest-assembly-stage"
       data-crest-key={key}
+      data-image-ready={isImageReady ? '1' : '0'}
       className={`relative flex items-center justify-center bg-transparent overflow-visible select-none pointer-events-none ${sizeClass} ${className}`}
     >
-      {/* Ambient radial energy backdrop intensifying at ignition */}
+      {/* Seamless Cosmic Nebula Backdrop Mist (Zero extra border circles, squares, or crosshair lines) */}
       <div
         aria-hidden="true"
-        className="rx-asm-stage4-aura absolute -inset-8 rounded-full blur-2xl pointer-events-none"
+        className="rx-asm-stage4-aura absolute -inset-12 rounded-full blur-3xl pointer-events-none"
         style={{
           background:
             key === 'monarch'
-              ? 'radial-gradient(circle, rgba(251,191,36,0.26) 0%, rgba(244,63,94,0.16) 44%, transparent 74%)'
+              ? 'radial-gradient(circle, rgba(251,191,36,0.30) 0%, rgba(225,29,72,0.18) 44%, transparent 74%)'
               : key === 'sentinel'
-              ? 'radial-gradient(circle, rgba(45,212,191,0.26) 0%, rgba(139,92,246,0.16) 44%, transparent 74%)'
-              : `radial-gradient(circle, ${palette.primary}44 0%, ${secondaryWaveColor}2c 48%, transparent 76%)`,
+              ? 'radial-gradient(circle, rgba(20,184,166,0.28) 0%, rgba(139,92,246,0.18) 44%, transparent 74%)'
+              : key === 'transcendent'
+              ? 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(56,189,248,0.20) 44%, transparent 74%)'
+              : `radial-gradient(circle, ${palette.primary}44 0%, ${secondaryWaveColor}28 46%, transparent 74%)`,
         }}
       />
 
-      {/* Tier-specific Stage 1–3 Pre-Lock Energy Props */}
-      {key === 'spark' && (
-        <div
-          aria-hidden="true"
-          className="rx-asm-spark-pinpoint absolute inset-0 flex items-center justify-center pointer-events-none"
-        >
-          <div className="w-24 h-[2px] bg-gradient-to-r from-transparent via-white to-transparent" />
-          <div className="absolute w-[2px] h-24 bg-gradient-to-b from-transparent via-white to-transparent" />
-          <div className="absolute w-3 h-3 rounded-full bg-white shadow-[0_0_22px_#ffffff]" />
-        </div>
-      )}
-
-      {key === 'ember' && (
-        <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-          {EMBER_RISING_MOTES.map((m, idx) => (
-            <span
-              key={idx}
-              className={`rx-asm-ember-rise absolute bottom-3 rounded-full ${m.size}`}
-              style={
-                {
-                  left: m.left,
-                  backgroundColor: idx % 2 === 0 ? '#FB923C' : '#FDE047',
-                  boxShadow: '0 0 8px #F59E0B',
-                  '--rx-px': m.x,
-                  animationDelay: m.delay,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      {key === 'flame' && (
-        <svg
-          viewBox="0 0 180 180"
-          aria-hidden="true"
-          className="rx-asm-flame-vortex absolute -inset-3.5 w-[calc(100%+1.75rem)] h-[calc(100%+1.75rem)] pointer-events-none"
-        >
-          <circle
-            cx="90"
-            cy="90"
-            r="78"
-            fill="none"
-            stroke="#F97316"
-            strokeWidth="2"
-            strokeDasharray="24 12 8 12"
-            strokeOpacity="0.8"
-          />
-          <circle
-            cx="90"
-            cy="90"
-            r="64"
-            fill="none"
-            stroke="#FBBF24"
-            strokeWidth="1.2"
-            strokeDasharray="16 14"
-            strokeOpacity="0.65"
-          />
-        </svg>
-      )}
-
-      {key === 'nova' && (
+      {/* Gate animation start until crest PNG is decoded in memory to eliminate first-frame pop/flicker */}
+      {isImageReady && (
         <>
-          <div
-            aria-hidden="true"
-            className="rx-asm-nova-implode absolute -inset-3 rounded-full border-2 pointer-events-none"
-            style={{
-              borderColor: '#FB7185',
-              boxShadow: '0 0 28px rgba(251, 113, 133, 0.55)',
-            }}
-          />
-          <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-            {NOVA_8_SPIKE_ANGLES.map((deg) => (
-              <span
-                key={deg}
-                className="rx-asm-nova-spike absolute left-1/2 top-1/2 w-[140%] h-[2px] pointer-events-none"
-                style={
-                  {
-                    '--rx-deg': `${deg}deg`,
-                    background:
-                      'linear-gradient(90deg, transparent, #FB7185, #FFFFFF, #FDBA74, transparent)',
-                  } as React.CSSProperties
-                }
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {key === 'eclipse' && (
-        <>
-          <svg
-            viewBox="0 0 180 180"
-            aria-hidden="true"
-            className="rx-asm-eclipse-ccw absolute -inset-3.5 w-[calc(100%+1.75rem)] h-[calc(100%+1.75rem)] pointer-events-none"
-          >
-            <circle
-              cx="90"
-              cy="90"
-              r="78"
-              fill="none"
-              stroke="#8B5CF6"
-              strokeWidth="1.4"
-              strokeDasharray="12 10"
-              strokeOpacity="0.72"
-            />
-            <circle
-              cx="90"
-              cy="90"
-              r="66"
-              fill="none"
-              stroke="#C084FC"
-              strokeWidth="1"
-              strokeDasharray="28 18"
-              strokeOpacity="0.6"
-            />
-          </svg>
-          <div
-            aria-hidden="true"
-            className="rx-asm-eclipse-corona absolute -inset-1 rounded-full border-2 pointer-events-none"
-            style={{
-              borderColor: '#DDD6FE',
-              boxShadow: '0 0 34px rgba(192, 132, 252, 0.9), inset 0 0 20px rgba(139, 92, 246, 0.6)',
-            }}
-          />
-        </>
-      )}
-
-      {key === 'celestial' && (
-        <div
-          aria-hidden="true"
-          className="rx-asm-celestial-beam absolute inset-y-0 left-1/2 -translate-x-1/2 w-10 pointer-events-none"
-          style={{
-            background:
-              'linear-gradient(180deg, transparent 0%, rgba(186,230,253,0.92) 48%, rgba(56,189,248,0.55) 85%, transparent 100%)',
-            filter: 'blur(3px)',
-          }}
-        />
-      )}
-
-      {key === 'transcendent' && (
-        <svg
-          viewBox="0 0 180 180"
-          aria-hidden="true"
-          className="rx-asm-transcendent-ring-ccw absolute -inset-3.5 w-[calc(100%+1.75rem)] h-[calc(100%+1.75rem)] pointer-events-none"
-        >
-          <circle
-            cx="90"
-            cy="90"
-            r="82"
-            fill="none"
-            stroke="#FBBF24"
-            strokeWidth="1.2"
-            strokeDasharray="10 8"
-            strokeOpacity="0.75"
-          />
-          <circle
-            cx="90"
-            cy="90"
-            r="72"
-            fill="none"
-            stroke="#34D399"
-            strokeWidth="1.4"
-            strokeDasharray="22 12"
-            strokeOpacity="0.75"
-          />
-          <path
-            d="M90 3V13M90 167V177M3 90H13M167 90H177"
-            stroke="#FEF9C3"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeOpacity="0.85"
-          />
-        </svg>
-      )}
-
-      {(key === 'monarch' || key === 'sentinel' || key === 'spark') && (
-        <svg
-          viewBox="0 0 180 180"
-          aria-hidden="true"
-          className="rx-asm-stage1-astrolabe absolute -inset-3.5 w-[calc(100%+1.75rem)] h-[calc(100%+1.75rem)] pointer-events-none"
-        >
-          <circle
-            cx="90"
-            cy="90"
-            r="80"
-            fill="none"
-            stroke={palette.primary}
-            strokeWidth="1"
-            strokeDasharray="2 8"
-            strokeOpacity="0.65"
-          />
-          <circle
-            cx="90"
-            cy="90"
-            r="70"
-            fill="none"
-            stroke={secondaryWaveColor}
-            strokeWidth="1.2"
-            strokeDasharray="18 14"
-            strokeOpacity="0.52"
-          />
-          <path
-            d="M90 3V13M90 167V177M3 90H13M167 90H177"
-            stroke={palette.highlight}
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeOpacity="0.85"
-          />
-        </svg>
-      )}
-
-      {/* Stage 4/5: Ignition Radial Flash + Tier Shockwaves */}
-      <div
-        aria-hidden="true"
-        className="rx-asm-stage4-flash absolute -inset-6 rounded-full pointer-events-none"
-        style={{
-          background: `radial-gradient(circle, rgba(255,255,255,0.92) 0%, ${palette.highlight}c0 22%, ${palette.primary}60 48%, transparent 74%)`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="rx-asm-stage4-shockwave absolute inset-0 rounded-full border-2 pointer-events-none"
-        style={{
-          borderColor: palette.primary,
-          boxShadow: `0 0 24px ${palette.primary}99, inset 0 0 14px ${secondaryWaveColor}66`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="rx-asm-stage4-shockwave-secondary absolute inset-2 rounded-full border pointer-events-none"
-        style={{
-          borderColor: secondaryWaveColor,
-        }}
-      />
-
-      {/* Monarch Stage 5 Drifting 24k Gold Dust Motes vs General Astral Sparks */}
-      {key === 'monarch' ? (
-        <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-          {MONARCH_GOLD_DUST.map((m, idx) => (
-            <span
-              key={idx}
-              className={`rx-asm-monarch-dust absolute left-1/2 top-1/2 rounded-full ${m.size}`}
-              style={
-                {
-                  backgroundColor: idx % 3 === 0 ? '#FEF08A' : '#FBBF24',
-                  boxShadow: '0 0 10px #FBBF24',
-                  '--rx-px': m.x,
-                  '--rx-py': m.y,
-                  animationDelay: m.delay,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      ) : (
-        <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-          {ASTRAL_PARTICLES.map((p, idx) => {
-            const color =
-              p.tone === 'primary'
-                ? palette.primary
-                : p.tone === 'secondary'
-                ? secondaryWaveColor
-                : palette.highlight;
-            return (
-              <span
-                key={idx}
-                className={`rx-asm-stage4-particle absolute left-1/2 top-1/2 rounded-full ${p.size}`}
-                style={
-                  {
-                    backgroundColor: color,
-                    boxShadow: `0 0 8px ${color}`,
-                    '--rx-px': p.x,
-                    '--rx-py': p.y,
-                    animationDelay: p.delay,
-                  } as React.CSSProperties
-                }
-              />
-            );
-          })}
-        </div>
-      )}
-
-      {/* Unframed Emblem Slices Stage (true RGBA alpha for Sovereign roles, mix-blend-lighten for Astral ranks) */}
-      {!imgFailed ? (
-        <div
-          className="rx-asm-stage4-jolt relative z-10 w-full h-full flex items-center justify-center bg-transparent overflow-visible"
-          style={isTransparentSovereign ? undefined : {mixBlendMode: 'lighten'}}
-        >
-          {renderTierSlices()}
-
-          {/* Unified Final Lock-In Crest eliminating any slice seam cleanly */}
-          <img
-            {...sharedImgProps}
-            className="rx-asm-stage4-locked absolute inset-0 w-full h-full object-contain p-0"
-            style={
-              isTransparentSovereign
-                ? {filter: sovereignDropShadow}
-                : {mixBlendMode: 'lighten'}
-            }
-          />
-
-          {/* Diagonal Metallic Light-Sweep Shimmer masked cleanly to transparent RGBA contour */}
-          {isTransparentSovereign && (
+          {/* Soft Pure-Nebula Tier Energy Pulses (No hard SVG strokes or bordered rings) */}
+          {key === 'spark' && (
             <div
               aria-hidden="true"
-              className="absolute inset-0 overflow-hidden pointer-events-none"
+              className="rx-asm-spark-pinpoint absolute inset-10 rounded-full blur-xl pointer-events-none"
               style={{
-                mixBlendMode: 'overlay',
-                WebkitMaskImage: `url(${imgSrc})`,
-                maskImage: `url(${imgSrc})`,
-                WebkitMaskSize: 'contain',
-                maskSize: 'contain',
-                WebkitMaskPosition: 'center',
-                maskPosition: 'center',
-                WebkitMaskRepeat: 'no-repeat',
-                maskRepeat: 'no-repeat',
+                background:
+                  'radial-gradient(circle, rgba(255,255,255,0.92) 0%, rgba(226,232,240,0.45) 45%, transparent 75%)',
               }}
-            >
-              <div
-                className="rx-asm-stage4-shimmer absolute -inset-y-6 -left-2/3 w-1/2 pointer-events-none"
-                style={{
-                  background: `linear-gradient(105deg, transparent 0%, ${palette.sweepTint} 44%, rgba(255,255,255,0.9) 52%, ${palette.sweepTint} 60%, transparent 100%)`,
-                }}
-              />
+            />
+          )}
+
+          {key === 'ember' && (
+            <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+              {EMBER_RISING_MOTES.map((m, idx) => (
+                <span
+                  key={idx}
+                  className={`rx-asm-ember-rise absolute bottom-3 rounded-full ${m.size}`}
+                  style={
+                    {
+                      left: m.left,
+                      backgroundColor: idx % 2 === 0 ? '#FB923C' : '#FDE047',
+                      boxShadow: '0 0 8px #F59E0B',
+                      '--rx-px': m.x,
+                      animationDelay: m.delay,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
             </div>
           )}
-        </div>
-      ) : (
-        <RankCrest
-          rank={key}
-          animated
-          className="relative z-10 w-full h-full"
-          outerRingClassName="rx-asm-stage1-ring-slice"
-          wingsClassName="rx-asm-stage2-wing-left"
-          coreSigilClassName="rx-asm-stage3-core"
-        />
+
+          {key === 'flame' && (
+            <div
+              aria-hidden="true"
+              className="rx-asm-flame-vortex absolute -inset-4 rounded-full blur-2xl pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(251,191,36,0.38) 0%, rgba(249,115,22,0.28) 46%, transparent 74%)',
+              }}
+            />
+          )}
+
+          {key === 'nova' && (
+            <div
+              aria-hidden="true"
+              className="rx-asm-nova-implode absolute -inset-4 rounded-full blur-2xl pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(255,255,255,0.55) 0%, rgba(251,113,133,0.42) 38%, rgba(253,186,116,0.22) 60%, transparent 78%)',
+              }}
+            />
+          )}
+
+          {key === 'eclipse' && (
+            <div
+              aria-hidden="true"
+              className="rx-asm-eclipse-corona absolute -inset-4 rounded-full blur-2xl pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(221,214,254,0.34) 24%, rgba(139,92,246,0.42) 52%, transparent 76%)',
+              }}
+            />
+          )}
+
+          {key === 'celestial' && (
+            <div
+              aria-hidden="true"
+              className="rx-asm-celestial-beam absolute inset-y-0 left-1/2 -translate-x-1/2 w-12 blur-md pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(180deg, transparent 0%, rgba(186,230,253,0.88) 48%, rgba(56,189,248,0.48) 85%, transparent 100%)',
+              }}
+            />
+          )}
+
+          {key === 'transcendent' && (
+            <div
+              aria-hidden="true"
+              className="rx-asm-stage4-flash absolute -inset-8 rounded-full blur-2xl pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(251,191,36,0.45) 0%, rgba(56,189,248,0.32) 48%, transparent 76%)',
+              }}
+            />
+          )}
+
+          {/* Soft Ignition Radial Bloom (Zero hard bordered rings) */}
+          <div
+            aria-hidden="true"
+            className="rx-asm-stage4-flash absolute -inset-8 rounded-full blur-xl pointer-events-none"
+            style={{
+              background: `radial-gradient(circle, rgba(255,255,255,0.82) 0%, ${palette.highlight}99 24%, ${palette.primary}4d 48%, transparent 74%)`,
+            }}
+          />
+
+          {/* Monarch Stage 5 Drifting 24k Gold Dust Motes vs General Astral Sparks */}
+          {key === 'monarch' ? (
+            <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+              {MONARCH_GOLD_DUST.map((m, idx) => (
+                <span
+                  key={idx}
+                  className={`rx-asm-monarch-dust absolute left-1/2 top-1/2 rounded-full ${m.size}`}
+                  style={
+                    {
+                      backgroundColor: idx % 3 === 0 ? '#FEF08A' : '#FBBF24',
+                      boxShadow: '0 0 10px #FBBF24',
+                      '--rx-px': m.x,
+                      '--rx-py': m.y,
+                      animationDelay: m.delay,
+                    } as React.CSSProperties
+                  }
+                />
+              ))}
+            </div>
+          ) : (
+            <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+              {ASTRAL_PARTICLES.map((p, idx) => {
+                const color =
+                  p.tone === 'primary'
+                    ? palette.primary
+                    : p.tone === 'secondary'
+                    ? secondaryWaveColor
+                    : palette.highlight;
+                return (
+                  <span
+                    key={idx}
+                    className={`rx-asm-stage4-particle absolute left-1/2 top-1/2 rounded-full ${p.size}`}
+                    style={
+                      {
+                        backgroundColor: color,
+                        boxShadow: `0 0 8px ${color}`,
+                        '--rx-px': p.x,
+                        '--rx-py': p.y,
+                        animationDelay: p.delay,
+                      } as React.CSSProperties
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* Unframed True-Alpha Emblem Slices & Crossfade Lock-In Stage */}
+          {!imgFailed ? (
+            <div className="rx-asm-stage4-jolt relative z-10 w-full h-full flex items-center justify-center bg-transparent overflow-visible">
+              {renderTierSlices()}
+
+              {/* Unified Final Lock-In Crest eliminating any slice seam cleanly */}
+              <img
+                {...sharedImgProps}
+                className="rx-asm-stage4-locked absolute inset-0 w-full h-full object-contain p-0"
+                style={{filter: tierDropShadow}}
+              />
+
+              {/* Diagonal Metallic Light-Sweep Shimmer masked cleanly to transparent RGBA contour */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 overflow-hidden pointer-events-none"
+                style={{
+                  mixBlendMode: 'overlay',
+                  WebkitMaskImage: `url(${imgSrc})`,
+                  maskImage: `url(${imgSrc})`,
+                  WebkitMaskSize: 'contain',
+                  maskSize: 'contain',
+                  WebkitMaskPosition: 'center',
+                  maskPosition: 'center',
+                  WebkitMaskRepeat: 'no-repeat',
+                  maskRepeat: 'no-repeat',
+                }}
+              >
+                <div
+                  className="rx-asm-stage4-shimmer absolute -inset-y-6 -left-2/3 w-1/2 pointer-events-none"
+                  style={{
+                    background: `linear-gradient(105deg, transparent 0%, ${palette.sweepTint} 44%, rgba(255,255,255,0.9) 52%, ${palette.sweepTint} 60%, transparent 100%)`,
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <RankCrest
+              rank={key}
+              animated
+              className="relative z-10 w-full h-full"
+              outerRingClassName="rx-asm-stage1-ring-slice"
+              wingsClassName="rx-asm-stage2-wing-left"
+              coreSigilClassName="rx-asm-stage3-core"
+            />
+          )}
+        </>
       )}
     </div>
   );

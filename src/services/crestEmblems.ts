@@ -163,7 +163,7 @@ export const CREST_MEDALLION_BEZELS: Record<RankCrestKey, CrestMedallionBezel> =
   },
   transcendent: {
     rimClass:
-      'border-[1.5px] border-amber-300/65 shadow-[0_0_22px_rgba(251,191,36,0.30),inset_0_0_0_1px_rgba(52,211,153,0.26)]',
+      'border-[1.5px] border-amber-300/65 shadow-[0_0_22px_rgba(251,191,36,0.30),inset_0_0_0_1px_rgba(56,189,248,0.28)]',
     spotlightColor: 'rgba(251, 191, 36, 0.15)',
   },
   celestial: {

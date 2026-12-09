@@ -107,7 +107,6 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
         title={`${rank} Rank`}
         aria-label={`${rank} Rank`}
         className={`inline-flex items-center justify-center shrink-0 ${animatedTierClass} ${className}`}
-        style={{mixBlendMode: 'lighten'}}
       >
         <RankGlyph rank={rank} color={resolvedColor} className={iconSize} />
       </span>
@@ -191,7 +190,7 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
       <span
         className={`relative z-10 font-extrabold tracking-tight whitespace-nowrap ${
           tierKey === 'transcendent'
-            ? 'bg-gradient-to-r from-slate-50 via-amber-200 via-yellow-300 to-emerald-300 bg-clip-text text-transparent'
+            ? 'bg-gradient-to-r from-slate-50 via-amber-200 via-yellow-200 to-sky-300 bg-clip-text text-transparent'
             : ''
         }`}
         style={tierKey === 'transcendent' ? undefined : {color: resolvedColor}}

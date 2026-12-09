@@ -1826,11 +1826,11 @@
 @keyframes rx-asm-stage4-locked-kf {
   0% {
     opacity: 0;
-    transform: scale(1.04);
+    transform: scale(1.015);
   }
-  35% {
+  65% {
     opacity: 1;
-    transform: scale(0.99);
+    transform: scale(0.996);
   }
   100% {
     opacity: 1;
@@ -1929,28 +1929,28 @@
   will-change: transform, opacity;
   animation:
     rx-asm-stage1-ring-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both,
-    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+    rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards;
 }
 
 .rx-asm-stage2-wing-left {
   will-change: transform, opacity, filter;
   animation:
     rx-asm-stage2-wing-left-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 350ms both,
-    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+    rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards;
 }
 
 .rx-asm-stage2-wing-right {
   will-change: transform, opacity, filter;
   animation:
     rx-asm-stage2-wing-right-kf 500ms cubic-bezier(0.16, 1, 0.3, 1) 350ms both,
-    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+    rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards;
 }
 
 .rx-asm-stage3-core {
   will-change: transform, opacity;
   animation:
     rx-asm-stage3-core-kf 450ms cubic-bezier(0.16, 1, 0.3, 1) 700ms both,
-    rx-asm-slice-handoff-kf 130ms ease-out 1120ms forwards;
+    rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards;
 }
 
 .rx-asm-stage4-jolt {
@@ -1960,7 +1960,7 @@
 
 .rx-asm-stage4-locked {
   will-change: transform, opacity;
-  animation: rx-asm-stage4-locked-kf 260ms cubic-bezier(0.16, 1, 0.3, 1) 1080ms both;
+  animation: rx-asm-stage4-locked-kf 260ms cubic-bezier(0.16, 1, 0.3, 1) 960ms both;
 }
 
 .rx-asm-stage4-glow {
@@ -2178,47 +2178,47 @@
 }
 
 .rx-asm-spark-pinpoint { will-change: transform, opacity; animation: rx-asm-spark-pinpoint-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
-.rx-asm-spark-shard-tl { will-change: transform, opacity; animation: rx-asm-spark-shard-tl-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
-.rx-asm-spark-shard-tr { will-change: transform, opacity; animation: rx-asm-spark-shard-tr-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
-.rx-asm-spark-shard-bl { will-change: transform, opacity; animation: rx-asm-spark-shard-bl-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 320ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
-.rx-asm-spark-shard-br { will-change: transform, opacity; animation: rx-asm-spark-shard-br-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-tl { will-change: transform, opacity; animation: rx-asm-spark-shard-tl-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 200ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-tr { will-change: transform, opacity; animation: rx-asm-spark-shard-tr-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 260ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-bl { will-change: transform, opacity; animation: rx-asm-spark-shard-bl-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 320ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
+.rx-asm-spark-shard-br { will-change: transform, opacity; animation: rx-asm-spark-shard-br-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
 
 .rx-asm-ember-rise { will-change: transform, opacity; animation: rx-asm-ember-rise-kf 1350ms cubic-bezier(0.16, 1, 0.3, 1) infinite; }
-.rx-asm-ember-wing-left { will-change: transform, opacity; animation: rx-asm-ember-wing-left-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
-.rx-asm-ember-wing-right { will-change: transform, opacity; animation: rx-asm-ember-wing-right-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
-.rx-asm-ember-core-rise { will-change: transform, opacity; animation: rx-asm-ember-core-rise-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 640ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-ember-wing-left { will-change: transform, opacity; animation: rx-asm-ember-wing-left-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-ember-wing-right { will-change: transform, opacity; animation: rx-asm-ember-wing-right-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 280ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-ember-core-rise { will-change: transform, opacity; animation: rx-asm-ember-core-rise-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 640ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 
 .rx-asm-flame-vortex { will-change: transform, opacity; animation: rx-asm-flame-vortex-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
-.rx-asm-flame-blade-top { will-change: transform, opacity; animation: rx-asm-flame-blade-top-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
-.rx-asm-flame-blade-left { will-change: transform, opacity; animation: rx-asm-flame-blade-left-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
-.rx-asm-flame-blade-right { will-change: transform, opacity; animation: rx-asm-flame-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-flame-blade-top { will-change: transform, opacity; animation: rx-asm-flame-blade-top-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-flame-blade-left { will-change: transform, opacity; animation: rx-asm-flame-blade-left-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 300ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-flame-blade-right { will-change: transform, opacity; animation: rx-asm-flame-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 
 .rx-asm-nova-implode { will-change: transform, opacity; animation: rx-asm-nova-implode-kf 620ms cubic-bezier(0.4, 0, 0.2, 1) 0ms both; }
 .rx-asm-nova-spike { will-change: transform, opacity; animation: rx-asm-nova-spike-kf 680ms cubic-bezier(0.16, 1, 0.3, 1) 1040ms both; }
 
-.rx-asm-eclipse-cw { will-change: transform, opacity; animation: rx-asm-eclipse-cw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-eclipse-cw { will-change: transform, opacity; animation: rx-asm-eclipse-cw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 .rx-asm-eclipse-ccw { will-change: transform, opacity; animation: rx-asm-eclipse-ccw-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
-.rx-asm-eclipse-umbra { will-change: transform, opacity; animation: rx-asm-eclipse-umbra-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 540ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-eclipse-umbra { will-change: transform, opacity; animation: rx-asm-eclipse-umbra-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 540ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 .rx-asm-eclipse-corona { will-change: transform, opacity; animation: rx-asm-eclipse-corona-kf 760ms cubic-bezier(0.16, 1, 0.3, 1) 1060ms both; }
 
 .rx-asm-celestial-beam { will-change: transform, opacity; animation: rx-asm-celestial-beam-kf 760ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
-.rx-asm-celestial-fan-left { will-change: transform, opacity; animation: rx-asm-celestial-fan-left-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
-.rx-asm-celestial-fan-right { will-change: transform, opacity; animation: rx-asm-celestial-fan-right-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 130ms ease-out 1060ms forwards; }
+.rx-asm-celestial-fan-left { will-change: transform, opacity; animation: rx-asm-celestial-fan-left-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-celestial-fan-right { will-change: transform, opacity; animation: rx-asm-celestial-fan-right-kf 560ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 
-.rx-asm-transcendent-ring-cw { will-change: transform, opacity; animation: rx-asm-transcendent-ring-cw-kf 720ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-transcendent-ring-cw { will-change: transform, opacity; animation: rx-asm-transcendent-ring-cw-kf 720ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 .rx-asm-transcendent-ring-ccw { will-change: transform, opacity; animation: rx-asm-transcendent-ring-ccw-kf 720ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both; }
-.rx-asm-transcendent-cross-v { will-change: transform, opacity; animation: rx-asm-transcendent-cross-v-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
-.rx-asm-transcendent-cross-h { will-change: transform, opacity; animation: rx-asm-transcendent-cross-h-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 130ms ease-out 1080ms forwards; }
+.rx-asm-transcendent-cross-v { will-change: transform, opacity; animation: rx-asm-transcendent-cross-v-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-transcendent-cross-h { will-change: transform, opacity; animation: rx-asm-transcendent-cross-h-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 420ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 
-.rx-asm-sentinel-blade-left { will-change: transform, opacity; animation: rx-asm-sentinel-blade-left-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
-.rx-asm-sentinel-blade-right { will-change: transform, opacity; animation: rx-asm-sentinel-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
-.rx-asm-sentinel-center-drop { will-change: transform, opacity; animation: rx-asm-sentinel-center-drop-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 130ms ease-out 1040ms forwards; }
+.rx-asm-sentinel-blade-left { will-change: transform, opacity; animation: rx-asm-sentinel-blade-left-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
+.rx-asm-sentinel-blade-right { will-change: transform, opacity; animation: rx-asm-sentinel-blade-right-kf 480ms cubic-bezier(0.16, 1, 0.3, 1) 340ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
+.rx-asm-sentinel-center-drop { will-change: transform, opacity; animation: rx-asm-sentinel-center-drop-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 500ms both, rx-asm-slice-handoff-kf 220ms ease-out 1040ms forwards; }
 
-.rx-asm-monarch-s1-ring { will-change: transform, opacity; animation: rx-asm-monarch-s1-ring-kf 400ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
-.rx-asm-monarch-s2-wing-left { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-left-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
-.rx-asm-monarch-s2-wing-right { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-right-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
-.rx-asm-monarch-s3-pillar { will-change: transform, opacity; animation: rx-asm-monarch-s3-pillar-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
-.rx-asm-monarch-s4-crown { will-change: transform, opacity; animation: rx-asm-monarch-s4-crown-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) 760ms both, rx-asm-slice-handoff-kf 130ms ease-out 1100ms forwards; }
+.rx-asm-monarch-s1-ring { will-change: transform, opacity; animation: rx-asm-monarch-s1-ring-kf 400ms cubic-bezier(0.16, 1, 0.3, 1) 0ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-monarch-s2-wing-left { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-left-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-monarch-s2-wing-right { will-change: transform, opacity; animation: rx-asm-monarch-s2-wing-right-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 240ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-monarch-s3-pillar { will-change: transform, opacity; animation: rx-asm-monarch-s3-pillar-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 520ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
+.rx-asm-monarch-s4-crown { will-change: transform, opacity; animation: rx-asm-monarch-s4-crown-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) 760ms both, rx-asm-slice-handoff-kf 220ms ease-out 1060ms forwards; }
 .rx-asm-monarch-dust { will-change: transform, opacity; animation: rx-asm-monarch-dust-kf 1500ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms both; }
 
 /* Rank / Role-Coated Luxury Bottom Navigation Bar (scoped strictly to Mobile Pill Dock) */

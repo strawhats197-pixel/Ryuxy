@@ -46,27 +46,18 @@ export const RankCrest: React.FC<RankCrestProps> = ({
   const palette = CREST_THEME_PALETTES[key];
   const imgSrc = getCrestImagePath(key);
   const imgFailed = failedKey === key;
-  const isTransparentSovereign = key === 'monarch' || key === 'sentinel';
-  const sovereignDropShadow =
-    key === 'monarch'
-      ? 'drop-shadow(0 0 18px rgba(251,191,36,0.42)) drop-shadow(0 0 36px rgba(244,63,94,0.25))'
-      : key === 'sentinel'
-      ? 'drop-shadow(0 0 18px rgba(45,212,191,0.42)) drop-shadow(0 0 36px rgba(139,92,246,0.25))'
-      : undefined;
+  const tierGlowDropShadow = `drop-shadow(0 0 16px ${palette.dropShadowColor}) drop-shadow(0 0 32px ${palette.dropShadowPeakColor.replace(/[\d.]+\)$/, '0.26)')})`;
 
   if (layer === 'all' && !imgFailed) {
     const isMicro = sizeVariant === 'micro';
-    const imgGlowStyle =
-      isTransparentSovereign && !isMicro && sovereignDropShadow
-        ? {filter: sovereignDropShadow}
-        : undefined;
+    const imgGlowStyle = !isMicro ? {filter: tierGlowDropShadow} : undefined;
 
     if (!animated) {
       return (
         <div
           aria-hidden="true"
           className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
-          style={isTransparentSovereign ? style : {mixBlendMode: 'lighten', ...style}}
+          style={style}
         >
           <img
             src={imgSrc}
@@ -78,9 +69,7 @@ export const RankCrest: React.FC<RankCrestProps> = ({
             referrerPolicy="no-referrer"
             onError={() => setFailedKey(key)}
             style={imgGlowStyle}
-            className={`w-full h-full object-contain p-0 select-none pointer-events-none ${
-              isTransparentSovereign ? '' : 'mix-blend-lighten'
-            }`}
+            className="w-full h-full object-contain p-0 select-none pointer-events-none"
           />
         </div>
       );
@@ -90,7 +79,7 @@ export const RankCrest: React.FC<RankCrestProps> = ({
       <div
         aria-hidden="true"
         className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
-        style={isTransparentSovereign ? style : {mixBlendMode: 'lighten', ...style}}
+        style={style}
       >
         <img
           src={imgSrc}
@@ -102,29 +91,23 @@ export const RankCrest: React.FC<RankCrestProps> = ({
           referrerPolicy="no-referrer"
           onError={() => setFailedKey(key)}
           style={imgGlowStyle}
-          className={`w-full h-full object-contain p-0 select-none pointer-events-none ${
-            isTransparentSovereign ? '' : 'mix-blend-lighten'
-          }`}
+          className="w-full h-full object-contain p-0 select-none pointer-events-none"
         />
         {!isMicro && (
           <div
             aria-hidden="true"
             className="absolute inset-0 overflow-hidden pointer-events-none"
-            style={
-              isTransparentSovereign
-                ? {
-                    mixBlendMode: 'overlay',
-                    WebkitMaskImage: `url(${imgSrc})`,
-                    maskImage: `url(${imgSrc})`,
-                    WebkitMaskSize: 'contain',
-                    maskSize: 'contain',
-                    WebkitMaskPosition: 'center',
-                    maskPosition: 'center',
-                    WebkitMaskRepeat: 'no-repeat',
-                    maskRepeat: 'no-repeat',
-                  }
-                : {mixBlendMode: 'overlay'}
-            }
+            style={{
+              mixBlendMode: 'overlay',
+              WebkitMaskImage: `url(${imgSrc})`,
+              maskImage: `url(${imgSrc})`,
+              WebkitMaskSize: 'contain',
+              maskSize: 'contain',
+              WebkitMaskPosition: 'center',
+              maskPosition: 'center',
+              WebkitMaskRepeat: 'no-repeat',
+              maskRepeat: 'no-repeat',
+            }}
           >
             <div
               className="rx-crest-foil-sweep-5s absolute -inset-y-4 -left-2/3 w-1/2 pointer-events-none"

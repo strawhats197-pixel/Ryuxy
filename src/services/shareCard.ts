@@ -707,10 +707,10 @@ function getTierPalette(rankName: string): {
   }
   if (key === 'transcendent') {
     return {
-      primary: '#38BDF8',
-      secondary: '#F472B6',
-      glowA: 'rgba(244, 114, 182, 0.38)',
-      glowB: 'rgba(56, 189, 248, 0.32)',
+      primary: '#FBBF24',
+      secondary: '#38BDF8',
+      glowA: 'rgba(251, 191, 36, 0.36)',
+      glowB: 'rgba(56, 189, 248, 0.30)',
       label: '#FEF08A',
     };
   }
@@ -1005,10 +1005,7 @@ export async function generateRankShareCardBlob(params: {
     ctx.arc(embX, embY, 124, 0, Math.PI * 2);
     ctx.fill();
 
-    const drawSize = isTransparentSovereign ? 196 : 172;
-    if (!isTransparentSovereign) {
-      ctx.globalCompositeOperation = 'lighten';
-    }
+    const drawSize = isTransparentSovereign ? 196 : 184;
     ctx.drawImage(crestImg, embX - drawSize / 2, embY - drawSize / 2, drawSize, drawSize);
     ctx.restore();
   } else {
@@ -1337,21 +1334,8 @@ function drawCanvasHeraldicCrest(
   ctx.fill();
 
   if (crestImg) {
-    const medRadius = r * 1.15;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, medRadius, 0, Math.PI * 2);
-    ctx.fillStyle = '#000000';
-    ctx.fill();
-    ctx.clip();
-    const padSize = medRadius * 2 * 0.9;
-    ctx.drawImage(crestImg, cx - padSize / 2, cy - padSize / 2, padSize, padSize);
-    ctx.restore();
-    ctx.strokeStyle = `${primary}55`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, medRadius, 0, Math.PI * 2);
-    ctx.stroke();
+    const drawSize = r * 2.25;
+    ctx.drawImage(crestImg, cx - drawSize / 2, cy - drawSize / 2, drawSize, drawSize);
     ctx.restore();
     return;
   }
