@@ -32,7 +32,13 @@ import {
   User,
   UserCredential,
 } from 'firebase/auth';
-import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
+import {
+  doc,
+  Firestore,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {evictRebuildableLocalStorageCaches} from '../services/idbCache';
 
@@ -43,7 +49,26 @@ export const ADMIN_OWNER_EMAIL = 'strawhats197@gmail.com';
 evictRebuildableLocalStorageCaches();
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+function createFirestoreInstance(): Firestore {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: {
+          timeoutSeconds: 25,
+        },
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+
+export const db = createFirestoreInstance();
 
 const isNativeCapacitor = Capacitor.isNativePlatform();
 // On Capacitor Android WebView, indexedDBLocalPersistence has far larger storage quota than
@@ -418,6 +443,14 @@ export function formatFirestoreErrorMessage(
 }
 
 async function testConnection() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', () => {
+        void testConnection();
+      }, {once: true});
+    }
+    return;
+  }
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

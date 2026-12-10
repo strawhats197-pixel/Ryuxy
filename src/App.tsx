@@ -1486,7 +1486,7 @@ const AppShell: React.FC = () => {
               }`}
               title="Open Raphael"
             >
-              <RaphaelSigilIcon className="w-4 h-4 shrink-0" />
+              <RaphaelSigilIcon size={20} className="shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1631,7 +1631,7 @@ const AppShell: React.FC = () => {
               className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
               aria-label="Open Raphael"
             >
-              <RaphaelSigilIcon className="w-4 h-4 shrink-0" />
+              <RaphaelSigilIcon size={20} className="shrink-0" />
               <span>Raphael</span>
             </button>
             <button

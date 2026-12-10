@@ -2,100 +2,117 @@ import React, {useId} from 'react';
 
 interface RaphaelSigilIconProps {
   className?: string;
+  size?: number;
 }
 
 export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
-  className = 'w-4 h-4',
+  className = '',
+  size,
 }) => {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const litFacetId = `${uid}-bevel-lit`;
-  const midFacetId = `${uid}-bevel-mid`;
-  const deepFacetId = `${uid}-bevel-deep`;
-  const ringGradId = `${uid}-astrolabe-ring`;
-  const glowGradId = `${uid}-crest-glow`;
+
+  const sizeStyle: React.CSSProperties = {
+    ...(typeof size === 'number' ? {width: size, height: size} : {}),
+    filter: 'drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45))',
+  };
+  const fallbackSizeClass = !size && !className ? 'w-5 h-5' : className;
+
+  const ivoryGoldGrad = `${uid}-ivory-gold`;
+  const champagneGrad = `${uid}-champagne`;
+  const burnishedGoldGrad = `${uid}-burnished-gold`;
+  const astrolabeRingGrad = `${uid}-astrolabe-ring`;
+  const crosshairGrad = `${uid}-crosshair`;
+
+  // Micro 4-point cardinal star helper centered at (cx, cy)
+  const microStar = (cx: number, cy: number, r = 1.75, ir = 0.52) =>
+    `M${cx} ${cy - r} L${cx + ir} ${cy - ir} L${cx + r} ${cy} L${cx + ir} ${cy + ir} L${cx} ${cy + r} L${cx - ir} ${cy + ir} L${cx - r} ${cy} L${cx - ir} ${cy - ir} Z`;
 
   return (
     <svg
-      viewBox="0 0 64 64"
+      viewBox="0 0 32 32"
       fill="none"
-      className={className}
+      shapeRendering="geometricPrecision"
+      style={sizeStyle}
+      className={`inline-block shrink-0 overflow-visible select-none pointer-events-none ${fallbackSizeClass}`}
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={litFacetId} x1="10" y1="6" x2="34" y2="34" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFBEB" />
-          <stop offset="52%" stopColor="#FEF08A" />
-          <stop offset="100%" stopColor="#FBBF24" />
+        <linearGradient id={ivoryGoldGrad} x1="6" y1="5" x2="18" y2="18" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFDF7" />
+          <stop offset="55%" stopColor="#FEF3C7" />
+          <stop offset="100%" stopColor="#FDE68A" />
         </linearGradient>
-        <linearGradient id={midFacetId} x1="18" y1="18" x2="54" y2="54" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FDE68A" />
-          <stop offset="55%" stopColor="#FB7185" />
-          <stop offset="100%" stopColor="#E11D48" />
+        <linearGradient id={champagneGrad} x1="12" y1="8" x2="25" y2="25" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FEF3C7" />
+          <stop offset="50%" stopColor="#FCD34D" />
+          <stop offset="100%" stopColor="#D97706" />
         </linearGradient>
-        <linearGradient id={deepFacetId} x1="30" y1="24" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+        <linearGradient id={burnishedGoldGrad} x1="15" y1="15" x2="26" y2="26" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stopColor="#F59E0B" />
-          <stop offset="65%" stopColor="#D97706" />
-          <stop offset="100%" stopColor="#9F1239" />
+          <stop offset="60%" stopColor="#B45309" />
+          <stop offset="100%" stopColor="#78350F" />
         </linearGradient>
-        <linearGradient id={ringGradId} x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#FFFBEB" stopOpacity="0.95" />
-          <stop offset="48%" stopColor="#FBBF24" stopOpacity="0.8" />
-          <stop offset="100%" stopColor="#FB7185" stopOpacity="0.9" />
+        <linearGradient id={astrolabeRingGrad} x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFBEB" stopOpacity="0.96" />
+          <stop offset="50%" stopColor="#FDE68A" stopOpacity="0.9" />
+          <stop offset="100%" stopColor="#D97706" stopOpacity="0.92" />
         </linearGradient>
-        <radialGradient id={glowGradId} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.52" />
-          <stop offset="55%" stopColor="#FB7185" stopOpacity="0.18" />
-          <stop offset="100%" stopColor="#E11D48" stopOpacity="0" />
-        </radialGradient>
+        <linearGradient id={crosshairGrad} x1="7" y1="7" x2="25" y2="25" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFBEB" stopOpacity="0.55" />
+          <stop offset="50%" stopColor="#FDE68A" stopOpacity="0.35" />
+          <stop offset="100%" stopColor="#F59E0B" stopOpacity="0.55" />
+        </linearGradient>
       </defs>
 
-      {/* Ambient Starlight Halo */}
-      <circle cx="32" cy="32" r="24" fill={`url(#${glowGradId})`} />
-
-      {/* Crisp Metallic Astrolabe Bezel & Cardinal Ticks */}
+      {/* Delicate fine-line celestial astrolabe ring & inner calibration geometry */}
       <circle
-        cx="32"
-        cy="32"
-        r="21"
-        stroke={`url(#${ringGradId})`}
-        strokeWidth="1.65"
-        opacity="0.82"
+        cx="16"
+        cy="16"
+        r="12"
+        stroke={`url(#${astrolabeRingGrad})`}
+        strokeWidth="1.2"
       />
-      <path
-        d="M32 10.5L53.5 32L32 53.5L10.5 32L32 10.5Z"
-        stroke={`url(#${ringGradId})`}
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-        opacity="0.6"
+      <circle
+        cx="16"
+        cy="16"
+        r="8.1"
+        stroke={`url(#${crosshairGrad})`}
+        strokeWidth="0.6"
+        strokeDasharray="1.4 1.6"
       />
 
-      {/* 3D-Beveled Sculpted 4-Point Astral Star-Crest (8 Faceted Polygons) */}
-      {/* North Blade: Left Lit Ivory-Gold / Right Shaded Amber-Rose */}
-      <polygon points="32,5 32,32 25.8,25.8" fill={`url(#${litFacetId})`} />
-      <polygon points="32,5 38.2,25.8 32,32" fill={`url(#${midFacetId})`} />
+      {/* Subtle inner geometric crosshairs (cardinal + 45° astrolabe axes) */}
+      <line x1="16" y1="5.2" x2="16" y2="26.8" stroke={`url(#${crosshairGrad})`} strokeWidth="0.55" />
+      <line x1="5.2" y1="16" x2="26.8" y2="16" stroke={`url(#${crosshairGrad})`} strokeWidth="0.55" />
+      <line x1="8.2" y1="8.2" x2="23.8" y2="23.8" stroke={`url(#${crosshairGrad})`} strokeWidth="0.5" />
+      <line x1="23.8" y1="8.2" x2="8.2" y2="23.8" stroke={`url(#${crosshairGrad})`} strokeWidth="0.5" />
 
-      {/* West Blade: Top Lit Ivory-Gold / Bottom Shaded Amber */}
-      <polygon points="5,32 25.8,25.8 32,32" fill={`url(#${litFacetId})`} />
-      <polygon points="5,32 32,32 25.8,38.2" fill={`url(#${deepFacetId})`} />
+      {/* Four micro cardinal star-points (N / E / S / W) */}
+      <path d={microStar(16, 4.0)} fill={`url(#${ivoryGoldGrad})`} stroke="#78350F" strokeWidth="0.28" strokeLinejoin="round" />
+      <path d={microStar(28.0, 16)} fill={`url(#${champagneGrad})`} stroke="#78350F" strokeWidth="0.28" strokeLinejoin="round" />
+      <path d={microStar(16, 28.0)} fill={`url(#${champagneGrad})`} stroke="#78350F" strokeWidth="0.28" strokeLinejoin="round" />
+      <path d={microStar(4.0, 16)} fill={`url(#${ivoryGoldGrad})`} stroke="#78350F" strokeWidth="0.28" strokeLinejoin="round" />
 
-      {/* East Blade: Top Warm Rose-Gold / Bottom Deep Crimson-Amber */}
-      <polygon points="59,32 32,32 38.2,25.8" fill={`url(#${midFacetId})`} />
-      <polygon points="59,32 38.2,38.2 32,32" fill={`url(#${deepFacetId})`} />
+      {/* Sharp faceted 4-point central astral star */}
+      <polygon points="16,7.1 16,16 13.45,13.45" fill={`url(#${ivoryGoldGrad})`} />
+      <polygon points="16,7.1 18.55,13.45 16,16" fill={`url(#${champagneGrad})`} />
+      <polygon points="7.1,16 13.45,13.45 16,16" fill={`url(#${ivoryGoldGrad})`} />
+      <polygon points="7.1,16 16,16 13.45,18.55" fill={`url(#${burnishedGoldGrad})`} />
+      <polygon points="24.9,16 16,16 18.55,13.45" fill={`url(#${champagneGrad})`} />
+      <polygon points="24.9,16 18.55,18.55 16,16" fill={`url(#${burnishedGoldGrad})`} />
+      <polygon points="16,24.9 13.45,18.55 16,16" fill={`url(#${champagneGrad})`} />
+      <polygon points="16,24.9 16,16 18.55,18.55" fill={`url(#${burnishedGoldGrad})`} />
 
-      {/* South Blade: Left Warm Gold / Right Deep Ruby-Amber */}
-      <polygon points="32,59 25.8,38.2 32,32" fill={`url(#${midFacetId})`} />
-      <polygon points="32,59 32,32 38.2,38.2" fill={`url(#${deepFacetId})`} />
-
-      {/* Specular Ridge Outline & Diamond Core */}
+      {/* Fine specular bevel outline + luminous astral core */}
       <path
-        d="M32 5L38.2 25.8L59 32L38.2 38.2L32 59L25.8 38.2L5 32L25.8 25.8L32 5Z"
-        stroke="#FFFBEB"
+        d="M16 7.1 L18.55 13.45 L24.9 16 L18.55 18.55 L16 24.9 L13.45 18.55 L7.1 16 L13.45 13.45 Z"
+        stroke="#FFFDF7"
         strokeOpacity="0.88"
-        strokeWidth="1.05"
+        strokeWidth="0.45"
         strokeLinejoin="round"
       />
-      <polygon points="32,26.5 37.5,32 32,37.5 26.5,32" fill="#FFFBEB" opacity="0.95" />
-      <circle cx="32" cy="32" r="2.2" fill="#FFFFFF" />
+      <circle cx="16" cy="16" r="1.05" fill="#FFFDF7" />
     </svg>
   );
 };
+

@@ -282,56 +282,60 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
         style={{paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 2.5rem)'}}
       >
         <div className="max-w-3xl mx-auto space-y-6">
-          {/* Current Standing Summary — Even Compact 3-Card Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
-            <div className="rounded-2xl border border-white/10 bg-[#080a11] p-3.5 flex flex-col justify-between gap-2 min-h-[104px]">
-              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
-                <span>Active Rank</span>
+          {/* Current Standing Summary — Compact 3-Column Glass Telemetry Strip */}
+          <div
+            className="rounded-2xl border border-white/12 border-t-white/25 grid grid-cols-3 divide-x divide-white/10 overflow-hidden"
+            style={{
+              background: 'linear-gradient(145deg, #0D111E 0%, #14192B 52%, #090C15 100%)',
+              boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.14)',
+            }}
+          >
+            <div className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col justify-between gap-1 min-w-0">
+              <div className="text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-1 truncate">
+                <Sparkles className="w-3 h-3 text-[var(--rx-accent-bright)] shrink-0" />
+                <span className="truncate">Active Rank</span>
               </div>
-              <div>
+              <div className="truncate">
                 <AstralRankPill rank={seasonal.rank} color={seasonal.color} size="sm" />
               </div>
-              <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+              <div className="text-[10px] sm:text-[11px] font-mono text-slate-400 tabular-nums truncate">
                 {effectiveRankXp.toLocaleString()} Seasonal XP
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-[#080a11] p-3.5 flex flex-col justify-between gap-2 min-h-[104px]">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                  <Star className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Lifetime Level</span>
+            <div className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col justify-between gap-1 min-w-0">
+              <div className="flex items-center justify-between gap-1 min-w-0">
+                <div className="text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-1 truncate">
+                  <Star className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span className="truncate">Lifetime</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => triggerLevelMilestonePreview(30)}
-                  className="px-2 py-0.5 rounded-lg bg-amber-400/12 hover:bg-amber-400/22 border border-amber-300/35 text-[10px] font-bold text-amber-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  className="px-1.5 py-0.5 rounded-md bg-amber-400/12 hover:bg-amber-400/22 border border-amber-300/35 text-[9px] sm:text-[10px] font-bold text-amber-200 inline-flex items-center gap-0.5 shrink-0 transition-colors cursor-pointer"
                 >
-                  <Play className="w-2.5 h-2.5 fill-current" />
-                  <span>Lv.30 Preview</span>
+                  <Play className="w-2 h-2 fill-current" />
+                  <span>Lv.30</span>
                 </button>
               </div>
-              <div className="font-display text-lg font-extrabold text-white tabular-nums leading-none">
+              <div className="font-display text-sm sm:text-lg font-extrabold text-white tabular-nums leading-none truncate">
                 Level {lifetime.level}
               </div>
-              <div className="text-[11px] font-mono text-slate-400 tabular-nums">
-                {(xpStats?.lifetimeXP ?? 0).toLocaleString()} /{' '}
-                {lifetime.nextLevelXp.toLocaleString()} XP
+              <div className="text-[10px] sm:text-[11px] font-mono text-slate-400 tabular-nums truncate">
+                {(xpStats?.lifetimeXP ?? 0).toLocaleString()} / {lifetime.nextLevelXp.toLocaleString()}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-white/10 bg-[#080a11] p-3.5 flex flex-col justify-between gap-2 min-h-[104px]">
-              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                <span>Daily Streak</span>
+            <div className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col justify-between gap-1 min-w-0">
+              <div className="text-[10px] sm:text-[11px] text-slate-400 flex items-center gap-1 truncate">
+                <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                <span className="truncate">Daily Streak</span>
               </div>
-              <div className="font-display text-lg font-extrabold text-orange-300 tabular-nums leading-none">
+              <div className="font-display text-sm sm:text-lg font-extrabold text-orange-300 tabular-nums leading-none truncate">
                 {xpStats?.dailyStreak ?? 0} days
               </div>
-              <div className="text-[11px] text-slate-400 tabular-nums">
-                Day {nextStreak.nextMilestoneDay}: +
-                {nextStreak.nextMilestoneXp.toLocaleString()} XP
+              <div className="text-[10px] sm:text-[11px] text-slate-400 tabular-nums truncate">
+                Day {nextStreak.nextMilestoneDay}: +{nextStreak.nextMilestoneXp.toLocaleString()} XP
               </div>
             </div>
           </div>
@@ -349,45 +353,48 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {/* MONARCH Jet-Obsidian Plaque */}
               <div
-                className="relative rounded-2xl bg-[#05060a] border border-amber-400/50 px-4 sm:px-5 py-5 flex flex-col items-center justify-between text-center overflow-hidden"
+                className="relative rounded-2xl border border-amber-400/45 border-t-amber-200/55 px-4 sm:px-5 py-5 flex flex-col items-center justify-between text-center overflow-hidden"
                 style={{
-                  boxShadow:
-                    '0 20px 44px -18px rgba(0,0,0,0.98), 0 0 32px -12px rgba(251, 191, 36, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.20), inset 0 -1px 0 rgba(225, 29, 72, 0.18)',
+                  background: 'linear-gradient(145deg, #0D111E 0%, #14192B 52%, #090C15 100%)',
                 }}
               >
-                <div className="rx-collector-texture opacity-60" />
+                <div className="rx-collector-texture opacity-45" />
                 <div
                   aria-hidden="true"
                   className="absolute inset-0 pointer-events-none"
                   style={{
                     background:
-                      'radial-gradient(ellipse 80% 56% at 50% 28%, rgba(251,191,36,0.14) 0%, rgba(225,29,72,0.10) 42%, transparent 76%)',
+                      'radial-gradient(ellipse 80% 56% at 50% 24%, rgba(251,191,36,0.14) 0%, rgba(225,29,72,0.08) 44%, transparent 76%)',
                   }}
                 />
-                <div
+                {/* Faint Engraved Celestial Radial Grid behind Crest */}
+                <svg
+                  viewBox="0 0 200 200"
+                  fill="none"
                   aria-hidden="true"
-                  className="absolute inset-1.5 rounded-[12px] border border-amber-300/20 pointer-events-none"
-                />
-                <PlaqueCornerBrackets borderColor="rgba(251, 191, 36, 0.68)" />
+                  className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 w-[176px] h-[176px] opacity-[0.15]"
+                >
+                  <circle cx="100" cy="100" r="82" stroke="#FBBF24" strokeWidth="0.8" strokeDasharray="4 6" />
+                  <circle cx="100" cy="100" r="62" stroke="rgba(255,255,255,0.65)" strokeWidth="0.65" />
+                  <circle cx="100" cy="100" r="40" stroke="#FB7185" strokeWidth="0.6" strokeDasharray="2 5" />
+                  <line x1="12" y1="100" x2="188" y2="100" stroke="rgba(255,255,255,0.4)" strokeWidth="0.5" />
+                  <line x1="100" y1="12" x2="100" y2="188" stroke="rgba(255,255,255,0.4)" strokeWidth="0.5" />
+                </svg>
+                <PlaqueCornerBrackets borderColor="rgba(251, 191, 36, 0.52)" />
 
                 <div className="relative flex flex-col items-center space-y-2.5 w-full">
-                  <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
+                  <div className="relative py-2 flex items-center justify-center shrink-0">
                     <RankCrest
                       rank="monarch"
                       animated
                       showRadialGlow
-                      className="relative z-10 w-32 h-32 sm:w-36 sm:h-36"
+                      className="relative z-10 w-[132px] h-[132px]"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-1">
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400/14 border border-amber-300/50 text-[9px] font-mono font-bold uppercase tracking-[0.16em] text-amber-200">
-                      TIER ∞
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400/10 border border-amber-300/40 text-[9px] font-mono font-bold uppercase tracking-[0.14em] text-amber-100">
-                      SUPREME SOVEREIGN APEX
-                    </span>
-                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-400/14 border border-amber-300/50 text-[9.5px] font-mono font-bold uppercase tracking-[0.14em] text-amber-100 whitespace-nowrap">
+                    TIER S+ • APPOINTED SOVEREIGN
+                  </span>
 
                   <h3 className="font-display text-xl sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r from-amber-100 via-amber-300 via-rose-200 to-rose-400 bg-clip-text text-transparent">
                     MONARCH
@@ -399,7 +406,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     Supreme founder authority governing Sentinel appointments, global Hero Spotlights, broadcast announcements, and system architecture.
                   </p>
 
-                  <div className="pt-1 flex flex-col items-center gap-2">
+                  <div className="pt-1 flex flex-col items-center">
                     <button
                       type="button"
                       onClick={() => triggerRankCeremonyPreview('Monarch')}
@@ -408,55 +415,55 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       <Play className="w-3 h-3 fill-current" />
                       <span>Preview</span>
                     </button>
-                    <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-200/80">
-                      Appointed Sovereign
-                    </span>
                   </div>
                 </div>
               </div>
 
               {/* SENTINEL Jet-Obsidian Plaque */}
               <div
-                className="relative rounded-2xl bg-[#05060a] border border-teal-400/50 px-4 sm:px-5 py-5 flex flex-col items-center justify-between text-center overflow-hidden"
+                className="relative rounded-2xl border border-teal-400/45 border-t-teal-200/55 px-4 sm:px-5 py-5 flex flex-col items-center justify-between text-center overflow-hidden"
                 style={{
-                  boxShadow:
-                    '0 20px 44px -18px rgba(0,0,0,0.98), 0 0 32px -12px rgba(20, 184, 166, 0.28), inset 0 1px 0 rgba(153, 246, 228, 0.20), inset 0 -1px 0 rgba(139, 92, 246, 0.18)',
+                  background: 'linear-gradient(145deg, #0D111E 0%, #14192B 52%, #090C15 100%)',
                 }}
               >
-                <div className="rx-collector-texture opacity-60" />
+                <div className="rx-collector-texture opacity-45" />
                 <div
                   aria-hidden="true"
                   className="absolute inset-0 pointer-events-none"
                   style={{
                     background:
-                      'radial-gradient(ellipse 80% 56% at 50% 28%, rgba(20,184,166,0.14) 0%, rgba(139,92,246,0.10) 42%, transparent 76%)',
+                      'radial-gradient(ellipse 80% 56% at 50% 24%, rgba(20,184,166,0.14) 0%, rgba(139,92,246,0.08) 44%, transparent 76%)',
                   }}
                 />
-                <div
+                {/* Faint Engraved Celestial Radial Grid behind Crest */}
+                <svg
+                  viewBox="0 0 200 200"
+                  fill="none"
                   aria-hidden="true"
-                  className="absolute inset-1.5 rounded-[12px] border border-teal-300/20 pointer-events-none"
-                />
-                <PlaqueCornerBrackets borderColor="rgba(45, 212, 191, 0.68)" />
+                  className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 w-[176px] h-[176px] opacity-[0.15]"
+                >
+                  <circle cx="100" cy="100" r="82" stroke="#2DD4BF" strokeWidth="0.8" strokeDasharray="4 6" />
+                  <circle cx="100" cy="100" r="62" stroke="rgba(255,255,255,0.65)" strokeWidth="0.65" />
+                  <circle cx="100" cy="100" r="40" stroke="#A78BFA" strokeWidth="0.6" strokeDasharray="2 5" />
+                  <line x1="12" y1="100" x2="188" y2="100" stroke="rgba(255,255,255,0.4)" strokeWidth="0.5" />
+                  <line x1="100" y1="12" x2="100" y2="188" stroke="rgba(255,255,255,0.4)" strokeWidth="0.5" />
+                </svg>
+                <PlaqueCornerBrackets borderColor="rgba(45, 212, 191, 0.52)" />
 
                 <div className="relative flex flex-col items-center space-y-2.5 w-full">
-                  <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center overflow-visible">
+                  <div className="relative py-2 flex items-center justify-center shrink-0">
                     <RankCrest
                       rank="sentinel"
                       animated
                       showRadialGlow
-                      className="relative z-10 w-32 h-32 sm:w-36 sm:h-36"
+                      className="relative z-10 w-[132px] h-[132px]"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-center gap-1">
-                    <span className="px-2 py-0.5 rounded-full bg-teal-400/14 border border-teal-300/50 text-[9px] font-mono font-bold uppercase tracking-[0.16em] text-teal-200">
-                      TIER S+
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-teal-400/10 border border-teal-400/40 text-[9px] font-mono font-bold uppercase tracking-[0.14em] text-teal-100 inline-flex items-center gap-1">
-                      <Shield className="w-2.5 h-2.5 text-teal-300" />
-                      <span>SOVEREIGN GUARDIAN</span>
-                    </span>
-                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-teal-400/14 border border-teal-300/50 text-[9.5px] font-mono font-bold uppercase tracking-[0.14em] text-teal-100 inline-flex items-center gap-1 whitespace-nowrap">
+                    <Shield className="w-2.5 h-2.5 text-teal-300 shrink-0" />
+                    <span>TIER S+ • APPOINTED SOVEREIGN</span>
+                  </span>
 
                   <h3 className="font-display text-xl sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">
                     SENTINEL
@@ -468,7 +475,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     Guardian entrusted with resolving link reports, curating stream templates, safeguarding community spaces, and maintaining vault fidelity.
                   </p>
 
-                  <div className="pt-1 flex flex-col items-center gap-2">
+                  <div className="pt-1 flex flex-col items-center">
                     <button
                       type="button"
                       onClick={() => triggerRankCeremonyPreview('Sentinel')}
@@ -477,16 +484,13 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       <Play className="w-3 h-3 fill-current" />
                       <span>Preview</span>
                     </button>
-                    <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-teal-200/80">
-                      Appointed Sovereign
-                    </span>
                   </div>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* SECTION 2: HORIZONTAL 3D STACKED COVERFLOW COLLECTOR CAROUSEL (7 Astral Ranks Only) */}
+          {/* SECTION 2: 60FPS GPU COLLECTOR CAROUSEL (7 Astral Ranks Only) */}
           <div className="space-y-3" data-testid="astral-ranks-coverflow">
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
@@ -494,7 +498,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
                   <span>Quarterly Seasonal Astral Ranks</span>
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
                   {activeTierIndex + 1} / {SEASONAL_RANK_TIERS.length} Tiers
                 </span>
               </div>
@@ -503,9 +507,9 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
               </p>
             </div>
 
-            {/* 3D Stacked Coverflow Deck Stage (Deferred 1 rAF on mount for 60fps open) */}
+            {/* 60fps GPU-Composited Coverflow Deck Stage (Deferred 1 rAF on mount) */}
             <div
-              className="relative h-[475px] sm:h-[490px] w-full flex items-center justify-center overflow-hidden select-none touch-pan-y"
+              className="relative h-[406px] sm:h-[416px] w-full flex items-center justify-center overflow-hidden select-none touch-pan-y"
               onPointerDown={handleStagePointerDown}
               onPointerUp={handleStagePointerUp}
             >
@@ -515,15 +519,14 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                   const absOffset = Math.abs(offset);
                   const meta = RANK_SHOWCASE_META[tier.name];
                   const isCenter = offset === 0;
+                  const isAdjacent = absOffset === 1;
                   const isCurrent = seasonal.rank === tier.name;
-                  const isHidden = absOffset > 2;
+                  const isHidden = absOffset > 1;
 
-                  const translateXPercent = offset * 52;
-                  const translateY = absOffset === 0 ? 0 : absOffset === 1 ? 8 : 16;
-                  const scale = absOffset === 0 ? 1 : absOffset === 1 ? 0.88 : 0.76;
-                  const rotateY = offset === 0 ? 0 : offset < 0 ? 16 : -16;
-                  const opacity = isHidden ? 0 : absOffset === 0 ? 1 : absOffset === 1 ? 0.75 : 0.25;
-                  const zIndex = isHidden ? 0 : 30 - absOffset * 10;
+                  const translateXPercent = offset * 88;
+                  const translateY = isCenter ? 0 : 10;
+                  const scale = isCenter ? 1 : isAdjacent ? 0.86 : 0.74;
+                  const zIndex = isCenter ? 30 : isAdjacent ? 20 : 10;
 
                   return (
                     <div
@@ -541,79 +544,53 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                           setActiveTierIndex(idx);
                         }
                       }}
-                      className={`absolute w-[268px] sm:w-[276px] rounded-2xl bg-[#05060a] border px-4 py-4 flex flex-col items-center text-center overflow-hidden transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      className={`absolute w-[262px] sm:w-[274px] rounded-2xl border px-4 py-4 flex flex-col items-center text-center overflow-hidden transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         isCenter
-                          ? 'cursor-default'
-                          : isHidden
-                          ? 'pointer-events-none'
-                          : 'cursor-pointer hover:opacity-90'
+                          ? 'opacity-100 cursor-default'
+                          : isAdjacent
+                          ? 'opacity-45 hover:opacity-65 cursor-pointer'
+                          : 'opacity-0 pointer-events-none'
                       }`}
                       style={{
                         zIndex,
-                        opacity,
                         willChange: 'transform, opacity',
-                        borderColor: isCenter ? `${meta.accentHex}80` : `${meta.accentHex}38`,
-                        transform: `perspective(1000px) translate3d(${translateXPercent}%, ${translateY}px, 0) scale(${scale}) rotateY(${rotateY}deg)`,
-                        boxShadow: isCenter
-                          ? `0 26px 52px -18px rgba(0,0,0,0.98), 0 0 36px -12px ${meta.accentHex}42, inset 0 1px 0 rgba(255,255,255,0.14)`
-                          : '0 18px 34px -16px rgba(0,0,0,0.96)',
+                        background: 'linear-gradient(145deg, #0D111E 0%, #14192B 52%, #090C15 100%)',
+                        borderColor: isCenter ? `${meta.accentHex}70` : `${meta.accentHex}2e`,
+                        borderTopColor: isCenter ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.14)',
+                        transform: `translate3d(${translateXPercent}%, ${translateY}px, 0) scale(${scale})`,
                       }}
                     >
-                      <div className="rx-collector-texture opacity-65" />
-                      <div
+                      {/* Faint Engraved Celestial Radial Grid behind Crest */}
+                      <svg
+                        viewBox="0 0 200 200"
+                        fill="none"
                         aria-hidden="true"
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `radial-gradient(ellipse 80% 54% at 50% 24%, ${meta.accentHex}1c 0%, ${meta.secondaryHex}10 42%, transparent 74%)`,
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-1.5 rounded-[12px] border pointer-events-none"
-                        style={{borderColor: `${meta.accentHex}24`}}
-                      />
-                      {isCenter && (
-                        <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
-                          <span
-                            className="rx-star-twinkle absolute top-6 left-6 w-1 h-1 rounded-full"
-                            style={{
-                              backgroundColor: meta.accentHex,
-                              boxShadow: `0 0 8px ${meta.accentHex}`,
-                            }}
-                          />
-                          <span
-                            className="rx-gold-fleck absolute top-14 right-6 w-1 h-1 rounded-full"
-                            style={{
-                              backgroundColor: meta.secondaryHex,
-                              boxShadow: `0 0 8px ${meta.secondaryHex}`,
-                            }}
-                          />
-                        </div>
-                      )}
+                        className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 w-[168px] h-[168px] opacity-[0.14]"
+                      >
+                        <circle cx="100" cy="100" r="80" stroke={meta.accentHex} strokeWidth="0.8" strokeDasharray="4 6" />
+                        <circle cx="100" cy="100" r="58" stroke="rgba(255,255,255,0.6)" strokeWidth="0.6" />
+                        <circle cx="100" cy="100" r="36" stroke={meta.secondaryHex} strokeWidth="0.55" strokeDasharray="2 5" />
+                        <line x1="14" y1="100" x2="186" y2="100" stroke="rgba(255,255,255,0.38)" strokeWidth="0.5" />
+                        <line x1="100" y1="14" x2="100" y2="186" stroke="rgba(255,255,255,0.38)" strokeWidth="0.5" />
+                      </svg>
                       <PlaqueCornerBrackets
-                        borderColor={isCenter ? `${meta.accentHex}85` : `${meta.accentHex}42`}
+                        borderColor={isCenter ? `${meta.accentHex}68` : `${meta.accentHex}30`}
                       />
 
-                      <div className="relative flex flex-col items-center space-y-1.5 w-full">
-                        {/* Fixed-layout GPU scaled emblem container (zero layout animation) */}
-                        <div
-                          className="relative w-48 h-48 flex items-center justify-center overflow-visible transition-transform duration-300 ease-out"
-                          style={{
-                            transform: isCenter ? 'scale(1)' : 'scale(0.84)',
-                            willChange: 'transform',
-                          }}
-                        >
+                      <div className="relative flex flex-col items-center space-y-2 w-full">
+                        {/* 132px transparent borderless crest floating directly over obsidian plaque & celestial grid */}
+                        <div className="relative py-2 flex items-center justify-center shrink-0">
                           <RankCrest
                             rank={tier.name}
                             animated={isCenter}
                             showRadialGlow={isCenter}
-                            className="relative z-10 w-48 h-48"
+                            className="relative z-10 w-[132px] h-[132px]"
                           />
                         </div>
 
                         <div className="flex flex-wrap items-center justify-center gap-1.5">
                           <span
-                            className="px-2.5 py-0.5 rounded-full border text-[9.5px] font-mono font-bold tracking-[0.15em] tabular-nums"
+                            className="px-2.5 py-0.5 rounded-full border text-[9.5px] font-mono font-bold tracking-[0.14em] tabular-nums whitespace-nowrap"
                             style={{
                               color: meta.accentHex,
                               borderColor: `${meta.accentHex}48`,
@@ -623,20 +600,20 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                             {meta.tagLabel}
                           </span>
                           {isCurrent && (
-                            <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider border border-sky-300/60 bg-sky-400/15 text-sky-100">
+                            <span className="px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider border border-sky-300/60 bg-sky-400/15 text-sky-100 whitespace-nowrap">
                               Active
                             </span>
                           )}
                         </div>
 
                         <h3
-                          className={`font-display text-xl sm:text-2xl font-black uppercase tracking-[0.18em] bg-gradient-to-r ${meta.titleGradient} bg-clip-text text-transparent`}
+                          className={`font-display text-xl sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r ${meta.titleGradient} bg-clip-text text-transparent`}
                         >
                           {tier.name}
                         </h3>
 
                         <div
-                          className="text-[10.5px] font-semibold uppercase tracking-[0.16em]"
+                          className="text-[10.5px] font-semibold uppercase tracking-[0.14em] truncate max-w-full"
                           style={{color: `${meta.accentHex}cc`}}
                         >
                           {meta.materialTitle}
@@ -668,13 +645,13 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                   );
                 })}
 
-              {/* Left / Right Coverflow Stepper Controls (no backdrop-blur for 60fps scroll) */}
+              {/* Left / Right Coverflow Stepper Controls */}
               <button
                 type="button"
                 aria-label="Previous Astral Rank"
                 disabled={activeTierIndex === 0}
                 onClick={() => setActiveTierIndex((prev) => Math.max(0, prev - 1))}
-                className="absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-40 w-9 h-9 rounded-full bg-[#0a0c14]/92 hover:bg-[#101422] border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                className="absolute left-1 sm:left-2 top-1/2 -translate-y-1/2 z-40 w-9 h-9 rounded-full bg-[#0a0c14]/95 hover:bg-[#101422] border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -685,7 +662,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 onClick={() =>
                   setActiveTierIndex((prev) => Math.min(SEASONAL_RANK_TIERS.length - 1, prev + 1))
                 }
-                className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-40 w-9 h-9 rounded-full bg-[#0a0c14]/92 hover:bg-[#101422] border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                className="absolute right-1 sm:right-2 top-1/2 -translate-y-1/2 z-40 w-9 h-9 rounded-full bg-[#0a0c14]/95 hover:bg-[#101422] border border-white/15 text-slate-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

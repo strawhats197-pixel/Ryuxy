@@ -2092,22 +2092,35 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                 <div className="relative z-10 flex items-center justify-between gap-3.5">
                   <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                    <AvatarEnergyWaveFrame
-                      coatKey={profileWaveCoatKey}
-                      enabled={energyWaveEnabled}
-                      size="lg"
-                    >
+                    {user ? (
+                      <AvatarEnergyWaveFrame
+                        coatKey={profileWaveCoatKey}
+                        enabled={energyWaveEnabled}
+                        size="lg"
+                      >
+                        <CollectorAvatarMedallion
+                          avatarUrl={activeAvatarUrl}
+                          displayName={displayName}
+                          sizeClass="w-16 h-16"
+                          rank={seasonalInfo.rank}
+                          role={userRole}
+                          isOwner={isMonarchAccount}
+                          isAdmin={isAdmin}
+                          isSignedIn
+                        />
+                      </AvatarEnergyWaveFrame>
+                    ) : (
                       <CollectorAvatarMedallion
-                        avatarUrl={activeAvatarUrl}
+                        avatarUrl={null}
                         displayName={displayName}
                         sizeClass="w-16 h-16"
                         rank={seasonalInfo.rank}
                         role={userRole}
-                        isOwner={isMonarchAccount}
-                        isAdmin={isAdmin}
-                        isSignedIn={Boolean(user)}
+                        isOwner={false}
+                        isAdmin={false}
+                        isSignedIn={false}
                       />
-                    </AvatarEnergyWaveFrame>
+                    )}
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -2303,8 +2316,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               },
               spark: {
                 accent: '#FB7185',
-                secondary: '#FDE047',
-                gradient: 'linear-gradient(90deg, #F43F5E 0%, #FB7185 52%, #FDE047 100%)',
+                secondary: '#FDE68A',
+                gradient: 'linear-gradient(90deg, #FB7185 0%, #FDE68A 52%, #FDA4AF 100%)',
               },
             };
             const barColors = tierBarPalette[xpCrestKey] ?? tierBarPalette.spark;
@@ -2334,192 +2347,140 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               (effectiveSeasonalXp > 0 || xpStats.activeSeasonKey === liveSeason.key)
                 ? xpStats.activeSeasonKey
                 : liveSeason.key;
+            const displayRankTitle = isSovereignHolder
+              ? isMonarchAccount
+                ? 'MONARCH'
+                : 'SENTINEL'
+              : seasonalInfo.rank.toUpperCase();
+            const tierPillLabel = isSovereignHolder
+              ? isMonarchAccount
+                ? 'SOVEREIGN APEX'
+                : 'SOVEREIGN'
+              : 'ASTRAL TIER';
 
             return (
-              <div
-                className="rx-keep-white rounded-2xl p-4 sm:p-5 space-y-4 relative overflow-visible"
-                style={{
-                  background: 'linear-gradient(135deg, #0A0D16 0%, #141929 55%, #0D111C 100%)',
-                  border: `1px solid ${barAccent}45`,
-                  boxShadow: `0 18px 36px -14px rgba(0, 0, 0, 0.82), 0 0 26px -12px ${barAccent}33, inset 0 1px 0 rgba(255, 255, 255, 0.14)`,
-                }}
+              <button
+                type="button"
+                onClick={() => setRanksGuideOpen(true)}
+                aria-label={`${
+                  isSovereignHolder
+                    ? isMonarchAccount
+                      ? 'Monarch'
+                      : 'Sentinel'
+                    : seasonalInfo.rank
+                } rank card — Level ${lifetimeInfo.level}. Open Ranks & XP Guide`}
+                className="rx-keep-white group w-full text-left rounded-2xl bg-gradient-to-br from-[#0F1424] via-[#161D33] to-[#0B0E1A] px-4 py-4 sm:px-6 sm:py-5 space-y-4 relative overflow-hidden border border-white/12 border-t-white/25 transition-transform active:scale-[0.995] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 shadow-[0_18px_36px_-18px_rgba(0,0,0,0.92)]"
               >
-                {/* Clipped ambient radial tier spotlight & engraved filigree corner ticks */}
+                {/* Subtle diagonal glass light reflection & soft corner ambient sheen */}
                 <div
                   aria-hidden="true"
-                  className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none"
-                >
-                  <div
-                    className="absolute inset-0"
-                    style={{
-                      background: `radial-gradient(circle at 58px 54px, ${barAccent}24 0%, transparent 48%), radial-gradient(circle at 92% 16%, ${barSecondary}14 0%, transparent 44%)`,
-                    }}
-                  />
-                  {/* Subtle engraved filigree corner brackets */}
-                  <span
-                    className="absolute top-2.5 left-2.5 w-3 h-3 border-t border-l rounded-tl-[2px] opacity-55"
-                    style={{borderColor: barAccent}}
-                  />
-                  <span
-                    className="absolute top-2.5 right-2.5 w-3 h-3 border-t border-r rounded-tr-[2px] opacity-55"
-                    style={{borderColor: barSecondary}}
-                  />
-                  <span
-                    className="absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l rounded-bl-[2px] opacity-40"
-                    style={{borderColor: barAccent}}
-                  />
-                  <span
-                    className="absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r rounded-br-[2px] opacity-40"
-                    style={{borderColor: barSecondary}}
-                  />
-                </div>
-
-                <div className="relative z-10 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    {/* Deep Obsidian Core Emblem Focal Point with subtle animated tier halo */}
-                    <div className="relative w-[76px] h-[76px] flex items-center justify-center shrink-0">
-                      <div
-                        aria-hidden="true"
-                        className="absolute -inset-1.5 rounded-full animate-pulse opacity-65 pointer-events-none"
-                        style={{
-                          background: `radial-gradient(circle, ${barAccent}44 0%, ${barSecondary}1f 54%, transparent 74%)`,
-                        }}
-                      />
-                      <div
-                        className="relative z-10 w-[72px] h-[72px] rounded-full bg-[#070910] border flex items-center justify-center overflow-hidden p-1"
-                        style={{
-                          borderColor: `${barAccent}44`,
-                          boxShadow: `inset 0 0 14px rgba(0,0,0,0.9), 0 0 14px ${barAccent}28`,
-                        }}
-                      >
-                        <RankCrest
-                          rank={xpCrestKey}
-                          animated
-                          crisp
-                          showRadialGlow={false}
-                          className="w-full h-full"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="min-w-0 space-y-1">
-                      {isSovereignHolder ? (
-                        <>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`font-display text-sm sm:text-base font-black uppercase tracking-[0.14em] bg-clip-text text-transparent ${
-                                isMonarchAccount
-                                  ? 'bg-gradient-to-r from-amber-100 via-amber-300 to-rose-400'
-                                  : 'bg-gradient-to-r from-teal-200 via-sky-200 to-violet-300'
-                              }`}
-                            >
-                              {isMonarchAccount ? 'MONARCH' : 'SENTINEL'}
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/12 text-[9.5px] font-mono uppercase tracking-wider text-slate-200">
-                              {isMonarchAccount ? 'Sovereign Apex' : 'Sovereign Guardian'}
-                            </span>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-200">
-                            <span className="inline-flex items-center gap-1 font-semibold" style={{color: seasonalInfo.color}}>
-                              <RankCrest rank={seasonalInfo.rank} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
-                              <span>{seasonalInfo.rank} • Lv.{lifetimeInfo.level}</span>
-                            </span>
-                            <span className="text-white/25">•</span>
-                            <span className="text-slate-300 tabular-nums">
-                              {effectiveSeasonalXp.toLocaleString()} XP
-                            </span>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className="font-display text-base sm:text-lg font-black tracking-wide"
-                              style={{color: '#F8FAFC'}}
-                            >
-                              {seasonalInfo.rank} • Lv.{lifetimeInfo.level}
-                            </span>
-                            <span
-                              className="px-2 py-0.5 rounded-md border text-[9.5px] font-mono uppercase tracking-wider text-slate-100"
-                              style={{
-                                background: `linear-gradient(135deg, ${barAccent}22, ${barSecondary}1c)`,
-                                borderColor: `${barAccent}50`,
-                              }}
-                            >
-                              Astral Tier
-                            </span>
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-300/90 tabular-nums truncate">
-                            {effectiveSeasonalXp.toLocaleString()} Seasonal XP
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="text-right shrink-0 space-y-1">
-                    <span
-                      className="inline-flex items-center px-2.5 py-0.5 rounded-lg font-mono text-[11px] font-black tracking-wider uppercase border tabular-nums"
-                      style={{
-                        background: `linear-gradient(135deg, ${barAccent}2d, ${barSecondary}24)`,
-                        borderColor: `${barAccent}66`,
-                        color: '#F8FAFC',
-                        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.24)',
-                      }}
-                    >
-                      LEVEL {lifetimeInfo.level}
-                    </span>
-                    <div className="text-[10.5px] font-mono text-slate-300/85 tabular-nums">
-                      {xpStats.lifetimeXP.toLocaleString()} /{' '}
-                      {lifetimeInfo.nextLevelXp.toLocaleString()} XP
-                    </div>
-                  </div>
-                </div>
-
-                {/* Luminous 8px Energy Conduit XP Bar */}
-                <div
-                  className="relative z-10 h-2 rounded-full bg-black/60 border border-white/10 flex items-center"
+                  className="absolute inset-0 pointer-events-none"
                   style={{
-                    boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.85)',
+                    background: `radial-gradient(circle at 60px 58px, ${barAccent}1e 0%, ${barSecondary}0c 38%, transparent 64%), linear-gradient(124deg, transparent 16%, rgba(255,255,255,0.06) 33%, transparent 50%)`,
                   }}
-                >
+                />
+
+                {/* Top Row: Borderless 84px Floating Crest + Bold Title/Tier + Glass LV Badge */}
+                <div className="relative z-10 flex items-center gap-3.5 sm:gap-5">
+                  <div className="relative shrink-0 w-[84px] h-[84px] flex items-center justify-center">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-3 rounded-full"
+                      style={{
+                        background: `radial-gradient(circle, ${barAccent}38 0%, ${barSecondary}1a 46%, transparent 72%)`,
+                      }}
+                    />
+                    <RankCrest
+                      rank={xpCrestKey}
+                      animated
+                      showRadialGlow
+                      className="relative z-10 w-[84px] h-[84px]"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="font-display text-xl font-bold tracking-wider text-white uppercase leading-none">
+                          {displayRankTitle}
+                        </span>
+                        <span
+                          className="px-2 py-0.5 rounded-full border text-[9.5px] font-mono font-bold uppercase tracking-[0.14em] text-slate-100 whitespace-nowrap"
+                          style={{
+                            background: `linear-gradient(135deg, ${barAccent}28, ${barSecondary}18)`,
+                            borderColor: `${barAccent}5a`,
+                            boxShadow: `0 0 12px -2px ${barAccent}55`,
+                          }}
+                        >
+                          {tierPillLabel}
+                        </span>
+                      </div>
+
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/15 backdrop-blur-sm font-mono text-[10.5px] font-semibold tracking-wide text-slate-100 tabular-nums whitespace-nowrap shrink-0">
+                        <span>
+                          LV. {lifetimeInfo.level} • {xpStats.lifetimeXP.toLocaleString()} /{' '}
+                          {lifetimeInfo.nextLevelXp.toLocaleString()} XP
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
+                      </span>
+                    </div>
+
+                    {isSovereignHolder ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono text-slate-300/90 tabular-nums">
+                        <span
+                          className="inline-flex items-center gap-1 font-semibold"
+                          style={{color: seasonalInfo.color}}
+                        >
+                          <RankCrest
+                            rank={seasonalInfo.rank}
+                            sizeVariant="micro"
+                            animated={false}
+                            className="w-3.5 h-3.5"
+                          />
+                          <span>{seasonalInfo.rank.toUpperCase()}</span>
+                        </span>
+                        <span className="text-white/25">•</span>
+                        <span>{effectiveSeasonalXp.toLocaleString()} Seasonal XP</span>
+                      </div>
+                    ) : (
+                      <div className="text-xs font-mono text-slate-300/90 tabular-nums">
+                        {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sleek 8px Glowing Gradient Progress Track + Subtle Leading-Edge Glow Dot */}
+                <div className="relative z-10 h-2 w-full rounded-full bg-[#060811] border border-white/10 p-[1px] flex items-center overflow-visible">
                   <div
-                    className="relative h-full rounded-full overflow-hidden transition-all duration-300"
+                    className="relative h-full rounded-full transition-all duration-300"
                     style={{
                       width: `${progressPct}%`,
                       background: barColors.gradient,
                       boxShadow: `0 0 12px ${barAccent}88`,
                     }}
-                  >
-                    <div
-                      aria-hidden="true"
-                      className="rx-xp-bar-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/60 to-transparent"
-                    />
-                  </div>
-                  {/* Bright Glowing Tip Node at current XP percentage */}
+                  />
                   <span
                     aria-hidden="true"
-                    className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full pointer-events-none transition-all duration-300"
+                    className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full z-20 pointer-events-none transition-all duration-300"
                     style={{
                       left: `calc(${tipLeftPct}% - 5px)`,
-                      background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 58%, ${barAccent} 100%)`,
-                      boxShadow: `0 0 8px #FFFFFF, 0 0 14px ${barSecondary}, 0 0 20px ${barAccent}`,
+                      background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
+                      boxShadow: `0 0 6px #FFFFFF, 0 0 12px ${barAccent}`,
                     }}
                   />
                 </div>
 
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/85 tabular-nums">
-                  <span>
-                    {formatSeasonLabel(resolvedSeasonKey)} •{' '}
-                    {xpToNextLevel.toLocaleString()} XP to next level
-                  </span>
+                {/* Footer Metadata */}
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/90 tabular-nums">
+                  <span>{formatSeasonLabel(resolvedSeasonKey)}</span>
                   <span className="font-semibold text-slate-100">
                     {seasonalInfo.nextRank && seasonalInfo.nextThreshold
-                      ? `${xpToNextRank.toLocaleString()} XP to ${seasonalInfo.nextRank}`
-                      : 'Peak Astral Rank Achieved'}
+                      ? `${xpToNextRank.toLocaleString()} Seasonal XP to ${seasonalInfo.nextRank}`
+                      : `Peak Astral Rank • ${xpToNextLevel.toLocaleString()} XP to Lv.${lifetimeInfo.level + 1}`}
                   </span>
                 </div>
-              </div>
+              </button>
             );
           })()}
 

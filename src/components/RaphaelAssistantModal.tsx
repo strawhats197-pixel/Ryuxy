@@ -933,10 +933,8 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               <span>Back</span>
             </button>
 
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="h-8 w-8 rounded-xl bg-rose-500/12 border border-amber-400/30 flex items-center justify-center shrink-0">
-                <RaphaelSigilIcon className="w-5 h-5" />
-              </div>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <RaphaelSigilIcon size={28} className="shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-sm sm:text-base font-bold text-white truncate">
@@ -968,7 +966,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         <div className="max-w-3xl mx-auto w-full space-y-4">
           {chatMessages.length === 0 && !streamingReply && (
-            <div className="relative overflow-hidden rounded-2xl border border-white/8 bg-white/[0.02] p-4 sm:p-5 space-y-3">
+            <div className="relative overflow-hidden rounded-2xl border border-white/10 border-t-white/20 bg-gradient-to-b from-[#0F1424]/90 to-[#090B14]/95 p-5 sm:p-6 space-y-4">
               {/* Subtle sacred geometric magic-circle watermark */}
               <svg
                 viewBox="0 0 180 180"
@@ -991,10 +989,33 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 <circle cx="90" cy="90" r="18" stroke="#FEF08A" strokeWidth="1.2" />
               </svg>
 
-              <p className="relative text-xs text-slate-300 leading-relaxed">
-                Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
-              </p>
-              <div className="relative flex flex-wrap gap-2">
+              {/* Hero 72px Full-Detail Raphael Crest Centerpiece */}
+              <div className="relative flex flex-col items-center text-center space-y-2.5 pt-1">
+                <div className="relative inline-flex items-center justify-center">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-4 rounded-full"
+                    style={{
+                      background:
+                        'radial-gradient(circle, rgba(254,243,199,0.22) 0%, rgba(245,158,11,0.10) 48%, transparent 74%)',
+                    }}
+                  />
+                  <RaphaelSigilIcon
+                    size={56}
+                    className="relative z-10"
+                  />
+                </div>
+                <div className="space-y-1 max-w-md">
+                  <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85">
+                    Wisdom King • Autonomous Archive
+                  </div>
+                  <p className="relative text-xs sm:text-sm text-slate-200 leading-relaxed">
+                    Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
+                  </p>
+                </div>
+              </div>
+
+              <div className="relative flex flex-wrap justify-center gap-2">
                 {[
                   'Dark psychological thriller like Death Note',
                   'Hype battle shonen with god-tier animation',
@@ -1005,7 +1026,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                     key={chip}
                     type="button"
                     onClick={() => void handleAsk(chip)}
-                    className="text-xs px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-left transition"
+                    className="text-xs px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-left transition"
                   >
                     {chip}
                   </button>

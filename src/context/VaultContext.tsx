@@ -3500,7 +3500,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         }
       },
       (err) => {
-        if (isQuotaExceededError(err) || isPermissionDeniedError(err)) return;
+        if (isTransientSyncError(err) || isPermissionDeniedError(err)) return;
         handleFirestoreError(err, OperationType.GET, settingsPath);
       }
     );
@@ -5175,7 +5175,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (isSigningOutRef.current || !auth.currentUser || auth.currentUser.uid !== activeUid) {
         return;
       }
-      if (isQuotaExceededError(err) || isPermissionDeniedError(err)) {
+      if (isTransientSyncError(err) || isPermissionDeniedError(err)) {
         return;
       }
       handleFirestoreError(err, op, path);

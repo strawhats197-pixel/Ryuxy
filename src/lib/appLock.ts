@@ -1,200 +1,126 @@
 export interface AppLockConfig {
   enabled: boolean;
-  pinHash: string;
+  pinHash?: string;
+  updatedAt?: number;
 }
 
-const PBKDF2_PREFIX = 'pbkdf2_v1';
-const PBKDF2_ITERATIONS = 100_000;
+const APP_LOCK_STORAGE_PREFIX = 'ryuxy_app_lock_v1_';
 
-function appLockStorageKey(uid?: string | null): string {
-  const cleanUid = typeof uid === 'string' ? uid.trim() : '';
-  return `ryuxy_app_lock_v1_${cleanUid || 'guest'}`;
+function storageKeyForUid(uid?: string): string {
+  const safeUid = (uid || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${APP_LOCK_STORAGE_PREFIX}${safeUid}`;
 }
 
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function hexToBytes(hex: string): Uint8Array | null {
-  if (!hex || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) {
-    return null;
+async function sha256Hex(input: string): Promise<string> {
+  if (typeof globalThis.crypto?.subtle !== 'undefined') {
+    const encoded = new TextEncoder().encode(input);
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
   }
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  // Fallback deterministic mixing if SubtleCrypto is unavailable in non-secure test contexts
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
   }
-  return out;
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-function constantTimeEqualStrings(a: string, b: string): boolean {
-  const enc = new TextEncoder();
-  const aBytes = enc.encode(a);
-  const bBytes = enc.encode(b);
-  const maxLen = Math.max(aBytes.length, bBytes.length);
-  let diff = aBytes.length ^ bBytes.length;
-  for (let i = 0; i < maxLen; i += 1) {
-    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
+function timingSafeEqualString(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   }
   return diff === 0;
 }
 
-function fnvHashPin(cleanPin: string): string {
-  let hash = 2166136261;
-  for (let i = 0; i < cleanPin.length; i += 1) {
-    hash ^= cleanPin.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `fnv_${hash >>> 0}`;
-}
-
-async function derivePbkdf2Hex(cleanPin: string, salt: Uint8Array): Promise<string> {
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(cleanPin),
-    {name: 'PBKDF2'},
-    false,
-    ['deriveBits']
-  );
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      salt: salt as BufferSource,
-      iterations: PBKDF2_ITERATIONS,
-      hash: 'SHA-256',
-    },
-    keyMaterial,
-    256
-  );
-  return bytesToHex(new Uint8Array(bits));
-}
-
-export async function hashLegacySha256AppLockPin(pin: string): Promise<string> {
-  const clean = pin.trim();
-  const bytes = new TextEncoder().encode(`ryuxy_lock_salt_${clean}`);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return bytesToHex(new Uint8Array(digest));
-}
-
-export async function hashAppLockPin(pin: string): Promise<string> {
+export async function hashAppLockPin(pin: string, salt = 'ryuxy_vault_pin_v1'): Promise<string> {
   const clean = pin.trim();
   if (!/^\d{6}$/.test(clean)) {
-    throw new Error('App Lock PIN must be 6 digits.');
+    throw new Error('App Lock PIN must be exactly 6 digits.');
   }
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.subtle !== 'undefined' &&
-    typeof crypto.getRandomValues === 'function'
-  ) {
-    const salt = new Uint8Array(16);
-    crypto.getRandomValues(salt);
-    const derivedHex = await derivePbkdf2Hex(clean, salt);
-    return `${PBKDF2_PREFIX}$${bytesToHex(salt)}$${derivedHex}`;
-  }
-  return fnvHashPin(clean);
+  return sha256Hex(`${salt}:${clean}`);
 }
 
-export function getAppLockConfig(uid?: string | null): AppLockConfig {
+export function getAppLockConfig(uid?: string): AppLockConfig {
   try {
-    const cleanUid = typeof uid === 'string' ? uid.trim() : '';
-    const raw = cleanUid
-      ? localStorage.getItem(appLockStorageKey(cleanUid))
-      : localStorage.getItem(appLockStorageKey('guest'));
-    if (!raw) return {enabled: false, pinHash: ''};
+    if (typeof localStorage === 'undefined') {
+      return {enabled: false};
+    }
+    const raw = localStorage.getItem(storageKeyForUid(uid));
+    if (!raw) return {enabled: false};
     const parsed = JSON.parse(raw) as Partial<AppLockConfig>;
     return {
       enabled: Boolean(parsed.enabled && parsed.pinHash),
-      pinHash: String(parsed.pinHash || ''),
+      ...(typeof parsed.pinHash === 'string' && parsed.pinHash ? {pinHash: parsed.pinHash} : {}),
+      ...(typeof parsed.updatedAt === 'number' ? {updatedAt: parsed.updatedAt} : {}),
     };
   } catch {
-    return {enabled: false, pinHash: ''};
+    return {enabled: false};
   }
 }
 
 export async function setAppLockConfig(
-  uid: string | null | undefined,
+  uid: string | undefined,
   enabled: boolean,
   pin?: string
 ): Promise<AppLockConfig> {
-  if (!enabled) {
-    const next: AppLockConfig = {enabled: false, pinHash: ''};
-    try {
-      localStorage.setItem(appLockStorageKey(uid), JSON.stringify(next));
-    } catch {
-      // ignore storage errors
+  const current = getAppLockConfig(uid);
+  let nextPinHash = current.pinHash;
+
+  if (pin !== undefined) {
+    const clean = pin.trim();
+    if (!/^\d{6}$/.test(clean)) {
+      throw new Error('Enter a valid 6-digit PIN.');
     }
-    return next;
+    const salt = `${(uid || 'guest').slice(0, 16)}:${Date.now().toString(36)}`;
+    const digest = await hashAppLockPin(clean, salt);
+    nextPinHash = `${salt}:${digest}`;
   }
 
-  const existing = getAppLockConfig(uid);
-  let pinHash = existing.pinHash;
-  if (pin !== undefined && pin.trim().length > 0) {
-    pinHash = await hashAppLockPin(pin);
+  if (enabled && !nextPinHash) {
+    throw new Error('Set a 6-digit PIN before enabling App Lock.');
   }
-  if (!pinHash) {
-    throw new Error('Enter a 6-digit PIN to enable App Lock.');
-  }
-  const next: AppLockConfig = {enabled: true, pinHash};
+
+  const next: AppLockConfig = {
+    enabled: Boolean(enabled && nextPinHash),
+    ...(nextPinHash ? {pinHash: nextPinHash} : {}),
+    updatedAt: Date.now(),
+  };
+
   try {
-    localStorage.setItem(appLockStorageKey(uid), JSON.stringify(next));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(storageKeyForUid(uid), JSON.stringify(next));
+    }
   } catch {
-    // ignore storage errors
+    // Ignore storage quota errors
   }
+
   return next;
 }
 
-export async function verifyAppLockPin(
-  uid: string | null | undefined,
-  pin: string
-): Promise<boolean> {
-  const cfg = getAppLockConfig(uid);
-  if (!cfg.enabled || !cfg.pinHash) return true;
-
+export async function verifyAppLockPin(uid: string | undefined, pin: string): Promise<boolean> {
   const clean = pin.trim();
   if (!/^\d{6}$/.test(clean)) return false;
+  const cfg = getAppLockConfig(uid);
+  if (!cfg.pinHash) return false;
 
-  const stored = cfg.pinHash.trim();
-
-  if (stored.startsWith(`${PBKDF2_PREFIX}$`)) {
-    const parts = stored.split('$');
-    if (parts.length !== 3) return false;
-    const [, saltHex, expectedHex] = parts;
-    const salt = hexToBytes(saltHex);
-    if (!salt || salt.length !== 16 || !/^[0-9a-f]{64}$/i.test(expectedHex)) {
-      return false;
-    }
-    if (typeof crypto === 'undefined' || typeof crypto.subtle === 'undefined') {
-      return false;
-    }
-    const candidateHex = await derivePbkdf2Hex(clean, salt);
-    return constantTimeEqualStrings(candidateHex, expectedHex.toLowerCase());
+  const stored = cfg.pinHash;
+  const lastColon = stored.lastIndexOf(':');
+  if (lastColon > 0) {
+    const salt = stored.slice(0, lastColon);
+    const expectedHex = stored.slice(lastColon + 1);
+    const candidateHex = await hashAppLockPin(clean, salt);
+    return timingSafeEqualString(candidateHex, expectedHex);
   }
 
-  let legacyMatched = false;
-  if (/^[0-9a-f]{64}$/i.test(stored)) {
-    if (typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined') {
-      const legacyHex = await hashLegacySha256AppLockPin(clean);
-      legacyMatched = constantTimeEqualStrings(legacyHex, stored.toLowerCase());
-    }
-  } else if (stored.startsWith('fnv_')) {
-    legacyMatched = constantTimeEqualStrings(fnvHashPin(clean), stored);
-  }
-
-  if (legacyMatched) {
-    try {
-      if (typeof crypto !== 'undefined' && typeof crypto.subtle !== 'undefined') {
-        const upgradedHash = await hashAppLockPin(clean);
-        localStorage.setItem(
-          appLockStorageKey(uid),
-          JSON.stringify({enabled: true, pinHash: upgradedHash} satisfies AppLockConfig)
-        );
-      }
-    } catch {
-      // ignore storage migration errors; still allow unlock
-    }
-    return true;
-  }
-
-  return false;
+  const candidateLegacy = await hashAppLockPin(clean);
+  return timingSafeEqualString(candidateLegacy, stored);
 }

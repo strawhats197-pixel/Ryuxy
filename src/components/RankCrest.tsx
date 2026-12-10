@@ -3,7 +3,6 @@ import {
   CREST_THEME_PALETTES,
   RankCrestKey,
   getCrestImagePath,
-  getCrestRadialGlowGradient,
   getCrestRadialGlowPalette,
   normalizeRankCrestKey,
   preloadAllCrestEmblems,
@@ -63,16 +62,21 @@ export const RankCrest: React.FC<RankCrestProps> = ({
     preloadAllCrestEmblems();
   }, [key]);
 
-  const tierGlowDropShadow = `drop-shadow(0 0 8px ${glowPalette.primary}66) drop-shadow(0 0 18px ${glowPalette.secondary}44)`;
+  const tierGlowDropShadow = `drop-shadow(0 4px 12px ${glowPalette.primary}44)`;
 
   if (layer === 'all' && !imgFailed) {
     const isMicro = sizeVariant === 'micro';
     const imgGlowStyle: React.CSSProperties = isMicro
       ? {imageRendering: 'auto'}
+      : showRadialGlow
+      ? {
+          imageRendering: 'auto',
+          filter: `drop-shadow(0 0 12px ${glowPalette.primary}62) drop-shadow(0 0 24px ${glowPalette.secondary}34) drop-shadow(0 4px 10px rgba(0,0,0,0.68))`,
+        }
       : crisp
       ? {
           imageRendering: 'auto',
-          filter: `drop-shadow(0 0 8px ${glowPalette.primary}4d) drop-shadow(0 3px 8px rgba(0,0,0,0.68))`,
+          filter: `drop-shadow(0 0 10px ${glowPalette.primary}3a) drop-shadow(0 3px 8px rgba(0,0,0,0.65))`,
         }
       : {
           imageRendering: 'auto',
@@ -85,24 +89,6 @@ export const RankCrest: React.FC<RankCrestProps> = ({
         className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
         style={style}
       >
-        {showRadialGlow && !isMicro && (
-          <>
-            <div
-              aria-hidden="true"
-              className="absolute -inset-3 rounded-full blur-xl pointer-events-none"
-              style={{
-                background: getCrestRadialGlowGradient(key, 'full'),
-              }}
-            />
-            <div
-              aria-hidden="true"
-              className="absolute -inset-1 rounded-full pointer-events-none"
-              style={{
-                background: getCrestRadialGlowGradient(key, 'soft'),
-              }}
-            />
-          </>
-        )}
         <img
           src={imgSrc}
           alt=""
