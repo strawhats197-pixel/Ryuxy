@@ -187,7 +187,7 @@ export const UpdateAvailableModal: React.FC = () => {
                 <div
                   className="h-full rounded-full transition-[width] duration-200"
                   style={{
-                    width: `${Math.max(4, downloadPercent)}%`,
+                    width: `${downloadPercent <= 0 ? 0 : Math.min(100, Math.max(2, downloadPercent))}%`,
                     background:
                       'linear-gradient(90deg, var(--rx-accent), var(--rx-accent-bright))',
                   }}

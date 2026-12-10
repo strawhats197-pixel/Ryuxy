@@ -6,6 +6,8 @@ import http from 'http';
 import net from 'net';
 import os from 'os';
 import path from 'path';
+import {Readable} from 'stream';
+import type {ReadableStream as WebReadableStream} from 'stream/web';
 import {lookup as dnsLookup} from 'dns/promises';
 import {fileURLToPath} from 'url';
 import {getApp, getApps, initializeApp} from 'firebase-admin/app';
@@ -938,7 +940,7 @@ async function startServer() {
           .filter(
             (name) =>
               name.startsWith('ryuxy-latest-') &&
-              (name.endsWith('.apk') || name.endsWith('.apk.part')) &&
+              (name.endsWith('.apk') || name.endsWith('.apk.part') || name.endsWith('.apk.tmp')) &&
               name !== keepName
           )
           .map((name) => {
@@ -992,18 +994,14 @@ async function startServer() {
     throw new Error('Too many redirects while fetching upstream APK.');
   }
 
-  async function ensureLatestApkCached(): Promise<{
-    filePath: string;
-    fileName: string;
-    sizeBytes: number;
-  }> {
-    const meta = await resolveLatestApkMetadata();
+  async function tryGetValidCachedApk(
+    meta: LatestApkMeta
+  ): Promise<{filePath: string; fileName: string; sizeBytes: number} | null> {
     const tmpDir = path.resolve(os.tmpdir());
     const targetPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.apk`);
     if (!targetPath.startsWith(tmpDir + path.sep)) {
       throw new Error('Invalid APK cache target path.');
     }
-
     try {
       const stat = await fs.promises.stat(targetPath);
       if (
@@ -1014,29 +1012,37 @@ async function startServer() {
         return {filePath: targetPath, fileName: meta.fileName, sizeBytes: stat.size};
       }
     } catch {
-      // Cache miss; download below
+      // Cache miss
+    }
+    return null;
+  }
+
+  async function ensureLatestApkCached(
+    metaOverride?: LatestApkMeta
+  ): Promise<{
+    filePath: string;
+    fileName: string;
+    sizeBytes: number;
+  }> {
+    const meta = metaOverride ?? (await resolveLatestApkMetadata());
+    const existingHit = await tryGetValidCachedApk(meta);
+    if (existingHit) return existingHit;
+
+    const tmpDir = path.resolve(os.tmpdir());
+    const targetPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.apk`);
+    if (!targetPath.startsWith(tmpDir + path.sep)) {
+      throw new Error('Invalid APK cache target path.');
     }
 
     if (!apkPreparePromise) {
       apkPreparePromise = (async () => {
-        // Re-check once inside lock
-        try {
-          const stat = await fs.promises.stat(targetPath);
-          if (
-            stat.isFile() &&
-            stat.size >= 1024 &&
-            (!meta.expectedSize || stat.size === meta.expectedSize)
-          ) {
-            return {filePath: targetPath, fileName: meta.fileName, sizeBytes: stat.size};
-          }
-        } catch {
-          // Proceed with download
-        }
+        const rechecked = await tryGetValidCachedApk(meta);
+        if (rechecked) return rechecked;
 
         void cleanupStaleTmpApks(tmpDir, meta.safeTag);
 
-        const partPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.${Date.now()}.apk.part`);
-        if (!partPath.startsWith(tmpDir + path.sep)) {
+        const tmpPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.${Date.now()}.apk.tmp`);
+        if (!tmpPath.startsWith(tmpDir + path.sep)) {
           throw new Error('Invalid temporary APK path.');
         }
 
@@ -1049,26 +1055,27 @@ async function startServer() {
         const hasher = meta.expectedSha256 ? crypto.createHash('sha256') : null;
         let downloaded = 0;
 
-        const writeStream = fs.createWriteStream(partPath);
-        const reader = upstream.body.getReader();
+        const writeStream = fs.createWriteStream(tmpPath);
+        const nodeStream = Readable.fromWeb(
+          upstream.body as unknown as WebReadableStream<Uint8Array>
+        );
         try {
-          while (true) {
-            const {done, value} = await reader.read();
-            if (done) break;
-            if (!value || value.byteLength === 0) continue;
+          for await (const rawChunk of nodeStream) {
+            const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+            if (chunk.byteLength === 0) continue;
 
-            downloaded += value.byteLength;
+            downloaded += chunk.byteLength;
             if (downloaded > MAX_APK_PROXY_BYTES) {
               throw new Error('Upstream APK exceeded maximum allowed package size.');
             }
-            for (let i = 0; i < value.byteLength && headerBytes.length < 2; i += 1) {
-              headerBytes.push(value[i]);
+            for (let i = 0; i < chunk.byteLength && headerBytes.length < 2; i += 1) {
+              headerBytes.push(chunk[i]);
             }
             if (hasher) {
-              hasher.update(value);
+              hasher.update(chunk);
             }
             await new Promise<void>((resolve, reject) => {
-              const ok = writeStream.write(value, (err) => {
+              const ok = writeStream.write(chunk, (err) => {
                 if (err) reject(err);
               });
               if (ok) {
@@ -1096,14 +1103,13 @@ async function startServer() {
             }
           }
 
-          await fs.promises.rename(partPath, targetPath);
+          await fs.promises.rename(tmpPath, targetPath);
           return {filePath: targetPath, fileName: meta.fileName, sizeBytes: downloaded};
         } catch (err) {
+          nodeStream.destroy();
           writeStream.destroy();
-          await fs.promises.unlink(partPath).catch(() => undefined);
+          await fs.promises.unlink(tmpPath).catch(() => undefined);
           throw err;
-        } finally {
-          reader.releaseLock();
         }
       })().finally(() => {
         apkPreparePromise = null;
@@ -1113,59 +1119,46 @@ async function startServer() {
     return apkPreparePromise;
   }
 
-  app.get('/api/releases/latest-apk', async (req, res) => {
-    try {
-      const cached = await ensureLatestApkCached();
-      const totalSize = cached.sizeBytes;
-      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+  function serveCachedApkFile(
+    req: express.Request,
+    res: express.Response,
+    cached: {filePath: string; fileName: string; sizeBytes: number}
+  ): void {
+    const totalSize = cached.sizeBytes;
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
 
-      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-      res.setHeader('Content-Disposition', `attachment; filename="${cached.fileName}"`);
-      res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', `attachment; filename="${cached.fileName}"`);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
 
-      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
-        const spec = rangeHeader.slice('bytes='.length).split(',')[0]?.trim() || '';
-        const [rawStart, rawEnd] = spec.split('-');
-        let start = rawStart ? Number.parseInt(rawStart, 10) : 0;
-        let end = rawEnd ? Number.parseInt(rawEnd, 10) : totalSize - 1;
-        if (!rawStart && rawEnd) {
-          const suffixLen = Number.parseInt(rawEnd, 10);
-          start = Math.max(0, totalSize - suffixLen);
-          end = totalSize - 1;
-        }
-        if (
-          !Number.isInteger(start) ||
-          !Number.isInteger(end) ||
-          start < 0 ||
-          end >= totalSize ||
-          start > end
-        ) {
-          res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
-          return;
-        }
-
-        const chunkLen = end - start + 1;
-        res.status(206);
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
-        res.setHeader('Content-Length', String(chunkLen));
-
-        const stream = fs.createReadStream(cached.filePath, {start, end});
-        req.on('close', () => stream.destroy());
-        stream.on('error', () => {
-          if (!res.headersSent) {
-            res.status(500).end();
-          } else {
-            res.end();
-          }
-        });
-        stream.pipe(res);
+    if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+      const spec = rangeHeader.slice('bytes='.length).split(',')[0]?.trim() || '';
+      const [rawStart, rawEnd] = spec.split('-');
+      let start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+      let end = rawEnd ? Number.parseInt(rawEnd, 10) : totalSize - 1;
+      if (!rawStart && rawEnd) {
+        const suffixLen = Number.parseInt(rawEnd, 10);
+        start = Math.max(0, totalSize - suffixLen);
+        end = totalSize - 1;
+      }
+      if (
+        !Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        start < 0 ||
+        end >= totalSize ||
+        start > end
+      ) {
+        res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
         return;
       }
 
-      res.status(200);
-      res.setHeader('Content-Length', String(totalSize));
-      const stream = fs.createReadStream(cached.filePath);
+      const chunkLen = end - start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+      res.setHeader('Content-Length', String(chunkLen));
+
+      const stream = fs.createReadStream(cached.filePath, {start, end});
       req.on('close', () => stream.destroy());
       stream.on('error', () => {
         if (!res.headersSent) {
@@ -1175,6 +1168,175 @@ async function startServer() {
         }
       });
       stream.pipe(res);
+      return;
+    }
+
+    res.status(200);
+    res.setHeader('Content-Length', String(totalSize));
+    const stream = fs.createReadStream(cached.filePath);
+    req.on('close', () => stream.destroy());
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res.status(500).end();
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
+  }
+
+  app.get('/api/releases/latest-apk', async (req, res) => {
+    try {
+      const meta = await resolveLatestApkMetadata();
+      const cachedHit = await tryGetValidCachedApk(meta);
+      if (cachedHit) {
+        serveCachedApkFile(req, res, cachedHit);
+        return;
+      }
+
+      const hasRangeHeader =
+        typeof req.headers.range === 'string' && req.headers.range.trim().startsWith('bytes=');
+
+      // If another request is already caching the APK or the client requested a byte range,
+      // wait on the singleflight cache download and serve directly from disk.
+      if (apkPreparePromise || hasRangeHeader) {
+        const cached = await ensureLatestApkCached(meta);
+        serveCachedApkFile(req, res, cached);
+        return;
+      }
+
+      // First uncached full-file download: stream upstream chunks directly to client AND
+      // write atomically to /tmp/ryuxy-latest-<tag>.apk.tmp -> targetPath with zero full-file RAM buffering.
+      const tmpDir = path.resolve(os.tmpdir());
+      const targetPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.apk`);
+      if (!targetPath.startsWith(tmpDir + path.sep)) {
+        throw new Error('Invalid APK cache target path.');
+      }
+      void cleanupStaleTmpApks(tmpDir, meta.safeTag);
+
+      const tmpPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.${Date.now()}.apk.tmp`);
+      if (!tmpPath.startsWith(tmpDir + path.sep)) {
+        throw new Error('Invalid temporary APK path.');
+      }
+
+      const upstream = await fetchGithubApkWithRedirects(meta.downloadUrl);
+      if (!upstream.body) {
+        throw new Error('Upstream APK response had no stream body.');
+      }
+
+      const upstreamLenRaw = upstream.headers.get('content-length');
+      const upstreamLen = upstreamLenRaw ? Number.parseInt(upstreamLenRaw, 10) : 0;
+      const contentLen =
+        Number.isFinite(upstreamLen) && upstreamLen > 0
+          ? upstreamLen
+          : meta.expectedSize > 0
+          ? meta.expectedSize
+          : 0;
+
+      if (contentLen > MAX_APK_PROXY_BYTES) {
+        await upstream.body.cancel().catch(() => undefined);
+        throw new Error('Upstream APK exceeded maximum allowed package size.');
+      }
+
+      res.status(200);
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', `attachment; filename="${meta.fileName}"`);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      if (contentLen > 0) {
+        res.setHeader('Content-Length', String(contentLen));
+      }
+
+      const headerBytes: number[] = [];
+      const hasher = meta.expectedSha256 ? crypto.createHash('sha256') : null;
+      const writeStream = fs.createWriteStream(tmpPath);
+      const nodeStream = Readable.fromWeb(
+        upstream.body as unknown as WebReadableStream<Uint8Array>
+      );
+
+      let downloaded = 0;
+      let clientAborted = false;
+      const onReqClose = () => {
+        if (!res.writableEnded) {
+          clientAborted = true;
+          nodeStream.destroy();
+        }
+      };
+      req.on('close', onReqClose);
+
+      try {
+        for await (const rawChunk of nodeStream) {
+          if (clientAborted) break;
+          const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
+          if (chunk.byteLength === 0) continue;
+
+          downloaded += chunk.byteLength;
+          if (downloaded > MAX_APK_PROXY_BYTES) {
+            throw new Error('Upstream APK exceeded maximum allowed package size.');
+          }
+          for (let i = 0; i < chunk.byteLength && headerBytes.length < 2; i += 1) {
+            headerBytes.push(chunk[i]);
+          }
+          if (hasher) {
+            hasher.update(chunk);
+          }
+
+          await new Promise<void>((resolve, reject) => {
+            const diskOk = writeStream.write(chunk, (err) => {
+              if (err) reject(err);
+            });
+            if (diskOk) resolve();
+            else writeStream.once('drain', resolve);
+          });
+
+          if (!res.destroyed && !res.writableEnded) {
+            const resOk = res.write(chunk);
+            if (!resOk) {
+              await new Promise<void>((resolve) => res.once('drain', resolve));
+            }
+          }
+        }
+
+        if (clientAborted) {
+          writeStream.destroy();
+          await fs.promises.unlink(tmpPath).catch(() => undefined);
+          return;
+        }
+
+        await new Promise<void>((resolve, reject) => {
+          writeStream.end((err?: Error | null) => {
+            if (err) reject(err);
+            else resolve();
+          });
+        });
+
+        const validMagic = downloaded >= 1024 && headerBytes[0] === 0x50 && headerBytes[1] === 0x4b;
+        const validSha =
+          !hasher || !meta.expectedSha256
+            ? true
+            : hasher.digest('hex').toLowerCase() === meta.expectedSha256;
+
+        if (validMagic && validSha) {
+          await fs.promises.rename(tmpPath, targetPath).catch(async () => {
+            await fs.promises.unlink(tmpPath).catch(() => undefined);
+          });
+        } else {
+          await fs.promises.unlink(tmpPath).catch(() => undefined);
+        }
+
+        if (!res.writableEnded) {
+          res.end();
+        }
+      } catch (streamErr) {
+        nodeStream.destroy();
+        writeStream.destroy();
+        await fs.promises.unlink(tmpPath).catch(() => undefined);
+        if (!res.writableEnded) {
+          res.destroy(streamErr instanceof Error ? streamErr : undefined);
+        }
+      } finally {
+        req.off('close', onReqClose);
+      }
     } catch {
       if (!res.headersSent) {
         res.status(502).json({

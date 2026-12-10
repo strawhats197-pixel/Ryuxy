@@ -2143,13 +2143,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   </div>
 
-                  {!user && authReady ? (
+                  {!user ? (
                     <button
                       type="button"
+                      disabled={!authReady}
                       onClick={() =>
                         requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
                       }
-                      className="rx-pill-cta shrink-0 min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white transition-transform active:scale-95"
+                      className="rx-pill-cta shrink-0 min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60"
                     >
                       Sign In
                     </button>
@@ -2312,8 +2313,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             const rawProgressPct = seasonalInfo.nextRank
               ? seasonalInfo.progressPct
               : lifetimeInfo.progressPct;
-            const progressPct = Math.max(2, Math.min(100, rawProgressPct));
-            const tipLeftPct = Math.max(2, Math.min(98.5, progressPct));
+            const finiteProgressPct = Number.isFinite(rawProgressPct) ? rawProgressPct : 0;
+            const progressPct = Math.min(100, Math.max(0, finiteProgressPct));
+            const tipLeftPct = Math.min(98.5, Math.max(1.5, progressPct));
             const xpToNextRank =
               seasonalInfo.nextRank && seasonalInfo.nextThreshold
                 ? Math.max(0, seasonalInfo.nextThreshold - effectiveSeasonalXp)
@@ -2384,7 +2386,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         }}
                       />
                       <div
-                        className="relative z-10 w-[72px] h-[72px] rounded-full bg-[#000000] border flex items-center justify-center overflow-hidden p-1"
+                        className="relative z-10 w-[72px] h-[72px] rounded-full bg-[#070910] border flex items-center justify-center overflow-hidden p-1"
                         style={{
                           borderColor: `${barAccent}44`,
                           boxShadow: `inset 0 0 14px rgba(0,0,0,0.9), 0 0 14px ${barAccent}28`,

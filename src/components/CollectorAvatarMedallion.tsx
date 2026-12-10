@@ -1,4 +1,4 @@
-import React, {useId} from 'react';
+import React, {useEffect, useId, useState} from 'react';
 import {normalizeRankCrestKey} from '../services/crestEmblems';
 import {StaffRole} from '../types/anime';
 
@@ -177,6 +177,13 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
   isSignedIn = false,
   className = '',
 }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const cleanAvatarUrl = typeof avatarUrl === 'string' ? avatarUrl.trim() : '';
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [cleanAvatarUrl]);
+
   const palette = resolveTierMedallionPalette({
     rank,
     role,
@@ -185,7 +192,7 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
     isSignedIn,
   });
 
-  const showPhoto = Boolean(isSignedIn && avatarUrl) || Boolean(avatarUrl);
+  const showPhoto = Boolean(cleanAvatarUrl) && !imgFailed;
 
   return (
     <span
@@ -196,11 +203,12 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
       }}
     >
       <span className="w-full h-full rounded-full overflow-hidden bg-[#0D111C] flex items-center justify-center">
-        {showPhoto && avatarUrl ? (
+        {showPhoto ? (
           <img
-            src={avatarUrl}
+            src={cleanAvatarUrl}
             alt={displayName}
             referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
             className="w-full h-full object-cover bg-[#0D111C]"
           />
         ) : (

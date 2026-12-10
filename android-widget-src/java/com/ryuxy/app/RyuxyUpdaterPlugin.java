@@ -185,7 +185,12 @@ public class RyuxyUpdaterPlugin extends Plugin {
                     }
                     URL resolved = new URL(parsed, location);
                     currentUrl = resolved.toString();
-                    redirectedFromOfficialRepo = true;
+                    String currentHostLower = parsed.getHost() != null
+                            ? parsed.getHost().toLowerCase(Locale.US)
+                            : "";
+                    if ("github.com".equals(currentHostLower)) {
+                        redirectedFromOfficialRepo = true;
+                    }
                     redirects++;
                     if (redirects > MAX_REDIRECTS) {
                         throw new IllegalStateException("Too many redirects while downloading APK.");
@@ -295,7 +300,9 @@ public class RyuxyUpdaterPlugin extends Plugin {
         }
 
         final String fileName = sanitizeApkName(call.getString("fileName", "Ryuxy-update.apk"));
-        final long expectedSize = call.getInt("expectedSize", 0);
+        final long expectedSize = call.getData() != null
+                ? Math.max(0L, call.getData().optLong("expectedSize", 0L))
+                : 0L;
 
         try {
             DOWNLOAD_EXECUTOR.execute(() -> {
@@ -335,6 +342,12 @@ public class RyuxyUpdaterPlugin extends Plugin {
 
                     if (downloaded <= 0) {
                         if (fallbackAllowed && !fallbackUrl.equals(primaryUrl)) {
+                            JSObject resetProgress = new JSObject();
+                            resetProgress.put("percent", 0);
+                            resetProgress.put("bytesDownloaded", 0L);
+                            resetProgress.put("totalBytes", Math.max(0L, expectedSize));
+                            notifyListeners("apkDownloadProgress", resetProgress);
+
                             downloaded = downloadFromUrlWithRedirects(
                                     fallbackUrl,
                                     partFile,

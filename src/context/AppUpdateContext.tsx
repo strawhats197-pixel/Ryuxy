@@ -285,8 +285,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       let listener: PluginListenerHandle | null = null;
       try {
         listener = await RyuxyUpdater.addListener('apkDownloadProgress', (evt) => {
-          setDownloadPercent(evt.percent);
-          setBytesDownloaded(evt.bytesDownloaded);
+          setDownloadPercent(Math.min(100, Math.max(0, evt.percent)));
+          setBytesDownloaded(Math.max(0, evt.bytesDownloaded));
           if (evt.totalBytes > 0) {
             setTotalBytes(evt.totalBytes);
           }
