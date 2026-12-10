@@ -1316,3 +1316,24 @@ export function formatSeasonLabel(seasonKey?: string | null): string {
   return raw;
 }
 
+export const DEFAULT_RENDER_BACKEND_URL = 'https://ryuxy.onrender.com';
+
+export function resolveRenderBackendBaseUrl(rawEnvUrl?: string | null): string {
+  const trimmed = String(rawEnvUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_RENDER_BACKEND_URL;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return DEFAULT_RENDER_BACKEND_URL;
+    }
+    const host = parsed.hostname.toLowerCase();
+    // CI default sets bare 'https://onrender.com' when VITE_API_BASE_URL secret/var is absent
+    if (!host || host === 'onrender.com') {
+      return DEFAULT_RENDER_BACKEND_URL;
+    }
+    return parsed.origin;
+  } catch {
+    return DEFAULT_RENDER_BACKEND_URL;
+  }
+}
+

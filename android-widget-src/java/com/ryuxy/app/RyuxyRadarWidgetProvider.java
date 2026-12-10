@@ -14,6 +14,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -24,29 +25,12 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "com.ryuxy.app.ACTION_REFRESH_RADAR_WIDGET";
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String RADAR_KEY = "ryuxy_radar_data";
+    private static final int MAX_POSTER_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_POSTER_WIDTH = 300;
+    private static final int MAX_POSTER_HEIGHT = 450;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
 
-    @Override
-    public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        updateAll(context, appWidgetManager, appWidgetIds);
-    }
-
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
-        if (ACTION_REFRESH.equals(intent.getAction()) || RyuxyWidgetProvider.ACTION_REFRESH.equals(intent.getAction())) {
-            AppWidgetManager manager = AppWidgetManager.getInstance(context);
-            int[] ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyRadarWidgetProvider.class));
-            updateAll(context, manager, ids);
-        }
-    }
-
-    private static void updateAll(Context context, AppWidgetManager manager, int[] appWidgetIds) {
-        if (appWidgetIds == null || appWidgetIds.length == 0) return;
-
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String raw = prefs.getString(RADAR_KEY, null);
-
+    private static final class RadarState {
         int id1 = 0;
         String title1 = "No upcoming alerts";
         String meta1 = "Track airing anime to see live countdowns";
@@ -56,57 +40,137 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
         String meta2 = "";
         String cover2 = "";
         boolean hasSecond = false;
+    }
 
+    @Override
+    public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        updateAll(context, appWidgetManager, appWidgetIds, null);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_REFRESH.equals(action)
+                || RyuxyWidgetProvider.ACTION_REFRESH.equals(action)
+                || AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)) {
+            final PendingResult pending = goAsync();
+            boolean scheduledAsync = false;
+            try {
+                AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                int[] ids = AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action) && intent != null
+                        ? intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS)
+                        : null;
+                if (ids == null || ids.length == 0) {
+                    ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyRadarWidgetProvider.class));
+                }
+                scheduledAsync = updateAll(context, manager, ids, pending);
+            } finally {
+                if (!scheduledAsync && pending != null) {
+                    pending.finish();
+                }
+            }
+            return;
+        }
+        super.onReceive(context, intent);
+    }
+
+    private static RadarState readRadarState(Context context) {
+        RadarState state = new RadarState();
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String raw = prefs.getString(RADAR_KEY, null);
         if (raw != null && !raw.isEmpty()) {
             try {
                 JSONObject obj = new JSONObject(raw);
                 JSONArray items = obj.optJSONArray("items");
                 if (items != null && items.length() > 0) {
                     JSONObject first = items.getJSONObject(0);
-                    id1 = first.optInt("anilistId", 0);
-                    title1 = first.optString("title", title1);
-                    meta1 = first.optString("alert", meta1);
-                    cover1 = first.optString("coverImage", "");
+                    state.id1 = first.optInt("anilistId", 0);
+                    state.title1 = first.optString("title", state.title1);
+                    state.meta1 = first.optString("alert", state.meta1);
+                    state.cover1 = first.optString("coverImage", "");
                 }
                 if (items != null && items.length() > 1) {
                     JSONObject second = items.getJSONObject(1);
-                    id2 = second.optInt("anilistId", 0);
-                    title2 = second.optString("title", "");
-                    meta2 = second.optString("alert", "");
-                    cover2 = second.optString("coverImage", "");
-                    hasSecond = !title2.isEmpty();
+                    state.id2 = second.optInt("anilistId", 0);
+                    state.title2 = second.optString("title", "");
+                    state.meta2 = second.optString("alert", "");
+                    state.cover2 = second.optString("coverImage", "");
+                    state.hasSecond = !state.title2.isEmpty();
                 }
             } catch (Exception ignored) {
             }
         }
+        return state;
+    }
 
-        final int fId1 = id1;
-        final String fTitle1 = title1;
-        final String fMeta1 = meta1;
-        final String fCover1 = cover1;
-        final int fId2 = id2;
-        final String fTitle2 = title2;
-        final String fMeta2 = meta2;
-        final String fCover2 = cover2;
-        final boolean fHasSecond = hasSecond;
+    private static boolean updateAll(
+            Context context,
+            AppWidgetManager manager,
+            int[] appWidgetIds,
+            PendingResult pending
+    ) {
+        if (appWidgetIds == null || appWidgetIds.length == 0) return false;
 
+        RadarState initial = readRadarState(context);
         for (int widgetId : appWidgetIds) {
-            RemoteViews views = buildViews(context, fId1, fTitle1, fMeta1, fId2, fTitle2, fMeta2, fHasSecond);
+            RemoteViews views = buildViews(
+                    context,
+                    initial.id1,
+                    initial.title1,
+                    initial.meta1,
+                    initial.id2,
+                    initial.title2,
+                    initial.meta2,
+                    initial.hasSecond
+            );
             manager.updateAppWidget(widgetId, views);
         }
 
-        if ((!fCover1.isEmpty() && fCover1.startsWith("http")) || (!fCover2.isEmpty() && fCover2.startsWith("http"))) {
-            EXECUTOR.execute(() -> {
-                Bitmap b1 = fCover1.startsWith("http") ? downloadPoster(fCover1) : null;
-                Bitmap b2 = fHasSecond && fCover2.startsWith("http") ? downloadPoster(fCover2) : null;
-                for (int widgetId : appWidgetIds) {
-                    RemoteViews views = buildViews(context, fId1, fTitle1, fMeta1, fId2, fTitle2, fMeta2, fHasSecond);
-                    if (b1 != null) views.setImageViewBitmap(R.id.radar_poster_1, b1);
-                    if (b2 != null && fHasSecond) views.setImageViewBitmap(R.id.radar_poster_2, b2);
-                    manager.updateAppWidget(widgetId, views);
-                }
-            });
+        final String fCover1 = initial.cover1 != null ? initial.cover1.trim() : "";
+        final String fCover2 = initial.cover2 != null ? initial.cover2.trim() : "";
+        final boolean need1 = fCover1.startsWith("https://") || fCover1.startsWith("http://");
+        final boolean need2 = initial.hasSecond && (fCover2.startsWith("https://") || fCover2.startsWith("http://"));
+
+        if (need1 || need2) {
+            try {
+                EXECUTOR.execute(() -> {
+                    try {
+                        Bitmap b1 = need1 ? downloadPoster(fCover1) : null;
+                        Bitmap b2 = need2 ? downloadPoster(fCover2) : null;
+                        if (b1 == null && b2 == null) return;
+                        RadarState latest = readRadarState(context);
+                        String latestCover1 = latest.cover1 != null ? latest.cover1.trim() : "";
+                        String latestCover2 = latest.cover2 != null ? latest.cover2.trim() : "";
+                        boolean attach1 = b1 != null && fCover1.equals(latestCover1);
+                        boolean attach2 = b2 != null && latest.hasSecond && fCover2.equals(latestCover2);
+                        if (!attach1 && !attach2) return;
+                        for (int widgetId : appWidgetIds) {
+                            RemoteViews views = buildViews(
+                                    context,
+                                    latest.id1,
+                                    latest.title1,
+                                    latest.meta1,
+                                    latest.id2,
+                                    latest.title2,
+                                    latest.meta2,
+                                    latest.hasSecond
+                            );
+                            if (attach1) views.setImageViewBitmap(R.id.radar_poster_1, b1);
+                            if (attach2) views.setImageViewBitmap(R.id.radar_poster_2, b2);
+                            manager.updateAppWidget(widgetId, views);
+                        }
+                    } finally {
+                        if (pending != null) {
+                            pending.finish();
+                        }
+                    }
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
         }
+        return false;
     }
 
     private static RemoteViews buildViews(
@@ -190,11 +254,37 @@ public class RyuxyRadarWidgetProvider extends AppWidgetProvider {
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "RyuxyRadarWidget/1.0");
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
-            try (InputStream is = conn.getInputStream()) {
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inSampleSize = 3;
-                return BitmapFactory.decodeStream(is, null, opts);
+
+            byte[] bytes;
+            try (InputStream is = conn.getInputStream();
+                 ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int totalRead = 0;
+                int read;
+                while ((read = is.read(buffer)) != -1) {
+                    totalRead += read;
+                    if (totalRead > MAX_POSTER_BYTES) return null;
+                    baos.write(buffer, 0, read);
+                }
+                bytes = baos.toByteArray();
             }
+            if (bytes.length == 0) return null;
+
+            BitmapFactory.Options boundsOpts = new BitmapFactory.Options();
+            boundsOpts.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, boundsOpts);
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null;
+
+            int sampleSize = 1;
+            while ((boundsOpts.outWidth / sampleSize) > MAX_POSTER_WIDTH
+                    || (boundsOpts.outHeight / sampleSize) > MAX_POSTER_HEIGHT) {
+                sampleSize *= 2;
+            }
+
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inSampleSize = sampleSize;
+            decodeOpts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decodeOpts);
         } catch (Exception ignored) {
             return null;
         } finally {

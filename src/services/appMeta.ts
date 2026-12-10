@@ -2,8 +2,13 @@ import {App as CapApp} from '@capacitor/app';
 import {Capacitor, CapacitorHttp, PluginListenerHandle, registerPlugin} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {idbCacheGet, idbCacheSet} from './idbCache';
-import {formatSeasonLabel, resolveInstalledSemver} from './part2Logic';
-export {formatSeasonLabel};
+import {
+  DEFAULT_RENDER_BACKEND_URL,
+  formatSeasonLabel,
+  resolveInstalledSemver,
+  resolveRenderBackendBaseUrl,
+} from './part2Logic';
+export {DEFAULT_RENDER_BACKEND_URL, formatSeasonLabel, resolveRenderBackendBaseUrl};
 import {resolveCompleteAnimeEpisodes} from './fillerList';
 import {fetchMalScore} from './jikan';
 import {
@@ -198,6 +203,27 @@ export async function wakeBackendServer(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function getRenderBackendBaseUrl(): string {
+  return resolveRenderBackendBaseUrl(import.meta.env?.VITE_API_BASE_URL);
+}
+
+export function getRenderApkProxyUrl(): string {
+  return `${getRenderBackendBaseUrl()}/api/releases/latest-apk`;
+}
+
+export function prewarmRenderBackend(): void {
+  if (typeof fetch !== 'function') return;
+  const healthUrl = `${getRenderBackendBaseUrl()}/api/health`;
+  const signal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(8000)
+      : undefined;
+  void fetch(healthUrl, {
+    method: 'GET',
+    ...(signal ? {signal} : {}),
+  }).catch(() => undefined);
 }
 
 export interface ProgressiveWakeResult {
@@ -1763,6 +1789,7 @@ interface RawLatestManifest {
   published_at?: string;
   apkUrl?: string;
   sizeBytes?: number;
+  sha256?: string;
 }
 
 async function fetchLatestManifestFromCdn(
@@ -1820,6 +1847,8 @@ async function fetchLatestManifestFromCdn(
 
   const tagName = normalizeVersionLabel(rawVer);
   const rawApkUrl = (raw.apkUrl || '').trim();
+  const rawSha256 = typeof raw.sha256 === 'string' ? raw.sha256.trim().toLowerCase() : '';
+  const validSha256 = /^[0-9a-f]{64}$/.test(rawSha256) ? rawSha256 : undefined;
   const apkAsset: GitHubReleaseAsset | null =
     rawApkUrl.startsWith('https://') && !rawApkUrl.toLowerCase().endsWith('.zip')
       ? {
@@ -1827,6 +1856,7 @@ async function fetchLatestManifestFromCdn(
           downloadUrl: rawApkUrl,
           sizeBytes: typeof raw.sizeBytes === 'number' && raw.sizeBytes > 0 ? raw.sizeBytes : 0,
           contentType: 'application/vnd.android.package-archive',
+          ...(validSha256 ? {sha256: validSha256} : {}),
         }
       : null;
 
@@ -2120,8 +2150,10 @@ export interface ApkDownloadResult {
 export interface RyuxyUpdaterPluginInterface {
   downloadApk(options: {
     url: string;
+    fallbackUrl?: string;
     fileName: string;
     expectedSize?: number;
+    expectedSha256?: string;
   }): Promise<ApkDownloadResult>;
   canRequestPackageInstalls(): Promise<{granted: boolean}>;
   openInstallPermissionSettings(): Promise<{granted: boolean}>;
@@ -2129,6 +2161,7 @@ export interface RyuxyUpdaterPluginInterface {
     started: boolean;
     needsPermission: boolean;
   }>;
+  refreshWidgets(): Promise<{refreshed: boolean}>;
   addListener(
     eventName: 'apkDownloadProgress',
     listenerFunc: (event: ApkDownloadProgressEvent) => void
@@ -2669,6 +2702,13 @@ export async function streamRaphaelAi(params: {
   };
   const recentHistory = (params.history ?? []).slice(-12);
 
+  class RaphaelStreamError extends Error {
+    constructor(message: string) {
+      super(message);
+      this.name = 'RaphaelStreamError';
+    }
+  }
+
   try {
     const token = await getFirebaseIdToken();
     const headers: Record<string, string> = {
@@ -2709,13 +2749,6 @@ export async function streamRaphaelAi(params: {
     let buffer = '';
     let accumulatedReply = '';
     let finalResponse: RaphaelResponse | null = null;
-
-    class RaphaelStreamError extends Error {
-      constructor(message: string) {
-        super(message);
-        this.name = 'RaphaelStreamError';
-      }
-    }
 
     const processSseLine = (rawLine: string) => {
       const line = rawLine.trim();

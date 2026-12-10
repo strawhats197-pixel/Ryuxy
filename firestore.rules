@@ -91,22 +91,106 @@ service cloud.firestore {
         && m.keys().hasOnly(['animePct', 'mangaPct', 'cinemaPct', 'bookPct', 'animeCount', 'mangaCount', 'cinemaCount', 'bookCount', 'moviePct', 'seriesPct', 'kdramaPct', 'totalTracked']);
     }
 
+    function isValidTopGenreItem(item) {
+      return item is map
+        && item.keys().hasAll(['name', 'count'])
+        && item.keys().hasOnly(['name', 'count'])
+        && item.name is string
+        && item.name.size() <= 60
+        && item.count is number
+        && item.count >= 0;
+    }
+
+    function isValidTopGenreList(arr) {
+      return arr is list
+        && arr.size() <= 8
+        && (arr.size() < 1 || isValidTopGenreItem(arr[0]))
+        && (arr.size() < 2 || isValidTopGenreItem(arr[1]))
+        && (arr.size() < 3 || isValidTopGenreItem(arr[2]))
+        && (arr.size() < 4 || isValidTopGenreItem(arr[3]))
+        && (arr.size() < 5 || isValidTopGenreItem(arr[4]))
+        && (arr.size() < 6 || isValidTopGenreItem(arr[5]))
+        && (arr.size() < 7 || isValidTopGenreItem(arr[6]))
+        && (arr.size() < 8 || isValidTopGenreItem(arr[7]));
+    }
+
     function isValidTopGenres(g) {
       return g is map
         && g.keys().hasOnly(['anime', 'manga', 'cinema'])
-        && (!('anime' in g) || (g.anime is list && g.anime.size() <= 8 && (g.anime.size() == 0 || (g.anime[0] is map && g.anime[0].keys().hasAll(['name', 'count']) && g.anime[0].keys().hasOnly(['name', 'count'])))))
-        && (!('manga' in g) || (g.manga is list && g.manga.size() <= 8 && (g.manga.size() == 0 || (g.manga[0] is map && g.manga[0].keys().hasAll(['name', 'count']) && g.manga[0].keys().hasOnly(['name', 'count'])))))
-        && (!('cinema' in g) || (g.cinema is list && g.cinema.size() <= 8 && (g.cinema.size() == 0 || (g.cinema[0] is map && g.cinema[0].keys().hasAll(['name', 'count']) && g.cinema[0].keys().hasOnly(['name', 'count'])))));
+        && (!('anime' in g) || isValidTopGenreList(g.anime))
+        && (!('manga' in g) || isValidTopGenreList(g.manga))
+        && (!('cinema' in g) || isValidTopGenreList(g.cinema));
+    }
+
+    function isValidFavoriteItem(item) {
+      return item is map
+        && item.keys().hasAll(['anilistId', 'title'])
+        && item.keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
+        && item.anilistId is number
+        && item.title is string
+        && item.title.size() <= 240;
+    }
+
+    function isValidFavoriteList(arr) {
+      return arr is list
+        && arr.size() <= 9
+        && (arr.size() < 1 || isValidFavoriteItem(arr[0]))
+        && (arr.size() < 2 || isValidFavoriteItem(arr[1]))
+        && (arr.size() < 3 || isValidFavoriteItem(arr[2]))
+        && (arr.size() < 4 || isValidFavoriteItem(arr[3]))
+        && (arr.size() < 5 || isValidFavoriteItem(arr[4]))
+        && (arr.size() < 6 || isValidFavoriteItem(arr[5]))
+        && (arr.size() < 7 || isValidFavoriteItem(arr[6]))
+        && (arr.size() < 8 || isValidFavoriteItem(arr[7]))
+        && (arr.size() < 9 || isValidFavoriteItem(arr[8]));
+    }
+
+    function isValidWatchlistSummaryItem(item) {
+      return item is map
+        && item.keys().hasAll(['anilistId', 'title', 'format', 'status', 'episodesWatched'])
+        && item.keys().hasOnly(['anilistId', 'tmdbId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'totalEpisodes', 'rating', 'genres']);
+    }
+
+    function isValidWatchlistSummaryRange10(arr, start) {
+      return (arr.size() <= start + 0 || isValidWatchlistSummaryItem(arr[start + 0]))
+        && (arr.size() <= start + 1 || isValidWatchlistSummaryItem(arr[start + 1]))
+        && (arr.size() <= start + 2 || isValidWatchlistSummaryItem(arr[start + 2]))
+        && (arr.size() <= start + 3 || isValidWatchlistSummaryItem(arr[start + 3]))
+        && (arr.size() <= start + 4 || isValidWatchlistSummaryItem(arr[start + 4]))
+        && (arr.size() <= start + 5 || isValidWatchlistSummaryItem(arr[start + 5]))
+        && (arr.size() <= start + 6 || isValidWatchlistSummaryItem(arr[start + 6]))
+        && (arr.size() <= start + 7 || isValidWatchlistSummaryItem(arr[start + 7]))
+        && (arr.size() <= start + 8 || isValidWatchlistSummaryItem(arr[start + 8]))
+        && (arr.size() <= start + 9 || isValidWatchlistSummaryItem(arr[start + 9]));
     }
 
     function isValidWatchlistSummaryList(arr) {
       return arr is list
-        && arr.size() <= 120
-        && (arr.size() == 0 || (
-          arr[0] is map
-          && arr[0].keys().hasAll(['anilistId', 'title', 'format', 'status', 'episodesWatched'])
-          && arr[0].keys().hasOnly(['anilistId', 'tmdbId', 'title', 'coverImage', 'format', 'mediaType', 'countryOfOrigin', 'status', 'episodesWatched', 'totalEpisodes', 'rating', 'genres'])
-        ));
+        && arr.size() <= 30
+        && (arr.size() == 0 || isValidWatchlistSummaryRange10(arr, 0))
+        && (arr.size() <= 10 || isValidWatchlistSummaryRange10(arr, 10))
+        && (arr.size() <= 20 || isValidWatchlistSummaryRange10(arr, 20));
+    }
+
+    function uidPrefix12(u) {
+      return u.size() <= 12 ? u : u[0:12];
+    }
+
+    function friendRequestPath(fromUid, toUid) {
+      return /databases/$(database)/documents/friend_requests/$('fr_' + uidPrefix12(fromUid) + '_' + uidPrefix12(toUid));
+    }
+
+    function hasAcceptedFriendRequestFor(fromUid, toUid) {
+      return exists(friendRequestPath(fromUid, toUid))
+        && get(friendRequestPath(fromUid, toUid)).data.fromUid == fromUid
+        && get(friendRequestPath(fromUid, toUid)).data.toUid == toUid
+        && get(friendRequestPath(fromUid, toUid)).data.status == 'accepted'
+        && (request.auth.uid == toUid || isMonarch());
+    }
+
+    function areConfirmedFriends(uidA, uidB) {
+      return exists(/databases/$(database)/documents/friendships/$(uidA + '_' + uidB))
+        || exists(/databases/$(database)/documents/friendships/$(uidB + '_' + uidA));
     }
 
     // Validation blueprint: UserPrivateProfile (strictly non-PII)
@@ -128,24 +212,8 @@ service cloud.firestore {
         && (!('mood' in data) || (data.mood is string && data.mood.size() <= 240))
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
         && (!('favoriteCharacter' in data) || (data.favoriteCharacter is string && data.favoriteCharacter.size() <= 80))
-        && (!('topFavorites' in data) || (
-          data.topFavorites is list &&
-          data.topFavorites.size() <= 9 &&
-          (data.topFavorites.size() == 0 || (
-            data.topFavorites[0] is map &&
-            data.topFavorites[0].keys().hasAll(['anilistId', 'title']) &&
-            data.topFavorites[0].keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
-          ))
-        ))
-        && (!('top3x3' in data) || (
-          data.top3x3 is list &&
-          data.top3x3.size() <= 9 &&
-          (data.top3x3.size() == 0 || (
-            data.top3x3[0] is map &&
-            data.top3x3[0].keys().hasAll(['anilistId', 'title']) &&
-            data.top3x3[0].keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
-          ))
-        ))
+        && (!('topFavorites' in data) || isValidFavoriteList(data.topFavorites))
+        && (!('top3x3' in data) || isValidFavoriteList(data.top3x3))
         && (!('featuredTop5Categories' in data) || (
           data.featuredTop5Categories is list &&
           data.featuredTop5Categories.size() <= 2 &&
@@ -215,24 +283,8 @@ service cloud.firestore {
         && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
         && (!('favoriteCharacter' in data) || (data.favoriteCharacter is string && data.favoriteCharacter.size() <= 80))
         && (!('role' in data) || data.role in ['owner', 'monarch', 'admin', 'sentinel', 'member'])
-        && (!('topFavorites' in data) || (
-          data.topFavorites is list &&
-          data.topFavorites.size() <= 9 &&
-          (data.topFavorites.size() == 0 || (
-            data.topFavorites[0] is map &&
-            data.topFavorites[0].keys().hasAll(['anilistId', 'title']) &&
-            data.topFavorites[0].keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
-          ))
-        ))
-        && (!('top3x3' in data) || (
-          data.top3x3 is list &&
-          data.top3x3.size() <= 9 &&
-          (data.top3x3.size() == 0 || (
-            data.top3x3[0] is map &&
-            data.top3x3[0].keys().hasAll(['anilistId', 'title']) &&
-            data.top3x3[0].keys().hasOnly(['anilistId', 'title', 'coverImage', 'mediaType'])
-          ))
-        ))
+        && (!('topFavorites' in data) || isValidFavoriteList(data.topFavorites))
+        && (!('top3x3' in data) || isValidFavoriteList(data.top3x3))
         && (!('featuredTop5Categories' in data) || (
           data.featuredTop5Categories is list &&
           data.featuredTop5Categories.size() <= 2 &&
@@ -1006,6 +1058,8 @@ service cloud.firestore {
         && (
           (isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatar', 'photoURL', 'bannerUrl', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'featuredTop5Categories', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'updatedAt'])
+            && (!('lifetimeXP' in incoming()) || incoming().lifetimeXP <= (('lifetimeXP' in existing() && existing().lifetimeXP is number ? existing().lifetimeXP : 0) + 50000))
+            && (!('seasonalXP' in incoming()) || incoming().seasonalXP <= (('seasonalXP' in existing() && existing().seasonalXP is number ? existing().seasonalXP : 0) + 50000))
             && (
               !incoming().diff(existing()).affectedKeys().hasAny(['role']) ||
               incoming().role == 'member' ||
@@ -1071,8 +1125,17 @@ service cloud.firestore {
       allow create: if isValidId(friendshipId) && isVerifiedUser()
         && isValidFriendship(incoming(), friendshipId)
         && request.auth.uid in incoming().uids
+        && (
+          friendshipId == incoming().uids[0] + '_' + incoming().uids[1] ||
+          friendshipId == incoming().uids[1] + '_' + incoming().uids[0]
+        )
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isMonarch() ||
+          hasAcceptedFriendRequestFor(incoming().uids[0], incoming().uids[1]) ||
+          hasAcceptedFriendRequestFor(incoming().uids[1], incoming().uids[0])
+        );
       allow update: if false;
       allow delete: if isValidId(friendshipId) && (isMonarch() || (isVerifiedUser() && request.auth.uid in existing().uids));
     }
@@ -1307,7 +1370,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isOwner(existing().uid) && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'entries', 'updatedAt'])) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt'])
+          (areConfirmedFriends(request.auth.uid, existing().uid) && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt']))
         );
       allow delete: if isValidId(listId) && (isOwner(existing().uid) || isSentinelOrMonarch());
     }

@@ -8,12 +8,14 @@ import {
   dismissReleaseTag,
   fetchLatestGithubRelease,
   getInstalledAppInfo,
+  getRenderApkProxyUrl,
   getSkippedVersionTag,
   GITHUB_RELEASE_REPO,
   isNativeAndroidUpdaterAvailable,
   isReleaseDismissed,
   isVersionSkipped,
   normalizeVersionLabel,
+  prewarmRenderBackend,
   RyuxyUpdater,
   sanitizeUpdateErrorMessage,
   skipVersionTag,
@@ -81,6 +83,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
 
   const startupRanRef = useRef(false);
   const checkingRef = useRef(false);
+  const downloadingRef = useRef(false);
 
   const checkForUpdates = useCallback(async (options?: {manual?: boolean}) => {
     const manual = Boolean(options?.manual);
@@ -90,6 +93,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     setCheckError('');
 
     try {
+      prewarmRenderBackend();
       const appInfo = await getInstalledAppInfo();
       setInstalledVersion(appInfo.version);
       setIsNativeAndroid(appInfo.isNativeAndroid);
@@ -161,6 +165,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   }, [checkForUpdates]);
 
   const openModal = useCallback(() => {
+    prewarmRenderBackend();
     setModalOpen(true);
   }, []);
 
@@ -249,6 +254,8 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   }, [installDownloadedApk]);
 
   const startDownloadUpdate = useCallback(async () => {
+    if (downloadingRef.current) return;
+
     const apk = release?.apkAsset;
     if (!apk?.downloadUrl) {
       if (release?.htmlUrl) {
@@ -268,6 +275,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
 
     // Native Android direct in-app APK downloader + FileProvider installer
     if (isNativeAndroidUpdaterAvailable()) {
+      downloadingRef.current = true;
       setDownloadError('');
       setDownloadPhase('downloading');
       setDownloadPercent(0);
@@ -285,9 +293,11 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         });
 
         const result = await RyuxyUpdater.downloadApk({
-          url: apk.downloadUrl,
+          url: getRenderApkProxyUrl(),
+          fallbackUrl: apk.downloadUrl,
           fileName: apk.name,
           expectedSize: apk.sizeBytes,
+          ...(apk.sha256 ? {expectedSha256: apk.sha256} : {}),
         });
 
         setDownloadedFilePath(result.filePath);
@@ -303,6 +313,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           )
         );
       } finally {
+        downloadingRef.current = false;
         if (listener) {
           await listener.remove().catch(() => undefined);
         }
@@ -325,15 +336,43 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   }, [release]);
 
   const applySwUpdate = useCallback(async () => {
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    if (!sw) {
+      window.location.reload();
+      return;
+    }
+
+    let reloaded = false;
+    const triggerReload = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
+    let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+    const onControllerChange = () => {
+      if (fallbackTimer !== undefined) {
+        clearTimeout(fallbackTimer);
+      }
+      sw.removeEventListener('controllerchange', onControllerChange);
+      triggerReload();
+    };
+
     try {
-      const reg = await navigator.serviceWorker?.getRegistration();
+      const reg = await sw.getRegistration();
       if (reg?.waiting) {
+        sw.addEventListener('controllerchange', onControllerChange);
+        fallbackTimer = setTimeout(() => {
+          sw.removeEventListener('controllerchange', onControllerChange);
+          triggerReload();
+        }, 1500);
         reg.waiting.postMessage({type: 'SKIP_WAITING'});
+        return;
       }
     } catch {
       // ignore
     }
-    window.location.reload();
+    triggerReload();
   }, []);
 
   const hasUpdate = Boolean(release?.hasUpdate || swUpdateAvailable);

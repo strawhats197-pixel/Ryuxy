@@ -14,6 +14,7 @@ import android.view.View;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -28,35 +29,72 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String WIDGET_KEY = "ryuxy_widget_data";
     private static final String PENDING_INC_KEY = "ryuxy_widget_pending_inc";
+    private static final int MAX_POSTER_BYTES = 4 * 1024 * 1024;
+    private static final int MAX_POSTER_WIDTH = 300;
+    private static final int MAX_POSTER_HEIGHT = 450;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+
+    private static final class WidgetState {
+        int anilistId = 0;
+        String title = "Open Ryuxy";
+        String progressText = "Ep 0 · Track anime or manga";
+        String statusAlert = "Tap to continue watching";
+        String coverImage = "";
+        String mediaType = "ANIME";
+        int progressPct = 0;
+        boolean hasAnime = false;
+        boolean canCycle = false;
+    }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        updateAllWidgets(context, appWidgetManager, appWidgetIds);
+        updateAllWidgets(context, appWidgetManager, appWidgetIds, null);
     }
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
-        String action = intent.getAction();
-        if (ACTION_INCREMENT_EPISODE.equals(action)) {
-            handleIncrementEpisode(context);
-            refreshNow(context);
-        } else if (ACTION_PREV_ITEM.equals(action)) {
-            handleCycleItem(context, -1);
-            refreshNow(context);
-        } else if (ACTION_NEXT_ITEM.equals(action)) {
-            handleCycleItem(context, 1);
-            refreshNow(context);
-        } else if (ACTION_REFRESH.equals(action)) {
-            refreshNow(context);
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_INCREMENT_EPISODE.equals(action)
+                || ACTION_PREV_ITEM.equals(action)
+                || ACTION_NEXT_ITEM.equals(action)
+                || ACTION_REFRESH.equals(action)
+                || AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)) {
+            final PendingResult pending = goAsync();
+            boolean scheduledAsync = false;
+            try {
+                if (ACTION_INCREMENT_EPISODE.equals(action)) {
+                    handleIncrementEpisode(context);
+                    scheduledAsync = refreshNow(context, pending);
+                } else if (ACTION_PREV_ITEM.equals(action)) {
+                    handleCycleItem(context, -1);
+                    scheduledAsync = refreshNow(context, pending);
+                } else if (ACTION_NEXT_ITEM.equals(action)) {
+                    handleCycleItem(context, 1);
+                    scheduledAsync = refreshNow(context, pending);
+                } else if (ACTION_REFRESH.equals(action)) {
+                    scheduledAsync = refreshNow(context, pending);
+                } else {
+                    AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                    int[] ids = intent != null ? intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS) : null;
+                    if (ids == null || ids.length == 0) {
+                        ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
+                    }
+                    scheduledAsync = updateAllWidgets(context, manager, ids, pending);
+                }
+            } finally {
+                if (!scheduledAsync && pending != null) {
+                    pending.finish();
+                }
+            }
+            return;
         }
+        super.onReceive(context, intent);
     }
 
-    private static void refreshNow(Context context) {
+    private static boolean refreshNow(Context context, PendingResult pending) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
-        updateAllWidgets(context, manager, ids);
+        return updateAllWidgets(context, manager, ids, pending);
     }
 
     private static void handleCycleItem(Context context, int delta) {
@@ -132,7 +170,9 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
 
             String pendingRaw = prefs.getString(PENDING_INC_KEY, "{}");
             JSONObject pendingMap = new JSONObject(pendingRaw != null && !pendingRaw.isEmpty() ? pendingRaw : "{}");
-            pendingMap.put(String.valueOf(anilistId), nextEp);
+            String idKey = String.valueOf(anilistId);
+            int prevDelta = Math.max(0, pendingMap.optInt(idKey, 0));
+            pendingMap.put(idKey, prevDelta + 1);
 
             prefs.edit()
                     .putString(WIDGET_KEY, data.toString())
@@ -142,97 +182,102 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static void updateAllWidgets(Context context, AppWidgetManager manager, int[] appWidgetIds) {
-        if (appWidgetIds == null || appWidgetIds.length == 0) return;
-
+    private static WidgetState readWidgetState(Context context) {
+        WidgetState state = new WidgetState();
         SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String rawJson = prefs.getString(WIDGET_KEY, null);
-
-        int anilistId = 0;
-        String title = "Open Ryuxy";
-        String progressText = "Ep 0 · Track anime or manga";
-        String statusAlert = "Tap to continue watching";
-        String coverImage = "";
-        String mediaType = "ANIME";
-        int progressPct = 0;
-        boolean hasAnime = false;
-        boolean canCycle = false;
-
         if (rawJson != null && !rawJson.isEmpty()) {
             try {
                 JSONObject data = new JSONObject(rawJson);
-                anilistId = data.optInt("anilistId", 0);
-                hasAnime = anilistId > 0;
-                title = data.optString("title", title);
-                mediaType = data.optString("mediaType", "ANIME");
+                state.anilistId = data.optInt("anilistId", 0);
+                state.hasAnime = state.anilistId > 0;
+                state.title = data.optString("title", state.title);
+                state.mediaType = data.optString("mediaType", "ANIME");
                 int watched = data.optInt("episodesWatched", 0);
                 int total = data.isNull("totalEpisodes") ? 0 : data.optInt("totalEpisodes", 0);
-                String fallbackUnit = "MANGA".equalsIgnoreCase(mediaType) ? "Ch " : "Ep ";
+                String fallbackUnit = "MANGA".equalsIgnoreCase(state.mediaType) ? "Ch " : "Ep ";
                 String fallbackTotal = total > 0 ? " / " + total : "";
-                progressText = data.optString("progressLabel", fallbackUnit + watched + fallbackTotal);
-                if (progressText.trim().isEmpty()) {
-                    progressText = fallbackUnit + watched + fallbackTotal;
+                state.progressText = data.optString("progressLabel", fallbackUnit + watched + fallbackTotal);
+                if (state.progressText.trim().isEmpty()) {
+                    state.progressText = fallbackUnit + watched + fallbackTotal;
                 }
-                statusAlert = data.optString("seasonStatus", data.optString("nextEpisodeAlert", statusAlert));
-                coverImage = data.optString("coverImage", "");
+                state.statusAlert = data.optString("seasonStatus", data.optString("nextEpisodeAlert", state.statusAlert));
+                state.coverImage = data.optString("coverImage", "");
                 JSONArray items = data.optJSONArray("items");
-                canCycle = items != null && items.length() > 1;
+                state.canCycle = items != null && items.length() > 1;
                 if (total > 0) {
-                    progressPct = Math.min(100, Math.max(0, (int) Math.round((watched * 100.0) / total)));
+                    state.progressPct = Math.min(100, Math.max(0, (int) Math.round((watched * 100.0) / total)));
                 } else if (watched > 0) {
-                    progressPct = 35;
+                    state.progressPct = 35;
                 }
             } catch (Exception ignored) {
             }
         }
+        return state;
+    }
 
-        final int finalId = anilistId;
-        final String finalTitle = title;
-        final String finalProgress = progressText;
-        final String finalAlert = statusAlert;
-        final String finalCover = coverImage;
-        final String finalMediaType = mediaType;
-        final int finalPct = progressPct;
-        final boolean finalHasAnime = hasAnime;
-        final boolean finalCanCycle = canCycle;
+    private static boolean updateAllWidgets(
+            Context context,
+            AppWidgetManager manager,
+            int[] appWidgetIds,
+            PendingResult pending
+    ) {
+        if (appWidgetIds == null || appWidgetIds.length == 0) return false;
 
+        WidgetState initialState = readWidgetState(context);
         for (int widgetId : appWidgetIds) {
             RemoteViews views = buildBaseViews(
                     context,
-                    finalId,
-                    finalTitle,
-                    finalProgress,
-                    finalAlert,
-                    finalPct,
-                    finalHasAnime,
-                    finalCanCycle,
-                    finalMediaType
+                    initialState.anilistId,
+                    initialState.title,
+                    initialState.progressText,
+                    initialState.statusAlert,
+                    initialState.progressPct,
+                    initialState.hasAnime,
+                    initialState.canCycle,
+                    initialState.mediaType
             );
             manager.updateAppWidget(widgetId, views);
         }
 
-        if (!finalCover.isEmpty() && finalCover.startsWith("http")) {
-            EXECUTOR.execute(() -> {
-                Bitmap bitmap = downloadPoster(finalCover);
-                if (bitmap == null) return;
-                for (int widgetId : appWidgetIds) {
-                    RemoteViews views = buildBaseViews(
-                            context,
-                            finalId,
-                            finalTitle,
-                            finalProgress,
-                            finalAlert,
-                            finalPct,
-                            finalHasAnime,
-                            finalCanCycle,
-                            finalMediaType
-                    );
-                    views.setImageViewBitmap(R.id.widget_poster, bitmap);
-                    views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
-                    manager.updateAppWidget(widgetId, views);
-                }
-            });
+        final String finalCover = initialState.coverImage != null ? initialState.coverImage.trim() : "";
+        if (!finalCover.isEmpty() && (finalCover.startsWith("https://") || finalCover.startsWith("http://"))) {
+            try {
+                EXECUTOR.execute(() -> {
+                    try {
+                        Bitmap bitmap = downloadPoster(finalCover);
+                        if (bitmap == null) return;
+                        WidgetState latest = readWidgetState(context);
+                        String latestCover = latest.coverImage != null ? latest.coverImage.trim() : "";
+                        if (!finalCover.equals(latestCover)) return;
+                        for (int widgetId : appWidgetIds) {
+                            RemoteViews views = buildBaseViews(
+                                    context,
+                                    latest.anilistId,
+                                    latest.title,
+                                    latest.progressText,
+                                    latest.statusAlert,
+                                    latest.progressPct,
+                                    latest.hasAnime,
+                                    latest.canCycle,
+                                    latest.mediaType
+                            );
+                            views.setImageViewBitmap(R.id.widget_poster, bitmap);
+                            views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
+                            manager.updateAppWidget(widgetId, views);
+                        }
+                    } finally {
+                        if (pending != null) {
+                            pending.finish();
+                        }
+                    }
+                });
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
         }
+        return false;
     }
 
     private static RemoteViews buildBaseViews(
@@ -326,11 +371,37 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", "RyuxyWidget/1.0");
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
-            try (InputStream is = conn.getInputStream()) {
-                BitmapFactory.Options opts = new BitmapFactory.Options();
-                opts.inSampleSize = 2;
-                return BitmapFactory.decodeStream(is, null, opts);
+
+            byte[] bytes;
+            try (InputStream is = conn.getInputStream();
+                 ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192];
+                int totalRead = 0;
+                int read;
+                while ((read = is.read(buffer)) != -1) {
+                    totalRead += read;
+                    if (totalRead > MAX_POSTER_BYTES) return null;
+                    baos.write(buffer, 0, read);
+                }
+                bytes = baos.toByteArray();
             }
+            if (bytes.length == 0) return null;
+
+            BitmapFactory.Options boundsOpts = new BitmapFactory.Options();
+            boundsOpts.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, boundsOpts);
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null;
+
+            int sampleSize = 1;
+            while ((boundsOpts.outWidth / sampleSize) > MAX_POSTER_WIDTH
+                    || (boundsOpts.outHeight / sampleSize) > MAX_POSTER_HEIGHT) {
+                sampleSize *= 2;
+            }
+
+            BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+            decodeOpts.inSampleSize = sampleSize;
+            decodeOpts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, decodeOpts);
         } catch (Exception ignored) {
             return null;
         } finally {

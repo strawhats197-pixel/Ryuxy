@@ -1,6 +1,7 @@
 package com.ryuxy.app;
 
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -19,35 +20,68 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "RyuxyUpdater")
 public class RyuxyUpdaterPlugin extends Plugin {
     private static final ExecutorService DOWNLOAD_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean DOWNLOAD_IN_PROGRESS = new AtomicBoolean(false);
+    private static final String OFFICIAL_REPO_PATH_PREFIX = "/strawhats197-pixel/ryuxy-releases/";
+    private static final String RENDER_PROXY_HOST = "ryuxy.onrender.com";
+    private static final String RENDER_PROXY_PATH = "/api/releases/latest-apk";
+    private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int MAX_REDIRECTS = 8;
 
     private boolean isAllowedDownloadUrl(String rawUrl) {
-        if (rawUrl == null) return false;
+        return isAllowedDownloadUrl(rawUrl, false);
+    }
+
+    private boolean isAllowedDownloadUrl(String rawUrl, boolean isRedirectFromOfficialRepo) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
         try {
             Uri uri = Uri.parse(rawUrl.trim());
             if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) return false;
             String host = uri.getHost();
             if (host == null) return false;
-            String lowerHost = host.toLowerCase();
-            return lowerHost.equals("github.com")
-                    || lowerHost.endsWith(".github.com")
-                    || lowerHost.equals("githubusercontent.com")
-                    || lowerHost.endsWith(".githubusercontent.com");
+            String lowerHost = host.toLowerCase(Locale.US);
+            String path = uri.getPath();
+            String lowerPath = path != null ? path.toLowerCase(Locale.US) : "";
+
+            if (RENDER_PROXY_HOST.equals(lowerHost)) {
+                return RENDER_PROXY_PATH.equals(lowerPath);
+            }
+            if ("github.com".equals(lowerHost)) {
+                return lowerPath.startsWith(OFFICIAL_REPO_PATH_PREFIX);
+            }
+            if (isRedirectFromOfficialRepo
+                    && ("githubusercontent.com".equals(lowerHost)
+                    || lowerHost.endsWith(".githubusercontent.com"))) {
+                return true;
+            }
+            return false;
         } catch (Exception ignored) {
             return false;
         }
     }
 
+    private static String toHexString(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+            sb.append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+
     private File getUpdatesDir() {
-        File dir = new File(getContext().getCacheDir(), "updates");
+        File dir = new File(getContext().getCacheDir(), "apk_updates");
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
@@ -110,150 +144,243 @@ public class RyuxyUpdaterPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    private long downloadFromUrlWithRedirects(
+            String startUrl,
+            File partFile,
+            long expectedSize,
+            String expectedSha256
+    ) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            String currentUrl = startUrl;
+            int redirects = 0;
+            boolean redirectedFromOfficialRepo = false;
+            while (true) {
+                if (!isAllowedDownloadUrl(currentUrl, redirectedFromOfficialRepo)) {
+                    throw new SecurityException("Blocked redirect to untrusted host.");
+                }
+                URL parsed = new URL(currentUrl);
+                conn = (HttpURLConnection) parsed.openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(60000);
+                conn.setRequestProperty("User-Agent", "Ryuxy-Android-Updater");
+                conn.setRequestProperty(
+                        "Accept",
+                        "application/vnd.android.package-archive, application/octet-stream, */*"
+                );
+                conn.connect();
+
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.isEmpty()) {
+                        throw new IllegalStateException("Redirect location missing.");
+                    }
+                    URL resolved = new URL(parsed, location);
+                    currentUrl = resolved.toString();
+                    redirectedFromOfficialRepo = true;
+                    redirects++;
+                    if (redirects > MAX_REDIRECTS) {
+                        throw new IllegalStateException("Too many redirects while downloading APK.");
+                    }
+                    continue;
+                }
+
+                if (code < 200 || code >= 300) {
+                    throw new IllegalStateException("Download server returned HTTP " + code);
+                }
+                break;
+            }
+
+            long totalBytes = conn.getContentLengthLong();
+            if (totalBytes <= 0 && expectedSize > 0) {
+                totalBytes = expectedSize;
+            }
+
+            MessageDigest sha256Digest = !expectedSha256.isEmpty()
+                    ? MessageDigest.getInstance("SHA-256")
+                    : null;
+
+            long downloaded = 0;
+            int lastReportedPct = -1;
+            byte[] headerBytes = new byte[4];
+            int headerLen = 0;
+
+            try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                 FileOutputStream out = new FileOutputStream(partFile)) {
+                byte[] buffer = new byte[16384];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    if (headerLen < 2) {
+                        int copyCount = Math.min(2 - headerLen, read);
+                        System.arraycopy(buffer, 0, headerBytes, headerLen, copyCount);
+                        headerLen += copyCount;
+                    }
+                    if (sha256Digest != null) {
+                        sha256Digest.update(buffer, 0, read);
+                    }
+                    out.write(buffer, 0, read);
+                    downloaded += read;
+
+                    int pct = totalBytes > 0
+                            ? (int) Math.min(100, Math.round((downloaded * 100.0) / totalBytes))
+                            : -1;
+                    if (pct != lastReportedPct && (pct == 100 || pct < 0 || pct - lastReportedPct >= 2)) {
+                        lastReportedPct = pct;
+                        JSObject progress = new JSObject();
+                        progress.put("percent", Math.max(0, pct));
+                        progress.put("bytesDownloaded", downloaded);
+                        progress.put("totalBytes", Math.max(0, totalBytes));
+                        notifyListeners("apkDownloadProgress", progress);
+                    }
+                }
+                out.flush();
+            }
+
+            if (downloaded < 1024 || headerLen < 2 || headerBytes[0] != 'P' || headerBytes[1] != 'K') {
+                //noinspection ResultOfMethodCallIgnored
+                partFile.delete();
+                throw new IllegalStateException("Downloaded file is not a valid Android APK package.");
+            }
+
+            if (sha256Digest != null) {
+                String actualHex = toHexString(sha256Digest.digest());
+                if (!MessageDigest.isEqual(
+                        actualHex.getBytes(StandardCharsets.US_ASCII),
+                        expectedSha256.getBytes(StandardCharsets.US_ASCII))) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
+                    throw new SecurityException("Downloaded APK failed SHA-256 integrity verification.");
+                }
+            }
+
+            return downloaded;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
     @PluginMethod
     public void downloadApk(PluginCall call) {
-        final String url = call.getString("url", "");
-        if (!isAllowedDownloadUrl(url)) {
+        final String primaryUrl = call.getString("url", "");
+        final String rawFallbackUrl = call.getString("fallbackUrl", "");
+        final String fallbackUrl = rawFallbackUrl != null ? rawFallbackUrl.trim() : "";
+        final boolean primaryAllowed = isAllowedDownloadUrl(primaryUrl, false);
+        final boolean fallbackAllowed = !fallbackUrl.isEmpty() && isAllowedDownloadUrl(fallbackUrl, false);
+        if (!primaryAllowed && !fallbackAllowed) {
             call.reject("Invalid or unsupported APK download URL.");
             return;
         }
+        String rawExpectedSha256 = call.getString("expectedSha256", call.getString("sha256", ""));
+        final String expectedSha256 = rawExpectedSha256 != null
+                ? rawExpectedSha256.trim().toLowerCase(Locale.US)
+                : "";
+        if (!expectedSha256.isEmpty() && !expectedSha256.matches("^[0-9a-f]{64}$")) {
+            call.reject("Invalid APK checksum configuration.");
+            return;
+        }
+
+        if (!DOWNLOAD_IN_PROGRESS.compareAndSet(false, true)) {
+            call.reject("An update download is already in progress.");
+            return;
+        }
+
         final String fileName = sanitizeApkName(call.getString("fileName", "Ryuxy-update.apk"));
         final long expectedSize = call.getInt("expectedSize", 0);
 
-        DOWNLOAD_EXECUTOR.execute(() -> {
-            File updatesDir = getUpdatesDir();
-            File[] existing = updatesDir.listFiles();
-            if (existing != null) {
-                for (File f : existing) {
-                    if (f.isFile()) {
+        try {
+            DOWNLOAD_EXECUTOR.execute(() -> {
+                File updatesDir = getUpdatesDir();
+                File[] existing = updatesDir.listFiles();
+                if (existing != null) {
+                    for (File f : existing) {
+                        if (f.isFile()) {
+                            //noinspection ResultOfMethodCallIgnored
+                            f.delete();
+                        }
+                    }
+                }
+
+                File partFile = new File(updatesDir, fileName + ".part");
+                File targetFile = new File(updatesDir, fileName);
+
+                try {
+                    long downloaded = 0;
+                    Exception primaryError = null;
+                    if (primaryAllowed) {
+                        try {
+                            downloaded = downloadFromUrlWithRedirects(
+                                    primaryUrl,
+                                    partFile,
+                                    expectedSize,
+                                    expectedSha256
+                            );
+                        } catch (Exception err) {
+                            primaryError = err;
+                            if (partFile.exists()) {
+                                //noinspection ResultOfMethodCallIgnored
+                                partFile.delete();
+                            }
+                        }
+                    }
+
+                    if (downloaded <= 0) {
+                        if (fallbackAllowed && !fallbackUrl.equals(primaryUrl)) {
+                            downloaded = downloadFromUrlWithRedirects(
+                                    fallbackUrl,
+                                    partFile,
+                                    expectedSize,
+                                    expectedSha256
+                            );
+                        } else if (primaryError != null) {
+                            throw primaryError;
+                        } else {
+                            throw new IllegalStateException("APK download URL could not be reached.");
+                        }
+                    }
+
+                    if (targetFile.exists()) {
                         //noinspection ResultOfMethodCallIgnored
-                        f.delete();
+                        targetFile.delete();
                     }
-                }
-            }
-
-            File partFile = new File(updatesDir, fileName + ".part");
-            File targetFile = new File(updatesDir, fileName);
-            HttpURLConnection conn = null;
-
-            try {
-                String currentUrl = url;
-                int redirects = 0;
-                while (true) {
-                    if (!isAllowedDownloadUrl(currentUrl)) {
-                        throw new SecurityException("Blocked redirect to untrusted host.");
-                    }
-                    URL parsed = new URL(currentUrl);
-                    conn = (HttpURLConnection) parsed.openConnection();
-                    conn.setInstanceFollowRedirects(false);
-                    conn.setConnectTimeout(20000);
-                    conn.setReadTimeout(60000);
-                    conn.setRequestProperty("User-Agent", "Ryuxy-Android-Updater");
-                    conn.setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*");
-                    conn.connect();
-
-                    int code = conn.getResponseCode();
-                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
-                            || code == HttpURLConnection.HTTP_MOVED_PERM
-                            || code == HttpURLConnection.HTTP_SEE_OTHER
-                            || code == 307
-                            || code == 308) {
-                        String location = conn.getHeaderField("Location");
-                        conn.disconnect();
-                        conn = null;
-                        if (location == null || location.isEmpty()) {
-                            throw new IllegalStateException("Redirect location missing.");
-                        }
-                        URL resolved = new URL(parsed, location);
-                        currentUrl = resolved.toString();
-                        redirects++;
-                        if (redirects > MAX_REDIRECTS) {
-                            throw new IllegalStateException("Too many redirects while downloading APK.");
-                        }
-                        continue;
+                    if (!partFile.renameTo(targetFile)) {
+                        throw new IllegalStateException("Failed to finalize downloaded APK file.");
                     }
 
-                    if (code < 200 || code >= 300) {
-                        throw new IllegalStateException("Download server returned HTTP " + code);
+                    JSObject finalProgress = new JSObject();
+                    finalProgress.put("percent", 100);
+                    finalProgress.put("bytesDownloaded", downloaded);
+                    finalProgress.put("totalBytes", Math.max(downloaded, expectedSize));
+                    notifyListeners("apkDownloadProgress", finalProgress);
+
+                    JSObject result = new JSObject();
+                    result.put("filePath", targetFile.getAbsolutePath());
+                    result.put("fileName", targetFile.getName());
+                    result.put("bytesDownloaded", downloaded);
+                    call.resolve(result);
+                } catch (Exception e) {
+                    if (partFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        partFile.delete();
                     }
-                    break;
+                    call.reject(e.getMessage() != null ? e.getMessage() : "APK download failed.");
+                } finally {
+                    DOWNLOAD_IN_PROGRESS.set(false);
                 }
-
-                long totalBytes = conn.getContentLengthLong();
-                if (totalBytes <= 0 && expectedSize > 0) {
-                    totalBytes = expectedSize;
-                }
-
-                long downloaded = 0;
-                int lastReportedPct = -1;
-                byte[] headerBytes = new byte[4];
-                int headerLen = 0;
-
-                try (InputStream in = new BufferedInputStream(conn.getInputStream());
-                     FileOutputStream out = new FileOutputStream(partFile)) {
-                    byte[] buffer = new byte[16384];
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        if (headerLen < 2) {
-                            int copyCount = Math.min(2 - headerLen, read);
-                            System.arraycopy(buffer, 0, headerBytes, headerLen, copyCount);
-                            headerLen += copyCount;
-                        }
-                        out.write(buffer, 0, read);
-                        downloaded += read;
-
-                        int pct = totalBytes > 0
-                                ? (int) Math.min(100, Math.round((downloaded * 100.0) / totalBytes))
-                                : -1;
-                        if (pct != lastReportedPct && (pct == 100 || pct < 0 || pct - lastReportedPct >= 2)) {
-                            lastReportedPct = pct;
-                            JSObject progress = new JSObject();
-                            progress.put("percent", Math.max(0, pct));
-                            progress.put("bytesDownloaded", downloaded);
-                            progress.put("totalBytes", Math.max(0, totalBytes));
-                            notifyListeners("apkDownloadProgress", progress);
-                        }
-                    }
-                    out.flush();
-                }
-
-                if (downloaded < 1024 || headerLen < 2 || headerBytes[0] != 'P' || headerBytes[1] != 'K') {
-                    //noinspection ResultOfMethodCallIgnored
-                    partFile.delete();
-                    throw new IllegalStateException("Downloaded file is not a valid Android APK package.");
-                }
-
-                if (targetFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    targetFile.delete();
-                }
-                if (!partFile.renameTo(targetFile)) {
-                    throw new IllegalStateException("Failed to finalize downloaded APK file.");
-                }
-
-                JSObject finalProgress = new JSObject();
-                finalProgress.put("percent", 100);
-                finalProgress.put("bytesDownloaded", downloaded);
-                finalProgress.put("totalBytes", Math.max(downloaded, totalBytes));
-                notifyListeners("apkDownloadProgress", finalProgress);
-
-                JSObject result = new JSObject();
-                result.put("filePath", targetFile.getAbsolutePath());
-                result.put("fileName", targetFile.getName());
-                result.put("bytesDownloaded", downloaded);
-                call.resolve(result);
-            } catch (Exception e) {
-                if (partFile.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    partFile.delete();
-                }
-                call.reject(e.getMessage() != null ? e.getMessage() : "APK download failed.");
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
-                }
-            }
-        });
+            });
+        } catch (Exception submitErr) {
+            DOWNLOAD_IN_PROGRESS.set(false);
+            call.reject("Unable to start APK download: " + submitErr.getMessage());
+        }
     }
 
     @PluginMethod
@@ -405,5 +532,30 @@ public class RyuxyUpdaterPlugin extends Plugin {
         }
 
         call.reject("No compatible external video player app found on this device.");
+    }
+
+    @PluginMethod
+    public void refreshWidgets(PluginCall call) {
+        Context ctx = getContext();
+        String pkg = ctx.getPackageName();
+
+        Intent mainIntent = new Intent(ctx, RyuxyWidgetProvider.class);
+        mainIntent.setAction(RyuxyWidgetProvider.ACTION_REFRESH);
+        mainIntent.setPackage(pkg);
+        ctx.sendBroadcast(mainIntent);
+
+        Intent radarIntent = new Intent(ctx, RyuxyRadarWidgetProvider.class);
+        radarIntent.setAction(RyuxyRadarWidgetProvider.ACTION_REFRESH);
+        radarIntent.setPackage(pkg);
+        ctx.sendBroadcast(radarIntent);
+
+        Intent rankIntent = new Intent(ctx, RyuxyRankRaphaelWidgetProvider.class);
+        rankIntent.setAction(RyuxyRankRaphaelWidgetProvider.ACTION_REFRESH);
+        rankIntent.setPackage(pkg);
+        ctx.sendBroadcast(rankIntent);
+
+        JSObject ret = new JSObject();
+        ret.put("refreshed", true);
+        call.resolve(ret);
     }
 }

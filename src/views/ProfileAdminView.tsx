@@ -79,6 +79,7 @@ import {
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from '../components/AstralRankBadge';
+import {CollectorAvatarMedallion} from '../components/CollectorAvatarMedallion';
 import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
 import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
@@ -2047,7 +2048,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
       {/* SECTION 1: ACCOUNT, ASTRAL RANKS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           <div className="flex items-center gap-2 px-1">
             <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
               01 • COLLECTOR IDENTITY &amp; VAULT
@@ -2055,725 +2056,750 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
-          <section className="rx-glass-card rounded-2xl overflow-hidden">
-            {/* Cinematic Cover Banner */}
-            {(() => {
-              const hasBanner = Boolean(currentUserProfile.bannerUrl);
-              const isSentinelProfile =
-                !isMonarchAccount &&
-                (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
-              const bannerAccent = isMonarchAccount
-                ? '#FBBF24'
-                : isSentinelProfile
-                ? '#2DD4BF'
-                : seasonalInfo.color;
-              const bannerCrestKey = isMonarchAccount
-                ? 'monarch'
-                : isSentinelProfile
-                ? 'sentinel'
-                : normalizeRankCrestKey(seasonalInfo.rank);
-              return (
-                <div className="relative">
-                  <div
-                    className={`relative overflow-hidden bg-[#060911] ${
-                      hasBanner ? 'h-28 sm:h-36' : 'h-16 sm:h-20'
-                    }`}
-                  >
-                    {currentUserProfile.bannerUrl ? (
-                      <>
-                        <img
-                          src={currentUserProfile.bannerUrl}
-                          alt={`${displayName} cover`}
-                          referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover object-center opacity-80"
-                        />
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/25 to-[#090d16]"
-                        />
-                      </>
-                    ) : (
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `radial-gradient(ellipse 92% 100% at 82% 14%, ${bannerAccent}3d 0%, transparent 64%), radial-gradient(ellipse 72% 95% at 14% 24%, rgba(225,29,72,0.24) 0%, transparent 60%)`,
-                        }}
-                      />
-                    )}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 opacity-35 pointer-events-none"
-                      style={{
-                        background:
-                          'linear-gradient(122deg, transparent 22%, rgba(255,255,255,0.1) 35%, transparent 48%, rgba(255,255,255,0.06) 64%, transparent 78%)',
-                      }}
-                    />
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 600 160"
-                      className="absolute inset-0 w-full h-full opacity-25 pointer-events-none"
-                    >
-                      <circle cx="490" cy="58" r="82" fill="none" stroke={bannerAccent} strokeWidth="0.9" strokeDasharray="4 8" />
-                      <circle cx="490" cy="58" r="54" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
-                      <line x1="360" y1="58" x2="600" y2="58" stroke="rgba(255,255,255,0.22)" strokeWidth="0.6" />
-                    </svg>
-                    <div
-                      aria-hidden="true"
-                      className={`absolute right-5 opacity-25 pointer-events-none ${
-                        hasBanner ? 'top-3.5' : 'top-2'
-                      }`}
-                    >
-                      <RankCrest
-                        rank={bannerCrestKey}
-                        className={hasBanner ? 'w-[68px] h-[68px]' : 'w-12 h-12'}
-                        animated={false}
-                      />
-                    </div>
-                    <div
-                      className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent ${
-                        hasBanner ? 'h-16' : 'h-10'
-                      }`}
-                    />
+          {/* 1. Unified Identity Hero Card */}
+          {(() => {
+            const hasBanner = Boolean(currentUserProfile.bannerUrl);
+            const isSentinelProfile =
+              !isMonarchAccount &&
+              (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
+            const heroAccent = isMonarchAccount
+              ? '#FBBF24'
+              : isSentinelProfile
+              ? '#2DD4BF'
+              : seasonalInfo.color;
 
-                    {!user && authReady ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
-                        }
-                        className="absolute top-3 right-3.5 z-10 min-h-[36px] px-4 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white transition-colors"
-                      >
-                        Sign In
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setEditingProfile(true)}
-                        aria-label="Edit profile"
-                        className="absolute top-3 right-3.5 z-10 min-h-[34px] px-2.5 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
-                    )}
+            return (
+              <div className="rx-keep-white relative overflow-hidden rounded-2xl bg-[#0D111C]/95 border border-white/10 p-4 sm:p-5 space-y-3.5 shadow-xl">
+                {hasBanner && currentUserProfile.bannerUrl ? (
+                  <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
+                    <img
+                      src={currentUserProfile.bannerUrl}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover object-center opacity-22"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#0D111C]/50 via-[#0D111C]/85 to-[#0D111C]" />
                   </div>
-
-                  {/* Overlapping Circular Avatar + Clean Identity (Zero Duplicate Rank Pills) */}
+                ) : (
                   <div
-                    className={`px-4 sm:px-6 relative z-10 flex flex-wrap items-end justify-between gap-3 ${
-                      hasBanner ? '-mt-11 sm:-mt-12' : '-mt-8 sm:-mt-9'
-                    }`}
-                  >
-                    <div className="flex items-end gap-3.5 min-w-0 w-full">
-                      <AvatarEnergyWaveFrame
-                        coatKey={profileWaveCoatKey}
-                        enabled={energyWaveEnabled}
-                        size="lg"
-                      >
-                        {activeAvatarUrl ? (
-                          <img
-                            src={activeAvatarUrl}
-                            alt={displayName}
-                            referrerPolicy="no-referrer"
-                            className="w-20 h-20 sm:w-24 sm:h-24 rounded-full object-cover border-2 border-[#090d16] bg-[var(--rx-bg)] shadow-2xl"
-                          />
-                        ) : (
-                          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[var(--rx-accent-soft)] border-2 border-[#090d16] flex items-center justify-center text-[var(--rx-accent-bright)] font-display text-2xl font-bold shadow-2xl">
-                            {user ? displayName.charAt(0).toUpperCase() : 'G'}
-                          </div>
-                        )}
-                      </AvatarEnergyWaveFrame>
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background: `radial-gradient(ellipse 75% 90% at 92% 8%, ${heroAccent}1f 0%, transparent 62%), radial-gradient(ellipse 65% 85% at 8% 18%, rgba(225,29,72,0.14) 0%, transparent 58%)`,
+                    }}
+                  />
+                )}
 
-                      <div className="min-w-0 flex-1 pb-1 space-y-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate">
-                            {user ? displayName : 'Guest Mode'}
-                          </h2>
-                          {currentUserProfile.username && (
-                            <span className="text-xs font-mono text-[var(--rx-accent-text)] truncate">
-                              @{currentUserProfile.username}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {user && friendCode && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyFriendId()}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10.5px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
-                            >
-                              <span>ID: {friendCode}</span>
-                              {copiedFriendId ? (
-                                <Check className="w-2.5 h-2.5 text-emerald-400" />
-                              ) : (
-                                <Copy className="w-2.5 h-2.5" />
-                              )}
-                            </button>
-                          )}
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/35 text-[10.5px] font-bold text-orange-200 tabular-nums shrink-0">
-                            <Flame className="w-3 h-3 text-orange-400" />
-                            <span>{xpStats.dailyStreak}d streak</span>
+                <div className="relative z-10 flex items-center justify-between gap-3.5">
+                  <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                    <AvatarEnergyWaveFrame
+                      coatKey={profileWaveCoatKey}
+                      enabled={energyWaveEnabled}
+                      size="lg"
+                    >
+                      <CollectorAvatarMedallion
+                        avatarUrl={activeAvatarUrl}
+                        displayName={displayName}
+                        sizeClass="w-16 h-16"
+                        rank={seasonalInfo.rank}
+                        role={userRole}
+                        isOwner={isMonarchAccount}
+                        isAdmin={isAdmin}
+                        isSignedIn={Boolean(user)}
+                      />
+                    </AvatarEnergyWaveFrame>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate">
+                          {user ? displayName : 'Guest Mode'}
+                        </h2>
+                        {currentUserProfile.username && (
+                          <span className="text-xs font-mono text-[var(--rx-accent-text)] truncate">
+                            @{currentUserProfile.username}
                           </span>
-                        </div>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10.5px] font-bold text-orange-200 tabular-nums shrink-0">
+                          <Flame className="w-3 h-3 text-orange-400" />
+                          <span>{xpStats.dailyStreak}d streak</span>
+                        </span>
+                        {user && friendCode && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyFriendId()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/10 border border-white/10 text-[10.5px] font-mono font-semibold text-slate-200 transition-colors"
+                          >
+                            <span>ID: {friendCode}</span>
+                            {copiedFriendId ? (
+                              <Check className="w-2.5 h-2.5 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-2.5 h-2.5 text-slate-400" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })()}
 
-            <div className="p-4 sm:p-6 pt-3 space-y-4">
-              {/* Bio + Single Horizontal Badge & Account Strip */}
-              <div className="space-y-2.5">
-                {(currentUserProfile.mood || !user) && (
-                  <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
-                    {user
-                      ? currentUserProfile.mood
-                      : 'Sign in with Google, Email, or Mobile + PIN to sync watchlists & progress'}
-                  </p>
-                )}
-
-                {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
-                    {myDisplayedTop5Badges.map((badge) => (
-                      <Top5GlobalBadgePill
-                        key={badge.category}
-                        rank={badge.rank}
-                        label={badge.label}
-                        size="xs"
-                      />
-                    ))}
-                    {myGlobalTop5Badges.length >= 3 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditProfileFocus('badges');
-                          setEditingProfile(true);
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
-                      >
-                        <SlidersHorizontal className="w-3 h-3" />
-                        <span>Badges</span>
-                      </button>
-                    )}
-                    {user && (
-                      <button
-                        type="button"
-                        aria-expanded={accountMetaOpen}
-                        onClick={() => setAccountMetaOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
-                      >
-                        <span>Account</span>
-                        {accountMetaOpen ? (
-                          <ChevronUp className="w-3 h-3" />
-                        ) : (
-                          <ChevronDown className="w-3 h-3" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {user && accountMetaOpen && (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                    {primaryEmail && (
-                      <span className="text-slate-300 truncate">
-                        Email: <strong className="text-white font-medium">{primaryEmail}</strong>
-                      </span>
-                    )}
+                  {!user && authReady ? (
                     <button
                       type="button"
-                      onClick={() => void handleCopyUid()}
-                      className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white"
+                      onClick={() =>
+                        requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
+                      }
+                      className="rx-pill-cta shrink-0 min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white transition-transform active:scale-95"
                     >
-                      <span>UID: {user.uid.slice(0, 14)}...</span>
-                      {copiedUid ? (
-                        <Check className="w-3 h-3 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
+                      Sign In
                     </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setEditingProfile(true)}
+                      aria-label="Edit profile"
+                      className="shrink-0 min-h-[38px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Sync Subtitle / Mood + Badge & Account Strip */}
+                {(currentUserProfile.mood || !user || myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                  <div className="relative z-10 pt-0.5 space-y-2.5">
+                    {(currentUserProfile.mood || !user) && (
+                      <p className="text-xs text-slate-300/90 leading-relaxed line-clamp-2">
+                        {user
+                          ? currentUserProfile.mood
+                          : 'Sign in with Google, Email, or Phone + PIN to sync watchlists & progress.'}
+                      </p>
+                    )}
+
+                    {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
+                        {myDisplayedTop5Badges.map((badge) => (
+                          <Top5GlobalBadgePill
+                            key={badge.category}
+                            rank={badge.rank}
+                            label={badge.label}
+                            size="xs"
+                          />
+                        ))}
+                        {myGlobalTop5Badges.length >= 3 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditProfileFocus('badges');
+                              setEditingProfile(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
+                          >
+                            <SlidersHorizontal className="w-3 h-3" />
+                            <span>Badges</span>
+                          </button>
+                        )}
+                        {user && (
+                          <button
+                            type="button"
+                            aria-expanded={accountMetaOpen}
+                            onClick={() => setAccountMetaOpen((prev) => !prev)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
+                          >
+                            <span>Account</span>
+                            {accountMetaOpen ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {user && accountMetaOpen && (
+                      <div className="rounded-xl bg-[#070910]/90 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                        {primaryEmail && (
+                          <span className="text-slate-300 truncate">
+                            Email: <strong className="text-white font-medium">{primaryEmail}</strong>
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyUid()}
+                          className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white"
+                        >
+                          <span>UID: {user.uid.slice(0, 14)}...</span>
+                          {copiedUid ? (
+                            <Check className="w-3 h-3 text-emerald-400" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
+            );
+          })()}
 
-              {/* Engraved Collector Rank & Lifetime Level Prestige Module */}
-              {(() => {
-                const isSentinelCard =
-                  !isMonarchAccount &&
-                  (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
-                const isSovereignHolder = isMonarchAccount || isSentinelCard;
-                const xpCrestKey = isMonarchAccount
-                  ? 'monarch'
-                  : isSentinelCard
-                  ? 'sentinel'
-                  : normalizeRankCrestKey(seasonalInfo.rank);
-                const tierBarPalette: Record<string, {accent: string; secondary: string}> = {
-                  monarch: {accent: '#FBBF24', secondary: '#E11D48'},
-                  sentinel: {accent: '#38BDF8', secondary: '#8B5CF6'},
-                  transcendent: {accent: '#FEF08A', secondary: '#34D399'},
-                  celestial: {accent: '#60A5FA', secondary: '#A5F3FC'},
-                  eclipse: {accent: '#A855F7', secondary: '#6366F1'},
-                  nova: {accent: '#FB7185', secondary: '#F472B6'},
-                  flame: {accent: '#F97316', secondary: '#FBBF24'},
-                  ember: {accent: '#EA580C', secondary: '#FDBA74'},
-                  spark: {accent: '#E5E7EB', secondary: '#F9A8D4'},
-                };
-                const barColors = tierBarPalette[xpCrestKey] ?? tierBarPalette.spark;
-                const barAccent = barColors.accent;
-                const barSecondary = barColors.secondary;
-                const rawProgressPct = seasonalInfo.nextRank
-                  ? seasonalInfo.progressPct
-                  : lifetimeInfo.progressPct;
-                const progressPct = Math.max(2, Math.min(100, rawProgressPct));
-                const xpToNextRank =
-                  seasonalInfo.nextRank && seasonalInfo.nextThreshold
-                    ? Math.max(0, seasonalInfo.nextThreshold - effectiveSeasonalXp)
-                    : 0;
-                const xpToNextLevel = Math.max(
-                  0,
-                  lifetimeInfo.nextLevelXp - xpStats.lifetimeXP
-                );
-                const liveSeason = getCurrentAndNextSeason().current;
-                const isStaleFallForDec2026 =
-                  liveSeason.key === 'WINTER_2026' &&
-                  (xpStats.activeSeasonKey === 'FALL_2026' || xpStats.activeSeasonKey === '2026-FALL');
-                const resolvedSeasonKey =
-                  xpStats.activeSeasonKey &&
-                  !isStaleFallForDec2026 &&
-                  (effectiveSeasonalXp > 0 || xpStats.activeSeasonKey === liveSeason.key)
-                    ? xpStats.activeSeasonKey
-                    : liveSeason.key;
+          {/* 2. Engraved Collector Prestige Plaque */}
+          {(() => {
+            const isSentinelCard =
+              !isMonarchAccount &&
+              (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
+            const isSovereignHolder = isMonarchAccount || isSentinelCard;
+            const xpCrestKey = isMonarchAccount
+              ? 'monarch'
+              : isSentinelCard
+              ? 'sentinel'
+              : normalizeRankCrestKey(seasonalInfo.rank);
+            const tierBarPalette: Record<
+              string,
+              {accent: string; secondary: string; gradient: string}
+            > = {
+              monarch: {
+                accent: '#FBBF24',
+                secondary: '#E11D48',
+                gradient: 'linear-gradient(90deg, #E11D48 0%, #FBBF24 62%, #FEF08A 100%)',
+              },
+              sentinel: {
+                accent: '#38BDF8',
+                secondary: '#8B5CF6',
+                gradient: 'linear-gradient(90deg, #8B5CF6 0%, #38BDF8 58%, #99F6E4 100%)',
+              },
+              transcendent: {
+                accent: '#FEF08A',
+                secondary: '#34D399',
+                gradient: 'linear-gradient(90deg, #34D399 0%, #FBBF24 58%, #FEF08A 100%)',
+              },
+              celestial: {
+                accent: '#60A5FA',
+                secondary: '#A5F3FC',
+                gradient: 'linear-gradient(90deg, #2563EB 0%, #60A5FA 56%, #E0F2FE 100%)',
+              },
+              eclipse: {
+                accent: '#A855F7',
+                secondary: '#6366F1',
+                gradient: 'linear-gradient(90deg, #6366F1 0%, #A855F7 58%, #F3E8FF 100%)',
+              },
+              nova: {
+                accent: '#FB7185',
+                secondary: '#F472B6',
+                gradient: 'linear-gradient(90deg, #E11D48 0%, #FB7185 58%, #FFE4E6 100%)',
+              },
+              flame: {
+                accent: '#F97316',
+                secondary: '#FBBF24',
+                gradient: 'linear-gradient(90deg, #EA580C 0%, #F97316 56%, #FDE047 100%)',
+              },
+              ember: {
+                accent: '#F59E0B',
+                secondary: '#FDBA74',
+                gradient: 'linear-gradient(90deg, #B45309 0%, #F59E0B 56%, #FEF3C7 100%)',
+              },
+              spark: {
+                accent: '#FB7185',
+                secondary: '#FDE047',
+                gradient: 'linear-gradient(90deg, #F43F5E 0%, #FB7185 52%, #FDE047 100%)',
+              },
+            };
+            const barColors = tierBarPalette[xpCrestKey] ?? tierBarPalette.spark;
+            const barAccent = barColors.accent;
+            const barSecondary = barColors.secondary;
+            const rawProgressPct = seasonalInfo.nextRank
+              ? seasonalInfo.progressPct
+              : lifetimeInfo.progressPct;
+            const progressPct = Math.max(2, Math.min(100, rawProgressPct));
+            const tipLeftPct = Math.max(2, Math.min(98.5, progressPct));
+            const xpToNextRank =
+              seasonalInfo.nextRank && seasonalInfo.nextThreshold
+                ? Math.max(0, seasonalInfo.nextThreshold - effectiveSeasonalXp)
+                : 0;
+            const xpToNextLevel = Math.max(
+              0,
+              lifetimeInfo.nextLevelXp - xpStats.lifetimeXP
+            );
+            const liveSeason = getCurrentAndNextSeason().current;
+            const isStaleFallForDec2026 =
+              liveSeason.key === 'WINTER_2026' &&
+              (xpStats.activeSeasonKey === 'FALL_2026' || xpStats.activeSeasonKey === '2026-FALL');
+            const resolvedSeasonKey =
+              xpStats.activeSeasonKey &&
+              !isStaleFallForDec2026 &&
+              (effectiveSeasonalXp > 0 || xpStats.activeSeasonKey === liveSeason.key)
+                ? xpStats.activeSeasonKey
+                : liveSeason.key;
 
-                return (
-                  <div
-                    className="rx-glass-card rounded-2xl bg-[#141722]/92 border border-white/12 px-4 sm:px-5 pt-4 pb-5 space-y-3.5 relative overflow-visible"
-                    style={{
-                      boxShadow:
-                        '0 14px 32px -12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)',
-                    }}
-                  >
-                    {/* Clipped inner ambient spotlight so outer crest cosmic glow never clips */}
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none"
-                    >
-                      <div
-                        className="absolute inset-0"
-                        style={{
-                          background: `radial-gradient(circle at 92% 16%, ${barSecondary}14 0%, transparent 48%), radial-gradient(circle at 72% 88%, ${barAccent}0d 0%, transparent 46%)`,
-                        }}
-                      />
-                    </div>
-
-                    <div className="relative z-10 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        <div className="relative w-20 h-20 flex items-center justify-center shrink-0 overflow-visible">
-                          <RankCrest
-                            rank={xpCrestKey}
-                            animated
-                            crisp
-                            showRadialGlow
-                            className="relative z-10 w-20 h-20"
-                          />
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                          {isSovereignHolder ? (
-                            <>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className={`font-display text-sm sm:text-base font-black uppercase tracking-[0.14em] bg-clip-text text-transparent ${
-                                    isMonarchAccount
-                                      ? 'bg-gradient-to-r from-amber-100 via-amber-300 to-rose-400'
-                                      : 'bg-gradient-to-r from-teal-200 via-sky-200 to-violet-300'
-                                  }`}
-                                >
-                                  {isMonarchAccount ? 'MONARCH' : 'SENTINEL'}
-                                </span>
-                                <span className="px-1.5 py-0.5 rounded-md bg-white/6 border border-white/12 text-[9.5px] font-mono uppercase tracking-wider text-slate-200">
-                                  {isMonarchAccount ? 'Sovereign Apex' : 'Sovereign Guardian'}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-200">
-                                <span className="inline-flex items-center gap-1 font-semibold" style={{color: seasonalInfo.color}}>
-                                  <RankCrest rank={seasonalInfo.rank} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
-                                  <span>{seasonalInfo.rank} • Lv.{lifetimeInfo.level}</span>
-                                </span>
-                                <span className="text-white/25">•</span>
-                                <span className="text-slate-300 tabular-nums">
-                                  {effectiveSeasonalXp.toLocaleString()} XP
-                                </span>
-                              </div>
-                            </>
-                          ) : (
-                            <>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span
-                                  className="font-display text-base sm:text-lg font-black tracking-wide"
-                                  style={{color: barAccent}}
-                                >
-                                  {seasonalInfo.rank} • Lv.{lifetimeInfo.level}
-                                </span>
-                                <span
-                                  className="px-2 py-0.5 rounded-md border text-[9.5px] font-mono uppercase tracking-wider text-slate-100"
-                                  style={{
-                                    background: `linear-gradient(135deg, ${barAccent}1c, ${barSecondary}18)`,
-                                    borderColor: `${barAccent}48`,
-                                  }}
-                                >
-                                  Astral Tier
-                                </span>
-                              </div>
-                              <div className="text-[11px] font-mono text-slate-300 tabular-nums truncate">
-                                {effectiveSeasonalXp.toLocaleString()} Seasonal XP
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-right shrink-0 space-y-0.5">
-                        <span
-                          className="inline-flex items-center px-2.5 py-0.5 rounded-lg font-mono text-[11px] font-black tracking-wider uppercase border tabular-nums"
-                          style={{
-                            background: `linear-gradient(135deg, ${barAccent}2a, ${barSecondary}22)`,
-                            borderColor: `${barAccent}66`,
-                            color: '#F8FAFC',
-                            boxShadow: `inset 0 1px 0 rgba(255,255,255,0.22)`,
-                          }}
-                        >
-                          LEVEL {lifetimeInfo.level}
-                        </span>
-                        <div className="text-[10.5px] font-mono text-slate-300/85 tabular-nums">
-                          {xpStats.lifetimeXP.toLocaleString()} /{' '}
-                          {lifetimeInfo.nextLevelXp.toLocaleString()} XP
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Recessed Glass XP Track + Inner Bevel + Glowing Left Ignition Spark */}
-                    <div
-                      className="relative z-10 h-3.5 rounded-full bg-[#060913]/90 border border-white/15 p-[2px] flex items-center"
-                      style={{
-                        boxShadow:
-                          'inset 0 1.5px 3px rgba(0,0,0,0.88), inset 0 -1px 0 rgba(255,255,255,0.09)',
-                      }}
-                    >
-                      <div
-                        className="relative h-full rounded-full overflow-hidden transition-all duration-300"
-                        style={{
-                          width: `${progressPct}%`,
-                          background: `linear-gradient(90deg, ${barAccent} 0%, ${barSecondary} 100%)`,
-                          boxShadow: `0 0 14px ${barAccent}99`,
-                        }}
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="rx-xp-bar-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/55 to-transparent"
-                        />
-                      </div>
-                      {/* Luminous Starting Energy Node on Left Edge */}
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full pointer-events-none"
-                        style={{
-                          background: `radial-gradient(circle, #FFFFFF 0%, ${barAccent} 55%, ${barSecondary} 100%)`,
-                          boxShadow: `0 0 8px #FFFFFF, 0 0 14px ${barAccent}, 0 0 22px ${barSecondary}`,
-                        }}
-                      />
-                    </div>
-
-                    <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/85 tabular-nums">
-                      <span>
-                        {formatSeasonLabel(resolvedSeasonKey)} ·{' '}
-                        {xpToNextLevel.toLocaleString()} XP to next level
-                      </span>
-                      <span className="font-semibold text-slate-100">
-                        {seasonalInfo.nextRank && seasonalInfo.nextThreshold
-                          ? `${xpToNextRank.toLocaleString()} XP to ${seasonalInfo.nextRank}`
-                          : 'Peak Astral Rank Achieved'}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {profileMsg && (
-                <p
-                  className={`text-xs flex items-center gap-1.5 ${
-                    profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
-                  }`}
+            return (
+              <div
+                className="rx-keep-white rounded-2xl p-4 sm:p-5 space-y-4 relative overflow-visible"
+                style={{
+                  background: 'linear-gradient(135deg, #0A0D16 0%, #141929 55%, #0D111C 100%)',
+                  border: `1px solid ${barAccent}45`,
+                  boxShadow: `0 18px 36px -14px rgba(0, 0, 0, 0.82), 0 0 26px -12px ${barAccent}33, inset 0 1px 0 rgba(255, 255, 255, 0.14)`,
+                }}
+              >
+                {/* Clipped ambient radial tier spotlight & engraved filigree corner ticks */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{profileMsg.text}</span>
-                </p>
-              )}
-
-              {/* Clean 2-Column Action Row + Top 5 Hall of Fame */}
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setRanksGuideOpen(true)}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Award className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span className="truncate">Ranks &amp; XP Guide</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={sharingRankCard}
-                    onClick={() => void handleShareRankCard()}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
-                  >
-                    {sharingRankCard ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-                    ) : (
-                      <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                    )}
-                    <span className="truncate">
-                      {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
-                    </span>
-                  </button>
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: `radial-gradient(circle at 58px 54px, ${barAccent}24 0%, transparent 48%), radial-gradient(circle at 92% 16%, ${barSecondary}14 0%, transparent 44%)`,
+                    }}
+                  />
+                  {/* Subtle engraved filigree corner brackets */}
+                  <span
+                    className="absolute top-2.5 left-2.5 w-3 h-3 border-t border-l rounded-tl-[2px] opacity-55"
+                    style={{borderColor: barAccent}}
+                  />
+                  <span
+                    className="absolute top-2.5 right-2.5 w-3 h-3 border-t border-r rounded-tr-[2px] opacity-55"
+                    style={{borderColor: barSecondary}}
+                  />
+                  <span
+                    className="absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l rounded-bl-[2px] opacity-40"
+                    style={{borderColor: barAccent}}
+                  />
+                  <span
+                    className="absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r rounded-br-[2px] opacity-40"
+                    style={{borderColor: barSecondary}}
+                  />
                 </div>
 
-                {/* Compact Collapsible Top 5 Hall of Fame (positioned cleanly alongside Studio CTA) */}
-                {!hallOfFameExpanded && myHallOfFameSlots.length === 0 ? (
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {/* Deep Obsidian Core Emblem Focal Point with subtle animated tier halo */}
+                    <div className="relative w-[76px] h-[76px] flex items-center justify-center shrink-0">
+                      <div
+                        aria-hidden="true"
+                        className="absolute -inset-1.5 rounded-full animate-pulse opacity-65 pointer-events-none"
+                        style={{
+                          background: `radial-gradient(circle, ${barAccent}44 0%, ${barSecondary}1f 54%, transparent 74%)`,
+                        }}
+                      />
+                      <div
+                        className="relative z-10 w-[72px] h-[72px] rounded-full bg-[#000000] border flex items-center justify-center overflow-hidden p-1"
+                        style={{
+                          borderColor: `${barAccent}44`,
+                          boxShadow: `inset 0 0 14px rgba(0,0,0,0.9), 0 0 14px ${barAccent}28`,
+                        }}
+                      >
+                        <RankCrest
+                          rank={xpCrestKey}
+                          animated
+                          crisp
+                          showRadialGlow={false}
+                          className="w-full h-full"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="min-w-0 space-y-1">
+                      {isSovereignHolder ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`font-display text-sm sm:text-base font-black uppercase tracking-[0.14em] bg-clip-text text-transparent ${
+                                isMonarchAccount
+                                  ? 'bg-gradient-to-r from-amber-100 via-amber-300 to-rose-400'
+                                  : 'bg-gradient-to-r from-teal-200 via-sky-200 to-violet-300'
+                              }`}
+                            >
+                              {isMonarchAccount ? 'MONARCH' : 'SENTINEL'}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/12 text-[9.5px] font-mono uppercase tracking-wider text-slate-200">
+                              {isMonarchAccount ? 'Sovereign Apex' : 'Sovereign Guardian'}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-200">
+                            <span className="inline-flex items-center gap-1 font-semibold" style={{color: seasonalInfo.color}}>
+                              <RankCrest rank={seasonalInfo.rank} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
+                              <span>{seasonalInfo.rank} • Lv.{lifetimeInfo.level}</span>
+                            </span>
+                            <span className="text-white/25">•</span>
+                            <span className="text-slate-300 tabular-nums">
+                              {effectiveSeasonalXp.toLocaleString()} XP
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="font-display text-base sm:text-lg font-black tracking-wide"
+                              style={{color: '#F8FAFC'}}
+                            >
+                              {seasonalInfo.rank} • Lv.{lifetimeInfo.level}
+                            </span>
+                            <span
+                              className="px-2 py-0.5 rounded-md border text-[9.5px] font-mono uppercase tracking-wider text-slate-100"
+                              style={{
+                                background: `linear-gradient(135deg, ${barAccent}22, ${barSecondary}1c)`,
+                                borderColor: `${barAccent}50`,
+                              }}
+                            >
+                              Astral Tier
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-300/90 tabular-nums truncate">
+                            {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-right shrink-0 space-y-1">
+                    <span
+                      className="inline-flex items-center px-2.5 py-0.5 rounded-lg font-mono text-[11px] font-black tracking-wider uppercase border tabular-nums"
+                      style={{
+                        background: `linear-gradient(135deg, ${barAccent}2d, ${barSecondary}24)`,
+                        borderColor: `${barAccent}66`,
+                        color: '#F8FAFC',
+                        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.24)',
+                      }}
+                    >
+                      LEVEL {lifetimeInfo.level}
+                    </span>
+                    <div className="text-[10.5px] font-mono text-slate-300/85 tabular-nums">
+                      {xpStats.lifetimeXP.toLocaleString()} /{' '}
+                      {lifetimeInfo.nextLevelXp.toLocaleString()} XP
+                    </div>
+                  </div>
+                </div>
+
+                {/* Luminous 8px Energy Conduit XP Bar */}
+                <div
+                  className="relative z-10 h-2 rounded-full bg-black/60 border border-white/10 flex items-center"
+                  style={{
+                    boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.85)',
+                  }}
+                >
+                  <div
+                    className="relative h-full rounded-full overflow-hidden transition-all duration-300"
+                    style={{
+                      width: `${progressPct}%`,
+                      background: barColors.gradient,
+                      boxShadow: `0 0 12px ${barAccent}88`,
+                    }}
+                  >
+                    <div
+                      aria-hidden="true"
+                      className="rx-xp-bar-shimmer absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/60 to-transparent"
+                    />
+                  </div>
+                  {/* Bright Glowing Tip Node at current XP percentage */}
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full pointer-events-none transition-all duration-300"
+                    style={{
+                      left: `calc(${tipLeftPct}% - 5px)`,
+                      background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 58%, ${barAccent} 100%)`,
+                      boxShadow: `0 0 8px #FFFFFF, 0 0 14px ${barSecondary}, 0 0 20px ${barAccent}`,
+                    }}
+                  />
+                </div>
+
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/85 tabular-nums">
+                  <span>
+                    {formatSeasonLabel(resolvedSeasonKey)} •{' '}
+                    {xpToNextLevel.toLocaleString()} XP to next level
+                  </span>
+                  <span className="font-semibold text-slate-100">
+                    {seasonalInfo.nextRank && seasonalInfo.nextThreshold
+                      ? `${xpToNextRank.toLocaleString()} XP to ${seasonalInfo.nextRank}`
+                      : 'Peak Astral Rank Achieved'}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {profileMsg && (
+            <p
+              className={`text-xs flex items-center gap-1.5 px-1 ${
+                profileMsg.ok ? 'text-emerald-400' : 'text-[var(--rx-secondary-text)]'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{profileMsg.text}</span>
+            </p>
+          )}
+
+          {/* 3. Streamlined Dual Action Strip */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setRanksGuideOpen(true)}
+              className="rx-keep-white h-11 min-h-[44px] px-3.5 rounded-xl bg-[#121624]/90 hover:bg-[#191F33] border border-white/10 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Award className="w-4 h-4 text-amber-400 shrink-0" />
+              <span className="truncate">Ranks &amp; XP Guide</span>
+            </button>
+            <button
+              type="button"
+              disabled={sharingRankCard}
+              onClick={() => void handleShareRankCard()}
+              className="rx-keep-white h-11 min-h-[44px] px-3.5 rounded-xl bg-[#121624]/90 hover:bg-[#191F33] border border-white/10 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+            >
+              {sharingRankCard ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+              ) : (
+                <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+              )}
+              <span className="truncate">
+                {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
+              </span>
+            </button>
+          </div>
+
+          {/* 4. Top 5 Hall of Fame Collector Card */}
+          <div className="rx-keep-white rounded-2xl bg-[#101422]/92 border border-white/10 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 min-h-[28px]">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="truncate">Top 5 Hall of Fame</span>
+                <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
+                  ({myHallOfFameSlots.length}/5)
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {hallOfFameExpanded && user && (
                   <button
+                    type="button"
+                    onClick={() => {
+                      setEditProfileFocus('hallOfFame');
+                      setEditingProfile(true);
+                    }}
+                    className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap"
+                  >
+                    + Pin Favorite
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user && myHallOfFameSlots.length === 0) {
+                      requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
+                      return;
+                    }
+                    setHallOfFameExpanded((prev) => !prev);
+                  }}
+                  className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span>
+                    {hallOfFameExpanded
+                      ? 'Collapse'
+                      : myHallOfFameSlots.length === 0
+                      ? 'Edit / Curate'
+                      : 'Edit'}
+                  </span>
+                  <span aria-hidden="true">{hallOfFameExpanded ? '▴' : '▾'}</span>
+                </button>
+              </div>
+            </div>
+
+            {!hallOfFameExpanded && myHallOfFameSlots.length === 0 ? (
+              <div className="grid grid-cols-5 gap-2">
+                {Array.from({length: 5}).map((_, idx) => (
+                  <button
+                    key={`hof-mini-slot-${idx}`}
                     type="button"
                     onClick={() => {
                       if (!user) {
                         requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
                         return;
                       }
-                      setHallOfFameExpanded(true);
+                      setEditProfileFocus('hallOfFame');
+                      setEditingProfile(true);
                     }}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-[var(--rx-bg)] border border-white/12 hover:border-amber-300/40 flex items-center justify-between gap-2 transition-colors text-left"
+                    title={`Pin Favorite #${idx + 1}`}
+                    className="aspect-[2/3] rounded-xl border border-dashed border-white/15 hover:border-amber-300/45 bg-[#090D16]/75 hover:bg-[#0D1322] flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-amber-200 transition-colors"
                   >
-                    <span className="flex items-center gap-2 text-xs font-semibold text-white min-w-0">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span className="truncate">+ Curate Top 5 Hall of Fame</span>
-                      <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                        (0/5)
-                      </span>
-                    </span>
-                    <span className="text-[11px] font-semibold text-[var(--rx-accent-text)] inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
-                      <span>Edit / Curate</span>
-                      <span aria-hidden="true">▾</span>
-                    </span>
+                    <Plus className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                    <span className="font-mono text-[9px] font-semibold">#{idx + 1}</span>
                   </button>
-                ) : (
-                  <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/12 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 min-h-[28px]">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                        <span className="truncate">Top 5 Hall of Fame</span>
-                        <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                          ({myHallOfFameSlots.length}/5)
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        {hallOfFameExpanded && user && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditProfileFocus('hallOfFame');
-                              setEditingProfile(true);
-                            }}
-                            className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap"
-                          >
-                            + Pin Favorite
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setHallOfFameExpanded((prev) => !prev)}
-                          className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-                        >
-                          <span>{hallOfFameExpanded ? 'Collapse' : 'Edit'}</span>
-                          <span aria-hidden="true">{hallOfFameExpanded ? '▴' : '▾'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {!hallOfFameExpanded ? (
-                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                        {myHallOfFameSlots.map((slot, idx) => (
-                          <button
-                            key={slot.anilistId}
-                            type="button"
-                            onClick={() =>
-                              onSelectMedia?.({
-                                id: slot.anilistId,
-                                type: slot.mediaType || 'ANIME',
-                                title: {english: slot.title, romaji: slot.title},
-                                coverImage: {
-                                  large: slot.coverImage,
-                                  extraLarge: slot.coverImage,
-                                },
-                              } as AnimeMedia)
-                            }
-                            title={slot.title}
-                            className="group relative w-12 sm:w-14 shrink-0 aspect-[2/3] rounded-lg overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
-                          >
-                            {slot.coverImage ? (
-                              <img
-                                src={slot.coverImage}
-                                alt={slot.title}
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center p-1 text-[8px] text-slate-400 text-center">
-                                {slot.title}
-                              </div>
-                            )}
-                            <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded bg-black/80 border border-white/15 font-mono text-[8px] font-bold text-amber-200 leading-none">
-                              #{idx + 1}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
+                ))}
+              </div>
+            ) : !hallOfFameExpanded ? (
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {myHallOfFameSlots.map((slot, idx) => (
+                  <button
+                    key={slot.anilistId}
+                    type="button"
+                    onClick={() =>
+                      onSelectMedia?.({
+                        id: slot.anilistId,
+                        type: slot.mediaType || 'ANIME',
+                        title: {english: slot.title, romaji: slot.title},
+                        coverImage: {
+                          large: slot.coverImage,
+                          extraLarge: slot.coverImage,
+                        },
+                      } as AnimeMedia)
+                    }
+                    title={slot.title}
+                    className="group relative w-12 sm:w-14 shrink-0 aspect-[2/3] rounded-lg overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
+                  >
+                    {slot.coverImage ? (
+                      <img
+                        src={slot.coverImage}
+                        alt={slot.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
                     ) : (
-                      <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                        {Array.from({length: 5}).map((_, idx) => {
-                          const slot = myHallOfFameSlots[idx];
-                          if (slot) {
-                            return (
-                              <button
-                                key={slot.anilistId}
-                                type="button"
-                                onClick={() =>
-                                  onSelectMedia?.({
-                                    id: slot.anilistId,
-                                    type: slot.mediaType || 'ANIME',
-                                    title: {english: slot.title, romaji: slot.title},
-                                    coverImage: {
-                                      large: slot.coverImage,
-                                      extraLarge: slot.coverImage,
-                                    },
-                                  } as AnimeMedia)
-                                }
-                                className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
-                              >
-                                {slot.coverImage ? (
-                                  <img
-                                    src={slot.coverImage}
-                                    alt={slot.title}
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
-                                    {slot.title}
-                                  </div>
-                                )}
-                                <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
-                                  #{idx + 1}
-                                </span>
-                                <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-                                  <div className="text-[9px] font-semibold text-white line-clamp-1">
-                                    {slot.title}
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          }
-
-                          const isFirstEmpty = idx === myHallOfFameSlots.length;
-                          return (
-                            <button
-                              key={`empty-hof-${idx}`}
-                              type="button"
-                              onClick={() => {
-                                if (!user) {
-                                  requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
-                                  return;
-                                }
-                                setEditProfileFocus('hallOfFame');
-                                setEditingProfile(true);
-                              }}
-                              className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition ${
-                                isFirstEmpty
-                                  ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
-                                  : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
-                              }`}
-                              title="Pin Favorite to Top 5 Hall of Fame"
-                            >
-                              <Plus className="w-3.5 h-3.5 shrink-0" />
-                              <span className="text-[8.5px] font-semibold leading-tight">
-                                {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
-                              </span>
-                            </button>
-                          );
-                        })}
+                      <div className="w-full h-full flex items-center justify-center p-1 text-[8px] text-slate-400 text-center">
+                        {slot.title}
                       </div>
                     )}
-                  </div>
-                )}
-              </div>
-
-            {/* Account Privacy: Public Watchlist Shelf Toggle */}
-            <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/8 p-3.5 flex items-center justify-between gap-4">
-              <div className="flex items-start gap-3 min-w-0">
-                <div
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                    isListPublic
-                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                      : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
-                  }`}
-                >
-                  {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs sm:text-sm font-semibold text-white">
-                      Public Watchlist Shelf
+                    <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded bg-black/80 border border-white/15 font-mono text-[8px] font-bold text-amber-200 leading-none">
+                      #{idx + 1}
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
-                        isListPublic
-                          ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                          : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+                {Array.from({length: 5}).map((_, idx) => {
+                  const slot = myHallOfFameSlots[idx];
+                  if (slot) {
+                    return (
+                      <button
+                        key={slot.anilistId}
+                        type="button"
+                        onClick={() =>
+                          onSelectMedia?.({
+                            id: slot.anilistId,
+                            type: slot.mediaType || 'ANIME',
+                            title: {english: slot.title, romaji: slot.title},
+                            coverImage: {
+                              large: slot.coverImage,
+                              extraLarge: slot.coverImage,
+                            },
+                          } as AnimeMedia)
+                        }
+                        className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
+                      >
+                        {slot.coverImage ? (
+                          <img
+                            src={slot.coverImage}
+                            alt={slot.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
+                            {slot.title}
+                          </div>
+                        )}
+                        <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                          #{idx + 1}
+                        </span>
+                        <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
+                          <div className="text-[9px] font-semibold text-white line-clamp-1">
+                            {slot.title}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  }
+
+                  const isFirstEmpty = idx === myHallOfFameSlots.length;
+                  return (
+                    <button
+                      key={`empty-hof-${idx}`}
+                      type="button"
+                      onClick={() => {
+                        if (!user) {
+                          requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
+                          return;
+                        }
+                        setEditProfileFocus('hallOfFame');
+                        setEditingProfile(true);
+                      }}
+                      className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition ${
+                        isFirstEmpty
+                          ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
+                          : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
                       }`}
+                      title="Pin Favorite to Top 5 Hall of Fame"
                     >
-                      {isListPublic ? 'Public' : 'Private'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                    {isListPublic
-                      ? 'Friends can view your tracked anime, manga, and cinema list on your profile card.'
-                      : 'Your tracked list is hidden from friends. Rank, level, streak, and content mix stay visible.'}
-                  </p>
-                </div>
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span className="text-[8.5px] font-semibold leading-tight">
+                        {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
+            )}
+          </div>
 
-              <button
-                type="button"
-                role="switch"
-                aria-checked={isListPublic}
-                aria-label="Toggle Public Watchlist Shelf"
-                disabled={savingPrivacy}
-                onClick={() => {
-                  setSavingPrivacy(true);
-                  void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
-                }}
-                className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus:outline-none disabled:opacity-60 ${
+          {/* 5. Public Watchlist Shelf Card */}
+          <div className="rx-keep-white rounded-2xl bg-[#101422]/92 border border-white/10 p-4 flex items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                   isListPublic
-                    ? 'bg-emerald-500/80 border-emerald-400/60'
-                    : 'bg-white/10 border-white/20'
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                    : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
                 }`}
               >
-                <span
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                    isListPublic ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+                {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs sm:text-sm font-semibold text-white">
+                    Public Watchlist Shelf
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
+                      isListPublic
+                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                        : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                    }`}
+                  >
+                    {isListPublic ? 'Public' : 'Private'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed line-clamp-1">
+                  {isListPublic
+                    ? 'Friends can view your tracked anime, manga, and cinema list.'
+                    : 'Tracked list hidden from friends; rank, streak & mix stay visible.'}
+                </p>
+              </div>
             </div>
-            </div>
-          </section>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isListPublic}
+              aria-label="Toggle Public Watchlist Shelf"
+              disabled={savingPrivacy}
+              onClick={() => {
+                setSavingPrivacy(true);
+                void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
+              }}
+              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus:outline-none disabled:opacity-60 ${
+                isListPublic
+                  ? 'bg-emerald-500/80 border-emerald-400/60'
+                  : 'bg-white/10 border-white/20'
+              }`}
+            >
+              <span
+                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                  isListPublic ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
 
           <div className="flex items-center gap-2 px-1 pt-1">
             <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">

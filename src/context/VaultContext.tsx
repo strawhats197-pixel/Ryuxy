@@ -134,7 +134,8 @@ import {
 } from '../services/part3Logic';
 import {setSyncedSpotifyClientId} from '../services/spotifyAuth';
 import {
-  consumePendingWidgetIncrements,
+  clearPendingWidgetIncrements,
+  readPendingWidgetIncrements,
   syncRankWidgetData,
   syncWatchingWidgetData,
 } from '../services/widgetSync';
@@ -3847,7 +3848,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         (a, b) => getTimestampMillis(b.updatedAt) - getTimestampMillis(a.updatedAt)
       );
       const watchlistSummary: UserWatchlistSummaryItem[] = isPublicNow
-        ? sortedEntries.slice(0, 120).map((e) => ({
+        ? sortedEntries.slice(0, 30).map((e) => ({
             anilistId: e.anilistId,
             ...(e.tmdbId ? {tmdbId: e.tmdbId} : {}),
             title: e.title.slice(0, 160),
@@ -6907,19 +6908,39 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   );
 
   // Apply pending +1 Ep increments triggered from the native Android Widget
+  const syncingWidgetIncRef = useRef(false);
   const syncPendingWidgetUpdates = useCallback(async () => {
-    if (!authReady || !user || isBanned) return;
-    const pending = await consumePendingWidgetIncrements();
-    const entries = Object.entries(pending);
-    if (entries.length === 0) return;
+    if (!authReady || !user || isBanned || syncingWidgetIncRef.current) return;
+    syncingWidgetIncRef.current = true;
+    try {
+      const pending = await readPendingWidgetIncrements();
+      const entries = Object.entries(pending);
+      if (entries.length === 0) return;
 
-    for (const [idStr, delta] of entries) {
-      const id = Number(idStr);
-      const entry = watchlist[id];
-      if (!entry) continue;
-      for (let i = 0; i < Math.min(10, delta); i += 1) {
-        await incrementEpisode(entry).catch(() => undefined);
+      const succeededCounts: Record<number, number> = {};
+      for (const [idStr, delta] of entries) {
+        const id = Number(idStr);
+        const entry = watchlist[id];
+        if (!entry) continue;
+        const count = Math.min(10, Math.max(0, Math.floor(delta)));
+        let completedForEntry = 0;
+        try {
+          for (let i = 0; i < count; i += 1) {
+            await incrementEpisode(entry);
+            completedForEntry += 1;
+          }
+        } catch {
+          // Leave unpersisted increments queued so they retry on next sync
+        }
+        if (completedForEntry > 0) {
+          succeededCounts[id] = completedForEntry;
+        }
       }
+      if (Object.keys(succeededCounts).length > 0) {
+        await clearPendingWidgetIncrements(succeededCounts);
+      }
+    } finally {
+      syncingWidgetIncRef.current = false;
     }
   }, [authReady, user, isBanned, watchlist, incrementEpisode]);
 

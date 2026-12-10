@@ -8,7 +8,16 @@ import {
   validateTrustedGithubExtensionUrl,
   validateSuwayomiImagePath,
   isTrustedAudioHost,
+  isAllowedCorsOrigin,
+  sanitizeReleaseTagForFilename,
 } from './serverSecurity';
+import {
+  getAppLockConfig,
+  hashAppLockPin,
+  hashLegacySha256AppLockPin,
+  setAppLockConfig,
+  verifyAppLockPin,
+} from '../lib/appLock';
 
 test('isPrivateIpAddress blocks IPv4, bracketed IPv6, IPv4-mapped IPv6, NAT64, ULA, and link-local ranges', () => {
   const blocked = [
@@ -194,7 +203,11 @@ test('isTrustedAudioHost allowlists known audio CDNs and configured Piped/Invidi
 });
 
 import {computeEffectiveXp} from './appMeta';
-import {parseAndValidateVaultBackup} from './part2Logic';
+import {
+  DEFAULT_RENDER_BACKEND_URL,
+  parseAndValidateVaultBackup,
+  resolveRenderBackendBaseUrl,
+} from './part2Logic';
 import {getValidSpotifyAccessToken} from './spotifyAuth';
 
 test('computeEffectiveXp preserves explicit 0 seasonalXP and only falls back when undefined/null', () => {
@@ -321,5 +334,125 @@ test('getValidSpotifyAccessToken shares single refresh request across concurrent
     }
     globalThis.fetch = origFetch;
   }
+});
+
+test('isAllowedCorsOrigin allows only explicit origins and rejects wildcard suffix domains', () => {
+  const env = {
+    APP_URL: 'https://custom.ryuxy.example/app',
+    ALLOWED_ORIGINS: 'https://staging.ryuxy.example, http://localhost:4173',
+  };
+
+  assert.equal(isAllowedCorsOrigin('https://ryuxy.onrender.com', env), 'https://ryuxy.onrender.com');
+  assert.equal(isAllowedCorsOrigin('http://localhost:3000', env), 'http://localhost:3000');
+  assert.equal(isAllowedCorsOrigin('http://localhost:5173', env), 'http://localhost:5173');
+  assert.equal(isAllowedCorsOrigin('https://localhost', env), 'https://localhost');
+  assert.equal(isAllowedCorsOrigin('capacitor://localhost', env), 'capacitor://localhost');
+  assert.equal(isAllowedCorsOrigin('https://custom.ryuxy.example', env), 'https://custom.ryuxy.example');
+  assert.equal(isAllowedCorsOrigin('https://staging.ryuxy.example', env), 'https://staging.ryuxy.example');
+  assert.equal(isAllowedCorsOrigin('http://localhost:4173', env), 'http://localhost:4173');
+
+  const rejected = [
+    undefined,
+    '',
+    'https://attacker.onrender.com',
+    'https://attacker.run.app',
+    'https://attacker.web.app',
+    'https://attacker.firebaseapp.com',
+    'https://attacker.google.com',
+    'http://localhost:9999',
+    'https://127.0.0.1:3000',
+    'https://ryuxy.onrender.com/evil',
+  ];
+  for (const bad of rejected) {
+    assert.equal(isAllowedCorsOrigin(bad, env), null, `Expected origin ${String(bad)} to be rejected`);
+  }
+});
+
+test('App Lock uses salted PBKDF2, isolates uid from guest, clears pinHash on disable, and auto-migrates legacy hashes', async () => {
+  const store = new Map<string, string>();
+  const origLocalStorage = (globalThis as {localStorage?: unknown}).localStorage;
+
+  (globalThis as {localStorage: unknown}).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => store.set(k, String(v)),
+    removeItem: (k: string) => store.delete(k),
+  };
+
+  try {
+    const h1 = await hashAppLockPin('194726');
+    const h2 = await hashAppLockPin('194726');
+    assert.match(h1, /^pbkdf2_v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+    assert.notEqual(h1, h2);
+
+    // Guest lock does not bleed into signed-in uid
+    await setAppLockConfig(null, true, '112233');
+    assert.equal(getAppLockConfig(null).enabled, true);
+    assert.equal(getAppLockConfig('uid_alpha').enabled, false);
+    assert.equal(getAppLockConfig('uid_alpha').pinHash, '');
+
+    // Set PBKDF2 lock for uid_alpha and verify
+    await setAppLockConfig('uid_alpha', true, '654321');
+    assert.equal(await verifyAppLockPin('uid_alpha', '654321'), true);
+    assert.equal(await verifyAppLockPin('uid_alpha', '000000'), false);
+
+    // Disabling clears pinHash
+    const disabled = await setAppLockConfig('uid_alpha', false);
+    assert.equal(disabled.enabled, false);
+    assert.equal(disabled.pinHash, '');
+    assert.equal(getAppLockConfig('uid_alpha').pinHash, '');
+
+    // Legacy SHA-256 hash verifies and auto-migrates to pbkdf2_v1
+    const legacySha = await hashLegacySha256AppLockPin('246810');
+    store.set(
+      'ryuxy_app_lock_v1_uid_legacy_sha',
+      JSON.stringify({enabled: true, pinHash: legacySha})
+    );
+    assert.equal(await verifyAppLockPin('uid_legacy_sha', '246810'), true);
+    const migratedSha = getAppLockConfig('uid_legacy_sha').pinHash;
+    assert.match(migratedSha, /^pbkdf2_v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+    assert.equal(await verifyAppLockPin('uid_legacy_sha', '246810'), true);
+
+    // Legacy FNV hash verifies and auto-migrates to pbkdf2_v1
+    const fnvPin = '135790';
+    let fnvHash = 2166136261;
+    for (let i = 0; i < fnvPin.length; i += 1) {
+      fnvHash ^= fnvPin.charCodeAt(i);
+      fnvHash = Math.imul(fnvHash, 16777619);
+    }
+    store.set(
+      'ryuxy_app_lock_v1_uid_legacy_fnv',
+      JSON.stringify({enabled: true, pinHash: `fnv_${fnvHash >>> 0}`})
+    );
+    assert.equal(await verifyAppLockPin('uid_legacy_fnv', '135790'), true);
+    const migratedFnv = getAppLockConfig('uid_legacy_fnv').pinHash;
+    assert.match(migratedFnv, /^pbkdf2_v1\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+  } finally {
+    if (origLocalStorage === undefined) {
+      delete (globalThis as {localStorage?: unknown}).localStorage;
+    } else {
+      (globalThis as {localStorage: unknown}).localStorage = origLocalStorage;
+    }
+  }
+});
+
+test('sanitizeReleaseTagForFilename strips path traversal and resolveRenderBackendBaseUrl ignores bare onrender.com placeholder', () => {
+  assert.equal(sanitizeReleaseTagForFilename('v3.3.3'), 'v3.3.3');
+  assert.equal(sanitizeReleaseTagForFilename('../../etc/passwd'), '____etc_passwd');
+  assert.equal(sanitizeReleaseTagForFilename('   '), 'latest');
+  assert.ok(!/[\/\\]|\.\./.test(sanitizeReleaseTagForFilename('../foo/bar\\baz')));
+
+  assert.equal(resolveRenderBackendBaseUrl(undefined), DEFAULT_RENDER_BACKEND_URL);
+  assert.equal(resolveRenderBackendBaseUrl(''), DEFAULT_RENDER_BACKEND_URL);
+  assert.equal(resolveRenderBackendBaseUrl('https://onrender.com'), DEFAULT_RENDER_BACKEND_URL);
+  assert.equal(resolveRenderBackendBaseUrl('https://onrender.com/'), DEFAULT_RENDER_BACKEND_URL);
+  assert.equal(
+    resolveRenderBackendBaseUrl('https://ryuxy.onrender.com/api/health'),
+    'https://ryuxy.onrender.com'
+  );
+  assert.equal(
+    resolveRenderBackendBaseUrl('https://staging-ryuxy.onrender.com/'),
+    'https://staging-ryuxy.onrender.com'
+  );
+  assert.equal(resolveRenderBackendBaseUrl('javascript:alert(1)'), DEFAULT_RENDER_BACKEND_URL);
 });
 

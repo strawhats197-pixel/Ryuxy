@@ -15,7 +15,6 @@ import {
   ShieldBan,
   ShieldCheck,
   Sparkles,
-  UserCircle2,
   X,
 } from 'lucide-react';
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
@@ -23,6 +22,7 @@ import {
   AstralRankBadge,
   LuxuryFrameKey,
 } from './components/AstralRankBadge';
+import {CollectorAvatarMedallion} from './components/CollectorAvatarMedallion';
 import {ErrorBoundary} from './components/ErrorBoundary';
 import {hasColdBootPlayed, LaunchCrestOverlay} from './components/LaunchCrestOverlay';
 import {LevelMilestoneModal} from './components/LevelMilestoneModal';
@@ -786,7 +786,7 @@ const AppShell: React.FC = () => {
   const handleUnlockAppLock = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = appLockPinInput.trim();
-    if (cleaned.length < 4 || verifyingAppLock) return;
+    if (cleaned.length < 6 || verifyingAppLock) return;
     setVerifyingAppLock(true);
     setAppLockError('');
     try {
@@ -1428,7 +1428,7 @@ const AppShell: React.FC = () => {
           {appLockError && <p className="text-xs text-rose-400">{appLockError}</p>}
           <button
             type="submit"
-            disabled={appLockPinInput.length < 4 || verifyingAppLock}
+            disabled={appLockPinInput.length < 6 || verifyingAppLock}
             className="w-full rx-pill-cta min-h-[44px] px-5 rounded-2xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <ShieldCheck className="w-4 h-4" />
@@ -1542,50 +1542,16 @@ const AppShell: React.FC = () => {
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
-              {user ? (
-                <AvatarEnergyWaveFrame
-                  coatKey={navCoatKey}
-                  enabled={energyWaveEnabled}
-                  size="sm"
-                  rankBadge={{
-                    rank: seasonalRankInfo.rank,
-                    color: seasonalRankInfo.color,
-                    ringClassName: 'ring-2 ring-[var(--rx-sidebar)]',
-                  }}
-                >
-                  {activeAvatarUrl ? (
-                    <img
-                      src={activeAvatarUrl}
-                      alt={displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
-                    />
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                      {displayName.charAt(0).toUpperCase()}
-                    </div>
-                  )}
-                </AvatarEnergyWaveFrame>
-              ) : (
-                <AvatarEnergyWaveFrame
-                  coatKey={navCoatKey}
-                  enabled={energyWaveEnabled}
-                  size="sm"
-                >
-                  {activeAvatarUrl ? (
-                    <img
-                      src={activeAvatarUrl}
-                      alt={displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
-                    />
-                  ) : (
-                    <div className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                      G
-                    </div>
-                  )}
-                </AvatarEnergyWaveFrame>
-              )}
+              <CollectorAvatarMedallion
+                avatarUrl={activeAvatarUrl}
+                displayName={displayName}
+                sizeClass="w-9 h-9"
+                rank={seasonalRankInfo.rank}
+                role={userRole}
+                isOwner={isOwner}
+                isAdmin={isAdmin}
+                isSignedIn={Boolean(user)}
+              />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
                   {user ? displayName : 'Profile & Settings'}
@@ -1675,52 +1641,20 @@ const AppShell: React.FC = () => {
                   ? `Profile and settings (${seasonalRankInfo.rank} Rank)`
                   : 'Profile and settings'
               }
-              className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full border border-transparent hover:border-[var(--rx-border)] transition-colors ${
-                activeTab === 'profile' ? 'text-[var(--rx-accent-bright)]' : 'text-[var(--rx-text-muted)]'
-              }`}
+              className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full focus:outline-none transition-transform active:scale-95"
             >
-              {user ? (
-                <AvatarEnergyWaveFrame
-                  coatKey={navCoatKey}
-                  enabled={energyWaveEnabled}
-                  size="sm"
-                  rankBadge={{
-                    rank: seasonalRankInfo.rank,
-                    color: seasonalRankInfo.color,
-                    ringClassName: 'ring-2 ring-[var(--bg-base)]',
-                  }}
-                >
-                  {activeAvatarUrl ? (
-                    <img
-                      src={activeAvatarUrl}
-                      alt={displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
-                    />
-                  ) : (
-                    <span className="w-8 h-8 rounded-full bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-xs font-bold flex items-center justify-center">
-                      {displayName.charAt(0).toUpperCase()}
-                    </span>
-                  )}
-                </AvatarEnergyWaveFrame>
-              ) : activeAvatarUrl ? (
-                <AvatarEnergyWaveFrame
-                  coatKey={navCoatKey}
-                  enabled={energyWaveEnabled}
-                  size="sm"
-                >
-                  <img
-                    src={activeAvatarUrl}
-                    alt={displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-8 h-8 rounded-full object-cover bg-[var(--rx-surface)]"
-                  />
-                </AvatarEnergyWaveFrame>
-              ) : (
-                <UserCircle2 className="w-7 h-7" />
-              )}
+              <CollectorAvatarMedallion
+                avatarUrl={activeAvatarUrl}
+                displayName={displayName}
+                sizeClass="w-9 h-9"
+                rank={seasonalRankInfo.rank}
+                role={userRole}
+                isOwner={isOwner}
+                isAdmin={isAdmin}
+                isSignedIn={Boolean(user)}
+              />
               {hasUpdate && (
-                <span className="absolute top-0.5 right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[var(--bg-base)]" />
+                <span className="absolute top-0.5 right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[#090d16]" />
               )}
             </button>
           </div>

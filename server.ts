@@ -1,8 +1,10 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import net from 'net';
+import os from 'os';
 import path from 'path';
 import {lookup as dnsLookup} from 'dns/promises';
 import {fileURLToPath} from 'url';
@@ -21,10 +23,12 @@ import {
   ServerAiProvider,
   detectServerAiProvider,
   isGraphqlMutation,
+  isAllowedCorsOrigin,
   isPrivateIpAddress,
   isPublicHttpUrl,
   isTrustedAudioHost,
   resolveAiConfigFromValues,
+  sanitizeReleaseTagForFilename,
   stripHostnameBrackets,
   validateSuwayomiImagePath,
   validateTrustedGithubExtensionUrl,
@@ -294,40 +298,6 @@ async function isSentinelUser(uid: string, idToken: string): Promise<boolean> {
   }
 
   return false;
-}
-
-function isAllowedCorsOrigin(origin: string | undefined): string | null {
-  if (!origin) return null;
-  try {
-    const u = new URL(origin);
-    const host = u.hostname.toLowerCase();
-    const appUrl = (process.env.APP_URL || '').trim();
-    if (appUrl) {
-      try {
-        if (new URL(appUrl).origin === u.origin) return origin;
-      } catch {
-        // ignore invalid APP_URL
-      }
-    }
-    if (
-      origin === 'capacitor://localhost' ||
-      origin === 'ionic://localhost' ||
-      origin === 'https://localhost' ||
-      origin === 'http://localhost' ||
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host.endsWith('.onrender.com') ||
-      host.endsWith('.run.app') ||
-      host.endsWith('.web.app') ||
-      host.endsWith('.firebaseapp.com') ||
-      host.endsWith('.google.com')
-    ) {
-      return origin;
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 class PayloadTooLargeError extends Error {
@@ -804,6 +774,7 @@ async function startServer() {
     res.json({
       status: 'ok',
       ok: true,
+      timestamp: Date.now(),
       version: readServerVersion(),
       hasServerKey: Boolean(process.env.GEMINI_API_KEY?.trim()),
     });
@@ -815,6 +786,403 @@ async function startServer() {
       version: readServerVersion(),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  const RYUXY_RELEASE_REPO = 'strawhats197-pixel/Ryuxy-Releases';
+  const MAX_APK_PROXY_BYTES = 250 * 1024 * 1024;
+  const RELEASE_META_TTL_MS = 5 * 60 * 1000;
+
+  interface LatestApkMeta {
+    tag: string;
+    safeTag: string;
+    fileName: string;
+    downloadUrl: string;
+    expectedSize: number;
+    expectedSha256?: string;
+    fetchedAt: number;
+  }
+
+  let latestApkMetaCache: LatestApkMeta | null = null;
+  let apkPreparePromise: Promise<{filePath: string; fileName: string; sizeBytes: number}> | null =
+    null;
+
+  async function resolveLatestApkMetadata(): Promise<LatestApkMeta> {
+    if (latestApkMetaCache && Date.now() - latestApkMetaCache.fetchedAt < RELEASE_META_TTL_MS) {
+      return latestApkMetaCache;
+    }
+
+    const token = process.env.GITHUB_TOKEN?.trim();
+    const apiHeaders: Record<string, string> = {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'Ryuxy-Server-Proxy',
+    };
+    if (token) {
+      apiHeaders.Authorization = `Bearer ${token}`;
+    }
+
+    // 1. Try GitHub Releases API
+    try {
+      const apiResp = await fetch(
+        `https://api.github.com/repos/${RYUXY_RELEASE_REPO}/releases/latest`,
+        {
+          headers: apiHeaders,
+          signal: AbortSignal.timeout(12000),
+        }
+      );
+      if (apiResp.ok) {
+        const data = (await apiResp.json()) as {
+          tag_name?: string;
+          name?: string;
+          assets?: Array<{
+            name?: string;
+            browser_download_url?: string;
+            size?: number;
+          }>;
+        };
+        const assets = Array.isArray(data.assets) ? data.assets : [];
+        const apkAsset =
+          assets.find(
+            (a) =>
+              typeof a.name === 'string' &&
+              a.name.toLowerCase().endsWith('.apk') &&
+              typeof a.browser_download_url === 'string'
+          ) ||
+          assets.find(
+            (a) =>
+              typeof a.browser_download_url === 'string' &&
+              a.browser_download_url.toLowerCase().includes('.apk')
+          );
+
+        if (apkAsset?.browser_download_url) {
+          const validated = validateTrustedGithubExtensionUrl(
+            apkAsset.browser_download_url,
+            'apk',
+            true
+          );
+          if (validated) {
+            const rawTag = (data.tag_name || data.name || 'latest').trim();
+            const safeTag = sanitizeReleaseTagForFilename(rawTag);
+            const rawFileName = (apkAsset.name || `Ryuxy-${safeTag}.apk`)
+              .replace(/[^a-zA-Z0-9._-]/g, '_')
+              .slice(0, 80);
+            const meta: LatestApkMeta = {
+              tag: rawTag,
+              safeTag,
+              fileName: rawFileName.toLowerCase().endsWith('.apk')
+                ? rawFileName
+                : `${rawFileName}.apk`,
+              downloadUrl: validated.toString(),
+              expectedSize: typeof apkAsset.size === 'number' && apkAsset.size > 0 ? apkAsset.size : 0,
+              fetchedAt: Date.now(),
+            };
+            latestApkMetaCache = meta;
+            return meta;
+          }
+        }
+      }
+    } catch {
+      // Fall through to raw latest.json fallback
+    }
+
+    // 2. Fallback: raw.githubusercontent.com/strawhats197-pixel/Ryuxy-Releases/main/latest.json
+    const manifestResp = await fetch(
+      `https://raw.githubusercontent.com/${RYUXY_RELEASE_REPO}/main/latest.json?_=${Date.now()}`,
+      {
+        headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy-Server-Proxy'},
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!manifestResp.ok) {
+      throw new Error(`Release metadata lookup failed (${manifestResp.status}).`);
+    }
+    const manifest = (await manifestResp.json()) as {
+      version?: string;
+      tag_name?: string;
+      apkUrl?: string;
+      sizeBytes?: number;
+      sha256?: string;
+    };
+    const apkUrl = (manifest.apkUrl || '').trim();
+    const validated = validateTrustedGithubExtensionUrl(apkUrl, 'apk', true);
+    if (!validated) {
+      throw new Error('Release manifest contained an untrusted or missing APK URL.');
+    }
+
+    const rawTag = (manifest.version || manifest.tag_name || 'latest').trim();
+    const safeTag = sanitizeReleaseTagForFilename(rawTag);
+    const urlLeaf = validated.pathname.split('/').pop() || `Ryuxy-${safeTag}.apk`;
+    const cleanFileName = urlLeaf.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const sha = typeof manifest.sha256 === 'string' ? manifest.sha256.trim().toLowerCase() : '';
+    const meta: LatestApkMeta = {
+      tag: rawTag,
+      safeTag,
+      fileName: cleanFileName.toLowerCase().endsWith('.apk')
+        ? cleanFileName
+        : `${cleanFileName}.apk`,
+      downloadUrl: validated.toString(),
+      expectedSize:
+        typeof manifest.sizeBytes === 'number' && manifest.sizeBytes > 0 ? manifest.sizeBytes : 0,
+      ...(sha && /^[0-9a-f]{64}$/.test(sha) ? {expectedSha256: sha} : {}),
+      fetchedAt: Date.now(),
+    };
+    latestApkMetaCache = meta;
+    return meta;
+  }
+
+  async function cleanupStaleTmpApks(tmpDir: string, keepSafeTag: string): Promise<void> {
+    try {
+      const entries = await fs.promises.readdir(tmpDir);
+      const keepName = `ryuxy-latest-${keepSafeTag}.apk`;
+      await Promise.all(
+        entries
+          .filter(
+            (name) =>
+              name.startsWith('ryuxy-latest-') &&
+              (name.endsWith('.apk') || name.endsWith('.apk.part')) &&
+              name !== keepName
+          )
+          .map((name) => {
+            const target = path.resolve(tmpDir, name);
+            if (!target.startsWith(tmpDir + path.sep)) return Promise.resolve();
+            return fs.promises.unlink(target).catch(() => undefined);
+          })
+      );
+    } catch {
+      // Ignore cleanup failures
+    }
+  }
+
+  async function fetchGithubApkWithRedirects(startUrl: string): Promise<globalThis.Response> {
+    const token = process.env.GITHUB_TOKEN?.trim();
+    let currentUrl = startUrl;
+    for (let hop = 0; hop <= 8; hop += 1) {
+      const parsed = validateTrustedGithubExtensionUrl(currentUrl, 'apk', true);
+      if (!parsed) {
+        throw new Error('Blocked untrusted APK download redirect target.');
+      }
+      const headers: Record<string, string> = {
+        Accept: 'application/vnd.android.package-archive, application/octet-stream, */*',
+        'User-Agent': 'Ryuxy-Server-Proxy',
+      };
+      // Only send GitHub token to first-party GitHub hosts, never external asset CDNs
+      if (token && (parsed.hostname === 'api.github.com' || parsed.hostname === 'github.com')) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const resp = await fetch(parsed.toString(), {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(45000),
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get('location');
+        await resp.body?.cancel().catch(() => undefined);
+        if (!loc) {
+          throw new Error('Missing redirect location while fetching APK.');
+        }
+        currentUrl = new URL(loc, parsed).toString();
+        continue;
+      }
+      if (!resp.ok) {
+        await resp.body?.cancel().catch(() => undefined);
+        throw new Error(`Upstream APK download returned HTTP ${resp.status}.`);
+      }
+      return resp;
+    }
+    throw new Error('Too many redirects while fetching upstream APK.');
+  }
+
+  async function ensureLatestApkCached(): Promise<{
+    filePath: string;
+    fileName: string;
+    sizeBytes: number;
+  }> {
+    const meta = await resolveLatestApkMetadata();
+    const tmpDir = path.resolve(os.tmpdir());
+    const targetPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.apk`);
+    if (!targetPath.startsWith(tmpDir + path.sep)) {
+      throw new Error('Invalid APK cache target path.');
+    }
+
+    try {
+      const stat = await fs.promises.stat(targetPath);
+      if (
+        stat.isFile() &&
+        stat.size >= 1024 &&
+        (!meta.expectedSize || stat.size === meta.expectedSize)
+      ) {
+        return {filePath: targetPath, fileName: meta.fileName, sizeBytes: stat.size};
+      }
+    } catch {
+      // Cache miss; download below
+    }
+
+    if (!apkPreparePromise) {
+      apkPreparePromise = (async () => {
+        // Re-check once inside lock
+        try {
+          const stat = await fs.promises.stat(targetPath);
+          if (
+            stat.isFile() &&
+            stat.size >= 1024 &&
+            (!meta.expectedSize || stat.size === meta.expectedSize)
+          ) {
+            return {filePath: targetPath, fileName: meta.fileName, sizeBytes: stat.size};
+          }
+        } catch {
+          // Proceed with download
+        }
+
+        void cleanupStaleTmpApks(tmpDir, meta.safeTag);
+
+        const partPath = path.resolve(tmpDir, `ryuxy-latest-${meta.safeTag}.${Date.now()}.apk.part`);
+        if (!partPath.startsWith(tmpDir + path.sep)) {
+          throw new Error('Invalid temporary APK path.');
+        }
+
+        const upstream = await fetchGithubApkWithRedirects(meta.downloadUrl);
+        if (!upstream.body) {
+          throw new Error('Upstream APK response had no stream body.');
+        }
+
+        const headerBytes: number[] = [];
+        const hasher = meta.expectedSha256 ? crypto.createHash('sha256') : null;
+        let downloaded = 0;
+
+        const writeStream = fs.createWriteStream(partPath);
+        const reader = upstream.body.getReader();
+        try {
+          while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            if (!value || value.byteLength === 0) continue;
+
+            downloaded += value.byteLength;
+            if (downloaded > MAX_APK_PROXY_BYTES) {
+              throw new Error('Upstream APK exceeded maximum allowed package size.');
+            }
+            for (let i = 0; i < value.byteLength && headerBytes.length < 2; i += 1) {
+              headerBytes.push(value[i]);
+            }
+            if (hasher) {
+              hasher.update(value);
+            }
+            await new Promise<void>((resolve, reject) => {
+              const ok = writeStream.write(value, (err) => {
+                if (err) reject(err);
+              });
+              if (ok) {
+                resolve();
+              } else {
+                writeStream.once('drain', resolve);
+              }
+            });
+          }
+
+          await new Promise<void>((resolve, reject) => {
+            writeStream.end((err?: Error | null) => {
+              if (err) reject(err);
+              else resolve();
+            });
+          });
+
+          if (downloaded < 1024 || headerBytes[0] !== 0x50 || headerBytes[1] !== 0x4b) {
+            throw new Error('Upstream payload is not a valid Android APK package.');
+          }
+          if (hasher && meta.expectedSha256) {
+            const actualHex = hasher.digest('hex').toLowerCase();
+            if (actualHex !== meta.expectedSha256) {
+              throw new Error('Upstream APK failed SHA-256 verification.');
+            }
+          }
+
+          await fs.promises.rename(partPath, targetPath);
+          return {filePath: targetPath, fileName: meta.fileName, sizeBytes: downloaded};
+        } catch (err) {
+          writeStream.destroy();
+          await fs.promises.unlink(partPath).catch(() => undefined);
+          throw err;
+        } finally {
+          reader.releaseLock();
+        }
+      })().finally(() => {
+        apkPreparePromise = null;
+      });
+    }
+
+    return apkPreparePromise;
+  }
+
+  app.get('/api/releases/latest-apk', async (req, res) => {
+    try {
+      const cached = await ensureLatestApkCached();
+      const totalSize = cached.sizeBytes;
+      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', `attachment; filename="${cached.fileName}"`);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+
+      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+        const spec = rangeHeader.slice('bytes='.length).split(',')[0]?.trim() || '';
+        const [rawStart, rawEnd] = spec.split('-');
+        let start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+        let end = rawEnd ? Number.parseInt(rawEnd, 10) : totalSize - 1;
+        if (!rawStart && rawEnd) {
+          const suffixLen = Number.parseInt(rawEnd, 10);
+          start = Math.max(0, totalSize - suffixLen);
+          end = totalSize - 1;
+        }
+        if (
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 0 ||
+          end >= totalSize ||
+          start > end
+        ) {
+          res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+          return;
+        }
+
+        const chunkLen = end - start + 1;
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+        res.setHeader('Content-Length', String(chunkLen));
+
+        const stream = fs.createReadStream(cached.filePath, {start, end});
+        req.on('close', () => stream.destroy());
+        stream.on('error', () => {
+          if (!res.headersSent) {
+            res.status(500).end();
+          } else {
+            res.end();
+          }
+        });
+        stream.pipe(res);
+        return;
+      }
+
+      res.status(200);
+      res.setHeader('Content-Length', String(totalSize));
+      const stream = fs.createReadStream(cached.filePath);
+      req.on('close', () => stream.destroy());
+      stream.on('error', () => {
+        if (!res.headersSent) {
+          res.status(500).end();
+        } else {
+          res.end();
+        }
+      });
+      stream.pipe(res);
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).json({
+          ok: false,
+          error: 'Unable to fetch latest Android APK release.',
+        });
+      }
+    }
   });
 
   const DUB_METADATA_BASE_URL = (

@@ -992,6 +992,7 @@ export interface GitHubReleaseAsset {
   downloadUrl: string;
   sizeBytes: number;
   contentType: string;
+  sha256?: string;
 }
 
 export interface GitHubReleaseInfo {

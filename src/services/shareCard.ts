@@ -2657,14 +2657,15 @@ export async function shareOrDownloadCardBlob(params: {
   if (Capacitor.isNativePlatform()) {
     try {
       const base64Data = await blobToBase64Payload(params.blob);
+      const sharePath = `share_cards/${safeName}`;
       await Filesystem.writeFile({
-        path: safeName,
+        path: sharePath,
         data: base64Data,
         directory: Directory.Cache,
         recursive: true,
       });
       const uriResult = await Filesystem.getUri({
-        path: safeName,
+        path: sharePath,
         directory: Directory.Cache,
       });
       await Share.share({

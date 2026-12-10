@@ -5,7 +5,12 @@ import {
   getCurrentAndNextSeason,
   isMangaMedia,
 } from './anilist';
-import {computeLifetimeLevel, computeSeasonalRank} from './appMeta';
+import {
+  RyuxyUpdater,
+  computeLifetimeLevel,
+  computeSeasonalRank,
+  isNativeAndroidUpdaterAvailable,
+} from './appMeta';
 import {isBookMedia, isCinemaMedia} from './mediaUtils';
 import {
   RadarWidgetData,
@@ -22,23 +27,82 @@ export const RADAR_WIDGET_PREF_KEY = 'ryuxy_radar_data';
 export const RANK_WIDGET_PREF_KEY = 'ryuxy_rank_data';
 export const PENDING_WIDGET_INC_KEY = 'ryuxy_widget_pending_inc';
 
-export async function consumePendingWidgetIncrements(): Promise<Record<number, number>> {
+export async function readPendingWidgetIncrements(): Promise<Record<number, number>> {
   try {
     const {value} = await Preferences.get({key: PENDING_WIDGET_INC_KEY});
     if (!value) return {};
     const parsed = JSON.parse(value) as Record<string, number>;
-    await Preferences.remove({key: PENDING_WIDGET_INC_KEY});
     const out: Record<number, number> = {};
     for (const [k, v] of Object.entries(parsed)) {
       const id = Number(k);
       const count = Number(v);
       if (id > 0 && Number.isFinite(count) && count > 0) {
-        out[id] = count;
+        out[id] = Math.floor(count);
       }
     }
     return out;
   } catch {
     return {};
+  }
+}
+
+export async function clearPendingWidgetIncrements(
+  processed?: number[] | Record<number, number>
+): Promise<void> {
+  try {
+    if (!processed) {
+      await Preferences.remove({key: PENDING_WIDGET_INC_KEY});
+      return;
+    }
+    const {value} = await Preferences.get({key: PENDING_WIDGET_INC_KEY});
+    if (!value) return;
+    const parsed = JSON.parse(value) as Record<string, number>;
+    if (Array.isArray(processed)) {
+      if (processed.length === 0) return;
+      for (const id of processed) {
+        delete parsed[String(id)];
+      }
+    } else {
+      const entries = Object.entries(processed);
+      if (entries.length === 0) return;
+      for (const [idStr, doneCount] of entries) {
+        const current = Number(parsed[idStr] || 0);
+        const remaining = Math.floor(current) - Math.floor(doneCount);
+        if (remaining > 0) {
+          parsed[idStr] = remaining;
+        } else {
+          delete parsed[idStr];
+        }
+      }
+    }
+    const remainingKeys = Object.keys(parsed).filter((k) => Number(parsed[k]) > 0);
+    if (remainingKeys.length === 0) {
+      await Preferences.remove({key: PENDING_WIDGET_INC_KEY});
+    } else {
+      await Preferences.set({
+        key: PENDING_WIDGET_INC_KEY,
+        value: JSON.stringify(parsed),
+      });
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function consumePendingWidgetIncrements(): Promise<Record<number, number>> {
+  const out = await readPendingWidgetIncrements();
+  if (Object.keys(out).length > 0) {
+    await clearPendingWidgetIncrements();
+  }
+  return out;
+}
+
+export async function notifyAndroidWidgetsRefresh(): Promise<void> {
+  try {
+    if (!isNativeAndroidUpdaterAvailable()) return;
+    await RyuxyUpdater.refreshWidgets();
+  } catch {
+    // ignore native widget refresh errors
   }
 }
 
@@ -92,6 +156,7 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
         key: RADAR_WIDGET_PREF_KEY,
         value: JSON.stringify({items: [], updatedAt: Date.now()} satisfies RadarWidgetData),
       });
+      await notifyAndroidWidgetsRefresh();
     } catch {
       // ignore storage errors
     }
@@ -230,6 +295,7 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
         updatedAt: nowTs,
       } satisfies RadarWidgetData),
     });
+    await notifyAndroidWidgetsRefresh();
   } catch {
     // ignore storage errors
   }
@@ -268,6 +334,7 @@ export async function syncRankWidgetData(params: {
       key: RANK_WIDGET_PREF_KEY,
       value: JSON.stringify(payload),
     });
+    await notifyAndroidWidgetsRefresh();
   } catch {
     // ignore storage errors
   }

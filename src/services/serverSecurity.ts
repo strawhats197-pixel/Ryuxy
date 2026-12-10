@@ -341,8 +341,19 @@ const TRUSTED_GITHUB_APK_CDN_HOSTS = new Set([
   'api.github.com',
   'objects.githubusercontent.com',
   'release-assets.githubusercontent.com',
+  'github-releases.githubusercontent.com',
   'codeload.github.com',
 ]);
+
+export function sanitizeReleaseTagForFilename(rawTag?: string | null): string {
+  const cleaned = String(rawTag || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, '_')
+    .replace(/\.{2,}/g, '_')
+    .replace(/^\.+/, '')
+    .slice(0, 48);
+  return cleaned || 'latest';
+}
 
 export function validateTrustedGithubExtensionUrl(
   rawUrl: string,
@@ -356,7 +367,11 @@ export function validateTrustedGithubExtensionUrl(
     kind === 'apk' && allowCdnRedirects
       ? TRUSTED_GITHUB_APK_CDN_HOSTS
       : TRUSTED_GITHUB_EXTENSION_HOSTS;
-  if (!allowedHosts.has(host)) return null;
+  const isGithubUserContentCdn =
+    kind === 'apk' &&
+    allowCdnRedirects &&
+    (host === 'githubusercontent.com' || host.endsWith('.githubusercontent.com'));
+  if (!allowedHosts.has(host) && !isGithubUserContentCdn) return null;
 
   const decodedPath = (() => {
     try {
@@ -432,3 +447,58 @@ export function isTrustedAudioHost(hostname: string, extraHosts: string[] = []):
   }
   return extraHosts.some((h) => host === h.toLowerCase());
 }
+
+const EXPLICIT_CORS_ORIGINS = new Set([
+  'https://ryuxy.onrender.com',
+  'https://ais-dev-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app',
+  'https://ais-pre-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app',
+  'https://localhost',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'capacitor://localhost',
+]);
+
+function normalizeExactOrigin(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed === 'capacitor://localhost') return 'capacitor://localhost';
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!u.origin || u.origin === 'null') return null;
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function isAllowedCorsOrigin(
+  origin: string | undefined,
+  env: {APP_URL?: string; ALLOWED_ORIGINS?: string} = process.env
+): string | null {
+  if (!origin) return null;
+  const trimmed = origin.trim();
+  const normalizedOrigin = normalizeExactOrigin(trimmed);
+  if (!normalizedOrigin || trimmed !== normalizedOrigin) return null;
+
+  const appOrigin = env.APP_URL ? normalizeExactOrigin(env.APP_URL) : null;
+  if (appOrigin && appOrigin === normalizedOrigin) {
+    return trimmed;
+  }
+
+  const extra = (env.ALLOWED_ORIGINS || '').trim();
+  if (extra) {
+    for (const entry of extra.split(',')) {
+      const extraOrigin = normalizeExactOrigin(entry);
+      if (extraOrigin && extraOrigin === normalizedOrigin) {
+        return trimmed;
+      }
+    }
+  }
+
+  if (EXPLICIT_CORS_ORIGINS.has(normalizedOrigin)) {
+    return trimmed;
+  }
+  return null;
+}
+
