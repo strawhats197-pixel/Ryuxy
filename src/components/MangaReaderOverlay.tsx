@@ -144,16 +144,18 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
   const totalChapterPages = Math.max(1, Math.ceil(chapters.length / CHAPTERS_PER_PAGE));
   const isLightBg = settings.backgroundColor === '#F4ECD8' || settings.backgroundColor === '#FFFFFF';
 
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
   const updateSettings = useCallback((patch: Partial<MangaReaderSettings>) => {
-    setSettings((prev) => {
-      const next = {...prev, ...patch};
-      saveReaderSettings(next);
-      return next;
-    });
+    const next = {...settingsRef.current, ...patch};
+    saveReaderSettings(next);
+    setSettings(next);
   }, []);
 
   useEffect(() => {
     if (!settings.keepScreenAwake) return;
+    let disposed = false;
     let sentinel: {release: () => Promise<void>} | null = null;
     const nav = navigator as unknown as {
       wakeLock?: {request: (type: 'screen') => Promise<{release: () => Promise<void>}>};
@@ -161,11 +163,16 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     nav.wakeLock
       ?.request('screen')
       .then((s) => {
+        if (disposed) {
+          void s.release().catch(() => undefined);
+          return;
+        }
         sentinel = s;
       })
       .catch(() => undefined);
 
     return () => {
+      disposed = true;
       void sentinel?.release().catch(() => undefined);
     };
   }, [settings.keepScreenAwake]);
@@ -254,25 +261,26 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
     if (!settings.autoTrackProgress || !currentChapter) return;
     if (trackedChaptersRef.current.has(currentChapter.id)) return;
     const num = currentChapter.numericChapter;
-    if (num !== null && num > 0) {
+    if (num !== null && Number.isFinite(num)) {
       const chInt = Math.floor(num);
-      trackedChaptersRef.current.add(currentChapter.id);
-      void Promise.resolve(onAutoTrackChapter(chInt))
-        .then((res) => {
-          const xp = res && typeof res.xpEarned === 'number' ? res.xpEarned : 0;
-          const completed = Boolean(res && res.completedSeries);
-          const msg = completed
-            ? `Chapter ${chInt} · Series Completed${xp > 0 ? ` +${xp} XP` : ''}`
-            : `Chapter ${chInt} Marked Read${xp > 0 ? ` +${xp} XP` : ''}`;
-          setChapterToast(msg);
-          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-          toastTimerRef.current = setTimeout(() => setChapterToast(''), 3200);
-        })
-        .catch(() => {
-          setChapterToast(`Chapter ${chInt} Marked Read`);
-          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-          toastTimerRef.current = setTimeout(() => setChapterToast(''), 3200);
-        });
+      if (chInt >= 1) {
+        const chapterId = currentChapter.id;
+        trackedChaptersRef.current.add(chapterId);
+        void Promise.resolve(onAutoTrackChapter(chInt))
+          .then((res) => {
+            const xp = res && typeof res.xpEarned === 'number' ? res.xpEarned : 0;
+            const completed = Boolean(res && res.completedSeries);
+            const msg = completed
+              ? `Chapter ${chInt} · Series Completed${xp > 0 ? ` +${xp} XP` : ''}`
+              : `Chapter ${chInt} Marked Read${xp > 0 ? ` +${xp} XP` : ''}`;
+            setChapterToast(msg);
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            toastTimerRef.current = setTimeout(() => setChapterToast(''), 3200);
+          })
+          .catch(() => {
+            trackedChaptersRef.current.delete(chapterId);
+          });
+      }
     }
   }, [settings.autoTrackProgress, currentChapter, onAutoTrackChapter]);
 
@@ -286,28 +294,28 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
 
   const goNextPage = useCallback(() => {
     if (pages.length === 0) return;
-    setCurrentPageIdx((prev) => {
-      if (prev < pages.length - 1) return prev + 1;
-      if (chapterIndex < chapters.length - 1) {
-        markChapterCompleted();
-        setChapterIndex((c) => c + 1);
-        return 0;
-      }
-      return prev;
-    });
-  }, [pages.length, chapterIndex, chapters.length, markChapterCompleted]);
+    if (currentPageIdx < pages.length - 1) {
+      setCurrentPageIdx((prev) => (prev < pages.length - 1 ? prev + 1 : prev));
+      return;
+    }
+    if (chapterIndex < chapters.length - 1) {
+      markChapterCompleted();
+      setCurrentPageIdx(0);
+      setChapterIndex((c) => (c < chapters.length - 1 ? c + 1 : c));
+    }
+  }, [pages.length, currentPageIdx, chapterIndex, chapters.length, markChapterCompleted]);
 
   const goPrevPage = useCallback(() => {
     if (pages.length === 0) return;
-    setCurrentPageIdx((prev) => {
-      if (prev > 0) return prev - 1;
-      if (chapterIndex > 0) {
-        setChapterIndex((c) => c - 1);
-        return 0;
-      }
-      return prev;
-    });
-  }, [pages.length, chapterIndex]);
+    if (currentPageIdx > 0) {
+      setCurrentPageIdx((prev) => (prev > 0 ? prev - 1 : prev));
+      return;
+    }
+    if (chapterIndex > 0) {
+      setCurrentPageIdx(0);
+      setChapterIndex((c) => (c > 0 ? c - 1 : c));
+    }
+  }, [pages.length, currentPageIdx, chapterIndex]);
 
   const handleViewportClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const now = Date.now();

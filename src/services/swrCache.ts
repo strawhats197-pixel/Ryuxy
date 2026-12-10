@@ -104,7 +104,7 @@ export function writeSwrCache<T>(key: string, data: T): void {
   if (typeof localStorage === 'undefined') return;
   try {
     const serialized = JSON.stringify(data);
-    if (serialized.length <= MAX_LS_ITEM_CHARS) {
+    if (typeof serialized === 'string' && serialized.length <= MAX_LS_ITEM_CHARS) {
       ensureLsLoaded();
       lsStore[key] = {ts, data};
       scheduleLsFlush();

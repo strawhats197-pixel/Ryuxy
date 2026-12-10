@@ -197,9 +197,10 @@ function stripCommandAndStatusWords(rawClause: string): string {
 
 function splitTitleCandidates(cleanTitlesText: string): string[] {
   if (!cleanTitlesText) return [];
-  // Replace separators: commas, semicolons, newlines, "&", " and "
+  // Keep "and" / "&" intact so compound titles like "Spice and Wolf" or "Tiger & Bunny"
+  // are tested against full-title matches before any conjunction split.
   const parts = cleanTitlesText
-    .split(/\s*(?:[,;\n]+|\s+and\s+|\s*&\s*)\s*/i)
+    .split(/\s*[,;\n]+\s*/i)
     .map((part) =>
       part
         .replace(/^(?:the\s+)?(?:anime|manga|manhwa|movie|film)\s+/i, '')
@@ -208,6 +209,19 @@ function splitTitleCandidates(cleanTitlesText: string): string[] {
     )
     .filter((part) => part.length >= 2 && !/^(?:my\s+list|watchlist|list|it|them|these|those)$/i.test(part));
 
+  return Array.from(new Set(parts));
+}
+
+export function splitCompoundTitleFallback(title: string): string[] {
+  const parts = title
+    .split(/\s*(?:\s+and\s+|\s*&\s*)\s*/i)
+    .map((part) =>
+      part
+        .replace(/^(?:the\s+)?(?:anime|manga|manhwa|movie|film)\s+/i, '')
+        .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+        .trim()
+    )
+    .filter((part) => part.length >= 2 && !/^(?:my\s+list|watchlist|list|it|them|these|those)$/i.test(part));
   return Array.from(new Set(parts));
 }
 
@@ -374,6 +388,43 @@ export async function resolveMediaForListAction(
   } catch {
     return null;
   }
+}
+
+function isStrongFullTitleMatch(media: AnimeMedia | null, query: string): boolean {
+  if (!media) return false;
+  const qNorm = normalizeLookupText(query);
+  if (!qNorm) return false;
+  const titles = [media.title.english, media.title.romaji, media.title.native, ...(media.synonyms ?? [])]
+    .filter((t): t is string => Boolean(t && t.trim()));
+  for (const rawTitle of titles) {
+    const tNorm = normalizeLookupText(rawTitle);
+    if (!tNorm) continue;
+    if (tNorm === qNorm || (tNorm.startsWith(qNorm) && tNorm.length >= qNorm.length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function resolveMediaCandidatesForListAction(
+  title: string,
+  mediaHint: MediaType | 'AUTO'
+): Promise<Array<{requestedTitle: string; media: AnimeMedia | null}>> {
+  const fullMatch = await resolveMediaForListAction(title, mediaHint);
+  const subParts = splitCompoundTitleFallback(title);
+  if (subParts.length <= 1 || isStrongFullTitleMatch(fullMatch, title)) {
+    return [{requestedTitle: title, media: fullMatch}];
+  }
+  const resolvedSubs = await Promise.all(
+    subParts.map(async (subTitle) => ({
+      requestedTitle: subTitle,
+      media: await resolveMediaForListAction(subTitle, mediaHint),
+    }))
+  );
+  if (resolvedSubs.some((r) => r.media !== null)) {
+    return resolvedSubs;
+  }
+  return [{requestedTitle: title, media: fullMatch}];
 }
 
 export interface ConversationTurnContext {

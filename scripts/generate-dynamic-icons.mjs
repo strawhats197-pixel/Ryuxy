@@ -175,13 +175,13 @@ function buildBackgroundSvg(variant, size = 512) {
   const c = size / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
     <defs>
-      <radialGradient id="bg" cx="38%" cy="30%" r="74%">
+      <radialGradient id="bg" cx="36%" cy="28%" r="76%">
         <stop offset="0%" stop-color="${variant.bgStart}" />
         <stop offset="100%" stop-color="${variant.bgEnd}" />
       </radialGradient>
       <radialGradient id="nebula" cx="50%" cy="48%" r="48%">
-        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.24" />
-        <stop offset="52%" stop-color="${variant.ringSecondary}" stop-opacity="0.1" />
+        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.28" />
+        <stop offset="52%" stop-color="${variant.ringSecondary}" stop-opacity="0.12" />
         <stop offset="100%" stop-color="${variant.bgEnd}" stop-opacity="0" />
       </radialGradient>
       <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -192,7 +192,8 @@ function buildBackgroundSvg(variant, size = 512) {
     </defs>
     <rect width="${size}" height="${size}" fill="url(#bg)" />
     <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.45)}" fill="url(#nebula)" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.43)}" fill="none" stroke="url(#ring)" stroke-width="${Math.max(3, Math.round(size * 0.012))}" stroke-opacity="0.48" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.42)}" fill="none" stroke="url(#ring)" stroke-width="${Math.max(2, Math.round(size * 0.008))}" stroke-opacity="0.34" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.34)}" fill="none" stroke="${variant.ringSecondary}" stroke-width="${Math.max(1.5, Math.round(size * 0.005))}" stroke-opacity="0.22" stroke-dasharray="10 14" />
   </svg>`;
 }
 
@@ -201,8 +202,8 @@ function buildOverlayRingSvg(variant, size = 512) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
     <defs>
       <radialGradient id="fgAura" cx="50%" cy="48%" r="46%">
-        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.26" />
-        <stop offset="55%" stop-color="${variant.ringSecondary}" stop-opacity="0.1" />
+        <stop offset="0%" stop-color="${variant.ringPrimary}" stop-opacity="0.30" />
+        <stop offset="55%" stop-color="${variant.ringSecondary}" stop-opacity="0.12" />
         <stop offset="100%" stop-color="${variant.ringSecondary}" stop-opacity="0" />
       </radialGradient>
       <linearGradient id="fgRing" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -212,7 +213,8 @@ function buildOverlayRingSvg(variant, size = 512) {
       </linearGradient>
     </defs>
     <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.36)}" fill="url(#fgAura)" />
-    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.325)}" fill="none" stroke="url(#fgRing)" stroke-width="${Math.max(2, Math.round(size * 0.008))}" stroke-opacity="0.42" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.335)}" fill="none" stroke="url(#fgRing)" stroke-width="${Math.max(2, Math.round(size * 0.006))}" stroke-opacity="0.34" />
+    <circle cx="${c}" cy="${c}" r="${Math.round(size * 0.28)}" fill="none" stroke="${variant.ringSecondary}" stroke-width="${Math.max(1.5, Math.round(size * 0.004))}" stroke-opacity="0.22" stroke-dasharray="8 12" />
   </svg>`;
 }
 

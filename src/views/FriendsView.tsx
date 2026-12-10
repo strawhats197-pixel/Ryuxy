@@ -678,6 +678,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const [chatAttachedMedia, setChatAttachedMedia] =
     useState<CommunityMessage['attachedMedia']>(undefined);
   const [sendingChat, setSendingChat] = useState(false);
+  const [spoilerMode, setSpoilerMode] = useState(false);
   const [chatSendError, setChatSendError] = useState<string | null>(null);
   const [activeChatMsgId, setActiveChatMsgId] = useState<string | null>(null);
   const [chatReactions, setChatReactions] = useState<Record<string, Record<string, string[]>>>(() =>
@@ -735,12 +736,20 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       setReqMatches([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       searchAnime({search: q, perPage: 6, sort: 'POPULARITY_DESC'})
-        .then(setReqMatches)
-        .catch(() => setReqMatches([]));
+        .then((res) => {
+          if (active) setReqMatches(res);
+        })
+        .catch(() => {
+          if (active) setReqMatches([]);
+        });
     }, 320);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [reqSearch]);
 
   useEffect(() => {
@@ -749,12 +758,20 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       setPollSearchResults([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       searchAnime({search: q, perPage: 6, sort: 'POPULARITY_DESC'})
-        .then(setPollSearchResults)
-        .catch(() => setPollSearchResults([]));
+        .then((res) => {
+          if (active) setPollSearchResults(res);
+        })
+        .catch(() => {
+          if (active) setPollSearchResults([]);
+        });
     }, 320);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [pollSearch]);
 
   useEffect(() => {
@@ -763,15 +780,23 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       setSharedItemMatches([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       Promise.all([
         searchAnime({search: q, perPage: 4, sort: 'POPULARITY_DESC'}),
         searchManga({search: q, perPage: 2, sort: 'POPULARITY_DESC'}),
       ])
-        .then(([a, m]) => setSharedItemMatches([...a, ...m].slice(0, 6)))
-        .catch(() => setSharedItemMatches([]));
+        .then(([a, m]) => {
+          if (active) setSharedItemMatches([...a, ...m].slice(0, 6));
+        })
+        .catch(() => {
+          if (active) setSharedItemMatches([]);
+        });
     }, 320);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [sharedItemQuery, activeSharedSearchId]);
 
   useEffect(() => {
@@ -780,15 +805,23 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       setChatMediaMatches([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       Promise.all([
         searchAnime({search: q, perPage: 4, sort: 'POPULARITY_DESC'}),
         searchManga({search: q, perPage: 2, sort: 'POPULARITY_DESC'}),
       ])
-        .then(([a, m]) => setChatMediaMatches([...a, ...m].slice(0, 6)))
-        .catch(() => setChatMediaMatches([]));
+        .then(([a, m]) => {
+          if (active) setChatMediaMatches([...a, ...m].slice(0, 6));
+        })
+        .catch(() => {
+          if (active) setChatMediaMatches([]);
+        });
     }, 320);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [chatMediaQuery, chatShowMediaPicker]);
 
   const orderedChatMessages = useMemo(
@@ -941,34 +974,52 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const handleInsertSpoiler = () => {
     const input = chatInputRef.current;
-    if (!input) {
-      setChatText((prev) => (prev ? `${prev} ||spoiler||` : '||spoiler||'));
-      return;
+    if (input) {
+      const start = input.selectionStart ?? chatText.length;
+      const end = input.selectionEnd ?? chatText.length;
+      const selected = chatText.slice(start, end);
+      if (selected.length > 0) {
+        const replacement =
+          selected.startsWith('||') && selected.endsWith('||') && selected.length > 4
+            ? selected.slice(2, -2)
+            : `||${selected}||`;
+        const nextText = `${chatText.slice(0, start)}${replacement}${chatText.slice(end)}`;
+        setChatText(nextText);
+        const caretPos = start + replacement.length;
+        requestAnimationFrame(() => {
+          chatInputRef.current?.focus();
+          chatInputRef.current?.setSelectionRange(caretPos, caretPos);
+        });
+        return;
+      }
     }
-    const start = input.selectionStart ?? chatText.length;
-    const end = input.selectionEnd ?? chatText.length;
-    const selected = chatText.slice(start, end);
-    const replacement = selected ? `||${selected}||` : '||spoiler||';
-    const nextText = `${chatText.slice(0, start)}${replacement}${chatText.slice(end)}`;
-    setChatText(nextText);
-    const caretPos = selected
-      ? start + replacement.length
-      : start + 2;
-    const caretEnd = selected ? caretPos : start + 2 + 'spoiler'.length;
+    setSpoilerMode((prev) => !prev);
     requestAnimationFrame(() => {
       chatInputRef.current?.focus();
-      chatInputRef.current?.setSelectionRange(caretPos, caretEnd);
     });
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatText.trim() && !chatAttachedMedia) return;
+    const rawTrimmed = chatText.trim();
+    if (!rawTrimmed && !chatAttachedMedia) return;
+    let payloadText = rawTrimmed || (chatAttachedMedia ? `Check out ${chatAttachedMedia.title}` : '');
+    if (spoilerMode && rawTrimmed) {
+      const alreadyWrapped =
+        rawTrimmed.startsWith('||') &&
+        rawTrimmed.endsWith('||') &&
+        rawTrimmed.length > 4 &&
+        !rawTrimmed.slice(2, -2).includes('||');
+      if (!alreadyWrapped) {
+        const sanitized = rawTrimmed.replace(/\|+/g, ' ').trim();
+        payloadText = sanitized ? `||${sanitized}||` : rawTrimmed;
+      }
+    }
     setSendingChat(true);
     setChatSendError(null);
     try {
       const ok = await sendCommunityMessage({
-        text: chatText.trim() || (chatAttachedMedia ? `Check out ${chatAttachedMedia.title}` : ''),
+        text: payloadText,
         replyTo: chatReplyTo,
         attachedMedia: chatAttachedMedia,
       });
@@ -4102,6 +4153,27 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
             )}
 
+            {spoilerMode && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-amber-500/15 via-rose-500/15 to-amber-500/10 border border-amber-400/35 px-3 py-1.5 text-[11px] text-amber-100">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <EyeOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>Spoiler Mode ON</span>
+                  <span className="text-amber-200/80 font-normal hidden sm:inline">
+                    · Messages auto-blur on send
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSpoilerMode(false)}
+                  aria-label="Turn off Spoiler Mode"
+                  className="text-amber-200 hover:text-white inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider shrink-0"
+                >
+                  <span>Off</span>
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center gap-1.5 rounded-2xl bg-[#0e1320]/95 backdrop-blur-xl border border-white/10 px-2 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
               <button
                 type="button"
@@ -4120,19 +4192,24 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               <button
                 type="button"
                 onClick={handleInsertSpoiler}
-                aria-label="Insert spoiler tags"
-                title="Insert ||spoiler|| tag"
-                className="min-h-[38px] px-2.5 rounded-xl border border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.1] text-amber-200 text-[11px] font-mono font-bold inline-flex items-center justify-center gap-1 shrink-0 transition-colors"
+                aria-pressed={spoilerMode}
+                aria-label={spoilerMode ? 'Disable Spoiler Mode' : 'Enable Spoiler Mode'}
+                title={spoilerMode ? 'Spoiler Mode ON (auto-blurs sent messages)' : 'Toggle Spoiler Mode or wrap selection'}
+                className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 transition-colors ${
+                  spoilerMode
+                    ? 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 border-amber-400/55 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.28)]'
+                    : 'border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.1] text-amber-200'
+                }`}
               >
                 <EyeOff className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">Spoiler ||</span>
+                <span className="hidden md:inline">{spoilerMode ? 'Spoiler ON' : 'Spoiler'}</span>
               </button>
               <input
                 ref={chatInputRef}
                 type="text"
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder="Message the squad..."
+                placeholder={spoilerMode ? 'Type spoiler message (auto-blurs on send)...' : 'Message the squad...'}
                 maxLength={600}
                 className="flex-1 min-w-0 min-h-[38px] bg-transparent px-2.5 text-[13.5px] text-white placeholder:text-slate-500 focus:outline-none"
               />

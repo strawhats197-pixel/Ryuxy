@@ -5,7 +5,6 @@ import http from 'http';
 import net from 'net';
 import path from 'path';
 import {lookup as dnsLookup} from 'dns/promises';
-import {Readable} from 'stream';
 import {fileURLToPath} from 'url';
 import {getApp, getApps, initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
@@ -17,20 +16,145 @@ import {
   stripCinemaTitleParentheticals,
   upgradeItunesArtworkUrl,
 } from './src/services/mediaUtils.ts';
+import {
+  ResolvedAiConfig,
+  ServerAiProvider,
+  detectServerAiProvider,
+  isGraphqlMutation,
+  isPrivateIpAddress,
+  isPublicHttpUrl,
+  isTrustedAudioHost,
+  resolveAiConfigFromValues,
+  stripHostnameBrackets,
+  validateSuwayomiImagePath,
+  validateTrustedGithubExtensionUrl,
+} from './src/services/serverSecurity.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash-lite',
+] as const;
+
+function getGeminiModelCandidates(preferred?: string): string[] {
+  const clean = (preferred || '').replace(/^models\//, '').trim();
+  const list = clean ? [clean, ...GEMINI_FALLBACK_MODELS] : [...GEMINI_FALLBACK_MODELS];
+  return Array.from(new Set(list));
+}
+
+function shouldRetryGeminiFallback(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  if (!msg) return false;
+  if (
+    msg.includes('api key') ||
+    msg.includes('permission') ||
+    msg.includes('unauthorized') ||
+    msg.includes('401') ||
+    msg.includes('403') ||
+    msg.includes('quota') ||
+    msg.includes('rate limit') ||
+    msg.includes('429')
+  ) {
+    return false;
+  }
+  return (
+    msg.includes('not found') ||
+    msg.includes('not supported') ||
+    msg.includes('model') ||
+    msg.includes('404') ||
+    msg.includes('400') ||
+    msg.includes('invalid argument')
+  );
+}
+
+class BoundedLruCache<K, V> {
+  private readonly store = new Map<K, {value: V; expiresAt: number}>();
+
+  constructor(
+    private readonly maxEntries: number,
+    private readonly ttlMs: number
+  ) {}
+
+  get(key: K): V | undefined {
+    const entry = this.store.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+      this.store.delete(key);
+      return undefined;
+    }
+    this.store.delete(key);
+    this.store.set(key, entry);
+    return entry.value;
+  }
+
+  has(key: K): boolean {
+    return this.get(key) !== undefined;
+  }
+
+  set(key: K, value: V): this {
+    const now = Date.now();
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
+      for (const [k, v] of this.store.entries()) {
+        if (now > v.expiresAt) this.store.delete(k);
+        if (this.store.size < this.maxEntries) break;
+      }
+      while (this.store.size >= this.maxEntries) {
+        const oldestKey = this.store.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.store.delete(oldestKey);
+      }
+    }
+    this.store.set(key, {value, expiresAt: now + this.ttlMs});
+    return this;
+  }
+
+  delete(key: K): boolean {
+    return this.store.delete(key);
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+
+  *entries(): IterableIterator<[K, V]> {
+    const now = Date.now();
+    for (const [k, entry] of this.store.entries()) {
+      if (now > entry.expiresAt) {
+        this.store.delete(k);
+      } else {
+        yield [k, entry.value];
+      }
+    }
+  }
+
+  get size(): number {
+    return this.store.size;
+  }
+}
 
 function withAiTimeout<T>(promise: Promise<T>, ms = 15000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
   return Promise.race([
     promise,
-    new Promise<T>((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini AI request timed out after 15s. Try again.')), ms)
-    ),
-  ]);
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('Gemini AI request timed out after 15s. Try again.')),
+        ms
+      );
+    }),
+  ]).finally(() => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  });
 }
 
 function loadFirebaseConfig(): {projectId: string; firestoreDatabaseId: string} {
@@ -61,9 +185,9 @@ interface AuthedRequest extends express.Request {
   isMonarch?: boolean;
 }
 
-const aiRateBuckets = new Map<string, number[]>();
 const AI_RATE_LIMIT_MAX = 20;
 const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const aiRateBuckets = new BoundedLruCache<string, number[]>(2000, AI_RATE_LIMIT_WINDOW_MS);
 
 function checkAiRateLimit(uid: string): boolean {
   const now = Date.now();
@@ -99,12 +223,12 @@ async function requireFirebaseAuth(
     const decoded = await getAuth(adminApp).verifyIdToken(token);
     req.uid = decoded.uid;
     req.idToken = token;
-    const identityEmails = (decoded.firebase?.identities?.email as unknown[] | undefined) ?? [];
-    const allEmails = [decoded.email, ...identityEmails]
-      .filter((e): e is string => typeof e === 'string' && e.length > 0)
-      .map((e) => e.trim().toLowerCase());
-    req.isMonarch = allEmails.includes('strawhats197@gmail.com');
-    if (!checkAiRateLimit(decoded.uid)) {
+    const isVerifiedProvider =
+      decoded.email_verified === true || decoded.firebase?.sign_in_provider === 'google.com';
+    const primaryEmail =
+      typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+    req.isMonarch = isVerifiedProvider && primaryEmail === 'strawhats197@gmail.com';
+    if (req.originalUrl.startsWith('/api/ai') && !checkAiRateLimit(decoded.uid)) {
       res.status(429).json({
         ok: false,
         error: 'Rate limit reached (20 AI requests/min). Please wait a moment.',
@@ -152,11 +276,10 @@ async function isSentinelUser(uid: string, idToken: string): Promise<boolean> {
     }
   };
 
-  const [rolesDoc, staffDoc, adminDoc, userDoc] = await Promise.all([
+  const [rolesDoc, staffDoc, adminDoc] = await Promise.all([
     fetchDoc('systemConfig/roles'),
     fetchDoc('settings/staff'),
     fetchDoc(`admins/${encodeURIComponent(uid)}`),
-    fetchDoc(`users/${encodeURIComponent(uid)}`),
   ]);
 
   const bannedUids = readStringArrayField(staffDoc, 'bannedUids');
@@ -165,17 +288,12 @@ async function isSentinelUser(uid: string, idToken: string): Promise<boolean> {
   const sentinels = readStringArrayField(rolesDoc, 'sentinels');
   if (sentinels.includes(uid)) return true;
 
-  const userRole = (userDoc?.fields?.role?.stringValue || '').toLowerCase();
-  if (userRole === 'admin' || userRole === 'sentinel') return true;
-
   if (adminDoc) {
     const adminRole = (adminDoc.fields?.role?.stringValue || '').toLowerCase();
     if (!adminRole || adminRole === 'admin' || adminRole === 'sentinel') return true;
   }
 
-  const legacySingle = staffDoc?.fields?.sentinelUid?.stringValue || '';
-  const legacyList = readStringArrayField(staffDoc, 'sentinelUids');
-  return legacySingle === uid || legacyList.includes(uid);
+  return false;
 }
 
 function isAllowedCorsOrigin(origin: string | undefined): string | null {
@@ -212,106 +330,169 @@ function isAllowedCorsOrigin(origin: string | undefined): string | null {
   }
 }
 
-function isPublicHttpUrl(rawUrl: string): URL | null {
+class PayloadTooLargeError extends Error {
+  constructor(message = 'Upstream response exceeds maximum byte limit.') {
+    super(message);
+    this.name = 'PayloadTooLargeError';
+  }
+}
+
+async function validateSafeExternalUrl(rawUrl: string): Promise<URL | null> {
+  const parsed = isPublicHttpUrl(rawUrl);
+  if (!parsed) return null;
+  const bareHost = stripHostnameBrackets(parsed.hostname);
+  if (net.isIP(bareHost)) {
+    return isPrivateIpAddress(bareHost) ? null : parsed;
+  }
   try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      !host ||
-      host === 'localhost' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host === '::' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^0\./.test(host) ||
-      /^127\./.test(host) ||
-      /^10\./.test(host) ||
-      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
-      /^fc00:/i.test(host) ||
-      /^fd/i.test(host) ||
-      /^fe80:/i.test(host)
-    ) {
-      return null;
-    }
+    const records = await dnsLookup(bareHost, {all: true, verbatim: true});
+    if (!records || records.length === 0) return null;
+    if (records.some((r) => isPrivateIpAddress(r.address))) return null;
     return parsed;
   } catch {
     return null;
   }
 }
 
-type ServerAiProvider = 'gemini' | 'openrouter' | 'custom';
-
-interface ResolvedAiConfig {
-  apiKey: string;
-  provider: ServerAiProvider;
-  model: string;
-  baseUrl?: string;
+async function readResponseWithByteLimit(
+  resp: Response,
+  maxBytes: number
+): Promise<Buffer> {
+  const contentLengthHeader = Number(resp.headers.get('content-length') || '0');
+  if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
+    await resp.body?.cancel().catch(() => {});
+    throw new PayloadTooLargeError(`Upstream response exceeds ${maxBytes} bytes.`);
+  }
+  const reader = resp.body?.getReader();
+  if (!reader) {
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length > maxBytes) {
+      throw new PayloadTooLargeError(`Upstream response exceeds ${maxBytes} bytes.`);
+    }
+    return buf;
+  }
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new PayloadTooLargeError(`Upstream response exceeds ${maxBytes} bytes.`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // ignore
+    }
+  }
+  return Buffer.concat(chunks, totalBytes);
 }
 
-function detectServerAiProvider(key: string): ServerAiProvider {
-  const k = key.trim();
-  if (k.startsWith('sk-or-')) return 'openrouter';
-  if (k.startsWith('AIza')) return 'gemini';
-  if (k.startsWith('sk-')) return 'custom';
-  return 'gemini';
+async function safeExternalFetch(
+  rawUrl: string,
+  options: {
+    method?: 'GET' | 'POST' | 'HEAD';
+    headers?: Record<string, string>;
+    body?: BodyInit;
+    timeoutMs?: number;
+    maxRedirects?: number;
+    maxBytes?: number;
+    urlValidator?: (u: string, isRedirect: boolean) => boolean | URL | null;
+  } = {}
+): Promise<{
+  finalUrl: URL;
+  response: Response;
+  status: number;
+  ok: boolean;
+  headers: Headers;
+  readBuffer: (limitBytes?: number) => Promise<Buffer>;
+  readText: (limitBytes?: number) => Promise<string>;
+} | null> {
+  const maxRedirects = options.maxRedirects ?? 3;
+  const maxBytes = options.maxBytes ?? 15 * 1024 * 1024;
+  let currentUrl = rawUrl;
+  let method = options.method ?? 'GET';
+  let body = options.body;
+
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (options.urlValidator) {
+      const customCheck = options.urlValidator(currentUrl, hop > 0);
+      if (!customCheck) return null;
+    }
+    const safeTarget = await validateSafeExternalUrl(currentUrl);
+    if (!safeTarget) return null;
+
+    const resp = await fetch(safeTarget.toString(), {
+      method,
+      headers: options.headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : body,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(options.timeoutMs ?? 12000),
+    });
+
+    if (resp.status >= 300 && resp.status < 400) {
+      const location = resp.headers.get('location');
+      await resp.body?.cancel().catch(() => {});
+      if (!location || hop === maxRedirects) return null;
+      try {
+        currentUrl = new URL(location, safeTarget).toString();
+      } catch {
+        return null;
+      }
+      if (resp.status === 301 || resp.status === 302 || resp.status === 303) {
+        method = 'GET';
+        body = undefined;
+      }
+      continue;
+    }
+
+    const contentLengthHeader = Number(resp.headers.get('content-length') || '0');
+    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > maxBytes) {
+      await resp.body?.cancel().catch(() => {});
+      throw new PayloadTooLargeError(`Upstream response exceeds ${maxBytes} bytes.`);
+    }
+
+    return {
+      finalUrl: safeTarget,
+      response: resp,
+      status: resp.status,
+      ok: resp.ok,
+      headers: resp.headers,
+      readBuffer: (limitBytes = maxBytes) => readResponseWithByteLimit(resp, limitBytes),
+      readText: async (limitBytes = maxBytes) =>
+        (await readResponseWithByteLimit(resp, limitBytes)).toString('utf8'),
+    };
+  }
+  return null;
 }
 
 function resolveAiConfig(req: express.Request): ResolvedAiConfig | null {
-  const headerKey = req.header('x-ai-key') || req.header('x-gemini-api-key') || '';
-  const bodyKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey : '';
-  const apiKey = (headerKey || bodyKey || process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) return null;
-
-  const rawProvider = String(
-    req.header('x-ai-provider') ||
-      (typeof req.body?.provider === 'string' ? req.body.provider : '') ||
-      'auto'
-  )
-    .trim()
-    .toLowerCase();
-
-  let provider: ServerAiProvider;
-  if (rawProvider === 'gemini' || rawProvider === 'openrouter' || rawProvider === 'custom') {
-    provider = rawProvider;
-  } else {
-    provider = detectServerAiProvider(apiKey);
-  }
-
-  const rawModel = String(
-    req.header('x-ai-model') || (typeof req.body?.model === 'string' ? req.body.model : '') || ''
-  ).trim();
-  const model =
-    rawModel ||
-    (provider === 'openrouter'
-      ? 'openrouter/free'
-      : provider === 'custom'
-      ? 'gpt-4o-mini'
-      : GEMINI_MODEL);
-
-  const rawBaseUrl = String(
-    req.header('x-ai-base-url') ||
-      (typeof req.body?.baseUrl === 'string' ? req.body.baseUrl : '') ||
-      ''
-  ).trim();
-
-  let baseUrl: string | undefined;
-  if (provider === 'openrouter') {
-    baseUrl = 'https://openrouter.ai/api/v1';
-  } else if (provider === 'custom') {
-    const clean = rawBaseUrl || 'https://api.openai.com/v1';
-    const parsed = isPublicHttpUrl(clean);
-    if (!parsed) {
-      throw new Error('Custom AI Base URL must be a valid public http(s) URL.');
-    }
-    baseUrl = parsed.toString().replace(/\/+$/, '');
-  }
-
-  return {apiKey, provider, model, baseUrl};
+  return resolveAiConfigFromValues({
+    headerKey: req.header('x-ai-key') || req.header('x-gemini-api-key') || '',
+    bodyKey: typeof req.body?.apiKey === 'string' ? req.body.apiKey : '',
+    envGeminiKey: process.env.GEMINI_API_KEY || '',
+    rawProvider: String(
+      req.header('x-ai-provider') ||
+        (typeof req.body?.provider === 'string' ? req.body.provider : '') ||
+        'auto'
+    ),
+    rawModel: String(
+      req.header('x-ai-model') || (typeof req.body?.model === 'string' ? req.body.model : '') || ''
+    ),
+    rawBaseUrl: String(
+      req.header('x-ai-base-url') ||
+        (typeof req.body?.baseUrl === 'string' ? req.body.baseUrl : '') ||
+        ''
+    ),
+    defaultGeminiModel: GEMINI_MODEL,
+  });
 }
 
 function createGenAIClient(apiKey: string) {
@@ -458,14 +639,24 @@ async function runOpenAICompatibleChat(
 async function runUnifiedAiText(cfg: ResolvedAiConfig, prompt: string): Promise<string> {
   if (cfg.provider === 'gemini') {
     const ai = createGenAIClient(cfg.apiKey);
-    const response = await withAiTimeout(
-      ai.models.generateContent({
-        model: cfg.model || GEMINI_MODEL,
-        contents: prompt,
-      }),
-      15000
-    );
-    return (response.text || '').trim();
+    const candidates = getGeminiModelCandidates(cfg.model);
+    let lastError: unknown;
+    for (let i = 0; i < candidates.length; i++) {
+      try {
+        const response = await withAiTimeout(
+          ai.models.generateContent({
+            model: candidates[i],
+            contents: prompt,
+          }),
+          15000
+        );
+        return (response.text || '').trim();
+      } catch (err) {
+        lastError = err;
+        if (i === candidates.length - 1 || !shouldRetryGeminiFallback(err)) throw err;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Gemini request failed.');
   }
   return runOpenAICompatibleChat(cfg, prompt, {expectJson: false, timeoutMs: 15000});
 }
@@ -499,18 +690,28 @@ async function runUnifiedAiJson<T = Record<string, unknown>>(
       role: h.role,
       parts: [{text: h.text}],
     }));
-    const response = await withAiTimeout(
-      ai.models.generateContent({
-        model: cfg.model || GEMINI_MODEL,
-        contents: [...historyContents, {role: 'user', parts}],
-        config: {
-          responseMimeType: 'application/json',
-          ...(options?.geminiSchema ? {responseSchema: options.geminiSchema as never} : {}),
-        },
-      }),
-      options?.timeoutMs ?? 20000
-    );
-    return extractJsonObject(response.text || '{}') as T;
+    const candidates = getGeminiModelCandidates(cfg.model);
+    let lastError: unknown;
+    for (let i = 0; i < candidates.length; i++) {
+      try {
+        const response = await withAiTimeout(
+          ai.models.generateContent({
+            model: candidates[i],
+            contents: [...historyContents, {role: 'user', parts}],
+            config: {
+              responseMimeType: 'application/json',
+              ...(options?.geminiSchema ? {responseSchema: options.geminiSchema as never} : {}),
+            },
+          }),
+          options?.timeoutMs ?? 20000
+        );
+        return extractJsonObject(response.text || '{}') as T;
+      } catch (err) {
+        lastError = err;
+        if (i === candidates.length - 1 || !shouldRetryGeminiFallback(err)) throw err;
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Gemini JSON request failed.');
   }
 
   const augmentedPrompt = options?.jsonShapeHint
@@ -528,6 +729,13 @@ async function runUnifiedAiJson<T = Record<string, unknown>>(
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(express.json({limit: '6mb'}));
 
   app.use('/api', (req, res, next) => {
@@ -1474,17 +1682,37 @@ async function startServer() {
           ...conversationHistory.map((h) => ({role: h.role, parts: [{text: h.text}]})),
           {role: 'user' as const, parts},
         ];
-        const streamResp = await withAiTimeout(
-          ai.models.generateContentStream({
-            model: cfg.model || GEMINI_MODEL,
-            contents: geminiContents,
-          }),
-          20000
-        );
-        for await (const chunk of streamResp) {
-          if (clientAborted) break;
-          pushChunkText(chunk.text || '');
+        const candidates = getGeminiModelCandidates(cfg.model);
+        let lastStreamErr: unknown;
+        for (let i = 0; i < candidates.length; i++) {
+          const modelName = candidates[i];
+          const emittedBefore = fullText.length;
+          try {
+            const streamResp = await withAiTimeout(
+              ai.models.generateContentStream({
+                model: modelName,
+                contents: geminiContents,
+              }),
+              20000
+            );
+            for await (const chunk of streamResp) {
+              if (clientAborted) break;
+              pushChunkText(chunk.text || '');
+            }
+            lastStreamErr = null;
+            break;
+          } catch (err) {
+            lastStreamErr = err;
+            if (
+              fullText.length > emittedBefore ||
+              i === candidates.length - 1 ||
+              !shouldRetryGeminiFallback(err)
+            ) {
+              throw err;
+            }
+          }
         }
+        if (lastStreamErr) throw lastStreamErr;
       } else {
         const base = (
           cfg.baseUrl ||
@@ -2001,7 +2229,10 @@ async function startServer() {
     }
   });
 
-  const imdbCache = new Map<string, {ts: number; imdb: {imdbId: string; rating: number | null; votes: number | null; url: string} | null}>();
+  const imdbCache = new BoundedLruCache<
+    string,
+    {ts: number; imdb: {imdbId: string; rating: number | null; votes: number | null; url: string} | null}
+  >(1500, 6 * 3600 * 1000);
 
   // IMDb Rating Lookup (supports imdbId / OMDb + public suggestion + JSON-LD fetch, cached)
   app.get('/api/media/imdb', async (req, res) => {
@@ -2197,8 +2428,11 @@ async function startServer() {
     'Goblin',
   ];
 
-  const keylessPosterCache = new Map<string, string>();
-  const keylessCinemaCache = new Map<string, {ts: number; results: Record<string, unknown>[]}>();
+  const keylessPosterCache = new BoundedLruCache<string, string>(1500, 12 * 3600 * 1000);
+  const keylessCinemaCache = new BoundedLruCache<string, {ts: number; results: Record<string, unknown>[]}>(
+    500,
+    30 * 60 * 1000
+  );
 
   async function lookupImdbSuggestion(query: string): Promise<{
     id: string;
@@ -4544,7 +4778,10 @@ async function startServer() {
   const IMDB_RATING_MISS_TTL_MS = 10 * 60 * 1000;
   const IMDB_RATING_CACHE_DIR = path.resolve(__dirname, '.cache');
   const IMDB_RATING_CACHE_FILE = path.resolve(IMDB_RATING_CACHE_DIR, 'imdb-ratings-cache-v2.json');
-  const ratingsMemoryCache = new Map<string, CachedImdbRatingEntry>();
+  const ratingsMemoryCache = new BoundedLruCache<string, CachedImdbRatingEntry>(
+    5000,
+    IMDB_RATING_CACHE_TTL_MS
+  );
   const ratingsInFlight = new Map<string, Promise<CachedImdbRatingEntry>>();
   let ratingsCachePersistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -6768,38 +7005,40 @@ async function startServer() {
     }
   });
 
-  app.get('/api/manga/image-proxy', async (req, res) => {
+  app.get('/api/manga/image-proxy', requireFirebaseAuth, async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
     const rawReferer = typeof req.query.referer === 'string' ? req.query.referer : '';
-    const targetUrl = isPublicHttpUrl(rawUrl);
+    const targetUrl = await validateSafeExternalUrl(rawUrl);
     if (!targetUrl) {
       res.status(400).send('Invalid image URL');
       return;
     }
 
-    const refererUrl = rawReferer ? isPublicHttpUrl(rawReferer) : null;
+    const refererUrl = rawReferer ? await validateSafeExternalUrl(rawReferer) : null;
     try {
-      const upstream = await fetch(targetUrl.toString(), {
+      const hit = await safeExternalFetch(targetUrl.toString(), {
         headers: {
           'User-Agent': BROWSER_UA,
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
           Referer: refererUrl ? refererUrl.origin : targetUrl.origin,
         },
-        signal: AbortSignal.timeout(12000),
+        timeoutMs: 12000,
+        maxRedirects: 3,
+        maxBytes: 15 * 1024 * 1024,
       });
 
-      if (!upstream.ok) {
-        res.status(upstream.status).send('Failed to fetch upstream image');
+      if (!hit) {
+        res.status(400).send('Blocked or invalid upstream image redirect');
+        return;
+      }
+      if (!hit.ok) {
+        await hit.response.body?.cancel().catch(() => {});
+        res.status(hit.status).send('Failed to fetch upstream image');
         return;
       }
 
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      if (buffer.length > 15 * 1024 * 1024) {
-        res.status(413).send('Image exceeds size limit');
-        return;
-      }
-
-      const rawContentType = upstream.headers.get('content-type') || '';
+      const buffer = await hit.readBuffer(15 * 1024 * 1024);
+      const rawContentType = hit.headers.get('content-type') || '';
       const resolvedMime = detectImageMime(buffer, rawContentType);
       if (!resolvedMime) {
         res.status(415).send('Upstream response is not an image');
@@ -6807,16 +7046,20 @@ async function startServer() {
       }
 
       res.setHeader('Content-Type', resolvedMime);
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', 'private, max-age=3600');
       res.send(buffer);
-    } catch {
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        res.status(413).send('Image exceeds size limit');
+        return;
+      }
       res.status(502).send('Image proxy error');
     }
   });
 
   app.get('/api/books/proxy', async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
-    const initialPub = isPublicHttpUrl(rawUrl);
+    const initialPub = await validateSafeExternalUrl(rawUrl);
     const initialAllowed = isAllowlistedBookUrl(rawUrl);
     if (!initialPub || !initialAllowed) {
       res.status(400).send('Invalid or disallowed book URL');
@@ -6836,7 +7079,9 @@ async function startServer() {
       let currentUrl = startUrl;
       let upstream: Response | null = null;
       for (let hop = 0; hop <= 3; hop += 1) {
-        const resp = await fetch(currentUrl, {
+        const safeHop = await validateSafeExternalUrl(currentUrl);
+        if (!safeHop || !isAllowlistedBookUrl(currentUrl)) return null;
+        const resp = await fetch(safeHop.toString(), {
           headers: {
             'User-Agent': BROWSER_UA,
             Accept:
@@ -6848,14 +7093,15 @@ async function startServer() {
 
         if (resp.status >= 300 && resp.status < 400) {
           const location = resp.headers.get('location');
+          await resp.body?.cancel().catch(() => {});
           if (!location || hop === 3) return null;
           let nextUrlStr: string;
           try {
-            nextUrlStr = new URL(location, currentUrl).toString();
+            nextUrlStr = new URL(location, safeHop).toString();
           } catch {
             return null;
           }
-          if (!isPublicHttpUrl(nextUrlStr) || !isAllowlistedBookUrl(nextUrlStr)) {
+          if (!(await validateSafeExternalUrl(nextUrlStr)) || !isAllowlistedBookUrl(nextUrlStr)) {
             return null;
           }
           currentUrl = nextUrlStr;
@@ -7074,7 +7320,7 @@ async function startServer() {
     return matchedCount >= requiredHits;
   }
 
-  app.post('/api/stream/check-availability', async (req, res) => {
+  app.post('/api/stream/check-availability', requireFirebaseAuth, async (req, res) => {
     const rawLinks = Array.isArray(req.body?.links) ? req.body.links.slice(0, 24) : [];
     const defaultMode = req.body?.mode === 'search' ? 'search' : 'direct';
     const topTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 200) : '';
@@ -7093,7 +7339,7 @@ async function startServer() {
           return;
         }
 
-        const parsed = isPublicHttpUrl(rawUrl);
+        const parsed = await validateSafeExternalUrl(rawUrl);
         if (!parsed) {
           results[id] = {available: false, status: 400};
           return;
@@ -7117,69 +7363,81 @@ async function startServer() {
 
         try {
           if (mode === 'search') {
-            const resp = await fetch(parsed.toString(), {
+            const hit = await safeExternalFetch(parsed.toString(), {
               method: 'GET',
               headers: {
                 'User-Agent': BROWSER_UA,
                 Accept: 'text/html,application/xhtml+xml,application/json,*/*;q=0.8',
                 'Accept-Language': 'en-US,en;q=0.9',
               },
-              signal: AbortSignal.timeout(4500),
+              timeoutMs: 4500,
+              maxRedirects: 3,
+              maxBytes: 262_144,
             });
-            if (resp.status < 200 || resp.status >= 400) {
+            if (!hit) {
+              results[id] = {available: false, status: 400};
+              return;
+            }
+            if (hit.status < 200 || hit.status >= 400) {
+              await hit.response.body?.cancel().catch(() => {});
               setStreamAvailabilityCache(cacheKey, {
                 ts: Date.now(),
                 available: false,
-                status: resp.status,
+                status: hit.status,
               });
-              results[id] = {available: false, status: resp.status};
+              results[id] = {available: false, status: hit.status};
               return;
             }
-            const reader = resp.body?.getReader();
             let html = '';
-            if (reader) {
-              const decoder = new TextDecoder('utf-8');
-              let totalBytes = 0;
-              while (totalBytes < 262_144) {
-                const chunk = await reader.read();
-                if (chunk.done) break;
-                totalBytes += chunk.value.byteLength;
-                html += decoder.decode(chunk.value, {stream: true});
-              }
-              void reader.cancel().catch(() => undefined);
-            } else {
-              html = (await resp.text()).slice(0, 262_144);
+            try {
+              html = await hit.readText(262_144);
+            } catch (readErr) {
+              if (!(readErr instanceof PayloadTooLargeError)) throw readErr;
             }
             const candidates = [itemTitle, topAltTitle].filter(Boolean);
             const available = evaluateSearchPageHtml(html, candidates);
             setStreamAvailabilityCache(cacheKey, {
               ts: Date.now(),
               available,
-              status: resp.status,
+              status: hit.status,
             });
-            results[id] = {available, status: resp.status};
+            results[id] = {available, status: hit.status};
             return;
           }
 
-          let resp = await fetch(parsed.toString(), {
+          let hit = await safeExternalFetch(parsed.toString(), {
             method: 'HEAD',
             headers: {'User-Agent': BROWSER_UA},
-            signal: AbortSignal.timeout(4000),
+            timeoutMs: 4000,
+            maxRedirects: 3,
+            maxBytes: 64 * 1024,
           });
-          if (resp.status === 405 || resp.status === 403 || resp.status === 501) {
-            resp = await fetch(parsed.toString(), {
+          if (!hit) {
+            results[id] = {available: false, status: 400};
+            return;
+          }
+          await hit.response.body?.cancel().catch(() => {});
+          if (hit.status === 405 || hit.status === 403 || hit.status === 501) {
+            hit = await safeExternalFetch(parsed.toString(), {
               method: 'GET',
               headers: {'User-Agent': BROWSER_UA, Range: 'bytes=0-1024'},
-              signal: AbortSignal.timeout(4500),
+              timeoutMs: 4500,
+              maxRedirects: 3,
+              maxBytes: 64 * 1024,
             });
+            if (!hit) {
+              results[id] = {available: false, status: 400};
+              return;
+            }
+            await hit.response.body?.cancel().catch(() => {});
           }
-          const available = resp.status >= 200 && resp.status < 400;
+          const available = hit.status >= 200 && hit.status < 400;
           setStreamAvailabilityCache(cacheKey, {
             ts: Date.now(),
             available,
-            status: resp.status,
+            status: hit.status,
           });
-          results[id] = {available, status: resp.status};
+          results[id] = {available, status: hit.status};
         } catch {
           setStreamAvailabilityCache(cacheKey, {ts: Date.now(), available: false, status: 504});
           results[id] = {available: false, status: 504};
@@ -7188,6 +7446,416 @@ async function startServer() {
     );
 
     res.json({ok: true, results});
+  });
+
+  // Stream Resolver Health & Direct Episode Resolver (Consumet API proxy)
+  const DEFAULT_SERVER_STREAM_RESOLVER_URL = 'https://api-consumet-org-ccd2.onrender.com';
+  const DEFAULT_SERVER_STREAM_PROVIDERS = ['anikoto', 'animeworld'];
+  const SERVER_STREAM_CACHE_TTL_MS = 20 * 60 * 1000;
+  const resolvedEpisodeStreamCache = new Map<
+    string,
+    {
+      ts: number;
+      stream: {
+        url: string;
+        referer?: string;
+        userAgent?: string;
+        quality?: string;
+        provider: string;
+        isM3U8: boolean;
+      };
+    }
+  >();
+
+  function normalizeResolverTitleForMatch(raw: string): string {
+    return raw
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\((?:tv|ova|ona|dub|sub|uncensored)\)/g, ' ')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractSeasonNumForStream(raw: string): number | null {
+    const s = raw.toLowerCase();
+    const explicit =
+      s.match(/\b(?:season|part|cour)\s*(\d{1,2})\b/i) ||
+      s.match(/\b(\d{1,2})(?:st|nd|rd|th)\s+season\b/i) ||
+      s.match(/\bs(\d{1,2})\b/i);
+    if (explicit?.[1]) {
+      const n = Number(explicit[1]);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    }
+    const roman = s.match(/\b(ii|iii|iv|v|vi)\s*(?:\(|$)/i);
+    if (roman?.[1]) {
+      const map: Record<string, number> = {ii: 2, iii: 3, iv: 4, v: 5, vi: 6};
+      return map[roman[1].toLowerCase()] ?? null;
+    }
+    return null;
+  }
+
+  function scoreStreamTitleCandidate(
+    candidateTitle: string,
+    candidateId: string,
+    queries: string[],
+    preferDub: boolean
+  ): number {
+    const normCandidate = normalizeResolverTitleForMatch(candidateTitle);
+    const lowerCombined = `${candidateTitle} ${candidateId}`.toLowerCase();
+    const looksDub = /\bdub\b|\(dub\)|-dub\b/.test(lowerCombined);
+    const looksMovieOrSpecial = /\b(?:movie|special|ova|ona|recap)\b/.test(lowerCombined);
+    const candSeason = extractSeasonNumForStream(`${candidateTitle} ${candidateId}`);
+    const targetSeason =
+      queries.map((q) => extractSeasonNumForStream(q)).find((n): n is number => n !== null) ??
+      null;
+    const queryMentionsSpecial = queries.some((q) =>
+      /\b(?:movie|special|ova|ona|recap)\b/i.test(q)
+    );
+    let best = 0;
+    for (const rawQ of queries) {
+      const q = normalizeResolverTitleForMatch(rawQ);
+      if (!q) continue;
+      let score = 0;
+      if (normCandidate === q) score = 100;
+      else if (normCandidate.startsWith(q) || q.startsWith(normCandidate)) score = 78;
+      else {
+        const qTokens = q.split(' ').filter((t) => t.length > 1);
+        const cTokens = new Set(normCandidate.split(' ').filter((t) => t.length > 1));
+        if (qTokens.length > 0) {
+          const hits = qTokens.filter((t) => cTokens.has(t)).length;
+          score = Math.round((hits / qTokens.length) * 68);
+        }
+      }
+      if (targetSeason !== null) {
+        if (candSeason === targetSeason) score += 35;
+        else if (candSeason !== null && candSeason !== targetSeason) score -= 40;
+      } else if (candSeason !== null && candSeason > 1) {
+        score -= 30;
+      }
+      if (!queryMentionsSpecial && looksMovieOrSpecial) score -= 18;
+      if (preferDub && looksDub) score += 22;
+      if (!preferDub && looksDub) score -= 24;
+      if (score > best) best = score;
+    }
+    return best;
+  }
+
+  function isPlayableResolvedVideoUrl(url: string): boolean {
+    const trimmed = url.trim();
+    if (!isPublicHttpUrl(trimmed)) return false;
+    if (/\.(html?|php|asp)(\?.*)?$/i.test(trimmed)) return false;
+    return true;
+  }
+
+  app.get('/api/stream/health', async (req, res) => {
+    const rawBase =
+      typeof req.query.baseUrl === 'string' && req.query.baseUrl.trim()
+        ? req.query.baseUrl.trim().replace(/\/+$/, '')
+        : DEFAULT_SERVER_STREAM_RESOLVER_URL;
+
+    const validated = await validateSafeExternalUrl(rawBase);
+    if (!validated) {
+      res.status(400).json({
+        ok: false,
+        online: false,
+        status: 400,
+        latencyMs: 0,
+        message: 'Invalid or disallowed stream resolver base URL.',
+      });
+      return;
+    }
+
+    const start = Date.now();
+    try {
+      const hit = await safeExternalFetch(`${validated.origin}${validated.pathname.replace(/\/+$/, '')}/`, {
+        method: 'GET',
+        headers: {'User-Agent': BROWSER_UA, Accept: 'application/json, text/plain, */*'},
+        timeoutMs: 12000,
+        maxRedirects: 3,
+        maxBytes: 512 * 1024,
+      });
+      const latencyMs = Date.now() - start;
+      if (!hit) {
+        res.status(400).json({
+          ok: false,
+          online: false,
+          status: 400,
+          latencyMs,
+          message: 'Blocked stream resolver redirect target.',
+        });
+        return;
+      }
+      await hit.response.body?.cancel().catch(() => {});
+      const online = hit.status >= 200 && hit.status < 500;
+      res.json({
+        ok: online,
+        online,
+        status: hit.status,
+        latencyMs,
+        message: online
+          ? `Stream server online (${latencyMs}ms)`
+          : hit.status === 502 || hit.status === 503 || hit.status === 504
+          ? `Stream server waking up (HTTP ${hit.status})`
+          : `Stream server returned HTTP ${hit.status}`,
+      });
+    } catch {
+      const latencyMs = Date.now() - start;
+      res.json({
+        ok: false,
+        online: false,
+        status: 504,
+        latencyMs,
+        message: 'Request timed out — stream server may still be waking up.',
+      });
+    }
+  });
+
+  app.post('/api/stream/resolve', async (req, res) => {
+    const rawBase =
+      typeof req.body?.baseUrl === 'string' && req.body.baseUrl.trim()
+        ? req.body.baseUrl.trim().replace(/\/+$/, '')
+        : DEFAULT_SERVER_STREAM_RESOLVER_URL;
+    const validatedBase = await validateSafeExternalUrl(rawBase);
+    if (!validatedBase) {
+      res.status(400).json({ok: false, error: 'Invalid or disallowed stream resolver base URL.'});
+      return;
+    }
+    const cleanBase = validatedBase.toString().replace(/\/+$/, '');
+
+    const rawProviders: unknown[] = Array.isArray(req.body?.providers)
+      ? req.body.providers
+      : DEFAULT_SERVER_STREAM_PROVIDERS;
+    const providers = Array.from(
+      new Set(
+        rawProviders
+          .filter((p): p is string => typeof p === 'string')
+          .map((p) => p.trim().toLowerCase().replace(/[^a-z0-9_-]/g, ''))
+          .filter((p) => p.length >= 2 && p.length <= 40)
+      )
+    ).slice(0, 6);
+    const activeProviders =
+      providers.length > 0 ? providers : [...DEFAULT_SERVER_STREAM_PROVIDERS];
+
+    const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 200) : '';
+    const altTitles: string[] = Array.isArray(req.body?.altTitles)
+      ? req.body.altTitles
+          .filter((t: unknown): t is string => typeof t === 'string')
+          .map((t: string) => t.trim().slice(0, 200))
+          .filter(Boolean)
+      : [];
+    const queries = Array.from(new Set([title, ...altTitles].filter(Boolean))).slice(0, 4);
+    const episodeNumber = Number(req.body?.episodeNumber);
+    const anilistId = Number(req.body?.anilistId) || 0;
+    const audioTrack = typeof req.body?.audioTrack === 'string' ? req.body.audioTrack : 'sub';
+    const preferDub = audioTrack === 'eng_dub' || audioTrack === 'hindi_dub';
+
+    if (
+      queries.length === 0 ||
+      !Number.isFinite(episodeNumber) ||
+      episodeNumber < 1 ||
+      episodeNumber > 5000
+    ) {
+      res.status(400).json({ok: false, error: 'Valid title and episodeNumber are required.'});
+      return;
+    }
+
+    const cacheKey = `${cleanBase}__${activeProviders.join(',')}__${anilistId}__${normalizeResolverTitleForMatch(
+      queries[0]
+    )}__ep${episodeNumber}__${preferDub ? 'dub' : 'sub'}`;
+    const cached = resolvedEpisodeStreamCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < SERVER_STREAM_CACHE_TTL_MS) {
+      res.json({ok: true, stream: cached.stream});
+      return;
+    }
+
+    let hitColdStart = false;
+    const fetchConsumetJson = async (targetUrl: string): Promise<unknown | null> => {
+      try {
+        const hit = await safeExternalFetch(targetUrl, {
+          method: 'GET',
+          headers: {'User-Agent': BROWSER_UA, Accept: 'application/json, text/plain, */*'},
+          timeoutMs: 14000,
+          maxRedirects: 3,
+          maxBytes: 2 * 1024 * 1024,
+        });
+        if (!hit) return null;
+        if (hit.status === 502 || hit.status === 503 || hit.status === 504 || hit.status === 429) {
+          hitColdStart = true;
+          await hit.response.body?.cancel().catch(() => {});
+          return null;
+        }
+        if (!hit.ok) {
+          await hit.response.body?.cancel().catch(() => {});
+          return null;
+        }
+        const txt = await hit.readText(2 * 1024 * 1024);
+        return JSON.parse(txt) as unknown;
+      } catch {
+        hitColdStart = true;
+        return null;
+      }
+    };
+
+    for (const provider of activeProviders) {
+      const encProvider = encodeURIComponent(provider);
+      const candidateIds: string[] = [];
+      const seenIds = new Set<string>();
+
+      for (const q of queries) {
+        const searchJson = (await fetchConsumetJson(
+          `${cleanBase}/anime/${encProvider}/${encodeURIComponent(q)}`
+        )) as {results?: Array<{id?: string; title?: string}>} | null;
+        const results = Array.isArray(searchJson?.results) ? searchJson.results : [];
+        if (results.length === 0) continue;
+
+        const sorted = results
+          .filter((r) => r && r.id)
+          .map((r) => ({
+            id: String(r.id),
+            score: scoreStreamTitleCandidate(String(r.title || ''), String(r.id), queries, preferDub),
+          }))
+          .sort((a, b) => b.score - a.score);
+
+        for (const item of sorted) {
+          if (item.score >= 25 && !seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            candidateIds.push(item.id);
+          }
+        }
+        if (candidateIds.length === 0 && sorted[0]?.id && !seenIds.has(sorted[0].id)) {
+          seenIds.add(sorted[0].id);
+          candidateIds.push(sorted[0].id);
+        }
+        if (candidateIds.length > 0) break;
+      }
+
+      for (const resultId of candidateIds.slice(0, 2)) {
+        const infoJson = (await fetchConsumetJson(
+          `${cleanBase}/anime/${encProvider}/info?id=${encodeURIComponent(resultId)}`
+        )) as {
+          episodes?: Array<{id?: string; number?: number; title?: string; isDub?: boolean; dub?: boolean; lang?: string}>;
+          dubEpisodes?: Array<{id?: string; number?: number; title?: string; isDub?: boolean; dub?: boolean; lang?: string}>;
+        } | null;
+        const pickEpId = (
+          eps: Array<{id?: string; number?: number; title?: string; isDub?: boolean; dub?: boolean; lang?: string}>
+        ): string | null => {
+          const exact = eps.filter((e) => Number(e.number) === episodeNumber && e.id);
+          if (exact.length === 0) {
+            const loose = eps.find(
+              (e) =>
+                e.id &&
+                (Math.round(Number(e.number)) === episodeNumber ||
+                  new RegExp(`(?:-ep-|-episode-|\\$ep=|\\/)${episodeNumber}(?:\\D|$)`).test(String(e.id)))
+            );
+            return loose?.id || null;
+          }
+          if (exact.length === 1) return exact[0].id || null;
+          if (preferDub) {
+            return (
+              exact.find(
+                (e) =>
+                  Boolean(e.isDub || e.dub) ||
+                  /\bdub\b|\$both|\$dub/.test(`${e.id || ''} ${e.lang || ''} ${e.title || ''}`.toLowerCase())
+              )?.id ||
+              exact[0].id ||
+              null
+            );
+          }
+          return (
+            exact.find(
+              (e) =>
+                !e.isDub &&
+                !e.dub &&
+                !/\bdub\b|\$dub/.test(`${e.id || ''} ${e.lang || ''} ${e.title || ''}`.toLowerCase())
+            )?.id ||
+            exact[0].id ||
+            null
+          );
+        };
+
+        const baseEps = Array.isArray(infoJson?.episodes) ? infoJson.episodes : [];
+        const dubEps = Array.isArray(infoJson?.dubEpisodes) ? infoJson.dubEpisodes : [];
+        const epId = (preferDub && dubEps.length > 0 ? pickEpId(dubEps) : null) || pickEpId(baseEps);
+        if (!epId) continue;
+
+        const cleanEpPath = epId.replace(/^\/+/, '');
+        const watchUrls = [
+          `${cleanBase}/anime/${encProvider}/watch/${encodeURIComponent(epId)}`,
+          ...(cleanEpPath.includes('/')
+            ? [`${cleanBase}/anime/${encProvider}/watch/${cleanEpPath.split('/').map(encodeURIComponent).join('/')}`]
+            : []),
+          `${cleanBase}/anime/${encProvider}/watch?episodeId=${encodeURIComponent(epId)}`,
+        ];
+
+        for (const watchUrl of watchUrls) {
+          const watchJson = (await fetchConsumetJson(watchUrl)) as {
+            sources?: Array<{url?: string; quality?: string; isM3U8?: boolean}>;
+            data?: {sources?: Array<{url?: string; quality?: string; isM3U8?: boolean}>};
+            headers?: {Referer?: string; referer?: string; 'User-Agent'?: string; 'user-agent'?: string};
+          } | null;
+          const sources = Array.isArray(watchJson?.sources)
+            ? watchJson.sources
+            : Array.isArray(watchJson?.data?.sources)
+            ? watchJson.data.sources
+            : [];
+          const ranked = sources
+            .filter((s) => s?.url && isPlayableResolvedVideoUrl(s.url))
+            .sort((a, b) => {
+              const score = (x: {url?: string; quality?: string; isM3U8?: boolean}) => {
+                const u = (x.url || '').toLowerCase();
+                const q = (x.quality || '').toLowerCase();
+                let sc = x.isM3U8 || u.includes('.m3u8') ? 200 : u.includes('.mp4') ? 140 : 80;
+                if (q.includes('1080')) sc += 45;
+                else if (q.includes('720')) sc += 35;
+                else if (q.includes('default')) sc += 32;
+                else if (q.includes('auto')) sc += 30;
+                else if (q.includes('480')) sc += 20;
+                if (q.includes('backup')) sc -= 12;
+                return sc;
+              };
+              return score(b) - score(a);
+            });
+          const winner = ranked[0];
+          if (winner?.url) {
+            const cleanStreamUrl = winner.url.trim();
+            const referer = watchJson?.headers?.Referer || watchJson?.headers?.referer;
+            const userAgent = watchJson?.headers?.['User-Agent'] || watchJson?.headers?.['user-agent'];
+            const resolvedStream = {
+              url: cleanStreamUrl,
+              ...(referer ? {referer: referer.trim()} : {}),
+              ...(userAgent ? {userAgent: userAgent.trim()} : {}),
+              ...(winner.quality ? {quality: winner.quality} : {}),
+              provider,
+              isM3U8: Boolean(winner.isM3U8) || cleanStreamUrl.toLowerCase().includes('.m3u8'),
+            };
+            if (resolvedEpisodeStreamCache.size >= 500) {
+              const oldest = resolvedEpisodeStreamCache.keys().next().value;
+              if (oldest) resolvedEpisodeStreamCache.delete(oldest);
+            }
+            resolvedEpisodeStreamCache.set(cacheKey, {ts: Date.now(), stream: resolvedStream});
+            res.json({ok: true, stream: resolvedStream});
+            return;
+          }
+        }
+      }
+    }
+
+    if (hitColdStart) {
+      res.status(503).json({
+        ok: false,
+        waking: true,
+        error: 'Server waking up, tap Play again',
+      });
+      return;
+    }
+
+    const providersSummary = activeProviders.slice(0, 4).join(' / ');
+    res.status(404).json({
+      ok: false,
+      error: `No stream found on ${providersSummary} for Ep ${episodeNumber} — check Telegram & Web Mirrors below`,
+    });
   });
 
   // 7-Day Cached Anime Episode Titles & Story Arcs (via Jikan v4 + AnimeFillerList + Curated Long-Running Arcs)
@@ -7246,11 +7914,14 @@ async function startServer() {
       {name: 'The Lost Agent (Fullbring)', start: 343, end: 366, type: 'manga_canon'},
     ],
   };
-  const animeEpisodesCache = new Map<
+  const animeEpisodesCache = new BoundedLruCache<
     string,
     {ts: number; episodes: CachedEpisodeInfo[]; arcs: CachedStoryArc[]}
-  >();
-  const aflSlugCache = new Map<string, {ts: number; episodes: CachedEpisodeInfo[]}>();
+  >(500, 7 * 24 * 60 * 60 * 1000);
+  const aflSlugCache = new BoundedLruCache<string, {ts: number; episodes: CachedEpisodeInfo[]}>(
+    500,
+    7 * 24 * 60 * 60 * 1000
+  );
 
   function classifyAflType(raw: string): {kind: ServerEpisodeKind; rawType: string} {
     const s = raw.toLowerCase();
@@ -8360,36 +9031,38 @@ async function startServer() {
   });
 
   // Fetch & proxy Mihon / Keiyoushi / Tachiyomi extension index.min.json safely
-  app.get('/api/suwayomi/repo-index', async (req, res) => {
+  app.get('/api/suwayomi/repo-index', requireFirebaseAuth, async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-    const validatedUrl = isPublicHttpUrl(rawUrl);
+    const validatedUrl = await validateSafeExternalUrl(rawUrl);
     if (!validatedUrl) {
       res.status(400).json({ok: false, error: 'A valid public repository URL is required.'});
       return;
     }
 
     try {
-      const upstream = await fetch(validatedUrl.toString(), {
+      const hit = await safeExternalFetch(validatedUrl.toString(), {
         headers: {
           'User-Agent': 'Ryuxy/1.0 (Mihon-Compatible)',
           Accept: 'application/json,text/plain,*/*',
         },
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15000,
+        maxRedirects: 3,
+        maxBytes: 12 * 1024 * 1024,
       });
-      if (!upstream.ok) {
-        res.status(upstream.status).json({
+      if (!hit) {
+        res.status(400).json({ok: false, error: 'Blocked repository redirect target.'});
+        return;
+      }
+      if (!hit.ok) {
+        await hit.response.body?.cancel().catch(() => {});
+        res.status(hit.status).json({
           ok: false,
-          error: `Extension repository returned HTTP ${upstream.status}`,
+          error: `Extension repository returned HTTP ${hit.status}`,
         });
         return;
       }
 
-      const rawText = await upstream.text();
-      if (rawText.length > 12 * 1024 * 1024) {
-        res.status(413).json({ok: false, error: 'Repository index exceeds 12MB size limit.'});
-        return;
-      }
-
+      const rawText = await hit.readText(12 * 1024 * 1024);
       const parsed = JSON.parse(rawText) as unknown;
       const entries = Array.isArray(parsed)
         ? parsed
@@ -8404,9 +9077,13 @@ async function startServer() {
         return;
       }
 
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', 'private, max-age=300');
       res.json({ok: true, entries});
     } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        res.status(413).json({ok: false, error: 'Repository index exceeds 12MB size limit.'});
+        return;
+      }
       res.status(502).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Failed to fetch extension repository index.',
@@ -8429,7 +9106,7 @@ async function startServer() {
       body: JSON.stringify({query, variables: variables ?? {}}),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    const text = await upstream.text();
+    const text = (await readResponseWithByteLimit(upstream, 8 * 1024 * 1024)).toString('utf8');
     let parsed: {data?: T; errors?: {message?: string}[]} = {};
     try {
       parsed = JSON.parse(text) as {data?: T; errors?: {message?: string}[]};
@@ -8444,8 +9121,21 @@ async function startServer() {
     };
   }
 
-  // Wake Suwayomi, register repoUrl if needed, refresh repo catalog & install extension
-  app.post('/api/suwayomi/install', async (req, res) => {
+  // Wake Suwayomi, register repoUrl if needed, refresh repo catalog & install extension (Monarch/Sentinel only)
+  app.post('/api/suwayomi/install', requireFirebaseAuth, async (req, res) => {
+    const authed = req as AuthedRequest;
+    const isStaffCaller =
+      Boolean(authed.isMonarch) ||
+      (await isSentinelUser(authed.uid || '', authed.idToken || ''));
+    if (!isStaffCaller) {
+      res.status(403).json({
+        ok: false,
+        installed: false,
+        error: 'Monarch or Sentinel staff access required to install Suwayomi extensions.',
+      });
+      return;
+    }
+
     const pkgName = typeof req.body?.pkgName === 'string' ? req.body.pkgName.trim() : '';
     const repoUrlRaw = typeof req.body?.repoUrl === 'string' ? req.body.repoUrl.trim() : '';
     const apkUrlRaw = typeof req.body?.apkUrl === 'string' ? req.body.apkUrl.trim() : '';
@@ -8454,14 +9144,24 @@ async function startServer() {
       res.status(400).json({ok: false, error: 'Valid extension package name is required.'});
       return;
     }
-    const validRepoUrl = repoUrlRaw ? isPublicHttpUrl(repoUrlRaw) : null;
-    if (repoUrlRaw && !validRepoUrl) {
-      res.status(400).json({ok: false, error: 'Invalid repository URL.'});
+    const validRepoUrl = repoUrlRaw
+      ? validateTrustedGithubExtensionUrl(repoUrlRaw, 'repo', false)
+      : null;
+    if (repoUrlRaw && (!validRepoUrl || !(await validateSafeExternalUrl(validRepoUrl.toString())))) {
+      res.status(400).json({
+        ok: false,
+        error: 'Repository URL must point to a trusted GitHub extension repository.',
+      });
       return;
     }
-    const validApkUrl = apkUrlRaw ? isPublicHttpUrl(apkUrlRaw) : null;
-    if (apkUrlRaw && !validApkUrl) {
-      res.status(400).json({ok: false, error: 'Invalid extension APK URL.'});
+    const validApkUrl = apkUrlRaw
+      ? validateTrustedGithubExtensionUrl(apkUrlRaw, 'apk', false)
+      : null;
+    if (apkUrlRaw && (!validApkUrl || !(await validateSafeExternalUrl(validApkUrl.toString())))) {
+      res.status(400).json({
+        ok: false,
+        error: 'Extension APK URL must point to a trusted GitHub extension repository.',
+      });
       return;
     }
 
@@ -8546,17 +9246,20 @@ async function startServer() {
 
       // 4. Fallback: upload APK directly to Suwayomi REST external extension installer if apkUrl provided
       if (validApkUrl) {
-        const apkResp = await fetch(validApkUrl.toString(), {
+        const apkHit = await safeExternalFetch(validApkUrl.toString(), {
           headers: {'User-Agent': 'Ryuxy/1.0'},
-          signal: AbortSignal.timeout(20000),
+          timeoutMs: 20000,
+          maxRedirects: 4,
+          maxBytes: 40 * 1024 * 1024,
+          urlValidator: (u, isRedirect) => validateTrustedGithubExtensionUrl(u, 'apk', isRedirect),
         });
-        if (apkResp.ok) {
-          const apkBuf = Buffer.from(await apkResp.arrayBuffer());
+        if (apkHit && apkHit.ok) {
+          const apkBuf = await apkHit.readBuffer(40 * 1024 * 1024);
           if (apkBuf.length > 0 && apkBuf.length <= 40 * 1024 * 1024) {
             const form = new FormData();
             form.append(
               'file',
-              new Blob([apkBuf], {type: 'application/vnd.android.package-archive'}),
+              new Blob([new Uint8Array(apkBuf)], {type: 'application/vnd.android.package-archive'}),
               `${pkgName}.apk`
             );
             const restInstall = await fetch(`${SUWAYOMI_BASE_URL}/api/v1/extension/install`, {
@@ -8586,12 +9289,27 @@ async function startServer() {
     }
   });
 
-  app.post('/api/suwayomi/graphql', async (req, res) => {
+  app.post('/api/suwayomi/graphql', requireFirebaseAuth, async (req, res) => {
     const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
     if (!query || query.length > 16000) {
       res.status(400).json({ok: false, error: 'Valid GraphQL query is required.'});
       return;
     }
+
+    if (isGraphqlMutation(query)) {
+      const authed = req as AuthedRequest;
+      const isStaffCaller =
+        Boolean(authed.isMonarch) ||
+        (await isSentinelUser(authed.uid || '', authed.idToken || ''));
+      if (!isStaffCaller) {
+        res.status(403).json({
+          ok: false,
+          error: 'Monarch or Sentinel staff access is required for Suwayomi GraphQL mutations.',
+        });
+        return;
+      }
+    }
+
     const payload: Record<string, unknown> = {query};
     if (req.body?.variables && typeof req.body.variables === 'object') {
       payload.variables = req.body.variables;
@@ -8611,7 +9329,7 @@ async function startServer() {
         body: JSON.stringify(payload),
         signal: AbortSignal.timeout(22000),
       });
-      const text = await upstream.text();
+      const text = (await readResponseWithByteLimit(upstream, 8 * 1024 * 1024)).toString('utf8');
       if (!upstream.ok) {
         res.status(upstream.status).json({
           ok: false,
@@ -8631,50 +9349,70 @@ async function startServer() {
     }
   });
 
-  app.get('/api/suwayomi/image', async (req, res) => {
+  app.get('/api/suwayomi/image', requireFirebaseAuth, async (req, res) => {
     const rawPath = typeof req.query.path === 'string' ? req.query.path.trim() : '';
-    if (!rawPath || !rawPath.startsWith('/api/')) {
-      res.status(400).send('Invalid Suwayomi image path');
-      return;
-    }
-    if (rawPath.includes('..') || rawPath.includes('://')) {
+    const resolvedTarget = validateSuwayomiImagePath(SUWAYOMI_BASE_URL, rawPath);
+    if (!resolvedTarget) {
       res.status(400).send('Invalid Suwayomi image path');
       return;
     }
 
-    const suwayomiUrl = isPublicHttpUrl(`${SUWAYOMI_BASE_URL}${rawPath}`);
+    const suwayomiUrl = await validateSafeExternalUrl(resolvedTarget.toString());
     if (!suwayomiUrl) {
       res.status(400).send('Invalid Suwayomi image URL');
       return;
     }
 
+    let expectedOrigin = '';
     try {
-      const upstream = await fetch(suwayomiUrl.toString(), {
+      expectedOrigin = new URL(SUWAYOMI_BASE_URL).origin;
+    } catch {
+      res.status(500).send('Suwayomi origin invalid');
+      return;
+    }
+
+    try {
+      const hit = await safeExternalFetch(suwayomiUrl.toString(), {
         headers: {
           'User-Agent': BROWSER_UA,
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
         },
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15000,
+        maxRedirects: 2,
+        maxBytes: 15 * 1024 * 1024,
+        urlValidator: (u) => {
+          try {
+            const parsed = new URL(u);
+            return parsed.origin === expectedOrigin && parsed.pathname.startsWith('/api/');
+          } catch {
+            return false;
+          }
+        },
       });
-      if (!upstream.ok) {
-        res.status(upstream.status).send('Failed to fetch Suwayomi image');
+      if (!hit) {
+        res.status(400).send('Blocked Suwayomi image redirect');
         return;
       }
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      if (buffer.length > 15 * 1024 * 1024) {
-        res.status(413).send('Image exceeds size limit');
+      if (!hit.ok) {
+        await hit.response.body?.cancel().catch(() => {});
+        res.status(hit.status).send('Failed to fetch Suwayomi image');
         return;
       }
-      const rawContentType = upstream.headers.get('content-type') || '';
+      const buffer = await hit.readBuffer(15 * 1024 * 1024);
+      const rawContentType = hit.headers.get('content-type') || '';
       const resolvedMime = detectImageMime(buffer, rawContentType);
       if (!resolvedMime) {
         res.status(415).send('Upstream response is not an image');
         return;
       }
       res.setHeader('Content-Type', resolvedMime);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'private, max-age=86400');
       res.send(buffer);
-    } catch {
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        res.status(413).send('Image exceeds size limit');
+        return;
+      }
       res.status(502).send('Suwayomi image proxy error');
     }
   });
@@ -9611,24 +10349,49 @@ async function startServer() {
     res.json({ok: true, matches: merged});
   });
 
-  app.get('/api/music/stream', async (req, res) => {
+  const TRUSTED_MUSIC_PROXY_HOSTS = [...PIPED_API_HOSTS, ...INVIDIOUS_API_HOSTS]
+    .map((u) => {
+      try {
+        return new URL(u).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+
+  app.get('/api/music/stream', requireFirebaseAuth, async (req, res) => {
     const rawVideoId = typeof req.query.videoId === 'string' ? req.query.videoId.trim() : '';
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
 
     let targetUrl: URL | null = null;
+    let urlValidator: ((u: string, isRedirect: boolean) => boolean) | undefined;
+
     if (rawVideoId) {
       const resolved = await resolveDirectAudioUrlForVideoId(rawVideoId);
       if (resolved?.audioUrl) {
-        targetUrl = isPublicHttpUrl(resolved.audioUrl);
+        targetUrl = await validateSafeExternalUrl(resolved.audioUrl);
       }
     } else if (rawUrl) {
-      targetUrl = isPublicHttpUrl(rawUrl);
+      const candidate = await validateSafeExternalUrl(rawUrl);
+      if (candidate && isTrustedAudioHost(candidate.hostname, TRUSTED_MUSIC_PROXY_HOSTS)) {
+        targetUrl = candidate;
+        urlValidator = (u) => {
+          try {
+            const p = new URL(u);
+            return p.protocol === 'https:' && isTrustedAudioHost(p.hostname, TRUSTED_MUSIC_PROXY_HOSTS);
+          } catch {
+            return false;
+          }
+        };
+      }
     }
 
     if (!targetUrl) {
       res.status(404).send('Audio stream unavailable');
       return;
     }
+
+    const MAX_AUDIO_STREAM_BYTES = 60 * 1024 * 1024;
 
     try {
       const reqHeaders: Record<string, string> = {
@@ -9640,62 +10403,109 @@ async function startServer() {
         reqHeaders.Range = rangeHeader;
       }
 
-      let upstream = await fetch(targetUrl.toString(), {
+      let hit = await safeExternalFetch(targetUrl.toString(), {
         headers: reqHeaders,
-        redirect: 'follow',
-        signal: AbortSignal.timeout(15000),
+        timeoutMs: 15000,
+        maxRedirects: 4,
+        maxBytes: MAX_AUDIO_STREAM_BYTES,
+        urlValidator,
       });
 
       // Retry once with fresh extraction if cached Google/Piped CDN URL expired (403/410/5xx)
-      if (!upstream.ok && upstream.status !== 206 && rawVideoId) {
+      if ((!hit || (!hit.ok && hit.status !== 206)) && rawVideoId) {
+        await hit?.response.body?.cancel().catch(() => {});
         const refreshed = await resolveDirectAudioUrlForVideoId(rawVideoId, true);
-        const refreshedUrl = refreshed?.audioUrl ? isPublicHttpUrl(refreshed.audioUrl) : null;
+        const refreshedUrl = refreshed?.audioUrl
+          ? await validateSafeExternalUrl(refreshed.audioUrl)
+          : null;
         if (refreshedUrl) {
-          upstream = await fetch(refreshedUrl.toString(), {
+          hit = await safeExternalFetch(refreshedUrl.toString(), {
             headers: reqHeaders,
-            redirect: 'follow',
-            signal: AbortSignal.timeout(15000),
+            timeoutMs: 15000,
+            maxRedirects: 4,
+            maxBytes: MAX_AUDIO_STREAM_BYTES,
           });
         }
       }
 
-      if (!upstream.ok && upstream.status !== 206) {
-        res.status(upstream.status).send('Upstream audio error');
+      if (!hit) {
+        res.status(400).send('Blocked audio stream redirect');
         return;
       }
 
-      const contentType = upstream.headers.get('content-type') || 'audio/mpeg';
+      if (!hit.ok && hit.status !== 206) {
+        await hit.response.body?.cancel().catch(() => {});
+        res.status(hit.status).send('Upstream audio error');
+        return;
+      }
+
+      const contentType = hit.headers.get('content-type') || 'audio/mpeg';
       if (contentType.toLowerCase().includes('text/html')) {
+        await hit.response.body?.cancel().catch(() => {});
         res.status(415).send('Upstream did not return audio');
         return;
       }
 
-      res.status(upstream.status);
+      res.status(hit.status);
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=1800');
-      const contentLength = upstream.headers.get('content-length');
+      res.setHeader('Accept-Ranges', hit.headers.get('accept-ranges') || 'bytes');
+      res.setHeader('Cache-Control', 'private, max-age=1800');
+      const contentLength = hit.headers.get('content-length');
       if (contentLength) res.setHeader('Content-Length', contentLength);
-      const contentRange = upstream.headers.get('content-range');
+      const contentRange = hit.headers.get('content-range');
       if (contentRange) res.setHeader('Content-Range', contentRange);
 
-      if (upstream.body) {
-        const nodeStream = Readable.fromWeb(upstream.body as unknown as import('stream/web').ReadableStream);
-        nodeStream.on('error', () => {
-          if (!res.headersSent) res.status(502).end();
-          else res.end();
-        });
-        req.on('close', () => {
-          nodeStream.destroy();
-        });
-        nodeStream.pipe(res);
+      const reader = hit.response.body?.getReader();
+      if (reader) {
+        let clientClosed = false;
+        const onClose = () => {
+          clientClosed = true;
+          void reader.cancel().catch(() => {});
+        };
+        req.on('close', onClose);
+        let streamedBytes = 0;
+        try {
+          while (!clientClosed) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            streamedBytes += value.byteLength;
+            if (streamedBytes > MAX_AUDIO_STREAM_BYTES) {
+              await reader.cancel().catch(() => {});
+              break;
+            }
+            if (!res.writableEnded) {
+              const okToWrite = res.write(Buffer.from(value));
+              if (!okToWrite && !clientClosed) {
+                await new Promise<void>((resolve) => {
+                  res.once('drain', resolve);
+                  res.once('close', resolve);
+                });
+              }
+            }
+          }
+        } finally {
+          req.off('close', onClose);
+          try {
+            reader.releaseLock();
+          } catch {
+            // ignore
+          }
+          if (!res.writableEnded) res.end();
+        }
       } else {
-        const buf = Buffer.from(await upstream.arrayBuffer());
+        const buf = await hit.readBuffer(MAX_AUDIO_STREAM_BYTES);
         res.send(buf);
       }
-    } catch {
+    } catch (err) {
       if (!res.headersSent) {
+        if (err instanceof PayloadTooLargeError) {
+          res.status(413).send('Audio stream exceeds size limit');
+          return;
+        }
         res.status(502).send('Audio stream proxy error');
+      } else if (!res.writableEnded) {
+        res.end();
       }
     }
   });
@@ -9711,45 +10521,6 @@ async function startServer() {
   }
   const linkPreviewCache = new Map<string, {ts: number; data: LinkPreviewPayload}>();
   const LINK_PREVIEW_TTL_MS = 15 * 60 * 1000;
-
-  function isPrivateIpAddress(ip: string): boolean {
-    const cleaned = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
-    if (!cleaned) return true;
-    if (cleaned === '::1' || cleaned === '::' || cleaned.startsWith('fe80:') || cleaned.startsWith('fc') || cleaned.startsWith('fd')) {
-      return true;
-    }
-    if (cleaned.startsWith('::ffff:')) {
-      return isPrivateIpAddress(cleaned.slice(7));
-    }
-    if (net.isIPv4(cleaned)) {
-      const parts = cleaned.split('.').map(Number);
-      if (parts.length !== 4 || parts.some((n) => !Number.isFinite(n))) return true;
-      const [a, b] = parts;
-      if (a === 0 || a === 10 || a === 127) return true;
-      if (a === 100 && b >= 64 && b <= 127) return true;
-      if (a === 169 && b === 254) return true;
-      if (a === 172 && b >= 16 && b <= 31) return true;
-      if (a === 192 && b === 168) return true;
-      if (a >= 224) return true;
-    }
-    return false;
-  }
-
-  async function validateSafeExternalUrl(rawUrl: string): Promise<URL | null> {
-    const parsed = isPublicHttpUrl(rawUrl);
-    if (!parsed) return null;
-    if (net.isIP(parsed.hostname)) {
-      return isPrivateIpAddress(parsed.hostname) ? null : parsed;
-    }
-    try {
-      const records = await dnsLookup(parsed.hostname, {all: true, verbatim: true});
-      if (!records || records.length === 0) return null;
-      if (records.some((r) => isPrivateIpAddress(r.address))) return null;
-      return parsed;
-    } catch {
-      return null;
-    }
-  }
 
   async function safeFetchPreviewHtml(initialUrl: URL, userAgent: string): Promise<{finalUrl: URL; html: string} | null> {
     let current = initialUrl;
@@ -9982,6 +10753,7 @@ async function startServer() {
       error,
     }).replace(/</g, '\\u003c');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
     res.send(`<!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>Connecting Spotify...</title></head>
@@ -10002,6 +10774,10 @@ async function startServer() {
     </div>
   </body>
 </html>`);
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ok: false, error: 'API route not found.'});
   });
 
   const httpServer = http.createServer(app);

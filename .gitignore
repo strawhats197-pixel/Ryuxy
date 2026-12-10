@@ -10,3 +10,4 @@ release-apk/
 .env*
 !.env.example
 .cache/
+dev-dist/

@@ -107,6 +107,7 @@ import {
   ensureTrackPlayableStream,
   getMusicAppLabel,
   openPreferredMusicApp,
+  resolvePlayableAudioSrc,
 } from '../services/musicPlayer';
 import {
   WatchOrderEntry,
@@ -391,6 +392,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     updateDirectLink,
     deleteDirectLink,
   } = useVault();
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [detail, setDetail] = useState<AnimeMedia | null>(initialMedia ?? null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -704,8 +713,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     };
   }, [animeId, initialMedia]);
 
+  const themeAudioObjectRevokeRef = useRef<(() => void) | null>(null);
   const stopThemeAudio = useCallback(() => {
     themePlayReqIdRef.current += 1;
+    if (themeAudioObjectRevokeRef.current) {
+      try {
+        themeAudioObjectRevokeRef.current();
+      } catch {
+        // ignore
+      }
+      themeAudioObjectRevokeRef.current = null;
+    }
     const audio = themeAudioRef.current;
     if (audio) {
       audio.pause();
@@ -807,7 +825,30 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
         return;
       }
 
-      audio.src = streamUrl;
+      if (themeAudioObjectRevokeRef.current) {
+        try {
+          themeAudioObjectRevokeRef.current();
+        } catch {
+          // ignore
+        }
+        themeAudioObjectRevokeRef.current = null;
+      }
+      const resolvedAudio = await resolvePlayableAudioSrc(streamUrl);
+      if (themePlayReqIdRef.current !== reqId) {
+        resolvedAudio.revoke();
+        return;
+      }
+      if (!resolvedAudio.src) {
+        resolvedAudio.revoke();
+        setIsThemePlaying(false);
+        setThemeAudioError(
+          `Direct stream unavailable — tap ${preferredMusicAppLabel} below to listen.`
+        );
+        return;
+      }
+      themeAudioObjectRevokeRef.current = resolvedAudio.revoke;
+
+      audio.src = resolvedAudio.src;
       audio.load();
       try {
         await audio.play();
@@ -2347,8 +2388,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
   const handleDownloadChapter = async (ch: MangaChapter) => {
     if (!detail || downloadingChapterIds[ch.id]) return;
     setDownloadingChapterIds((prev) => ({...prev, [ch.id]: true}));
+    let resCleanup: (() => void) | undefined;
     try {
       const res = await fetchMangaPages(ch, preferences.dataSaver, detail.id);
+      resCleanup = res.cleanup;
+      if (!mountedRef.current) return;
       if (res.pages.length > 0) {
         await saveOfflineChapter({
           anilistId: detail.id,
@@ -2357,16 +2401,21 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           chapter: ch,
           pages: res.pages,
         });
-        setOfflineChapterIds((prev) => {
-          const next = new Set(prev);
-          next.add(ch.id);
-          return next;
-        });
+        if (mountedRef.current) {
+          setOfflineChapterIds((prev) => {
+            const next = new Set(prev);
+            next.add(ch.id);
+            return next;
+          });
+        }
       }
     } catch {
       // ignore download error
     } finally {
-      setDownloadingChapterIds((prev) => ({...prev, [ch.id]: false}));
+      resCleanup?.();
+      if (mountedRef.current) {
+        setDownloadingChapterIds((prev) => ({...prev, [ch.id]: false}));
+      }
     }
   };
 
@@ -2412,9 +2461,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     setBatchDownloadProgress({done: 0, total: queue.length, rangeLabel});
     try {
       for (let i = 0; i < queue.length; i += 1) {
+        if (!mountedRef.current) break;
         const ch = queue[i];
+        let resCleanup: (() => void) | undefined;
         try {
           const res = await fetchMangaPages(ch, preferences.dataSaver, detail.id);
+          resCleanup = res.cleanup;
+          if (!mountedRef.current) break;
           if (res.pages.length > 0) {
             await saveOfflineChapter({
               anilistId: detail.id,
@@ -2423,19 +2476,27 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               chapter: ch,
               pages: res.pages,
             });
-            setOfflineChapterIds((prev) => {
-              const next = new Set(prev);
-              next.add(ch.id);
-              return next;
-            });
+            if (mountedRef.current) {
+              setOfflineChapterIds((prev) => {
+                const next = new Set(prev);
+                next.add(ch.id);
+                return next;
+              });
+            }
           }
         } catch {
           // continue next chapter
+        } finally {
+          resCleanup?.();
         }
-        setBatchDownloadProgress({done: i + 1, total: queue.length, rangeLabel});
+        if (mountedRef.current) {
+          setBatchDownloadProgress({done: i + 1, total: queue.length, rangeLabel});
+        }
       }
     } finally {
-      setBatchDownloadProgress(null);
+      if (mountedRef.current) {
+        setBatchDownloadProgress(null);
+      }
     }
   };
 

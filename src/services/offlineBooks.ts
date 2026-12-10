@@ -5,9 +5,13 @@ const DB_NAME = 'ryuxy_offline_books_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'books';
 
+let booksDbPromise: Promise<IDBDatabase> | null = null;
+
 function openBooksDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (booksDbPromise) return booksDbPromise;
+  booksDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      booksDbPromise = null;
       reject(new Error('IndexedDB is unavailable in this environment.'));
       return;
     }
@@ -19,9 +23,26 @@ function openBooksDb(): Promise<IDBDatabase> {
         store.createIndex('updatedAt', 'updatedAt', {unique: false});
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error('Failed to open offline books DB'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        booksDbPromise = null;
+      };
+      db.onclose = () => {
+        booksDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      booksDbPromise = null;
+      reject(req.error ?? new Error('Failed to open offline books DB'));
+    };
+    req.onblocked = () => {
+      booksDbPromise = null;
+    };
   });
+  return booksDbPromise;
 }
 
 export async function getAllOfflineBooks(): Promise<OfflineBookRecord[]> {

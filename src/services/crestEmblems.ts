@@ -252,6 +252,58 @@ export function getActiveAssemblyStage(elapsedMs: number): 1 | 2 | 3 | 4 {
 
 export const COLD_BOOT_STORAGE_KEY = 'ryuxy_cold_boot_played';
 
+export interface CrestRadialGlowPalette {
+  primary: string;
+  secondary: string;
+}
+
+export const CREST_RADIAL_GLOW_PALETTES: Record<RankCrestKey, CrestRadialGlowPalette> = {
+  monarch: {primary: '#FACC15', secondary: '#E11D48'},
+  sentinel: {primary: '#E2E8F0', secondary: '#38BDF8'},
+  transcendent: {primary: '#FEF08A', secondary: '#34D399'},
+  celestial: {primary: '#60A5FA', secondary: '#A5F3FC'},
+  eclipse: {primary: '#A855F7', secondary: '#6366F1'},
+  nova: {primary: '#FB7185', secondary: '#F472B6'},
+  flame: {primary: '#F97316', secondary: '#FBBF24'},
+  ember: {primary: '#EA580C', secondary: '#FDBA74'},
+  spark: {primary: '#E5E7EB', secondary: '#F9A8D4'},
+};
+
+export function getCrestRadialGlowPalette(rankOrKey: string): CrestRadialGlowPalette {
+  const key = normalizeRankCrestKey(rankOrKey);
+  return CREST_RADIAL_GLOW_PALETTES[key];
+}
+
+export function getCrestRadialGlowGradient(rankOrKey: string, intensity: 'soft' | 'full' = 'full'): string {
+  const {primary, secondary} = getCrestRadialGlowPalette(rankOrKey);
+  if (intensity === 'soft') {
+    return `radial-gradient(circle, ${primary}2e 0%, ${secondary}18 46%, transparent 74%)`;
+  }
+  return `radial-gradient(circle, ${primary}46 0%, ${secondary}28 46%, transparent 74%)`;
+}
+
+const preloadedCrestCache = new Map<RankCrestKey, HTMLImageElement>();
+let allCrestsPreloaded = false;
+
+export function preloadCrestEmblem(rankOrKey: string): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  const key = normalizeRankCrestKey(rankOrKey);
+  if (preloadedCrestCache.has(key)) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.referrerPolicy = 'no-referrer';
+  img.src = getCrestImagePath(key);
+  preloadedCrestCache.set(key, img);
+}
+
+export function preloadAllCrestEmblems(): void {
+  if (allCrestsPreloaded || typeof window === 'undefined') return;
+  allCrestsPreloaded = true;
+  for (const key of RANK_CREST_KEYS) {
+    preloadCrestEmblem(key);
+  }
+}
+
 export function hasColdBootPlayed(): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -269,3 +321,4 @@ export function markColdBootPlayed(): void {
     // Ignore storage restriction errors
   }
 }
+

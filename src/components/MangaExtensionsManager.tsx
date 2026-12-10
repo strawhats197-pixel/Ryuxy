@@ -27,9 +27,51 @@ import {
 } from '../services/suwayomi';
 import {SuwayomiExtension} from '../types/anime';
 
+import {getFirebaseIdToken} from '../lib/firebase';
+
 const ExtensionIcon: React.FC<{src?: string; name: string}> = ({src, name}) => {
   const [failed, setFailed] = useState(false);
-  if (!src || failed) {
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailed(false);
+    setResolvedSrc(null);
+    if (!src || !src.includes('/api/suwayomi/image')) return;
+
+    let cancelled = false;
+    let objectUrl: string | null = null;
+
+    void (async () => {
+      try {
+        const token = await getFirebaseIdToken();
+        const res = await fetch(src, {
+          headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) {
+          if (!cancelled) setFailed(true);
+          return;
+        }
+        const blob = await res.blob();
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setResolvedSrc(objectUrl);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [src]);
+
+  const effectiveSrc = src?.includes('/api/suwayomi/image') ? resolvedSrc : src;
+
+  if (!src || failed || (src.includes('/api/suwayomi/image') && !effectiveSrc)) {
     return (
       <div className="w-9 h-9 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center shrink-0">
         <Puzzle className="w-4 h-4 text-slate-400" />
@@ -38,7 +80,7 @@ const ExtensionIcon: React.FC<{src?: string; name: string}> = ({src, name}) => {
   }
   return (
     <img
-      src={src}
+      src={effectiveSrc || src}
       alt={name}
       loading="lazy"
       referrerPolicy="no-referrer"

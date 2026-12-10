@@ -17,7 +17,7 @@ export type LuxuryFrameKey = AstralTierKey | 'monarch' | 'sentinel';
 export interface AstralRankBadgeProps {
   rank: string;
   color?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'header' | 'sm' | 'md' | 'lg';
   variant?: 'badge' | 'icon';
   className?: string;
 }
@@ -97,6 +97,8 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
     const iconSize =
       size === 'xs'
         ? 'w-3.5 h-3.5'
+        : size === 'header'
+        ? 'w-4 h-4'
         : size === 'md'
         ? 'w-5 h-5'
         : size === 'lg'
@@ -116,6 +118,8 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
   const containerSize =
     size === 'xs'
       ? 'w-[18px] h-[18px]'
+      : size === 'header'
+      ? 'w-[22px] h-[22px]'
       : size === 'md'
       ? 'w-7 h-7'
       : size === 'lg'
@@ -124,11 +128,15 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
   const glyphSize =
     size === 'xs'
       ? 'w-3 h-3'
+      : size === 'header'
+      ? 'w-[15px] h-[15px]'
       : size === 'md'
       ? 'w-4 h-4'
       : size === 'lg'
       ? 'w-5.5 h-5.5'
       : 'w-3.5 h-3.5';
+
+  const isHeader = size === 'header';
 
   return (
     <span
@@ -136,16 +144,19 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
       aria-label={`${rank} Rank`}
       className={`inline-flex items-center justify-center rounded-full shrink-0 ${animatedTierClass} ${containerSize} ${className}`}
       style={{
-        backgroundColor: '#090b13',
-        backgroundImage: `radial-gradient(circle at 35% 30%, ${resolvedColor}48, transparent 78%)`,
-        border: `1px solid ${resolvedColor}88`,
-        boxShadow: `0 0 12px ${resolvedColor}55, inset 0 1px 0 rgba(255,255,255,0.2)`,
+        backgroundColor: isHeader ? '#0D0F18' : '#090b13',
+        backgroundImage: `radial-gradient(circle at 38% 34%, ${resolvedColor}3a, transparent 78%)`,
+        border: isHeader ? `1.5px solid ${resolvedColor}` : `1px solid ${resolvedColor}88`,
+        boxShadow: isHeader
+          ? `0 0 12px ${resolvedColor}6b, inset 0 1px 0 rgba(255,255,255,0.22)`
+          : `0 0 12px ${resolvedColor}55, inset 0 1px 0 rgba(255,255,255,0.2)`,
       }}
     >
       <RankGlyph rank={rank} color={resolvedColor} className={glyphSize} />
     </span>
   );
 };
+
 
 export interface AstralRankPillProps {
   rank: string;

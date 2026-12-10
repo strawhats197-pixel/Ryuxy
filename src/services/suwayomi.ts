@@ -6,6 +6,7 @@ import {
   SuwayomiExtension,
   SuwayomiExtensionRepo,
 } from '../types/anime';
+import {getFirebaseIdToken} from '../lib/firebase';
 import {apiUrl} from './appMeta';
 
 export const DEFAULT_KEIYOUSHI_REPO: SuwayomiExtensionRepo = {
@@ -116,9 +117,13 @@ export async function querySuwayomiGraphQL<T = unknown>(
 
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
+      const token = await getFirebaseIdToken();
       const res = await fetch(apiUrl('/api/suwayomi/graphql'), {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? {Authorization: `Bearer ${token}`} : {}),
+        },
         body: JSON.stringify({query, variables: variables ?? {}}),
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -612,9 +617,13 @@ export async function installSuwayomiExtension(
 ): Promise<boolean> {
   onStatus?.('Waking Suwayomi server...');
   try {
+    const token = await getFirebaseIdToken();
     const res = await fetch(apiUrl('/api/suwayomi/install'), {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      },
       body: JSON.stringify({
         pkgName,
         repoUrl: repoUrl || DEFAULT_KEIYOUSHI_REPO.url,

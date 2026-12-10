@@ -36,8 +36,12 @@ export function setTitleAiringAlertSubscribed(anilistId: number, subscribed: boo
   return next;
 }
 
-function makeNotificationId(anilistId: number): number {
-  const raw = Math.abs(Math.round(anilistId)) % 1900000000;
+const AIRING_NOTIFICATION_SOURCE = 'ryuxy_airing';
+
+function makeNotificationId(anilistId: number, episode = 0): number {
+  const cleanId = Math.abs(Math.round(anilistId)) % 2_000_000;
+  const cleanEp = Math.abs(Math.round(episode)) % 1_000;
+  const raw = cleanId * 1_000 + cleanEp;
   return raw > 0 ? raw : 1001;
 }
 
@@ -80,7 +84,7 @@ export async function scheduleSingleAiringNotification(params: {
     const granted = await requestAiringNotificationPermission();
     if (!granted) return false;
     try {
-      const notifId = makeNotificationId(params.anilistId);
+      const notifId = makeNotificationId(params.anilistId, params.episode);
       await LocalNotifications.cancel({notifications: [{id: notifId}]}).catch(() => {});
       await LocalNotifications.schedule({
         notifications: [
@@ -89,7 +93,11 @@ export async function scheduleSingleAiringNotification(params: {
             title: `Episode ${params.episode} Airing Now`,
             body: `${params.title} just dropped a new episode. Open Ryuxy to track it!`,
             schedule: {at: new Date(fireMs), allowWhileIdle: true},
-            extra: {anilistId: params.anilistId},
+            extra: {
+              anilistId: params.anilistId,
+              episode: params.episode,
+              source: AIRING_NOTIFICATION_SOURCE,
+            },
           },
         ],
       });
@@ -105,7 +113,20 @@ export async function scheduleSingleAiringNotification(params: {
 export async function cancelTitleAiringNotification(anilistId: number): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    await LocalNotifications.cancel({notifications: [{id: makeNotificationId(anilistId)}]});
+    const pending = await LocalNotifications.getPending().catch(() => ({notifications: []}));
+    const matching = pending.notifications
+      .filter((n) => {
+        const extra = n.extra as {source?: string; anilistId?: number} | undefined;
+        return extra?.source === AIRING_NOTIFICATION_SOURCE && Number(extra?.anilistId) === anilistId;
+      })
+      .map((n) => ({id: n.id}));
+    const legacyId = makeNotificationId(anilistId, 0);
+    if (!matching.some((m) => m.id === legacyId)) {
+      matching.push({id: legacyId});
+    }
+    if (matching.length > 0) {
+      await LocalNotifications.cancel({notifications: matching});
+    }
   } catch {
     // ignore
   }
@@ -120,9 +141,12 @@ export async function syncAiringNotifications(params: {
     if (Capacitor.isNativePlatform()) {
       try {
         const pending = await LocalNotifications.getPending();
-        if (pending.notifications.length > 0) {
+        const airingPending = pending.notifications.filter(
+          (n) => (n.extra as {source?: string} | undefined)?.source === AIRING_NOTIFICATION_SOURCE
+        );
+        if (airingPending.length > 0) {
           await LocalNotifications.cancel({
-            notifications: pending.notifications.map((n) => ({id: n.id})),
+            notifications: airingPending.map((n) => ({id: n.id})),
           });
         }
       } catch {
@@ -161,9 +185,12 @@ export async function syncAiringNotifications(params: {
     );
 
     const pending = await LocalNotifications.getPending().catch(() => ({notifications: []}));
-    if (pending.notifications.length > 0) {
+    const airingPending = pending.notifications.filter(
+      (n) => (n.extra as {source?: string} | undefined)?.source === AIRING_NOTIFICATION_SOURCE
+    );
+    if (airingPending.length > 0) {
       await LocalNotifications.cancel({
-        notifications: pending.notifications.map((n) => ({id: n.id})),
+        notifications: airingPending.map((n) => ({id: n.id})),
       }).catch(() => {});
     }
 
@@ -171,13 +198,17 @@ export async function syncAiringNotifications(params: {
 
     await LocalNotifications.schedule({
       notifications: toSchedule.slice(0, 25).map((item) => ({
-        id: makeNotificationId(item.media.id),
+        id: makeNotificationId(item.media.id, item.episode),
         title: `Episode ${item.episode} Airing Now`,
         body: `${
           item.media.title.english || item.media.title.romaji || 'Anime'
         } Ep ${item.episode} is out now!`,
         schedule: {at: new Date(item.airingAt * 1000), allowWhileIdle: true},
-        extra: {anilistId: item.media.id},
+        extra: {
+          anilistId: item.media.id,
+          episode: item.episode,
+          source: AIRING_NOTIFICATION_SOURCE,
+        },
       })),
     });
 

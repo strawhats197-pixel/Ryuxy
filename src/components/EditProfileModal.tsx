@@ -260,17 +260,26 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setUsernameStatus({});
       return;
     }
+    let active = true;
     setUsernameStatus({checking: true});
     const timer = setTimeout(() => {
-      void checkUsernameAvailable(clean).then((res) => {
-        setUsernameStatus({
-          checking: false,
-          available: res.available,
-          message: res.available ? `@${clean} is available` : res.reason,
+      void checkUsernameAvailable(clean)
+        .then((res) => {
+          if (!active) return;
+          setUsernameStatus({
+            checking: false,
+            available: res.available,
+            message: res.available ? `@${clean} is available` : res.reason,
+          });
+        })
+        .catch(() => {
+          if (active) setUsernameStatus({});
         });
-      });
     }, 360);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [open, usernameDraft, initialProfile.username, checkUsernameAvailable]);
 
   useEffect(() => {
@@ -280,12 +289,20 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
       setFavMatches([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then(setFavMatches)
-        .catch(() => setFavMatches([]));
+        .then((res) => {
+          if (active) setFavMatches(res);
+        })
+        .catch(() => {
+          if (active) setFavMatches([]);
+        });
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [open, favSearch]);
 
   useEffect(() => {

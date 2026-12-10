@@ -950,7 +950,7 @@ export async function unlinkPhonePinFromCurrentUser(): Promise<void> {
   if (hasPhoneProvider) {
     await unlink(current, 'phone');
   }
-  if (hasPasswordPhonePin || providers.some((p) => p.providerId === 'password')) {
+  if (hasPasswordPhonePin) {
     await unlink(current, 'password');
   }
   try {

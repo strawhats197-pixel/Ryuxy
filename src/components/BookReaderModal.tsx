@@ -543,12 +543,16 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     maxSyncedPageRef.current = Math.max(1, offlineRecord?.lastPage || initialPage || 1);
   }, [book?.id, offlineRecord?.id, offlineRecord?.lastCfi, offlineRecord?.lastPage, initialPage]);
 
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const bookmarksRef = useRef(bookmarks);
+  bookmarksRef.current = bookmarks;
+
   const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
-    setPrefs((prev) => {
-      const next = {...prev, ...patch};
-      saveReaderPrefs(next);
-      return next;
-    });
+    const next = {...prefsRef.current, ...patch};
+    prefsRef.current = next;
+    saveReaderPrefs(next);
+    setPrefs(next);
   }, []);
 
   const scheduleProgressSync = useCallback(
@@ -725,8 +729,6 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     ): Promise<ArrayBuffer | null> => {
       const fetchCandidates: string[] = [
         apiUrl(`/api/books/proxy?url=${encodeURIComponent(targetUrl)}`),
-        `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`,
-        `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
       ];
 
       for (const candidate of fetchCandidates) {
@@ -1111,68 +1113,60 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
 
   const goPrev = useCallback(() => {
     if (isTextMode) {
-      setCurrentPage((p) => {
-        const next = Math.max(1, p - 1);
-        setActiveChapterIdx(next - 1);
-        setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
-        scheduleProgressSync(next, Math.max(1, textChapters.length));
-        if (isContinuousMode && textScrollContainerRef.current) {
-          const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
-          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
-        }
-        return next;
-      });
+      const next = Math.max(1, currentPage - 1);
+      setCurrentPage(next);
+      setActiveChapterIdx(next - 1);
+      setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
+      scheduleProgressSync(next, Math.max(1, textChapters.length));
+      if (isContinuousMode && textScrollContainerRef.current) {
+        const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
+        el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
       return;
     }
     if (isPdfMode) {
-      setCurrentPage((p) => {
-        const next = Math.max(1, p - 1);
-        if (isContinuousMode && pdfScrollContainerRef.current) {
-          const el = pdfScrollContainerRef.current.querySelector(`[data-pdf-page="${next}"]`);
-          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
-        }
-        return next;
-      });
+      const next = Math.max(1, currentPage - 1);
+      setCurrentPage(next);
+      if (isContinuousMode && pdfScrollContainerRef.current) {
+        const el = pdfScrollContainerRef.current.querySelector(`[data-pdf-page="${next}"]`);
+        el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
       return;
     }
     const rendition = epubRenditionRef.current;
     if (rendition) {
       void rendition.prev();
     }
-  }, [isTextMode, textChapters, scheduleProgressSync, isPdfMode, isContinuousMode]);
+  }, [isTextMode, currentPage, textChapters, scheduleProgressSync, isPdfMode, isContinuousMode]);
 
   const goNext = useCallback(() => {
     if (isTextMode) {
       const total = Math.max(1, textChapters.length);
-      setCurrentPage((p) => {
-        const next = Math.min(total, p + 1);
-        setActiveChapterIdx(next - 1);
-        setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
-        scheduleProgressSync(next, total);
-        if (isContinuousMode && textScrollContainerRef.current) {
-          const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
-          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
-        }
-        return next;
-      });
+      const next = Math.min(total, currentPage + 1);
+      setCurrentPage(next);
+      setActiveChapterIdx(next - 1);
+      setActiveChapterLabel(textChapters[next - 1]?.title || `Chapter ${next}`);
+      scheduleProgressSync(next, total);
+      if (isContinuousMode && textScrollContainerRef.current) {
+        const el = textScrollContainerRef.current.querySelector(`[data-text-chapter="${next}"]`);
+        el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
       return;
     }
     if (isPdfMode) {
-      setCurrentPage((p) => {
-        const next = Math.min(totalPages, p + 1);
-        if (isContinuousMode && pdfScrollContainerRef.current) {
-          const el = pdfScrollContainerRef.current.querySelector(`[data-pdf-page="${next}"]`);
-          el?.scrollIntoView({behavior: 'smooth', block: 'start'});
-        }
-        return next;
-      });
+      const next = Math.min(totalPages, currentPage + 1);
+      setCurrentPage(next);
+      if (isContinuousMode && pdfScrollContainerRef.current) {
+        const el = pdfScrollContainerRef.current.querySelector(`[data-pdf-page="${next}"]`);
+        el?.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
       return;
     }
     const rendition = epubRenditionRef.current;
     if (rendition) {
       void rendition.next();
     }
-  }, [isTextMode, textChapters, scheduleProgressSync, isPdfMode, isContinuousMode, totalPages]);
+  }, [isTextMode, currentPage, textChapters, scheduleProgressSync, isPdfMode, isContinuousMode, totalPages]);
 
   const handleTocSelect = useCallback(
     (item: FlatTocItem, idx: number) => {
@@ -1222,11 +1216,10 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       cfi: lastCfiRef.current,
       createdAt: Date.now(),
     };
-    setBookmarks((prev) => {
-      const next = [entry, ...prev];
-      saveBookBookmarks(book.id, next);
-      return next;
-    });
+    const next = [entry, ...bookmarksRef.current];
+    bookmarksRef.current = next;
+    saveBookBookmarks(book.id, next);
+    setBookmarks(next);
     setDrawerTab('bookmarks');
     setTocOpen(true);
   }, [book?.id, totalPages, currentPage, activeChapterLabel, tocItems, activeChapterIdx, isPdfMode]);
@@ -1264,11 +1257,10 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const handleRemoveBookmark = useCallback(
     (bmId: string) => {
       if (!book?.id) return;
-      setBookmarks((prev) => {
-        const next = prev.filter((b) => b.id !== bmId);
-        saveBookBookmarks(book.id, next);
-        return next;
-      });
+      const next = bookmarksRef.current.filter((b) => b.id !== bmId);
+      bookmarksRef.current = next;
+      saveBookBookmarks(book.id, next);
+      setBookmarks(next);
     },
     [book?.id]
   );

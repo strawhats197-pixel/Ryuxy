@@ -55,6 +55,7 @@ import {
   ensureTrackPlayableStream,
   getMusicAppLabel,
   openPreferredMusicApp,
+  resolvePlayableAudioSrc,
   triggerSilentBackgroundMusicIntent,
 } from './services/musicPlayer';
 import {
@@ -233,11 +234,24 @@ const AppShell: React.FC = () => {
     }
   }, []);
 
+  const musicAudioObjectRevokeRef = useRef<(() => void) | null>(null);
+  const revokeActiveAudioObjectUrl = useCallback(() => {
+    if (musicAudioObjectRevokeRef.current) {
+      try {
+        musicAudioObjectRevokeRef.current();
+      } catch {
+        // ignore
+      }
+      musicAudioObjectRevokeRef.current = null;
+    }
+  }, []);
+
   const musicRecoveryAttemptedRef = useRef<string | null>(null);
 
   const triggerSilentFallback = useCallback(
     (track: ResolvedMusicTrack) => {
       clearAudioFallbackTimer();
+      revokeActiveAudioObjectUrl();
       const audio = musicAudioRef.current;
       if (audio) {
         audio.pause();
@@ -248,7 +262,7 @@ const AppShell: React.FC = () => {
       setIsMusicPlaying(false);
       setExternalFallbackTrackId(track.id);
     },
-    [clearAudioFallbackTimer]
+    [clearAudioFallbackTimer, revokeActiveAudioObjectUrl]
   );
 
   const isSpotifyBackgroundTrack = (track: ResolvedMusicTrack | null | undefined) =>
@@ -359,8 +373,26 @@ const AppShell: React.FC = () => {
         return;
       }
 
+      revokeActiveAudioObjectUrl();
+      const resolvedAudio = await resolvePlayableAudioSrc(playable.streamUrl);
+      if (playReqIdRef.current !== reqId) {
+        resolvedAudio.revoke();
+        return;
+      }
+      if (!resolvedAudio.src) {
+        resolvedAudio.revoke();
+        if (!isRecoveryAttempt && musicRecoveryAttemptedRef.current !== playable.id && !playable.isLiveStream) {
+          musicRecoveryAttemptedRef.current = playable.id;
+          void startInAppTrack(playable, true);
+        } else {
+          triggerSilentFallback(playable);
+        }
+        return;
+      }
+      musicAudioObjectRevokeRef.current = resolvedAudio.revoke;
+
       audio.muted = isMusicMuted;
-      audio.src = playable.streamUrl;
+      audio.src = resolvedAudio.src;
       audio.load();
 
       let confirmedPlaying = false;
@@ -406,6 +438,7 @@ const AppShell: React.FC = () => {
   const handleCloseMusicPlayer = useCallback(() => {
     playReqIdRef.current += 1;
     clearAudioFallbackTimer();
+    revokeActiveAudioObjectUrl();
     const audio = musicAudioRef.current;
     if (audio) {
       audio.pause();
@@ -419,7 +452,7 @@ const AppShell: React.FC = () => {
     setExternalFallbackTrackId(null);
     setMusicCurrentTime(0);
     setMusicDuration(0);
-  }, [clearAudioFallbackTimer]);
+  }, [clearAudioFallbackTimer, revokeActiveAudioObjectUrl]);
 
   const handlePlayMusicTrack = useCallback(
     (track: ResolvedMusicTrack, queue?: ResolvedMusicTrack[]) => {
@@ -819,6 +852,118 @@ const AppShell: React.FC = () => {
   const primaryActiveIndex = PRIMARY_NAV_ITEMS.findIndex((item) => item.key === activeTab);
   const activeNavIndex = primaryActiveIndex >= 0 ? primaryActiveIndex : 0;
   const hasPrimaryTab = primaryActiveIndex >= 0;
+
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let baseViewportHeight = window.visualViewport?.height || window.innerHeight;
+    let blurTimer: number | null = null;
+    let disposed = false;
+    const capRemoveFns: Array<() => void> = [];
+
+    const isTextEditable = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      if (tag === 'TEXTAREA' || target.isContentEditable) return true;
+      if (tag === 'INPUT') {
+        const type = ((target as HTMLInputElement).type || 'text').toLowerCase();
+        return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'file', 'color', 'hidden'].includes(type);
+      }
+      return false;
+    };
+
+    const syncViewportState = () => {
+      if (disposed) return;
+      const currentHeight = window.visualViewport?.height || window.innerHeight;
+      if (currentHeight > baseViewportHeight) {
+        baseViewportHeight = currentHeight;
+      }
+      const heightShrink = baseViewportHeight - currentHeight;
+      const focusedEditable = isTextEditable(document.activeElement);
+      const isCompactViewport = window.innerWidth < 1024;
+      if (heightShrink >= 140) {
+        setIsKeyboardOpen(true);
+      } else if (!focusedEditable || !isCompactViewport) {
+        setIsKeyboardOpen(false);
+      }
+    };
+
+    const onFocusIn = (e: FocusEvent) => {
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      if (window.innerWidth < 1024 && isTextEditable(e.target)) {
+        setIsKeyboardOpen(true);
+      }
+    };
+
+    const onFocusOut = () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        if (disposed) return;
+        const stillEditable = isTextEditable(document.activeElement);
+        const currentHeight = window.visualViewport?.height || window.innerHeight;
+        if (!stillEditable && baseViewportHeight - currentHeight < 140) {
+          setIsKeyboardOpen(false);
+        }
+      }, 120);
+    };
+
+    window.visualViewport?.addEventListener('resize', syncViewportState);
+    window.addEventListener('resize', syncViewportState);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+
+    const capKeyboard = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            Keyboard?: {
+              addListener?: (
+                event: string,
+                cb: () => void
+              ) => Promise<{remove?: () => void}> | {remove?: () => void};
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.Keyboard;
+    if (capKeyboard?.addListener) {
+      const bindCap = (ev: string, nextOpen: boolean) => {
+        try {
+          const handle = capKeyboard.addListener?.(ev, () => {
+            if (!disposed) setIsKeyboardOpen(nextOpen);
+          });
+          Promise.resolve(handle)
+            .then((listener) => {
+              if (listener && typeof listener.remove === 'function') {
+                if (disposed) listener.remove();
+                else capRemoveFns.push(() => listener.remove?.());
+              }
+            })
+            .catch(() => undefined);
+        } catch {
+          // ignore if native Keyboard plugin is unavailable
+        }
+      };
+      bindCap('keyboardWillShow', true);
+      bindCap('keyboardDidShow', true);
+      bindCap('keyboardWillHide', false);
+      bindCap('keyboardDidHide', false);
+    }
+
+    return () => {
+      disposed = true;
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      window.visualViewport?.removeEventListener('resize', syncViewportState);
+      window.removeEventListener('resize', syncViewportState);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      capRemoveFns.forEach((fn) => fn());
+    };
+  }, []);
 
   const pentagonPopRef = useRef<HTMLDivElement | null>(null);
   const prevPrimaryTabRef = useRef<string | null>(null);
@@ -1583,7 +1728,11 @@ const AppShell: React.FC = () => {
       </header>
 
       {/* Main Workspace (primary tabs stay mounted so state & scroll position survive tab switches) */}
-      <main className="relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 pb-28 lg:pb-8">
+      <main
+        className={`relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
+          isKeyboardOpen ? 'pb-4' : 'pb-28'
+        }`}
+      >
         <div className={activeTab === 'anime' ? 'block' : 'hidden'}>
           <HomeView
             onSelectAnime={openMedia}
@@ -1617,7 +1766,10 @@ const AppShell: React.FC = () => {
       {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar with 58x58 Wave-Border Pentagon & Flowing Top Energy Ribbons */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[30px] box-border pointer-events-none"
+        aria-hidden={isKeyboardOpen || undefined}
+        className={`lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[30px] box-border pointer-events-none transition-[transform,opacity] duration-200 ease-out ${
+          isKeyboardOpen ? 'translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+        }`}
         style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
@@ -1659,13 +1811,14 @@ const AppShell: React.FC = () => {
             {PRIMARY_NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.key;
               return (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => handleSelectTab(item.key)}
-                  className="min-w-0 min-h-[44px] h-[54px] w-full flex flex-col items-center justify-end pb-2 select-none touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--rx-accent)] rounded-2xl"
-                >
+                  <button
+                    key={item.key}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => handleSelectTab(item.key)}
+                    style={{WebkitTapHighlightColor: 'transparent'}}
+                    className="min-w-0 min-h-[44px] h-[54px] w-full flex flex-col items-center justify-end pb-2 select-none touch-manipulation outline-none focus:outline-none focus-visible:outline-none rounded-2xl"
+                  >
                   <span
                     className={`flex items-center justify-center w-5 h-5 mb-1.5 transition-transform duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       isActive ? '-translate-y-4' : 'translate-y-0'

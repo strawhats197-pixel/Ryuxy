@@ -1,9 +1,13 @@
-import React, {useId, useState} from 'react';
+import React, {useEffect, useId, useState} from 'react';
 import {
   CREST_THEME_PALETTES,
   RankCrestKey,
   getCrestImagePath,
+  getCrestRadialGlowGradient,
+  getCrestRadialGlowPalette,
   normalizeRankCrestKey,
+  preloadAllCrestEmblems,
+  preloadCrestEmblem,
 } from '../services/crestEmblems';
 
 export type {RankCrestKey};
@@ -20,6 +24,8 @@ export interface RankCrestProps {
   layer?: 'all' | 'outerRing' | 'wings' | 'coreSigil';
   /** Disable wide pale outer drop-shadow wash so crest keeps razor-sharp contrast on cards */
   crisp?: boolean;
+  /** Render optional calibrated 2-stage radial cosmic glow directly behind the unframed emblem */
+  showRadialGlow?: boolean;
   /** Override class names per modular layer inside an assembled crest */
   outerRingClassName?: string;
   wingsClassName?: string;
@@ -39,6 +45,7 @@ export const RankCrest: React.FC<RankCrestProps> = ({
   sizeVariant = 'medallion',
   layer = 'all',
   crisp = false,
+  showRadialGlow = false,
   outerRingClassName = '',
   wingsClassName = '',
   coreSigilClassName = '',
@@ -47,17 +54,30 @@ export const RankCrest: React.FC<RankCrestProps> = ({
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const key = normalizeRankCrestKey(rank);
   const palette = CREST_THEME_PALETTES[key];
+  const glowPalette = getCrestRadialGlowPalette(key);
   const imgSrc = getCrestImagePath(key);
   const imgFailed = failedKey === key;
-  const tierGlowDropShadow = `drop-shadow(0 0 10px ${palette.dropShadowColor}) drop-shadow(0 0 20px ${palette.dropShadowPeakColor.replace(/[\d.]+\)$/, '0.22)')})`;
+
+  useEffect(() => {
+    preloadCrestEmblem(key);
+    preloadAllCrestEmblems();
+  }, [key]);
+
+  const tierGlowDropShadow = `drop-shadow(0 0 8px ${glowPalette.primary}66) drop-shadow(0 0 18px ${glowPalette.secondary}44)`;
 
   if (layer === 'all' && !imgFailed) {
     const isMicro = sizeVariant === 'micro';
-    const imgGlowStyle = isMicro
-      ? undefined
+    const imgGlowStyle: React.CSSProperties = isMicro
+      ? {imageRendering: 'auto'}
       : crisp
-      ? {filter: 'drop-shadow(0 3px 6px rgba(0,0,0,0.65))'}
-      : {filter: tierGlowDropShadow};
+      ? {
+          imageRendering: 'auto',
+          filter: `drop-shadow(0 0 8px ${glowPalette.primary}4d) drop-shadow(0 3px 8px rgba(0,0,0,0.68))`,
+        }
+      : {
+          imageRendering: 'auto',
+          filter: tierGlowDropShadow,
+        };
 
     return (
       <div
@@ -65,21 +85,40 @@ export const RankCrest: React.FC<RankCrestProps> = ({
         className={`relative inline-flex items-center justify-center overflow-visible bg-transparent select-none pointer-events-none ${className}`}
         style={style}
       >
+        {showRadialGlow && !isMicro && (
+          <>
+            <div
+              aria-hidden="true"
+              className="absolute -inset-3 rounded-full blur-xl pointer-events-none"
+              style={{
+                background: getCrestRadialGlowGradient(key, 'full'),
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="absolute -inset-1 rounded-full pointer-events-none"
+              style={{
+                background: getCrestRadialGlowGradient(key, 'soft'),
+              }}
+            />
+          </>
+        )}
         <img
           src={imgSrc}
           alt=""
           aria-hidden="true"
           draggable={false}
           loading="eager"
-          decoding="sync"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setFailedKey(key)}
           style={imgGlowStyle}
-          className="w-full h-full object-contain p-0 select-none pointer-events-none mix-blend-normal"
+          className="relative z-10 w-full h-full object-contain p-0 select-none pointer-events-none mix-blend-normal"
         />
       </div>
     );
   }
+
 
   const showOuter = layer === 'all' || layer === 'outerRing';
   const showWings = layer === 'all' || layer === 'wings';
@@ -1175,4 +1214,7 @@ export const RankCrest: React.FC<RankCrestProps> = ({
     </svg>
   );
 };
+
+export const RankEmblem = RankCrest;
+
 

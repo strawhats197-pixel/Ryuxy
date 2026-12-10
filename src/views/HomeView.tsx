@@ -53,6 +53,7 @@ import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isBookMedia} from '../services/mediaUtils';
 import {isCinemaMedia} from '../services/tmdb';
+import {isTelegramUrl} from '../services/videoLauncher';
 import {
   fetchRecentViralMilestones,
   formatPulseCategoryBadge,
@@ -604,7 +605,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         (l) =>
           l.platformType === 'telegram' &&
           Boolean(l.url) &&
-          /(t\.me|telegram\.me|^tg:\/\/)/i.test(l.url.trim())
+          isTelegramUrl(l.url)
       ),
     [directLinks]
   );

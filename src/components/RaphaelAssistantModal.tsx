@@ -45,7 +45,7 @@ import {
   mapWatchToCanonicalStatus,
   parseRaphaelListCommand,
   resolveFollowUpListCommand,
-  resolveMediaForListAction,
+  resolveMediaCandidatesForListAction,
 } from '../services/raphaelListParser';
 import {isCinemaMedia} from '../services/tmdb';
 import {AnimeMedia, MediaType, PreferredMusicApp} from '../types/anime';
@@ -291,79 +291,82 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     for (const action of actions) {
       if (signal.aborted) break;
       setStatusMsg(`Resolving "${action.title}" on AniList & TMDB...`);
-      const media = await resolveMediaForListAction(action.title, action.mediaHint);
+      const candidates = await resolveMediaCandidatesForListAction(action.title, action.mediaHint);
       if (signal.aborted) break;
-      if (!media) {
+      for (const candidate of candidates) {
+        const media = candidate.media;
+        if (!media) {
+          outcomes.push({
+            requestedTitle: candidate.requestedTitle,
+            media: null,
+            resolvedTitle: candidate.requestedTitle,
+            canonicalStatus: action.canonicalStatus,
+            appliedWatchStatus: action.watchStatus,
+            episodesSet: 0,
+            totalCount: null,
+            saved: false,
+            reason: 'No matching title found on AniList or TMDB.',
+          });
+          continue;
+        }
+
+        const resolvedTitle = getPreferredTitle(media.title);
+        const isManga = !isCinemaMedia(media) && isMangaMedia(media);
+        const isCinema = isCinemaMedia(media);
+        const totalCount = isManga
+          ? media.chapters ?? null
+          : isCinema && media.format === 'MOVIE'
+          ? 1
+          : media.episodes ?? null;
+        const effectiveWatchStatus =
+          media.status === 'RELEASING' && action.watchStatus === 'completed'
+            ? 'watching'
+            : action.watchStatus;
+        const episodesWatched =
+          effectiveWatchStatus === 'completed'
+            ? totalCount ?? 1
+            : action.progress ?? (watchlist[media.id]?.episodesWatched ?? 0);
+
+        let ok = false;
+        let errReason: string | undefined;
+        try {
+          ok = await upsertWatchlist(
+            media,
+            {
+              status: effectiveWatchStatus,
+              episodesWatched,
+            },
+            true
+          );
+        } catch (err) {
+          ok = false;
+          errReason = formatFirestoreErrorMessage(
+            err,
+            'Could not save this title right now. Please try again.'
+          );
+        }
+        if (ok) {
+          setAddedIds((prev) => ({...prev, [media.id]: true}));
+        }
         outcomes.push({
-          requestedTitle: action.title,
-          media: null,
-          resolvedTitle: action.title,
-          canonicalStatus: action.canonicalStatus,
-          appliedWatchStatus: action.watchStatus,
-          episodesSet: 0,
-          totalCount: null,
-          saved: false,
-          reason: 'No matching title found on AniList or TMDB.',
-        });
-        continue;
-      }
-
-      const resolvedTitle = getPreferredTitle(media.title);
-      const isManga = !isCinemaMedia(media) && isMangaMedia(media);
-      const isCinema = isCinemaMedia(media);
-      const totalCount = isManga
-        ? media.chapters ?? null
-        : isCinema && media.format === 'MOVIE'
-        ? 1
-        : media.episodes ?? null;
-      const effectiveWatchStatus =
-        media.status === 'RELEASING' && action.watchStatus === 'completed'
-          ? 'watching'
-          : action.watchStatus;
-      const episodesWatched =
-        effectiveWatchStatus === 'completed'
-          ? totalCount ?? 1
-          : action.progress ?? (watchlist[media.id]?.episodesWatched ?? 0);
-
-      let ok = false;
-      let errReason: string | undefined;
-      try {
-        ok = await upsertWatchlist(
+          requestedTitle: candidate.requestedTitle,
           media,
-          {
-            status: effectiveWatchStatus,
-            episodesWatched,
-          },
-          true
-        );
-      } catch (err) {
-        ok = false;
-        errReason = formatFirestoreErrorMessage(
-          err,
-          'Could not save this title right now. Please try again.'
-        );
+          resolvedTitle,
+          canonicalStatus: mapWatchToCanonicalStatus(effectiveWatchStatus),
+          appliedWatchStatus: effectiveWatchStatus,
+          episodesSet: episodesWatched,
+          totalCount,
+          saved: ok,
+          reason: ok
+            ? effectiveWatchStatus !== action.watchStatus
+              ? 'Ongoing release placed in Watching.'
+              : undefined
+            : errReason ||
+              (!user
+                ? 'Sign in required to save to your cloud list.'
+                : 'Could not save this title right now. Please try again.'),
+        });
       }
-      if (ok) {
-        setAddedIds((prev) => ({...prev, [media.id]: true}));
-      }
-      outcomes.push({
-        requestedTitle: action.title,
-        media,
-        resolvedTitle,
-        canonicalStatus: mapWatchToCanonicalStatus(effectiveWatchStatus),
-        appliedWatchStatus: effectiveWatchStatus,
-        episodesSet: episodesWatched,
-        totalCount,
-        saved: ok,
-        reason: ok
-          ? effectiveWatchStatus !== action.watchStatus
-            ? 'Ongoing release placed in Watching.'
-            : undefined
-          : errReason ||
-            (!user
-              ? 'Sign in required to save to your cloud list.'
-              : 'Could not save this title right now. Please try again.'),
-      });
     }
     return outcomes;
   };

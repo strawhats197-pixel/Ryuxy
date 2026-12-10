@@ -130,12 +130,16 @@ public class DynamicAppIconPlugin extends Plugin {
 
             for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
                 if (entry.getKey().equals(normalized)) continue;
-                if (isAliasEffectivelyEnabled(pm, ctx, entry.getKey(), entry.getValue())) {
-                    pm.setComponentEnabledSetting(
-                        new ComponentName(ctx, entry.getValue()),
-                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                        PackageManager.DONT_KILL_APP
-                    );
+                try {
+                    if (isAliasEffectivelyEnabled(pm, ctx, entry.getKey(), entry.getValue())) {
+                        pm.setComponentEnabledSetting(
+                            new ComponentName(ctx, entry.getValue()),
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        );
+                    }
+                } catch (Exception ignored) {
+                    // Ignore missing/unpatched alias in older builds
                 }
             }
 

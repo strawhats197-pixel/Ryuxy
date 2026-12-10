@@ -105,7 +105,17 @@ export function isDirectMediaStreamUrl(url: string): boolean {
 }
 
 export function isTelegramUrl(url: string): boolean {
-  return /(t\.me|telegram\.me|^tg:\/\/)/i.test(url.trim());
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (/^tg:\/\//i.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 't.me' || host.endsWith('.t.me') || host === 'telegram.me';
+  } catch {
+    return false;
+  }
 }
 
 export interface ResolvedEpisodeLaunchSource {
@@ -290,8 +300,18 @@ export async function launchEpisodeInVideoPlayer(params: {
         : player === 'vlc'
         ? 'org.videolan.vlc'
         : '';
+    let intentBase = `intent:${cleanUrl}#Intent`;
+    try {
+      const u = new URL(cleanUrl);
+      const scheme = u.protocol.replace(':', '');
+      if (scheme) {
+        intentBase = `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${scheme}`;
+      }
+    } catch {
+      // Fallback to raw cleanUrl if URL parsing fails
+    }
     const intentParts = [
-      `intent:${cleanUrl}#Intent`,
+      intentBase,
       'action=android.intent.action.VIEW',
       `type=${mimeType}`,
       ...(pkg ? [`package=${pkg}`] : []),

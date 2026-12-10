@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {
   fetchResolvedMediaRating,
   getCachedResolvedMediaRating,
@@ -14,7 +14,12 @@ export function useResolvedImdbRating(
     enabled ? getCachedResolvedMediaRating(media) : null
   );
 
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
+
   const mediaId = media?.id ?? 0;
+  const mediaType = media?.type ?? '';
+  const mediaFormat = media?.format ?? '';
   const mediaTitle =
     media?.title?.english || media?.title?.romaji || media?.title?.native || '';
   const mediaRomaji = media?.title?.romaji ?? '';
@@ -27,12 +32,13 @@ export function useResolvedImdbRating(
   const mediaRatingSource = media?.ratingSource ?? null;
 
   useEffect(() => {
-    if (!enabled || !media || !mediaTitle) {
+    const currentMedia = mediaRef.current;
+    if (!enabled || !currentMedia || !mediaTitle) {
       setResolved(null);
       return;
     }
 
-    const syncVal = getCachedResolvedMediaRating(media);
+    const syncVal = getCachedResolvedMediaRating(currentMedia);
     setResolved(syncVal);
 
     if (syncVal?.source === 'imdb') {
@@ -41,10 +47,10 @@ export function useResolvedImdbRating(
 
     let active = true;
     // Slight stagger prevents 24+ Explore cards from bursting external APIs simultaneously on mount
-    const delayMs = 60 + ((mediaId % 8) * 35);
+    const delayMs = 60 + ((Math.abs(mediaId) % 8) * 35);
     const timer = window.setTimeout(() => {
       if (!active) return;
-      fetchResolvedMediaRating(media)
+      fetchResolvedMediaRating(currentMedia)
         .then((res) => {
           if (active) {
             setResolved(res);
@@ -59,8 +65,9 @@ export function useResolvedImdbRating(
     };
   }, [
     enabled,
-    media,
     mediaId,
+    mediaType,
+    mediaFormat,
     mediaTitle,
     mediaRomaji,
     mediaYear,

@@ -41,18 +41,7 @@ service cloud.firestore {
     }
 
     function isMonarch() {
-      return isVerifiedMonarchToken() || (
-        isSignedIn() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        (
-          ('isOwner' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isOwner == true) ||
-          ('isMonarch' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isMonarch == true) ||
-          ('role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['owner', 'monarch'])
-        )
-      );
+      return isVerifiedMonarchToken();
     }
 
     function isNotBanned() {
@@ -80,23 +69,10 @@ service cloud.firestore {
           get(/databases/$(database)/documents/systemConfig/roles).data.sentinels is list &&
           request.auth.uid in get(/databases/$(database)/documents/systemConfig/roles).data.sentinels
         ) || (
-          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-          'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data &&
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'sentinel']
-        ) || (
           exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
           (
             !('role' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in ['admin', 'sentinel']
-          )
-        ) || (
-          exists(/databases/$(database)/documents/settings/staff) &&
-          (
-            ('sentinelUid' in get(/databases/$(database)/documents/settings/staff).data &&
-              get(/databases/$(database)/documents/settings/staff).data.sentinelUid == request.auth.uid) ||
-            ('sentinelUids' in get(/databases/$(database)/documents/settings/staff).data &&
-              get(/databases/$(database)/documents/settings/staff).data.sentinelUids is list &&
-              request.auth.uid in get(/databases/$(database)/documents/settings/staff).data.sentinelUids)
           )
         )
       );
@@ -875,11 +851,23 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // /users/{userId} - Non-PII user profile, live stats, and full owner access to nested subcollections
+    // /users/{userId} - Non-PII user profile, live stats, and explicit subcollection access
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
       allow get: if isValidId(userId) && isSignedIn();
       allow list: if isMonarch();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPrivateProfile(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && (
+          isMonarch() || (
+            !('role' in incoming()) &&
+            !('isOwner' in incoming()) &&
+            !('isMonarch' in incoming()) &&
+            !('isDeleted' in incoming())
+          )
+        );
       allow update: if isValidId(userId)
         && isSignedIn()
         && isValidUserPrivateProfile(incoming(), userId)
@@ -888,8 +876,15 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
+            isOwner(userId)
+            && (
+              isMonarch() ||
+              !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isOwner', 'isMonarch', 'isDeleted'])
+            )
+          ) || (
             isMonarch() && (
               incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['role', 'isOwner', 'isMonarch', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'name', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']) ||
               incoming().diff(existing()).affectedKeys().hasOnly(['username', 'updatedAt']) ||
@@ -909,10 +904,6 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(userId) && ((request.auth != null && request.auth.uid == userId && isNotBanned()) || isMonarch());
-
-      match /{subcollection=**} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
-      }
 
       // /users/{userId}/watchlist/{anilistId} - Owner tracking & Monarch cleanup
       match /watchlist/{anilistId} {
@@ -981,7 +972,7 @@ service cloud.firestore {
     // /groupWatchlist/{entryId} - Non-PII shared friend-group watchlist trends
     match /groupWatchlist/{entryId} {
       allow get: if isValidId(entryId) && isSignedIn() && (resource == null || existing().visibility == 'friends');
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(entryId) && isVerifiedUser()
         && isValidGroupWatchlistEntry(incoming())
         && incoming().updatedAt == request.time;
@@ -998,7 +989,7 @@ service cloud.firestore {
     // /friendProfiles/{userId} - Public friend group stats, XP ranks, bio, and 3x3 favorites
     match /friendProfiles/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || (isSignedIn() && (resource == null || existing().visibility == 'friends')));
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(userId) && isOwner(userId)
         && isValidFriendProfile(incoming(), userId)
         && incoming().updatedAt == request.time
@@ -1014,7 +1005,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatar', 'photoURL', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'featuredTop5Categories', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatar', 'photoURL', 'bannerUrl', 'mood', 'bio', 'favoriteCharacter', 'topFavorites', 'top3x3', 'featuredTop5Categories', 'role', 'episodesWatched', 'chaptersRead', 'moviesWatched', 'completedCount', 'animeXp', 'mangaXp', 'booksXp', 'cinemaXp', 'arenaXp', 'episodesCount', 'chaptersCount', 'booksCount', 'cinemaCount', 'arenaWins', 'astralRank', 'xp', 'lifetimeXP', 'seasonalXP', 'activeSeasonKey', 'level', 'rankTitle', 'streak', 'dailyStreak', 'lastActiveDate', 'friendCode', 'referralCount', 'referralXpEarned', 'contentMix', 'topGenres', 'isListPublic', 'currentlyWatching', 'pastSeasonTrophies', 'updatedAt'])
             && (
               !incoming().diff(existing()).affectedKeys().hasAny(['role']) ||
               incoming().role == 'member' ||
@@ -1033,8 +1024,8 @@ service cloud.firestore {
             && incoming().referralXpEarned == (('referralXpEarned' in existing() && existing().referralXpEarned is number ? existing().referralXpEarned : 0) + 200)) ||
           (isSentinelOrMonarch()
             && incoming().diff(existing()).affectedKeys().hasOnly(['lifetimeXP', 'seasonalXP', 'updatedAt'])
-            && incoming().lifetimeXP == (('lifetimeXP' in existing() ? existing().lifetimeXP : 0) + 150)
-            && incoming().seasonalXP == (('seasonalXP' in existing() ? existing().seasonalXP : 0) + 150)) ||
+            && incoming().lifetimeXP == (('lifetimeXP' in existing() && existing().lifetimeXP is number ? existing().lifetimeXP : 0) + 150)
+            && incoming().seasonalXP == (('seasonalXP' in existing() && existing().seasonalXP is number ? existing().seasonalXP : 0) + 150)) ||
           (isSentinelOrMonarch()
             && (isMonarch() || (!('role' in existing()) || !(existing().role in ['owner', 'monarch'])))
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'mood', 'bio', 'favoriteCharacter', 'updatedAt'])) ||
@@ -1089,7 +1080,7 @@ service cloud.firestore {
     // /activity/{activityId} - Shared friend group feed & emoji reactions
     match /activity/{activityId} {
       allow get: if isValidId(activityId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(activityId) && isVerifiedUser()
         && isValidActivityItem(incoming())
         && incoming().createdAt == request.time;
@@ -1115,7 +1106,7 @@ service cloud.firestore {
     // /requests/{requestId} - Friend group Telegram / link upload request box
     match /requests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(requestId) && isVerifiedUser()
         && isValidAnimeRequest(incoming())
         && incoming().uid == request.auth.uid
@@ -1137,7 +1128,7 @@ service cloud.firestore {
     // /polls/{pollId} - Group watch-together polls
     match /polls/{pollId} {
       allow get: if isValidId(pollId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(pollId) && isVerifiedUser()
         && isValidWatchPoll(incoming())
         && incoming().createdAt == request.time
@@ -1159,7 +1150,7 @@ service cloud.firestore {
     // /broken_link_reports/{reportId} - Dead link reports for staff moderation
     match /broken_link_reports/{reportId} {
       allow get: if isValidId(reportId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(reportId) && isVerifiedUser()
         && isValidBrokenLinkReport(incoming())
         && incoming().uid == request.auth.uid
@@ -1183,7 +1174,7 @@ service cloud.firestore {
         existing().status == 'approved' ||
         isSentinelOrMonarch()
       );
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(linkId) && isSentinelOrMonarch()
         && isValidDirectLink(incoming())
         && incoming().status == 'approved'
@@ -1303,7 +1294,7 @@ service cloud.firestore {
     // /shared_watchlists/{listId} - Collaborative friend group playlists
     match /shared_watchlists/{listId} {
       allow get: if isValidId(listId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(listId) && isVerifiedUser()
         && isValidSharedWatchlist(incoming())
         && incoming().uid == request.auth.uid
@@ -1324,7 +1315,7 @@ service cloud.firestore {
     // /community_chat/{messageId} - Real-time global community chat
     match /community_chat/{messageId} {
       allow get: if isValidId(messageId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(messageId) && isVerifiedUser()
         && isValidCommunityMessage(incoming())
         && incoming().createdAt == request.time;
@@ -1346,7 +1337,7 @@ service cloud.firestore {
     // /arena_scores/{scoreId} - Daily Trivia Arena squad high scores
     match /arena_scores/{scoreId} {
       allow get: if isValidId(scoreId) && isSignedIn() && (resource == null || existing().visibility == 'friends');
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow list: if isMonarch() || (isSignedIn() && resource.data.visibility == 'friends');
       allow create: if isValidId(scoreId) && isVerifiedUser()
         && isValidArenaScore(incoming(), scoreId)
         && incoming().updatedAt == request.time;
@@ -1362,8 +1353,8 @@ service cloud.firestore {
 
     // /profile_reports/{reportId} - Offensive user profile name/bio reports for Sentinel & Monarch moderation
     match /profile_reports/{reportId} {
-      allow get: if isValidId(reportId) && isSignedIn() && existing().visibility == 'friends';
-      allow list: if isSignedIn() && resource.data.visibility == 'friends';
+      allow get: if isValidId(reportId) && isSignedIn() && (isStaff() || (resource != null && existing().reporterUid == request.auth.uid));
+      allow list: if isStaff() || (isSignedIn() && resource.data.reporterUid == request.auth.uid);
       allow create: if isValidId(reportId) && isVerifiedUser()
         && isValidProfileReport(incoming(), reportId)
         && incoming().reporterUid == request.auth.uid

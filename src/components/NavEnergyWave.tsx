@@ -1310,8 +1310,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
         <AstralRankBadge
           rank={rankBadge.rank}
           color={rankBadge.color}
-          size="xs"
-          className={`absolute -bottom-0.5 -right-0.5 z-20 ${
+          size="header"
+          className={`absolute -bottom-1 -right-1 z-20 ${
             rankBadge.ringClassName || 'ring-2 ring-[var(--bg-base)]'
           }`}
         />

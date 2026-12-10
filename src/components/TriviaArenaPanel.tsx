@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Award,
   CheckCircle2,
@@ -1096,9 +1096,9 @@ function buildDailyQuestions(
 ): {questions: TriviaQuestion[]; matchedVaultTitlesCount: number} {
   const baseSeed = hashSeed(`${dateKey}:${category}`);
 
-  // Eligible user vault titles: strictly Watching + Completed
+  // Eligible user vault titles: strictly Completed or actively Watching (> 0 episodes/chapters)
   const vaultEntries = myWatchlist.filter(
-    (w) => w.status === 'watching' || w.status === 'completed'
+    (w) => w.status === 'completed' || (w.status === 'watching' && (w.episodesWatched || 0) > 0)
   );
   const categoryVault = vaultEntries.filter((w) => {
     const mt = w.mediaType || 'ANIME';
@@ -1114,18 +1114,16 @@ function buildDailyQuestions(
 
   const matchedFranchises = new Set<string>();
   const vaultMatchedTemplates: BankQuestionTemplate[] = [];
-  const generalTemplates: BankQuestionTemplate[] = [];
 
   for (const tpl of bankForCategory) {
     const hitsVault = categoryVault.some((entry) => matchesEntryToBank(entry, tpl));
     if (hitsVault) {
       vaultMatchedTemplates.push(tpl);
       matchedFranchises.add(tpl.franchise);
-    } else {
-      generalTemplates.push(tpl);
     }
   }
 
+  const usedIds = new Set<string>();
   const pickTierQuestions = (
     tier: QuestionTier,
     targetCount: number,
@@ -1135,25 +1133,8 @@ function buildDailyQuestions(
       vaultMatchedTemplates.filter((q) => q.tier === tier),
       baseSeed + seedOffset
     );
-    const generalTier = seededShuffle(
-      generalTemplates.filter((q) => q.tier === tier),
-      baseSeed + seedOffset + 101
-    );
-    // Also cross-pool from full bank if category alone lacks enough questions for a tier
-    const overflowTier = seededShuffle(
-      LORE_QUESTION_BANK.filter(
-        (q) =>
-          q.tier === tier &&
-          !vaultTier.some((v) => v.id === q.id) &&
-          !generalTier.some((g) => g.id === q.id)
-      ),
-      baseSeed + seedOffset + 211
-    );
 
     const chosen: {tpl: BankQuestionTemplate; fromVault: boolean}[] = [];
-    const usedIds = new Set<string>();
-
-    // Prefer diverse franchises first when selecting from vault matches
     const usedFranchises = new Set<string>();
     for (const q of vaultTier) {
       if (chosen.length >= targetCount) break;
@@ -1170,22 +1151,30 @@ function buildDailyQuestions(
         usedIds.add(q.id);
       }
     }
-    for (const q of [...generalTier, ...overflowTier]) {
-      if (chosen.length >= targetCount) break;
-      if (!usedIds.has(q.id)) {
-        chosen.push({tpl: q, fromVault: false});
-        usedIds.add(q.id);
-      }
-    }
     return chosen;
   };
 
-  // Exactly 10 questions: 3 Easy (9 XP) + 4 Medium (20 XP) + 3 Hard (21 XP) = 50 XP Max
+  // Up to 10 questions strictly from user's watched/completed vault titles (3 Easy, 4 Medium, 3 Hard target)
   const ordered = [
     ...pickTierQuestions('Easy', 3, 11),
     ...pickTierQuestions('Medium', 4, 29),
     ...pickTierQuestions('Hard', 3, 53),
   ];
+
+  // If a tier lacked questions inside watched titles, top up strictly from remaining watched-title questions (never unwatched titles)
+  if (ordered.length < 10) {
+    const remainingVault = seededShuffle(
+      vaultMatchedTemplates.filter((q) => !usedIds.has(q.id)),
+      baseSeed + 97
+    );
+    for (const q of remainingVault) {
+      if (ordered.length >= 10) break;
+      usedIds.add(q.id);
+      ordered.push({tpl: q, fromVault: true});
+    }
+    const tierRank: Record<QuestionTier, number> = {Easy: 0, Medium: 1, Hard: 2};
+    ordered.sort((a, b) => tierRank[a.tpl.tier] - tierRank[b.tpl.tier]);
+  }
 
   const questions = ordered.map((item, idx) =>
     toTriviaQuestion(item.tpl, idx + 1, item.fromVault, baseSeed + idx * 19)
@@ -1228,8 +1217,24 @@ export const TriviaArenaPanel: React.FC = () => {
     Hard: {correct: 0, total: 3, xp: 0},
   });
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
-  const todayKey = useMemo(() => getTodayKey(), []);
+  const [todayKey, setTodayKey] = useState(() => getTodayKey());
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getTodayKey();
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+    window.addEventListener('focus', syncToday);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('focus', syncToday);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
   const {questions, matchedVaultTitlesCount} = useMemo(
     () => buildDailyQuestions(category, todayKey, watchlistArray),
     [category, todayKey, watchlistArray]
@@ -1237,6 +1242,14 @@ export const TriviaArenaPanel: React.FC = () => {
 
   const alreadyPlayedToday = triviaDaily.dateKey === todayKey && triviaDaily.completedRuns >= 1;
   const xpToday = triviaDaily.dateKey === todayKey ? triviaDaily.xpEarnedToday : 0;
+
+  const roundTierSummary = useMemo(() => {
+    const easy = questions.filter((q) => q.tier === 'Easy').length;
+    const medium = questions.filter((q) => q.tier === 'Medium').length;
+    const hard = questions.filter((q) => q.tier === 'Hard').length;
+    const maxXp = Math.min(50, questions.reduce((sum, q) => sum + q.xpReward, 0));
+    return {easy, medium, hard, maxXp};
+  }, [questions]);
 
   const currentQ = questions[qIdx];
 
@@ -1260,7 +1273,7 @@ export const TriviaArenaPanel: React.FC = () => {
   }, [phase, currentQ, selectedOpt, timedOut, timeLeft]);
 
   const startRound = () => {
-    if (alreadyPlayedToday) return;
+    if (alreadyPlayedToday || questions.length === 0) return;
     setPhase('playing');
     setQIdx(0);
     setSelectedOpt(null);
@@ -1271,9 +1284,9 @@ export const TriviaArenaPanel: React.FC = () => {
     setCorrectCount(0);
     setRoundStreak(0);
     setTierBreakdown({
-      Easy: {correct: 0, total: 3, xp: 0},
-      Medium: {correct: 0, total: 4, xp: 0},
-      Hard: {correct: 0, total: 3, xp: 0},
+      Easy: {correct: 0, total: roundTierSummary.easy, xp: 0},
+      Medium: {correct: 0, total: roundTierSummary.medium, xp: 0},
+      Hard: {correct: 0, total: roundTierSummary.hard, xp: 0},
     });
   };
 
@@ -1308,6 +1321,8 @@ export const TriviaArenaPanel: React.FC = () => {
       setTimedOut(false);
       setTimeLeft(questions[nextIdx]?.timedSeconds ?? null);
     } else {
+      if (submittingRef.current) return;
+      submittingRef.current = true;
       setPhase('summary');
       setSubmitting(true);
       try {
@@ -1319,6 +1334,7 @@ export const TriviaArenaPanel: React.FC = () => {
           totalQuestions: questions.length,
         });
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
     }
@@ -1368,15 +1384,19 @@ export const TriviaArenaPanel: React.FC = () => {
                 Daily Trivia Arena
               </h2>
               <p className="text-xs text-[var(--rx-text-muted)] flex flex-wrap items-center gap-1.5">
-                <span>10 Lore &amp; Plot Questions · Tailored to Watching &amp; Completed</span>
+                <span>
+                  {questions.length > 0
+                    ? `${questions.length} Lore & Plot Questions · Strictly From Watched & Completed`
+                    : 'Lore & Plot Questions · Strictly From Watched & Completed'}
+                </span>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  {matchedVaultTitlesCount >= 3
-                    ? `Vault Synced (${matchedVaultTitlesCount} franchises)`
-                    : matchedVaultTitlesCount > 0
-                    ? `${matchedVaultTitlesCount} Vault + Flagship Bank`
-                    : 'Flagship Lore Bank'}
+                  {matchedVaultTitlesCount > 0
+                    ? `Vault Only (${matchedVaultTitlesCount} watched ${
+                        matchedVaultTitlesCount === 1 ? 'franchise' : 'franchises'
+                      })`
+                    : 'No Watched Bank Matches'}
                 </span>
                 <span>·</span>
                 <span className="font-mono">{xpToday} / 50 XP today</span>
@@ -1415,35 +1435,55 @@ export const TriviaArenaPanel: React.FC = () => {
             <div className="grid grid-cols-3 gap-2.5 text-center">
               <div className="rounded-xl bg-[var(--rx-surface)] border border-emerald-400/25 p-3">
                 <div className="text-[10px] font-semibold text-emerald-300 uppercase tracking-wider">
-                  Q1–Q3 · Easy
+                  Easy
                 </div>
-                <div className="font-mono text-sm font-bold text-white mt-1">3 × 3 XP</div>
-                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">9 XP total</div>
+                <div className="font-mono text-sm font-bold text-white mt-1">
+                  {roundTierSummary.easy} × 3 XP
+                </div>
+                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">
+                  {roundTierSummary.easy * 3} XP total
+                </div>
               </div>
               <div className="rounded-xl bg-[var(--rx-surface)] border border-sky-400/25 p-3">
                 <div className="text-[10px] font-semibold text-sky-300 uppercase tracking-wider">
-                  Q4–Q7 · Medium
+                  Medium
                 </div>
-                <div className="font-mono text-sm font-bold text-white mt-1">4 × 5 XP</div>
-                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">20 XP total</div>
+                <div className="font-mono text-sm font-bold text-white mt-1">
+                  {roundTierSummary.medium} × 5 XP
+                </div>
+                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">
+                  {roundTierSummary.medium * 5} XP total
+                </div>
               </div>
               <div className="rounded-xl bg-[var(--rx-surface)] border border-amber-400/30 p-3">
                 <div className="text-[10px] font-semibold text-amber-300 uppercase tracking-wider">
-                  Q8–Q10 · Hard
+                  Hard
                 </div>
-                <div className="font-mono text-sm font-bold text-white mt-1">3 × 7 XP</div>
-                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">21 XP total</div>
+                <div className="font-mono text-sm font-bold text-white mt-1">
+                  {roundTierSummary.hard} × 7 XP
+                </div>
+                <div className="text-[10px] text-[var(--rx-text-muted)] mt-0.5">
+                  {roundTierSummary.hard * 7} XP total
+                </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-[var(--rx-text-muted)] px-1">
-              <span>Pure story, character &amp; lore trivia — zero metadata trivia</span>
-              <span className="font-mono font-bold text-[var(--rx-accent-text)]">50 XP Max / Day</span>
-            </div>
+            {questions.length === 0 ? (
+              <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-100 leading-relaxed">
+                No watched or completed titles in this category match the lore bank yet. Log progress on watched anime, manga, or cinema entries (or switch to <strong>All</strong>) — unwatched shows are strictly excluded to avoid spoilers.
+              </div>
+            ) : (
+              <div className="flex items-center justify-between text-[11px] text-[var(--rx-text-muted)] px-1">
+                <span>100% watched &amp; completed titles — zero unwatched spoilers</span>
+                <span className="font-mono font-bold text-[var(--rx-accent-text)]">
+                  {roundTierSummary.maxXp} XP Pool
+                </span>
+              </div>
+            )}
 
             <button
               type="button"
-              disabled={alreadyPlayedToday}
+              disabled={alreadyPlayedToday || questions.length === 0}
               onClick={startRound}
               className="rx-pill-cta w-full min-h-[46px] rounded-xl text-white font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-55"
             >
@@ -1451,7 +1491,9 @@ export const TriviaArenaPanel: React.FC = () => {
               <span>
                 {alreadyPlayedToday
                   ? `Daily Run Completed (${xpToday}/50 XP)`
-                  : `Start 10-Question Challenge (${todayKey})`}
+                  : questions.length === 0
+                  ? 'Watch or Complete Titles to Unlock'
+                  : `Start ${questions.length}-Question Challenge (${todayKey})`}
               </span>
             </button>
           </div>
@@ -1564,8 +1606,9 @@ export const TriviaArenaPanel: React.FC = () => {
                 </p>
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => void handleNext()}
-                  className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white shrink-0"
+                  className="rx-pill-cta min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white shrink-0 disabled:opacity-60"
                 >
                   {qIdx + 1 < questions.length ? 'Next Question' : 'Finish & Claim XP'}
                 </button>

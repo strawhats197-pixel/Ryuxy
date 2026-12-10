@@ -35,7 +35,18 @@ const RAW_APP_VERSION = (import.meta.env?.VITE_APP_VERSION || 'v3.3.3').trim();
 const CLEAN_APP_VERSION = RAW_APP_VERSION.replace(/^v/i, '');
 export const APP_VERSION = CLEAN_APP_VERSION ? `v${CLEAN_APP_VERSION}` : 'v3.3.3';
 export const BUILD_DATE = (import.meta.env?.VITE_BUILD_DATE || '2026-12-09').trim();
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_FALLBACK_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-2.5-flash-lite',
+] as const;
+
+export function getGeminiFallbackCandidates(preferred?: string): string[] {
+  const clean = (preferred || '').replace(/^models\//, '').trim();
+  const ordered = clean ? [clean, ...GEMINI_FALLBACK_MODELS] : [...GEMINI_FALLBACK_MODELS];
+  return Array.from(new Set(ordered));
+}
 
 export interface AIKeyConfig {
   apiKey?: string;
@@ -57,11 +68,12 @@ export const AI_PROVIDER_CONFIGS: Record<Exclude<AIProviderId, 'auto'>, AIProvid
     id: 'gemini',
     label: 'Google Gemini',
     placeholder: 'AIza...',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
     models: [
-      {id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast)'},
+      {id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (Fast)'},
+      {id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash'},
+      {id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite'},
       {id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro'},
-      {id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview'},
     ],
   },
   openrouter: {
@@ -180,7 +192,9 @@ export async function wakeBackendServer(): Promise<boolean> {
       method: 'GET',
       signal: AbortSignal.timeout(8000),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const ctype = (res.headers.get('content-type') || '').toLowerCase();
+    return ctype.includes('application/json');
   } catch {
     return false;
   }
@@ -248,7 +262,7 @@ export async function wakeServerProgressive(options?: {
           });
           if (resp.ok) {
             const ctype = (resp.headers.get('content-type') || '').toLowerCase();
-            if (ctype.includes('json') || ep === '/api/health') {
+            if (ctype.includes('application/json')) {
               const sec = Math.max(1, Math.floor((Date.now() - startedAt) / 1000));
               options?.onProgress?.(sec, 'Cloud server is online and ready.');
               return {
@@ -1048,11 +1062,15 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
   const fallbackXp = Math.max(statsFallback, storedCatSum);
 
   const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
-  const storedSeasonal = Math.max(0, Math.floor(input?.seasonalXP ?? 0));
+  const hasExplicitSeasonal =
+    typeof input?.seasonalXP === 'number' &&
+    Number.isFinite(input.seasonalXP) &&
+    input.seasonalXP >= 0;
+  const storedSeasonal = hasExplicitSeasonal ? Math.floor(input!.seasonalXP as number) : 0;
 
   const lifetimeXp = storedLifetime > 0 ? storedLifetime : fallbackXp;
-  const seasonalXp = storedSeasonal > 0 ? storedSeasonal : lifetimeXp;
-  const usedFallback = storedSeasonal <= 0 && storedLifetime <= 0 && fallbackXp > 0;
+  const seasonalXp = hasExplicitSeasonal ? storedSeasonal : lifetimeXp;
+  const usedFallback = !hasExplicitSeasonal && storedLifetime <= 0 && fallbackXp > 0;
 
   return {
     seasonalXp,
@@ -2159,6 +2177,13 @@ export interface RaphaelHistoryTurn {
   text: string;
 }
 
+function shouldRetryDirectGeminiFallback(status: number, message?: string): boolean {
+  if (status === 401 || status === 403 || status === 429) return false;
+  const msg = (message || '').toLowerCase();
+  if (msg.includes('api key') || msg.includes('quota') || msg.includes('permission')) return false;
+  return status === 404 || status === 400 || msg.includes('not found') || msg.includes('not supported') || msg.includes('model');
+}
+
 async function callDirectGeminiJson<T>(
   apiKey: string,
   prompt: string,
@@ -2166,35 +2191,43 @@ async function callDirectGeminiJson<T>(
   model = GEMINI_MODEL,
   history?: RaphaelHistoryTurn[]
 ): Promise<T> {
-  const cleanModel = (model || GEMINI_MODEL).replace(/^models\//, '');
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    cleanModel
-  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
   const historyContents = (history ?? []).slice(-12).map((h) => ({
     role: h.role,
     parts: [{text: h.text.slice(0, 1200)}],
   }));
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      contents: [...historyContents, {role: 'user', parts: [{text: prompt}]}],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.7,
-      },
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  const json = (await res.json()) as {
-    candidates?: {content?: {parts?: {text?: string}[]}}[];
-    error?: {message?: string};
-  };
-  if (!res.ok) {
-    throw new Error(json.error?.message || `Gemini API returned ${res.status}`);
+  const candidates = getGeminiFallbackCandidates(model);
+  let lastMsg = '';
+  for (let i = 0; i < candidates.length; i++) {
+    const cleanModel = candidates[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      cleanModel
+    )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        contents: [...historyContents, {role: 'user', parts: [{text: prompt}]}],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0.7,
+        },
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const json = (await res.json()) as {
+      candidates?: {content?: {parts?: {text?: string}[]}}[];
+      error?: {message?: string};
+    };
+    if (res.ok) {
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      return parseJsonFromAiText<T>(rawText);
+    }
+    lastMsg = json.error?.message || `Gemini API returned ${res.status}`;
+    if (i === candidates.length - 1 || !shouldRetryDirectGeminiFallback(res.status, lastMsg)) {
+      throw new Error(lastMsg);
+    }
   }
-  const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  return parseJsonFromAiText<T>(rawText);
+  throw new Error(lastMsg || 'Gemini API request failed');
 }
 
 async function callDirectAiJson<T>(
@@ -2214,48 +2247,56 @@ async function callDirectAiJson<T>(
   }
 
   if (provider === 'gemini') {
-    const cleanModel = (model || GEMINI_MODEL).replace(/^models\//, '');
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      cleanModel
-    )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
     const historyContents = (history ?? []).slice(-12).map((h) => ({
       role: h.role,
       parts: [{text: h.text.slice(0, 1200)}],
     }));
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        contents: [
-          ...historyContents,
-          {
-            role: 'user',
-            parts: [
-              {text: prompt},
-              {
-                inlineData: {
-                  data: (imageBase64 || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
-                  mimeType: imageMimeType,
+    const candidates = getGeminiFallbackCandidates(model);
+    let lastMsg = '';
+    for (let i = 0; i < candidates.length; i++) {
+      const cleanModel = candidates[i];
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        cleanModel
+      )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          contents: [
+            ...historyContents,
+            {
+              role: 'user',
+              parts: [
+                {text: prompt},
+                {
+                  inlineData: {
+                    data: (imageBase64 || '').replace(/^data:image\/[a-zA-Z+]+;base64,/, ''),
+                    mimeType: imageMimeType,
+                  },
                 },
-              },
-            ],
+              ],
+            },
+          ],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.65,
           },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.65,
-        },
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const json = (await res.json()) as {
-      candidates?: {content?: {parts?: {text?: string}[]}}[];
-      error?: {message?: string};
-    };
-    if (!res.ok) {
-      throw new Error(json.error?.message || `Gemini API returned ${res.status}`);
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const json = (await res.json()) as {
+        candidates?: {content?: {parts?: {text?: string}[]}}[];
+        error?: {message?: string};
+      };
+      if (res.ok) {
+        return parseJsonFromAiText<T>(json.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+      }
+      lastMsg = json.error?.message || `Gemini API returned ${res.status}`;
+      if (i === candidates.length - 1 || !shouldRetryDirectGeminiFallback(res.status, lastMsg)) {
+        throw new Error(lastMsg);
+      }
     }
-    return parseJsonFromAiText<T>(json.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+    throw new Error(lastMsg || 'Gemini API request failed');
   }
 
   const endpoint = resolveOpenAiEndpoint(provider, cfg.baseUrl);
@@ -2327,25 +2368,33 @@ export async function testAiApiKey(
   if (trimmed) {
     try {
       if (provider === 'gemini') {
-        const cleanModel = model.replace(/^models\//, '');
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          cleanModel
-        )}:generateContent?key=${encodeURIComponent(trimmed)}`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({contents: [{parts: [{text: 'Reply with OK in 1 word.'}]}]}),
-          signal: AbortSignal.timeout(12000),
-        });
-        const json = (await res.json()) as {
-          candidates?: {content?: {parts?: {text?: string}[]}}[];
-          error?: {message?: string};
-        };
-        if (!res.ok) {
-          return {ok: false, error: json.error?.message || `Gemini returned ${res.status}`, provider};
+        const candidates = getGeminiFallbackCandidates(model);
+        let lastErrMsg = '';
+        for (let i = 0; i < candidates.length; i++) {
+          const cleanModel = candidates[i];
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            cleanModel
+          )}:generateContent?key=${encodeURIComponent(trimmed)}`;
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({contents: [{parts: [{text: 'Reply with OK in 1 word.'}]}]}),
+            signal: AbortSignal.timeout(12000),
+          });
+          const json = (await res.json()) as {
+            candidates?: {content?: {parts?: {text?: string}[]}}[];
+            error?: {message?: string};
+          };
+          if (res.ok) {
+            const reply = (json.candidates?.[0]?.content?.parts?.[0]?.text || 'OK').trim();
+            return {ok: true, reply, provider};
+          }
+          lastErrMsg = json.error?.message || `Gemini returned ${res.status}`;
+          if (i === candidates.length - 1 || !shouldRetryDirectGeminiFallback(res.status, lastErrMsg)) {
+            return {ok: false, error: lastErrMsg, provider};
+          }
         }
-        const reply = (json.candidates?.[0]?.content?.parts?.[0]?.text || 'OK').trim();
-        return {ok: true, reply, provider};
+        return {ok: false, error: lastErrMsg || 'Gemini test failed', provider};
       }
 
       const endpoint = resolveOpenAiEndpoint(provider, cfg.baseUrl);
@@ -2661,6 +2710,47 @@ export async function streamRaphaelAi(params: {
     let accumulatedReply = '';
     let finalResponse: RaphaelResponse | null = null;
 
+    class RaphaelStreamError extends Error {
+      constructor(message: string) {
+        super(message);
+        this.name = 'RaphaelStreamError';
+      }
+    }
+
+    const processSseLine = (rawLine: string) => {
+      const line = rawLine.trim();
+      if (!line.startsWith('data:')) return;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === '[DONE]') return;
+      let ev: {
+        type?: 'delta' | 'done' | 'error';
+        text?: string;
+        reply?: string;
+        detectedTitle?: string;
+        suggestions?: RaphaelSuggestion[];
+        listActions?: RaphaelListAction[];
+        error?: string;
+      };
+      try {
+        ev = JSON.parse(payload);
+      } catch {
+        return;
+      }
+      if (ev.type === 'delta' && ev.text) {
+        accumulatedReply += ev.text;
+        params.onDelta(accumulatedReply);
+      } else if (ev.type === 'done') {
+        finalResponse = {
+          reply: ev.reply || accumulatedReply || 'Here is what I found.',
+          detectedTitle: ev.detectedTitle || '',
+          suggestions: ev.suggestions ?? [],
+          listActions: ev.listActions ?? [],
+        };
+      } else if (ev.type === 'error') {
+        throw new RaphaelStreamError(ev.error || 'Raphael streaming interrupted.');
+      }
+    };
+
     while (true) {
       const {value, done} = await reader.read();
       if (done) break;
@@ -2669,39 +2759,16 @@ export async function streamRaphaelAi(params: {
       buffer = lines.pop() ?? '';
 
       for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (!payload || payload === '[DONE]') continue;
-        try {
-          const ev = JSON.parse(payload) as {
-            type?: 'delta' | 'done' | 'error';
-            text?: string;
-            reply?: string;
-            detectedTitle?: string;
-            suggestions?: RaphaelSuggestion[];
-            listActions?: RaphaelListAction[];
-            error?: string;
-          };
-          if (ev.type === 'delta' && ev.text) {
-            accumulatedReply += ev.text;
-            params.onDelta(accumulatedReply);
-          } else if (ev.type === 'done') {
-            finalResponse = {
-              reply: ev.reply || accumulatedReply || 'Here is what I found.',
-              detectedTitle: ev.detectedTitle || '',
-              suggestions: ev.suggestions ?? [],
-              listActions: ev.listActions ?? [],
-            };
-          } else if (ev.type === 'error') {
-            throw new Error(ev.error || 'Raphael streaming interrupted.');
-          }
-        } catch (parseErr) {
-          if (parseErr instanceof Error && parseErr.message.includes('Raphael')) {
-            throw parseErr;
-          }
-        }
+        processSseLine(rawLine);
       }
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      for (const tailLine of buffer.split('\n')) {
+        processSseLine(tailLine);
+      }
+      buffer = '';
     }
 
     if (finalResponse) {
@@ -2715,7 +2782,7 @@ export async function streamRaphaelAi(params: {
       };
     }
   } catch (err) {
-    if (params.signal?.aborted) {
+    if (params.signal?.aborted || err instanceof RaphaelStreamError) {
       throw err;
     }
     const fallback = await askRaphaelAi({
@@ -4128,9 +4195,13 @@ export async function checkStreamLinksAvailability(
     }
   }
   try {
+    const token = await getFirebaseIdToken();
     const res = await fetch(apiUrl('/api/stream/check-availability'), {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      },
       body: JSON.stringify({
         links: slice,
         mode,

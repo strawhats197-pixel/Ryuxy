@@ -191,6 +191,34 @@ export interface FullVaultBackupData {
     lastCelebratedMilestoneLevel?: number;
   };
   friendIds?: string[];
+  mangaExtensions?: Array<{
+    id?: string;
+    name: string;
+    urlTemplate: string;
+    enabled?: boolean;
+  }>;
+}
+
+export function isSafeBackupUrl(raw: unknown, allowTelegram = true): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const proto = parsed.protocol.toLowerCase();
+    if (proto === 'http:' || proto === 'https:') return true;
+    if (allowTelegram && proto === 'tg:') return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeBackupUrl(raw: unknown, allowTelegram = true): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!isSafeBackupUrl(trimmed, allowTelegram)) return undefined;
+  return trimmed;
 }
 
 export function normalizeVersionLabelPure(version: string, fallback = 'v3.3.3'): string {
@@ -1004,6 +1032,7 @@ export function serializeFullVaultBackup(data: FullVaultBackupData): string {
     preferences: data.preferences && typeof data.preferences === 'object' ? data.preferences : undefined,
     xpStats: data.xpStats && typeof data.xpStats === 'object' ? data.xpStats : undefined,
     friendIds: Array.isArray(data.friendIds) ? data.friendIds : [],
+    ...(Array.isArray(data.mangaExtensions) ? {mangaExtensions: data.mangaExtensions} : {}),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -1027,11 +1056,22 @@ export function parseAndValidateVaultBackup(
     return {ok: false, error: 'Backup is missing a valid watchlist array.'};
   }
 
-  const validWatchlist = obj.watchlist.filter((item): item is WatchlistEntry => {
-    if (!item || typeof item !== 'object') return false;
-    const rec = item as Record<string, unknown>;
-    return typeof rec.anilistId === 'number' && typeof rec.title === 'string';
-  });
+  const validWatchlist = obj.watchlist
+    .filter((item): item is WatchlistEntry => {
+      if (!item || typeof item !== 'object') return false;
+      const rec = item as Record<string, unknown>;
+      return typeof rec.anilistId === 'number' && typeof rec.title === 'string';
+    })
+    .map((item) => {
+      const safeCover = sanitizeBackupUrl(item.coverImage);
+      const copy: WatchlistEntry = {...item};
+      if (safeCover) {
+        copy.coverImage = safeCover;
+      } else {
+        delete copy.coverImage;
+      }
+      return copy;
+    });
 
   if (obj.watchlist.length > 0 && validWatchlist.length === 0) {
     return {ok: false, error: 'Watchlist entries inside backup are malformed.'};
@@ -1045,11 +1085,49 @@ export function parseAndValidateVaultBackup(
     : [];
 
   const customLinks = Array.isArray(obj.customLinks)
-    ? obj.customLinks.filter(
-        (link): link is DirectLink =>
-          Boolean(link && typeof link === 'object' && typeof (link as DirectLink).url === 'string')
-      )
+    ? obj.customLinks
+        .filter(
+          (link): link is DirectLink =>
+            Boolean(
+              link &&
+                typeof link === 'object' &&
+                isSafeBackupUrl((link as DirectLink).url, true)
+            )
+        )
+        .map((link) => {
+          const safeCover = sanitizeBackupUrl(link.coverImage);
+          const copy: DirectLink = {
+            ...link,
+            url: String(link.url).trim(),
+          };
+          if (safeCover) {
+            copy.coverImage = safeCover;
+          } else {
+            delete copy.coverImage;
+          }
+          return copy;
+        })
     : [];
+
+  const mangaExtensions = Array.isArray(obj.mangaExtensions)
+    ? obj.mangaExtensions
+        .filter(
+          (ext): ext is {id?: string; name: string; urlTemplate: string; enabled?: boolean} =>
+            Boolean(
+              ext &&
+                typeof ext === 'object' &&
+                typeof (ext as {name?: unknown}).name === 'string' &&
+                isSafeBackupUrl((ext as {urlTemplate?: unknown}).urlTemplate, true)
+            )
+        )
+        .slice(0, 25)
+        .map((ext) => ({
+          id: String(ext.id || `ext-${Date.now()}`).slice(0, 40),
+          name: ext.name.slice(0, 60),
+          urlTemplate: ext.urlTemplate.trim().slice(0, 300),
+          enabled: Boolean(ext.enabled),
+        }))
+    : undefined;
 
   const hiddenSiteNames = Array.isArray(obj.hiddenSiteNames)
     ? obj.hiddenSiteNames.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
@@ -1088,6 +1166,7 @@ export function parseAndValidateVaultBackup(
       preferences,
       xpStats,
       friendIds,
+      ...(mangaExtensions ? {mangaExtensions} : {}),
     },
   };
 }

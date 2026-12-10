@@ -22,7 +22,9 @@ import {
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   where,
@@ -73,9 +75,11 @@ import {
   computeGlobalTop5Badges,
   getEffectiveUserRole,
   getSeasonalRankIndex,
+  isSafeBackupUrl,
   parseAndValidateVaultBackup,
   resolveInitialCelebratedMilestoneLevel,
   resolveInitialCelebratedRank,
+  sanitizeBackupUrl,
   serializeFullVaultBackup,
   shouldTriggerDecadeMilestone,
   shouldTriggerRankCeremony,
@@ -636,6 +640,25 @@ const LOCAL_DIRECT_LINKS_CACHE_KEY = 'ryuxy_direct_links_cache_v1';
 const LOCAL_PENDING_PROFILE_SYNC_KEY = 'ryuxy_pending_profile_sync_v1';
 const LOCAL_MONARCH_MIGRATION_KEY = 'ryuxy_monarch_migration_v1';
 const SOCIAL_CACHE_TTL_MS = 5 * 60 * 1000;
+
+function safeReadLocalJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeReadLocalString(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
 function persistDirectLinksCache(list: DirectLink[]): void {
   try {
@@ -1295,57 +1318,45 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   });
   const [localProfileMeta, setLocalProfileMeta] = useState<Partial<EditableProfileData>>(() => {
     if (!bootUid) return {topFavorites: []};
-    try {
-      const raw = localStorage.getItem(scopedStorageKey(LOCAL_PROFILE_META_KEY, bootUid));
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<EditableProfileData>;
-        return {...parsed, topFavorites: toSafeArray<FavoriteSlot>(parsed.topFavorites)};
-      }
-    } catch {
-      // ignore
+    const parsed = safeReadLocalJson<Partial<EditableProfileData> | null>(
+      scopedStorageKey(LOCAL_PROFILE_META_KEY, bootUid),
+      null
+    );
+    if (parsed && typeof parsed === 'object') {
+      return {...parsed, topFavorites: toSafeArray<FavoriteSlot>(parsed.topFavorites)};
     }
     return {topFavorites: []};
   });
   const [localXpStats, setLocalXpStats] = useState<XpStats>(() => {
     if (!bootUid) return DEFAULT_XP_STATS();
-    try {
-      const raw = localStorage.getItem(scopedStorageKey(LOCAL_XP_KEY, bootUid));
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<XpStats>;
-        return {
-          ...DEFAULT_XP_STATS(),
-          ...parsed,
-          pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsed.pastSeasonTrophies),
-        };
-      }
-    } catch {
-      // ignore
+    const parsed = safeReadLocalJson<Partial<XpStats> | null>(
+      scopedStorageKey(LOCAL_XP_KEY, bootUid),
+      null
+    );
+    if (parsed && typeof parsed === 'object') {
+      return {
+        ...DEFAULT_XP_STATS(),
+        ...parsed,
+        pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsed.pastSeasonTrophies),
+      };
     }
     return DEFAULT_XP_STATS();
   });
 
   const [mangaExtensions, setMangaExtensions] = useState<MangaExtension[]>(() => {
-    try {
-      const raw = localStorage.getItem(MANGA_EXTENSIONS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as MangaExtension[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore
-    }
+    const parsed = safeReadLocalJson<MangaExtension[] | null>(MANGA_EXTENSIONS_KEY, null);
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     return DEFAULT_MANGA_EXTENSIONS;
   });
 
   const [watchlist, setWatchlist] = useState<Record<number, WatchlistEntry>>(() => {
     if (!bootUid) return {};
-    try {
-      const raw = localStorage.getItem(scopedStorageKey(OFFLINE_WATCHLIST_CACHE_KEY, bootUid));
-      if (raw) {
-        return sanitizeWatchlistCacheMap(JSON.parse(raw) as Record<number, WatchlistEntry>);
-      }
-    } catch {
-      // ignore
+    const parsed = safeReadLocalJson<Record<number, WatchlistEntry> | null>(
+      scopedStorageKey(OFFLINE_WATCHLIST_CACHE_KEY, bootUid),
+      null
+    );
+    if (parsed && typeof parsed === 'object') {
+      return sanitizeWatchlistCacheMap(parsed);
     }
     return {};
   });
@@ -1356,13 +1367,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [groupWatchlist, setGroupWatchlist] = useState<GroupWatchlistEntry[]>([]);
   const [friendProfiles, setFriendProfiles] = useState<FriendProfile[]>(() => {
     if (!bootUid) return [];
-    try {
-      const raw = localStorage.getItem(scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, bootUid));
-      const parsed = raw ? (JSON.parse(raw) as FriendProfile[]) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeReadLocalJson<FriendProfile[] | null>(
+      scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, bootUid),
+      null
+    );
+    return Array.isArray(parsed) ? parsed : [];
   });
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [activityReactions, setActivityReactions] = useState<Record<string, ActivityReaction[]>>({});
@@ -1382,22 +1391,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [announcement, setAnnouncement] = useState<GlobalAnnouncement | null>(null);
   const [spotlightOverride, setSpotlightOverride] = useState<HeroSpotlightOverride | null>(null);
   const [viralMilestones, setViralMilestones] = useState<ViralMilestoneItem[]>(() => {
-    try {
-      const raw = localStorage.getItem(LOCAL_VIRAL_MILESTONES_KEY);
-      const parsed = raw ? (JSON.parse(raw) as ViralMilestoneItem[]) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeReadLocalJson<ViralMilestoneItem[] | null>(LOCAL_VIRAL_MILESTONES_KEY, null);
+    return Array.isArray(parsed) ? parsed : [];
   });
   const [allDirectLinks, setAllDirectLinks] = useState<DirectLink[]>(() => {
-    try {
-      const raw = localStorage.getItem(LOCAL_DIRECT_LINKS_CACHE_KEY);
-      const parsed = raw ? (JSON.parse(raw) as DirectLink[]) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeReadLocalJson<DirectLink[] | null>(LOCAL_DIRECT_LINKS_CACHE_KEY, null);
+    return Array.isArray(parsed) ? parsed : [];
   });
   const [directLinksLoading, setDirectLinksLoading] = useState(false);
   const [linkSubmissions, setLinkSubmissions] = useState<LinkSubmission[]>([]);
@@ -1420,71 +1419,67 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [userSettings, setUserSettings] = useState<LocalUserAppSettingsState>(() => {
     const base = DEFAULT_USER_APP_SETTINGS();
     if (!bootUid) return base;
-    try {
-      const seenOnboardingLocal =
-        localStorage.getItem(scopedStorageKey(LOCAL_ONBOARDING_KEY, bootUid)) === 'true';
-      const raw = localStorage.getItem(scopedStorageKey(LOCAL_USER_SETTINGS_KEY, bootUid));
-      if (!raw) return {...base, onboardingDone: seenOnboardingLocal};
-      const parsed = JSON.parse(raw) as Partial<LocalUserAppSettingsState>;
-      const repos = toSafeArray<SuwayomiExtensionRepo>(parsed.extensionRepos).map((r) => ({
-        ...r,
-        name:
-          !r.name || r.name === 'raw.githubusercontent.com'
-            ? deriveExtensionRepoName(r.url)
-            : r.name,
-      }));
-      return {
-        extensionRepos: repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
-          ? repos
-          : [DEFAULT_KEIYOUSHI_REPO, ...repos],
-        installedExtPkgs: toSafeArray<string>(parsed.installedExtPkgs),
-        optionalTmdbKey: typeof parsed.optionalTmdbKey === 'string' ? parsed.optionalTmdbKey : '',
-        optionalOmdbKey: typeof parsed.optionalOmdbKey === 'string' ? parsed.optionalOmdbKey : '',
-        xpLedger: parsed.xpLedger && typeof parsed.xpLedger === 'object' ? parsed.xpLedger : {},
-        triviaDaily: parsed.triviaDaily?.dateKey
-          ? parsed.triviaDaily
-          : {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
-        monthlyActivity:
-          parsed.monthlyActivity && typeof parsed.monthlyActivity === 'object'
-            ? parsed.monthlyActivity
-            : {},
-        hiddenStreamSites: toSafeArray<string>(parsed.hiddenStreamSites),
-        preferredMusicApp: normalizePreferredMusicApp(
-          parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
-        ),
-        onboardingDone: Boolean(parsed.onboardingDone || seenOnboardingLocal),
-        lastCelebratedRank: parsed.lastCelebratedRank,
-        lastCelebratedMilestoneLevel:
-          typeof parsed.lastCelebratedMilestoneLevel === 'number' &&
-          Number.isFinite(parsed.lastCelebratedMilestoneLevel)
-            ? Math.floor(parsed.lastCelebratedMilestoneLevel)
-            : undefined,
-        awardedTitleKeys: toSafeArray<string>(parsed.awardedTitleKeys),
-        highestRewardedProgress:
-          parsed.highestRewardedProgress && typeof parsed.highestRewardedProgress === 'object'
-            ? parsed.highestRewardedProgress
-            : {},
-        completedRewardedKeys: toSafeArray<string>(parsed.completedRewardedKeys),
-        completionTimestamps:
-          parsed.completionTimestamps && typeof parsed.completionTimestamps === 'object'
-            ? parsed.completionTimestamps
-            : {},
-      };
-    } catch {
-      return base;
-    }
+    const seenOnboardingLocal =
+      safeReadLocalString(scopedStorageKey(LOCAL_ONBOARDING_KEY, bootUid)) === 'true';
+    const parsed = safeReadLocalJson<Partial<LocalUserAppSettingsState> | null>(
+      scopedStorageKey(LOCAL_USER_SETTINGS_KEY, bootUid),
+      null
+    );
+    if (!parsed || typeof parsed !== 'object') return {...base, onboardingDone: seenOnboardingLocal};
+    const repos = toSafeArray<SuwayomiExtensionRepo>(parsed.extensionRepos).map((r) => ({
+      ...r,
+      name:
+        !r.name || r.name === 'raw.githubusercontent.com'
+          ? deriveExtensionRepoName(r.url)
+          : r.name,
+    }));
+    return {
+      extensionRepos: repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
+        ? repos
+        : [DEFAULT_KEIYOUSHI_REPO, ...repos],
+      installedExtPkgs: toSafeArray<string>(parsed.installedExtPkgs),
+      optionalTmdbKey: typeof parsed.optionalTmdbKey === 'string' ? parsed.optionalTmdbKey : '',
+      optionalOmdbKey: typeof parsed.optionalOmdbKey === 'string' ? parsed.optionalOmdbKey : '',
+      xpLedger: parsed.xpLedger && typeof parsed.xpLedger === 'object' ? parsed.xpLedger : {},
+      triviaDaily: parsed.triviaDaily?.dateKey
+        ? parsed.triviaDaily
+        : {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
+      monthlyActivity:
+        parsed.monthlyActivity && typeof parsed.monthlyActivity === 'object'
+          ? parsed.monthlyActivity
+          : {},
+      hiddenStreamSites: toSafeArray<string>(parsed.hiddenStreamSites),
+      preferredMusicApp: normalizePreferredMusicApp(
+        parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
+      ),
+      onboardingDone: Boolean(parsed.onboardingDone || seenOnboardingLocal),
+      lastCelebratedRank: parsed.lastCelebratedRank,
+      lastCelebratedMilestoneLevel:
+        typeof parsed.lastCelebratedMilestoneLevel === 'number' &&
+        Number.isFinite(parsed.lastCelebratedMilestoneLevel)
+          ? Math.floor(parsed.lastCelebratedMilestoneLevel)
+          : undefined,
+      awardedTitleKeys: toSafeArray<string>(parsed.awardedTitleKeys),
+      highestRewardedProgress:
+        parsed.highestRewardedProgress && typeof parsed.highestRewardedProgress === 'object'
+          ? parsed.highestRewardedProgress
+          : {},
+      completedRewardedKeys: toSafeArray<string>(parsed.completedRewardedKeys),
+      completionTimestamps:
+        parsed.completionTimestamps && typeof parsed.completionTimestamps === 'object'
+          ? parsed.completionTimestamps
+          : {},
+    };
   });
 
   const [publicProfileUid, setPublicProfileUid] = useState<string | null>(null);
   const [friendships, setFriendships] = useState<FriendshipRecord[]>(() => {
     if (!bootUid) return [];
-    try {
-      const raw = localStorage.getItem(scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, bootUid));
-      const parsed = raw ? (JSON.parse(raw) as FriendshipRecord[]) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    const parsed = safeReadLocalJson<FriendshipRecord[] | null>(
+      scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, bootUid),
+      null
+    );
+    return Array.isArray(parsed) ? parsed : [];
   });
   const [friendRequests, setFriendRequests] = useState<FriendRequestRecord[]>([]);
   const activeUid = user?.uid ?? null;
@@ -1675,6 +1670,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const isOwner = userRole === 'owner';
   const isAdmin = userRole === 'owner' || userRole === 'admin';
   const isStaff = isAdmin;
+  const isStaffRef = useRef<boolean>(false);
+  isStaffRef.current = isStaff;
   const isBanned = useMemo(
     () => Boolean(user && !isOwner && toSafeArray<string>(staffSettings.bannedUids).includes(user.uid)),
     [user, isOwner, staffSettings.bannedUids]
@@ -1962,6 +1959,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       ),
     };
     if (base.activeSeasonKey !== currentKey) {
+      const isLegacyDec2026Fallback =
+        currentKey === 'WINTER_2026' &&
+        (base.activeSeasonKey === 'FALL_2026' || base.activeSeasonKey === '2026-FALL');
+      if (isLegacyDec2026Fallback) {
+        return {
+          ...base,
+          activeSeasonKey: currentKey,
+          pastSeasonTrophies: toSafeArray<SeasonTrophy>(base.pastSeasonTrophies).slice(0, 6),
+        };
+      }
       const trophies = [...toSafeArray<SeasonTrophy>(base.pastSeasonTrophies)];
       if (base.seasonalXP > 0 && !trophies.some((t) => t.seasonKey === base.activeSeasonKey)) {
         trophies.unshift({
@@ -2163,16 +2170,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       let trophies: SeasonTrophy[] = [...toSafeArray<SeasonTrophy>(source.pastSeasonTrophies)];
 
       if (activeSeasonKey !== currentKey) {
-        if (seasonalXP > 0 && !trophies.some((t) => t.seasonKey === activeSeasonKey)) {
-          trophies.unshift({
-            seasonKey: activeSeasonKey,
-            rankName: computeSeasonalRank(seasonalXP).rank,
-            xp: seasonalXP,
-          });
+        const isLegacyDec2026Fallback =
+          currentKey === 'WINTER_2026' &&
+          (activeSeasonKey === 'FALL_2026' || activeSeasonKey === '2026-FALL');
+        if (isLegacyDec2026Fallback) {
+          activeSeasonKey = currentKey;
+        } else {
+          if (seasonalXP > 0 && !trophies.some((t) => t.seasonKey === activeSeasonKey)) {
+            trophies.unshift({
+              seasonKey: activeSeasonKey,
+              rankName: computeSeasonalRank(seasonalXP).rank,
+              xp: seasonalXP,
+            });
+          }
+          seasonalXP = 0;
+          activeSeasonKey = currentKey;
+          trophies = trophies.slice(0, 6);
         }
-        seasonalXP = 0;
-        activeSeasonKey = currentKey;
-        trophies = trophies.slice(0, 6);
       }
 
       let streakBonus = 0;
@@ -2297,6 +2311,59 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           ? sanitizeFeaturedTop5Categories(patch.featuredTop5Categories)
           : sanitizeFeaturedTop5Categories(currentUserProfile.featuredTop5Categories);
 
+      const linkedProviders = getSanitizedLinkedProviders(activeAuthUser);
+
+      // Atomically reserve usernames/{nextUsername} and release usernames/{oldUsername} before updating profile docs
+      const userRef = doc(db, 'users', user.uid);
+      const existingUserSnap = await getDoc(userRef).catch(() => null);
+      const existingUser = existingUserSnap?.exists()
+        ? (existingUserSnap.data() as {
+            email?: string;
+            phoneNumber?: string;
+            username?: string;
+            role?: string;
+            isOwner?: boolean;
+            createdAt?: unknown;
+          })
+        : null;
+      let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = existingUser ?? userPrivateDoc;
+
+      const oldUsername = normalizeUsername(
+        existingUser?.username || currentUserProfile.username || ''
+      );
+      if (nextUsername !== oldUsername) {
+        await runTransaction(db, async (tx) => {
+          const hasNext = Boolean(nextUsername && /^[a-z0-9_]{3,24}$/.test(nextUsername));
+          const hasOld = Boolean(oldUsername && /^[a-z0-9_]{3,24}$/.test(oldUsername));
+          const newHandleRef = hasNext ? doc(db, 'usernames', nextUsername) : null;
+          const oldHandleRef = hasOld ? doc(db, 'usernames', oldUsername) : null;
+
+          const newHandleSnap = newHandleRef ? await tx.get(newHandleRef) : null;
+          const oldHandleSnap = oldHandleRef ? await tx.get(oldHandleRef) : null;
+
+          if (newHandleRef && newHandleSnap?.exists()) {
+            const ownerUid = String((newHandleSnap.data() as {uid?: string}).uid || '');
+            if (ownerUid && ownerUid !== user.uid) {
+              throw new Error(`@${nextUsername} is already taken. Please choose another handle.`);
+            }
+          }
+
+          if (newHandleRef) {
+            tx.set(newHandleRef, {
+              uid: user.uid,
+              username: nextUsername,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          if (oldHandleRef && oldHandleSnap?.exists()) {
+            const oldOwnerUid = String((oldHandleSnap.data() as {uid?: string}).uid || '');
+            if (oldOwnerUid === user.uid) {
+              tx.delete(oldHandleRef);
+            }
+          }
+        });
+      }
+
       setLocalProfileMeta({
         displayName: nextDisplayName,
         username: nextUsername,
@@ -2333,27 +2400,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         // ignore Firebase Auth rejections (e.g. data: URLs)
       }
 
-      const linkedProviders = getSanitizedLinkedProviders(activeAuthUser);
-
       // Primary profile write: always merge cleanly into users/{uid} with zero undefined fields
-      let resolvedUserDoc: {role?: string; isOwner?: boolean} | null = userPrivateDoc;
       let deferredDueToQuotaOrOffline = false;
       try {
-        const userRef = doc(db, 'users', user.uid);
-        const userSnap = await getDoc(userRef).catch(() => null);
-        const existingUser = userSnap?.exists()
-          ? (userSnap.data() as {
-              email?: string;
-              phoneNumber?: string;
-              role?: string;
-              isOwner?: boolean;
-              createdAt?: unknown;
-            })
-          : null;
-        if (existingUser) {
-          resolvedUserDoc = existingUser;
-        }
-
         const cleanRawPayload: Record<string, unknown> = {
           uid: user.uid,
           displayName: nextDisplayName,
@@ -2414,27 +2463,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         } else {
           throw new Error(formatAuthErrorMessage(err, 'Could not save profile changes. Please try again.'));
         }
-      }
-
-      // Optional unique username reservation: separated from users/{uid} save in its own try/catch
-      if (!deferredDueToQuotaOrOffline && nextUsername && nextUsername !== currentUserProfile.username && /^[a-z0-9_]{3,24}$/.test(nextUsername)) {
-        try {
-          const check = await checkUsernameAvailable(nextUsername);
-          if (check.available) {
-            await setDoc(doc(db, 'usernames', nextUsername), {
-              uid: user.uid,
-              username: nextUsername,
-              updatedAt: serverTimestamp(),
-            });
-            if (currentUserProfile.username && currentUserProfile.username !== nextUsername) {
-              await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
-            }
-          }
-        } catch {
-          // Non-fatal: users/{uid} profile save already succeeded
-        }
-      } else if (!deferredDueToQuotaOrOffline && !nextUsername && currentUserProfile.username) {
-        await deleteDoc(doc(db, 'usernames', currentUserProfile.username)).catch(() => undefined);
       }
 
       // Update live React profile state immediately
@@ -2576,7 +2604,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       isSentinelVerifiedInDb,
       xpStats,
       currentUserProfile,
-      checkUsernameAvailable,
     ]
   );
 
@@ -2927,15 +2954,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         friendsSubSnap,
         notifSubSnap,
       ] = await Promise.all([
-        getDocs(query(collection(db, 'groupWatchlist'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'shared_watchlists'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'activity'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'requests'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'polls'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'broken_link_reports'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'arena_scores'), where('uid', '==', uid))).catch(() => null),
+        getDocs(query(collection(db, 'groupWatchlist'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'shared_watchlists'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'activity'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'requests'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'polls'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'broken_link_reports'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'arena_scores'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
         getDocs(query(collection(db, 'link_submissions'), where('uid', '==', uid))).catch(() => null),
-        getDocs(query(collection(db, 'community_chat'), where('uid', '==', uid))).catch(() => null),
+        getDocs(query(collection(db, 'community_chat'), where('uid', '==', uid), where('visibility', '==', 'friends'))).catch(() => null),
         getDocs(query(collection(db, 'usernames'), where('uid', '==', uid))).catch(() => null),
         getDocs(collection(db, 'users', uid, 'lists')).catch(() => null),
         getDocs(collection(db, 'users', uid, 'friends')).catch(() => null),
@@ -3106,151 +3133,154 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         setAppSettingsLoaded(false);
         setSignInPromptOpen(false);
 
-        // Hydrate strictly per-UID local caches (never bleed across accounts)
+        // Hydrate strictly per-UID local caches with isolated per-key fault tolerance
         const uid = firebaseUser.uid;
-        try {
-          const publicRaw = localStorage.getItem(scopedStorageKey(LOCAL_PUBLIC_SHELF_KEY, uid));
-          if (publicRaw === 'false') setLocalListPublic(false);
-          else if (publicRaw === 'true') setLocalListPublic(true);
+        const publicRaw = safeReadLocalString(scopedStorageKey(LOCAL_PUBLIC_SHELF_KEY, uid));
+        if (publicRaw === 'false') setLocalListPublic(false);
+        else if (publicRaw === 'true') setLocalListPublic(true);
 
-          const metaRaw = localStorage.getItem(scopedStorageKey(LOCAL_PROFILE_META_KEY, uid));
-          if (metaRaw) {
-            const parsedMeta = JSON.parse(metaRaw) as Partial<EditableProfileData>;
-            setLocalProfileMeta({
-              ...parsedMeta,
-              topFavorites: toSafeArray<FavoriteSlot>(parsedMeta.topFavorites).slice(0, 5),
-              featuredTop5Categories: sanitizeFeaturedTop5Categories(parsedMeta.featuredTop5Categories),
-            });
-          } else {
-            setLocalProfileMeta({topFavorites: []});
-          }
+        const parsedMeta = safeReadLocalJson<Partial<EditableProfileData> | null>(
+          scopedStorageKey(LOCAL_PROFILE_META_KEY, uid),
+          null
+        );
+        if (parsedMeta && typeof parsedMeta === 'object') {
+          setLocalProfileMeta({
+            ...parsedMeta,
+            topFavorites: toSafeArray<FavoriteSlot>(parsedMeta.topFavorites).slice(0, 5),
+            featuredTop5Categories: sanitizeFeaturedTop5Categories(parsedMeta.featuredTop5Categories),
+          });
+        } else {
+          setLocalProfileMeta({topFavorites: []});
+        }
 
-          const xpRaw = localStorage.getItem(scopedStorageKey(LOCAL_XP_KEY, uid));
-          if (xpRaw) {
-            const parsedXp = JSON.parse(xpRaw) as Partial<XpStats>;
-            setLocalXpStats({
-              ...DEFAULT_XP_STATS(),
-              ...parsedXp,
-              pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsedXp.pastSeasonTrophies),
-            });
-          } else {
-            setLocalXpStats(DEFAULT_XP_STATS());
-          }
+        const parsedXp = safeReadLocalJson<Partial<XpStats> | null>(
+          scopedStorageKey(LOCAL_XP_KEY, uid),
+          null
+        );
+        if (parsedXp && typeof parsedXp === 'object') {
+          setLocalXpStats({
+            ...DEFAULT_XP_STATS(),
+            ...parsedXp,
+            pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsedXp.pastSeasonTrophies),
+          });
+        } else {
+          setLocalXpStats(DEFAULT_XP_STATS());
+        }
 
-          const seenOnboardingLocal =
-            localStorage.getItem(scopedStorageKey(LOCAL_ONBOARDING_KEY, uid)) === 'true';
+        const seenOnboardingLocal =
+          safeReadLocalString(scopedStorageKey(LOCAL_ONBOARDING_KEY, uid)) === 'true';
 
-          const settingsRaw = localStorage.getItem(scopedStorageKey(LOCAL_USER_SETTINGS_KEY, uid));
-          if (settingsRaw) {
-            const parsedSettings = JSON.parse(settingsRaw) as Partial<LocalUserAppSettingsState>;
-            const repos = toSafeArray<SuwayomiExtensionRepo>(parsedSettings.extensionRepos).map(
-              (r) => ({
-                ...r,
-                name:
-                  !r.name || r.name === 'raw.githubusercontent.com'
-                    ? deriveExtensionRepoName(r.url)
-                    : r.name,
-              })
-            );
-            setUserSettings({
-              extensionRepos: repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
-                ? repos
-                : [DEFAULT_KEIYOUSHI_REPO, ...repos],
-              installedExtPkgs: toSafeArray<string>(parsedSettings.installedExtPkgs),
-              optionalTmdbKey:
-                typeof parsedSettings.optionalTmdbKey === 'string'
-                  ? parsedSettings.optionalTmdbKey
-                  : '',
-              optionalOmdbKey:
-                typeof parsedSettings.optionalOmdbKey === 'string'
-                  ? parsedSettings.optionalOmdbKey
-                  : '',
-              xpLedger:
-                parsedSettings.xpLedger && typeof parsedSettings.xpLedger === 'object'
-                  ? parsedSettings.xpLedger
-                  : {},
-              triviaDaily: parsedSettings.triviaDaily?.dateKey
-                ? parsedSettings.triviaDaily
-                : {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
-              monthlyActivity:
-                parsedSettings.monthlyActivity && typeof parsedSettings.monthlyActivity === 'object'
-                  ? parsedSettings.monthlyActivity
-                  : {},
-              hiddenStreamSites: toSafeArray<string>(parsedSettings.hiddenStreamSites),
-              preferredMusicApp: normalizePreferredMusicApp(
-                parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
-              ),
-              onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
-              lastCelebratedRank: parsedSettings.lastCelebratedRank,
-              lastCelebratedMilestoneLevel:
-                typeof parsedSettings.lastCelebratedMilestoneLevel === 'number' &&
-                Number.isFinite(parsedSettings.lastCelebratedMilestoneLevel)
-                  ? Math.floor(parsedSettings.lastCelebratedMilestoneLevel)
-                  : undefined,
-              awardedTitleKeys: toSafeArray<string>(parsedSettings.awardedTitleKeys),
-              highestRewardedProgress:
-                parsedSettings.highestRewardedProgress &&
-                typeof parsedSettings.highestRewardedProgress === 'object'
-                  ? parsedSettings.highestRewardedProgress
-                  : {},
-              completedRewardedKeys: toSafeArray<string>(parsedSettings.completedRewardedKeys),
-              completionTimestamps:
-                parsedSettings.completionTimestamps &&
-                typeof parsedSettings.completionTimestamps === 'object'
-                  ? parsedSettings.completionTimestamps
-                  : {},
-            });
-          } else {
-            setUserSettings({
-              ...DEFAULT_USER_APP_SETTINGS(),
-              onboardingDone: seenOnboardingLocal,
-            });
-          }
+        const parsedSettings = safeReadLocalJson<Partial<LocalUserAppSettingsState> | null>(
+          scopedStorageKey(LOCAL_USER_SETTINGS_KEY, uid),
+          null
+        );
+        if (parsedSettings && typeof parsedSettings === 'object') {
+          const repos = toSafeArray<SuwayomiExtensionRepo>(parsedSettings.extensionRepos).map(
+            (r) => ({
+              ...r,
+              name:
+                !r.name || r.name === 'raw.githubusercontent.com'
+                  ? deriveExtensionRepoName(r.url)
+                  : r.name,
+            })
+          );
+          setUserSettings({
+            extensionRepos: repos.some((r) => r.url === DEFAULT_KEIYOUSHI_REPO.url)
+              ? repos
+              : [DEFAULT_KEIYOUSHI_REPO, ...repos],
+            installedExtPkgs: toSafeArray<string>(parsedSettings.installedExtPkgs),
+            optionalTmdbKey:
+              typeof parsedSettings.optionalTmdbKey === 'string'
+                ? parsedSettings.optionalTmdbKey
+                : '',
+            optionalOmdbKey:
+              typeof parsedSettings.optionalOmdbKey === 'string'
+                ? parsedSettings.optionalOmdbKey
+                : '',
+            xpLedger:
+              parsedSettings.xpLedger && typeof parsedSettings.xpLedger === 'object'
+                ? parsedSettings.xpLedger
+                : {},
+            triviaDaily: parsedSettings.triviaDaily?.dateKey
+              ? parsedSettings.triviaDaily
+              : {dateKey: '', completedRuns: 0, xpEarnedToday: 0},
+            monthlyActivity:
+              parsedSettings.monthlyActivity && typeof parsedSettings.monthlyActivity === 'object'
+                ? parsedSettings.monthlyActivity
+                : {},
+            hiddenStreamSites: toSafeArray<string>(parsedSettings.hiddenStreamSites),
+            preferredMusicApp: normalizePreferredMusicApp(
+              parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
+            ),
+            onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
+            lastCelebratedRank: parsedSettings.lastCelebratedRank,
+            lastCelebratedMilestoneLevel:
+              typeof parsedSettings.lastCelebratedMilestoneLevel === 'number' &&
+              Number.isFinite(parsedSettings.lastCelebratedMilestoneLevel)
+                ? Math.floor(parsedSettings.lastCelebratedMilestoneLevel)
+                : undefined,
+            awardedTitleKeys: toSafeArray<string>(parsedSettings.awardedTitleKeys),
+            highestRewardedProgress:
+              parsedSettings.highestRewardedProgress &&
+              typeof parsedSettings.highestRewardedProgress === 'object'
+                ? parsedSettings.highestRewardedProgress
+                : {},
+            completedRewardedKeys: toSafeArray<string>(parsedSettings.completedRewardedKeys),
+            completionTimestamps:
+              parsedSettings.completionTimestamps &&
+              typeof parsedSettings.completionTimestamps === 'object'
+                ? parsedSettings.completionTimestamps
+                : {},
+          });
+        } else {
+          setUserSettings({
+            ...DEFAULT_USER_APP_SETTINGS(),
+            onboardingDone: seenOnboardingLocal,
+          });
+        }
 
-          const wlRaw = localStorage.getItem(scopedStorageKey(OFFLINE_WATCHLIST_CACHE_KEY, uid));
-          if (wlRaw) {
-            const cleanWl = sanitizeWatchlistCacheMap(
-              JSON.parse(wlRaw) as Record<number, WatchlistEntry>
-            );
-            watchlistRef.current = cleanWl;
-            setWatchlist(cleanWl);
-          } else {
-            void loadUserCacheFromIdb<Record<number, WatchlistEntry>>(getWatchlistIdbKey(uid)).then(
-              (idbMap) => {
-                if (cancelled || auth.currentUser?.uid !== uid || !idbMap) return;
-                if (Object.keys(watchlistRef.current).length > 0) return;
-                const clean = sanitizeWatchlistCacheMap(idbMap);
-                if (Object.keys(clean).length > 0) {
-                  watchlistRef.current = clean;
-                  setWatchlist(clean);
-                }
+        const parsedWl = safeReadLocalJson<Record<number, WatchlistEntry> | null>(
+          scopedStorageKey(OFFLINE_WATCHLIST_CACHE_KEY, uid),
+          null
+        );
+        if (parsedWl && typeof parsedWl === 'object') {
+          const cleanWl = sanitizeWatchlistCacheMap(parsedWl);
+          watchlistRef.current = cleanWl;
+          setWatchlist(cleanWl);
+        } else {
+          void loadUserCacheFromIdb<Record<number, WatchlistEntry>>(getWatchlistIdbKey(uid)).then(
+            (idbMap) => {
+              if (cancelled || auth.currentUser?.uid !== uid || !idbMap) return;
+              if (Object.keys(watchlistRef.current).length > 0) return;
+              const clean = sanitizeWatchlistCacheMap(idbMap);
+              if (Object.keys(clean).length > 0) {
+                watchlistRef.current = clean;
+                setWatchlist(clean);
               }
-            );
-          }
-
-          const cachedProfilesRaw = localStorage.getItem(
-            scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, uid)
-          );
-          if (cachedProfilesRaw) {
-            const parsedProfiles = JSON.parse(cachedProfilesRaw) as FriendProfile[];
-            if (Array.isArray(parsedProfiles) && parsedProfiles.length > 0) {
-              setFriendProfiles(parsedProfiles);
             }
-          }
-
-          const cachedFriendshipsRaw = localStorage.getItem(
-            scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, uid)
           );
-          if (cachedFriendshipsRaw) {
-            const parsedFriendships = JSON.parse(cachedFriendshipsRaw) as FriendshipRecord[];
-            if (Array.isArray(parsedFriendships) && parsedFriendships.length > 0) {
-              setFriendships(parsedFriendships);
-            }
-          }
+        }
 
+        const parsedProfiles = safeReadLocalJson<FriendProfile[] | null>(
+          scopedStorageKey(LOCAL_FRIEND_PROFILES_CACHE_KEY, uid),
+          null
+        );
+        if (Array.isArray(parsedProfiles) && parsedProfiles.length > 0) {
+          setFriendProfiles(parsedProfiles);
+        }
+
+        const parsedFriendships = safeReadLocalJson<FriendshipRecord[] | null>(
+          scopedStorageKey(LOCAL_FRIENDSHIPS_CACHE_KEY, uid),
+          null
+        );
+        if (Array.isArray(parsedFriendships) && parsedFriendships.length > 0) {
+          setFriendships(parsedFriendships);
+        }
+
+        try {
           setPendingSyncCount(readOfflineQueue(uid).length);
         } catch {
-          // ignore local cache hydration errors
+          setPendingSyncCount(0);
         }
 
         const linkedProviders = getSanitizedLinkedProviders(firebaseUser);
@@ -3336,8 +3366,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               displayName: safeName,
               linkedProviders,
               ...(safePhoto ? {avatar: safePhoto, photoURL: safePhoto} : {}),
-              role: ownerNow ? 'owner' : 'member',
-              isOwner: ownerNow,
+              ...(ownerNow ? {role: 'owner', isOwner: true} : {}),
               isListPublic: isListPublicRef.current,
               hasCompletedOnboarding: false,
               createdAt: serverTimestamp(),
@@ -3345,11 +3374,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             };
             await setDoc(userRef, initialDoc).catch(async () => {
               if (ownerNow) {
-                await setDoc(userRef, {
-                  ...initialDoc,
-                  role: 'member',
-                  isOwner: false,
-                }).catch(() => undefined);
+                const {role: _r, isOwner: _o, ...memberFallback} = initialDoc;
+                await setDoc(userRef, memberFallback).catch(() => undefined);
               }
             });
           } else {
@@ -3678,7 +3704,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
     const unsubLogs = registerAuthUnsub(
       onSnapshot(
-        query(collection(db, 'staff_logs'), limit(40)),
+        query(collection(db, 'staff_logs'), orderBy('createdAt', 'desc'), limit(40)),
         (snap) => {
           const list: StaffLog[] = [];
           snap.forEach((d) => list.push({id: d.id, ...(d.data() as Omit<StaffLog, 'id'>)}));
@@ -3779,7 +3805,13 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         !overrideXp && minEarnedXp > 0
           ? Math.max(rawSafeSeasonal, Math.max(0, safeLifetimeXp - pastTrophiesXp))
           : rawSafeSeasonal;
-      const safeSeasonKey = String(activeXp.activeSeasonKey || '2026-FALL').slice(0, 24) || '2026-FALL';
+      const liveSeasonKey = getCurrentAndNextSeason().current.key;
+      const rawSeasonKey = String(activeXp.activeSeasonKey || liveSeasonKey).slice(0, 24);
+      const safeSeasonKey =
+        liveSeasonKey === 'WINTER_2026' &&
+        (rawSeasonKey === 'FALL_2026' || rawSeasonKey === '2026-FALL')
+          ? liveSeasonKey
+          : rawSeasonKey || liveSeasonKey;
       const safeStreak = finiteClampInt(activeXp.dailyStreak, 0, 10000);
       const safeLastDate = activeXp.lastActiveDate ? String(activeXp.lastActiveDate).slice(0, 16) : '';
       const computedMix = computeContentMix(entries);
@@ -4562,18 +4594,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             uid: firebaseUser.uid,
             displayName: safeName,
             linkedProviders: getSanitizedLinkedProviders(firebaseUser),
-            role: writableRole === 'owner' ? 'owner' : 'member',
-            isOwner: writableRole === 'owner',
+            ...(writableRole === 'owner' ? {role: 'owner', isOwner: true} : {}),
             ...statsPayload,
             createdAt: serverTimestamp(),
           };
           await setDoc(userRef, userBaseDoc).catch(async () => {
             if (writableRole === 'owner') {
-              await setDoc(userRef, {
-                ...userBaseDoc,
-                role: 'member',
-                isOwner: false,
-              }).catch(() => undefined);
+              const {role: _r, isOwner: _o, ...memberFallback} = userBaseDoc;
+              await setDoc(userRef, memberFallback).catch(() => undefined);
             }
           });
         }
@@ -4713,6 +4741,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'groupWatchlist'),
                     where('visibility', '==', 'friends'),
+                    orderBy('updatedAt', 'desc'),
                     limit(100)
                   )
                 ),
@@ -4724,6 +4753,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'friendProfiles'),
                     where('visibility', '==', 'friends'),
+                    orderBy('updatedAt', 'desc'),
                     limit(80)
                   )
                 ),
@@ -4735,6 +4765,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'activity'),
                     where('visibility', '==', 'friends'),
+                    orderBy('createdAt', 'desc'),
                     limit(30)
                   )
                 ),
@@ -4746,6 +4777,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'requests'),
                     where('visibility', '==', 'friends'),
+                    orderBy('createdAt', 'desc'),
                     limit(50)
                   )
                 ),
@@ -4757,6 +4789,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'polls'),
                     where('visibility', '==', 'friends'),
+                    orderBy('createdAt', 'desc'),
                     limit(20)
                   )
                 ),
@@ -4768,6 +4801,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'broken_link_reports'),
                     where('visibility', '==', 'friends'),
+                    orderBy('createdAt', 'desc'),
                     limit(50)
                   )
                 ),
@@ -4776,11 +4810,19 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             safeGet(
               () =>
                 getDocs(
-                  query(
-                    collection(db, 'profile_reports'),
-                    where('visibility', '==', 'friends'),
-                    limit(50)
-                  )
+                  isStaffRef.current
+                    ? query(
+                        collection(db, 'profile_reports'),
+                        where('visibility', '==', 'friends'),
+                        orderBy('createdAt', 'desc'),
+                        limit(50)
+                      )
+                    : query(
+                        collection(db, 'profile_reports'),
+                        where('reporterUid', '==', activeUid),
+                        orderBy('createdAt', 'desc'),
+                        limit(50)
+                      )
                 ),
               null
             ),
@@ -4790,6 +4832,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'direct_links'),
                     where('visibility', '==', 'friends'),
+                    orderBy('updatedAt', 'desc'),
                     limit(200)
                   )
                 ),
@@ -4801,6 +4844,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'custom_lists'),
                     where('uid', '==', activeUid),
+                    orderBy('updatedAt', 'desc'),
                     limit(60)
                   )
                 ),
@@ -4812,6 +4856,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'custom_lists'),
                     where('visibility', '==', 'friends'),
+                    orderBy('updatedAt', 'desc'),
                     limit(60)
                   )
                 ),
@@ -4823,6 +4868,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'shared_watchlists'),
                     where('visibility', '==', 'friends'),
+                    orderBy('updatedAt', 'desc'),
                     limit(40)
                   )
                 ),
@@ -4834,7 +4880,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                   query(
                     collection(db, 'arena_scores'),
                     where('visibility', '==', 'friends'),
-                    limit(30)
+                    orderBy('updatedAt', 'desc'),
+                    limit(120)
                   )
                 ),
               null
@@ -5080,11 +5127,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             setSharedWatchlists(list);
           }
 
-          if (arenaSnap) {
-            const list: ArenaHighScore[] = [];
-            arenaSnap.forEach((d) => {
-              list.push({id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
+          if (arenaSnap || activeUid) {
+            const scoreMap = new Map<string, ArenaHighScore>();
+            arenaSnap?.forEach((d) => {
+              scoreMap.set(d.id, {id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
             });
+
+            const todayKey = getTodayDateString();
+            const squadUids = Array.from(
+              new Set([activeUid, ...myFriendUidsRef.current].filter(Boolean))
+            ).slice(0, 40);
+            const todayDocs = await Promise.all(
+              squadUids.map((uid) =>
+                safeGet(() => getDoc(doc(db, 'arena_scores', `${todayKey}_${uid}`)), null)
+              )
+            );
+            for (const d of todayDocs) {
+              if (d?.exists()) {
+                scoreMap.set(d.id, {id: d.id, ...(d.data() as Omit<ArenaHighScore, 'id'>)});
+              }
+            }
+
+            const list = Array.from(scoreMap.values());
             list.sort((a, b) => (b.score || 0) - (a.score || 0));
             setArenaScores(list);
           }
@@ -5422,6 +5486,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         query(
           collection(db, 'community_chat'),
           where('visibility', '==', 'friends'),
+          orderBy('createdAt', 'desc'),
           limit(chatLimit)
         ),
         (snap) => {
@@ -5676,6 +5741,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         query(
           collection(db, 'referrals'),
           where('referrerUid', '==', activeUid),
+          orderBy('createdAt', 'desc'),
           limit(200)
         ),
         (snap) => {
@@ -7036,13 +7102,16 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
     if (isOnline) {
       try {
-        const batch = writeBatch(db);
+        type MergeBatchOp =
+          | {type: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown>}
+          | {type: 'delete'; ref: ReturnType<typeof doc>};
+        const ops: MergeBatchOp[] = [];
         const userName = currentUserProfile.displayName.slice(0, 80);
         for (const {keeper, duplicateIds} of mergedResults) {
-          const ref = doc(db, 'users', user.uid, 'watchlist', String(keeper.anilistId));
-          batch.set(
-            ref,
-            {
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'users', user.uid, 'watchlist', String(keeper.anilistId)),
+            data: {
               uid: user.uid,
               anilistId: keeper.anilistId,
               ...(keeper.malId ? {malId: keeper.malId} : {}),
@@ -7083,11 +7152,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 : {}),
               updatedAt: serverTimestamp(),
             },
-            {merge: true}
-          );
-          batch.set(
-            doc(db, 'groupWatchlist', `${user.uid}_${keeper.anilistId}`),
-            {
+          });
+          ops.push({
+            type: 'set',
+            ref: doc(db, 'groupWatchlist', `${user.uid}_${keeper.anilistId}`),
+            data: {
               uid: user.uid,
               userName,
               anilistId: keeper.anilistId,
@@ -7102,14 +7171,23 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               visibility: 'friends' as const,
               updatedAt: serverTimestamp(),
             },
-            {merge: true}
-          );
+          });
           for (const dupId of duplicateIds) {
-            batch.delete(doc(db, 'users', user.uid, 'watchlist', String(dupId)));
-            batch.delete(doc(db, 'groupWatchlist', `${user.uid}_${dupId}`));
+            ops.push({type: 'delete', ref: doc(db, 'users', user.uid, 'watchlist', String(dupId))});
+            ops.push({type: 'delete', ref: doc(db, 'groupWatchlist', `${user.uid}_${dupId}`)});
           }
         }
-        await batch.commit();
+        for (let i = 0; i < ops.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const op of ops.slice(i, i + 400)) {
+            if (op.type === 'set') {
+              batch.set(op.ref, op.data, {merge: true});
+            } else {
+              batch.delete(op.ref);
+            }
+          }
+          await batch.commit();
+        }
         void syncFriendProfileStats(user, Object.values(nextMap)).catch(() => undefined);
       } catch (err) {
         console.error('Duplicate merge Firestore error:', err);
@@ -7313,7 +7391,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       );
       if (!referrer) {
         const snap = await getDocs(
-          query(collection(db, 'friendProfiles'), where('friendCode', '==', cleanCode), limit(1))
+          query(
+            collection(db, 'friendProfiles'),
+            where('friendCode', '==', cleanCode),
+            where('visibility', '==', 'friends'),
+            limit(1)
+          )
         );
         if (!snap.empty) {
           const d = snap.docs[0];
@@ -8434,11 +8517,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         .slice(2, 7)}`;
 
       const profileRef = doc(db, 'friendProfiles', submission.uid);
-      const profileSnap = await getDoc(profileRef);
-      const canCreditDirectly = profileSnap.exists();
-      const profileData = canCreditDirectly
-        ? (profileSnap.data() as Partial<FriendProfile>)
-        : null;
 
       const cleanMediaType: MediaType =
         linkInput.mediaType === 'CINEMA' || linkInput.mediaType === 'MANGA' || linkInput.mediaType === 'ANIME'
@@ -8464,8 +8542,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const cleanPlatform: 'telegram' | 'website' =
         linkInput.platformType === 'website' ? 'website' : 'telegram';
 
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'direct_links', linkId), {
+      const directLinkPayload = {
         anilistId: cleanAnilistId,
         animeTitle: cleanTitle,
         ...(cleanCover ? {coverImage: cleanCover} : {}),
@@ -8485,38 +8562,45 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         updatedBy: user.uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
 
-      batch.set(
-        subRef,
-        {
-          status: 'approved',
-          xpAwarded: canCreditDirectly,
-          approvedLinkId: linkId,
-          reviewedBy: user.uid,
-          updatedAt: serverTimestamp(),
-        },
-        {merge: true}
-      );
-
-      let nextLifetime = 0;
-      let nextSeasonal = 0;
-      if (canCreditDirectly && profileData) {
-        nextLifetime = Math.min(100000000, (profileData.lifetimeXP ?? 0) + 150);
-        nextSeasonal = Math.min(100000000, (profileData.seasonalXP ?? 0) + 150);
-        batch.set(
-          profileRef,
+      const buildApprovalBatch = (creditDirectly: boolean) => {
+        const b = writeBatch(db);
+        b.set(doc(db, 'direct_links', linkId), directLinkPayload);
+        b.set(
+          subRef,
           {
-            lifetimeXP: nextLifetime,
-            seasonalXP: nextSeasonal,
+            status: 'approved',
+            xpAwarded: creditDirectly,
+            approvedLinkId: linkId,
+            reviewedBy: user.uid,
             updatedAt: serverTimestamp(),
           },
           {merge: true}
         );
-      }
+        if (creditDirectly) {
+          b.update(profileRef, {
+            lifetimeXP: increment(150),
+            seasonalXP: increment(150),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return b;
+      };
 
+      let canCreditDirectly = true;
       try {
-        await batch.commit();
+        try {
+          await buildApprovalBatch(true).commit();
+        } catch (firstErr) {
+          const code = (firstErr as {code?: string})?.code;
+          if (code === 'not-found') {
+            canCreditDirectly = false;
+            await buildApprovalBatch(false).commit();
+          } else {
+            throw firstErr;
+          }
+        }
         const nextLink: DirectLink = {
           id: linkId,
           anilistId: cleanAnilistId,
@@ -8562,7 +8646,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           setFriendProfiles((prev) => {
             const next = prev.map((fp) =>
               fp.uid === submission.uid
-                ? {...fp, lifetimeXP: nextLifetime, seasonalXP: nextSeasonal}
+                ? {
+                    ...fp,
+                    lifetimeXP: Math.min(100000000, (fp.lifetimeXP ?? 0) + 150),
+                    seasonalXP: Math.min(100000000, (fp.seasonalXP ?? 0) + 150),
+                  }
                 : fp
             );
             persistFriendProfilesCache(next, user.uid);
@@ -9181,28 +9269,28 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         getDocs(query(collection(db, 'custom_lists'), where('uid', '==', cleanUid))).catch(
           () => null
         ),
-        getDocs(query(collection(db, 'shared_watchlists'), where('uid', '==', cleanUid))).catch(
+        getDocs(query(collection(db, 'shared_watchlists'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(
           () => null
         ),
-        getDocs(query(collection(db, 'groupWatchlist'), where('uid', '==', cleanUid))).catch(
+        getDocs(query(collection(db, 'groupWatchlist'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(
           () => null
         ),
-        getDocs(query(collection(db, 'arena_scores'), where('uid', '==', cleanUid))).catch(
+        getDocs(query(collection(db, 'arena_scores'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(
           () => null
         ),
-        getDocs(query(collection(db, 'activity'), where('uid', '==', cleanUid))).catch(() => null),
-        getDocs(query(collection(db, 'requests'), where('uid', '==', cleanUid))).catch(() => null),
-        getDocs(query(collection(db, 'polls'), where('uid', '==', cleanUid))).catch(() => null),
-        getDocs(query(collection(db, 'broken_link_reports'), where('uid', '==', cleanUid))).catch(
+        getDocs(query(collection(db, 'activity'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'requests'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'polls'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(() => null),
+        getDocs(query(collection(db, 'broken_link_reports'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(
           () => null
         ),
-        getDocs(query(collection(db, 'profile_reports'), where('targetUid', '==', cleanUid))).catch(
+        getDocs(query(collection(db, 'profile_reports'), where('targetUid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(
           () => null
         ),
         getDocs(
-          query(collection(db, 'profile_reports'), where('reporterUid', '==', cleanUid))
+          query(collection(db, 'profile_reports'), where('reporterUid', '==', cleanUid), where('visibility', '==', 'friends'))
         ).catch(() => null),
-        getDocs(query(collection(db, 'community_chat'), where('uid', '==', cleanUid))).catch(
+        getDocs(query(collection(db, 'community_chat'), where('uid', '==', cleanUid), where('visibility', '==', 'friends'))).catch(
           () => null
         ),
         getDocs(query(collection(db, 'link_submissions'), where('uid', '==', cleanUid))).catch(
@@ -9640,8 +9728,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           let luffyUid = '';
           if (!migData.sentinelLuffyV1) {
             const [usersSnap, fpSnap, luffyHandleSnap, ngHandleSnap] = await Promise.all([
-              getDocs(query(collection(db, 'users'), limit(100))).catch(() => null),
-              getDocs(query(collection(db, 'friendProfiles'), limit(100))).catch(() => null),
+              getDocs(query(collection(db, 'users'), orderBy('updatedAt', 'desc'), limit(100))).catch(() => null),
+              getDocs(query(collection(db, 'friendProfiles'), where('visibility', '==', 'friends'), orderBy('updatedAt', 'desc'), limit(100))).catch(() => null),
               getDoc(doc(db, 'usernames', 'luffy')).catch(() => null),
               getDoc(doc(db, 'usernames', 'ngbusiness94')).catch(() => null),
             ]);
@@ -11110,15 +11198,26 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       if (Array.isArray(parsed.mangaExtensions) && parsed.mangaExtensions.length > 0) {
         const cleanExts = parsed.mangaExtensions
-          .filter((e) => e && typeof e.name === 'string' && typeof e.urlTemplate === 'string')
+          .filter(
+            (e) =>
+              e &&
+              typeof e.name === 'string' &&
+              isSafeBackupUrl(e.urlTemplate, true)
+          )
           .slice(0, 25)
           .map((e) => ({
             id: String(e.id || `ext-${Date.now()}`).slice(0, 40),
             name: e.name.slice(0, 60),
-            urlTemplate: e.urlTemplate.slice(0, 300),
+            urlTemplate: e.urlTemplate.trim().slice(0, 300),
             enabled: Boolean(e.enabled),
           }));
         if (cleanExts.length > 0) setMangaExtensions(cleanExts);
+      }
+
+      if (Array.isArray(validation.data.customLinks) && validation.data.customLinks.length > 0) {
+        validation.data.customLinks = validation.data.customLinks.filter(
+          (l) => l && isSafeBackupUrl(l.url, true)
+        );
       }
 
       const restoredHiddenSites = Array.isArray(parsed.hiddenSiteNames)
@@ -11180,9 +11279,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
 
       let importedCount = 0;
-      if (Array.isArray(parsed.watchlist)) {
+      if (Array.isArray(validation.data.watchlist)) {
         const nextLocal: Record<number, WatchlistEntry> = {...watchlist};
-        for (const item of parsed.watchlist) {
+        for (const item of validation.data.watchlist) {
           if (!item || typeof item.anilistId !== 'number' || !item.title) continue;
           const cleanType: MediaType = isBookMedia({id: item.anilistId, type: item.mediaType, format: item.format})
             ? 'BOOK'
@@ -11191,6 +11290,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             : item.mediaType === 'MANGA'
             ? 'MANGA'
             : 'ANIME';
+          const safeCover = sanitizeBackupUrl(item.coverImage);
           const cleanEntry: WatchlistEntry = {
             uid: user?.uid || item.uid || 'local',
             anilistId: item.anilistId,
@@ -11201,7 +11301,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             seasonsCount: item.seasonsCount ?? null,
             runtimeMinutes: item.runtimeMinutes ?? null,
             title: String(item.title).slice(0, 240),
-            coverImage: item.coverImage ? String(item.coverImage).slice(0, 500) : undefined,
+            coverImage: safeCover ? safeCover.slice(0, 500) : undefined,
             format: sanitizeFormat(item.format, cleanType),
             mediaType: cleanType,
             countryOfOrigin: sanitizeOrigin(item.countryOfOrigin),

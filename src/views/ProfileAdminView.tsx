@@ -485,6 +485,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   );
   const [switchingAppIcon, setSwitchingAppIcon] = useState<AndroidAppIconVariant | null>(null);
   const [iconStudioMsg, setIconStudioMsg] = useState<{ok: boolean; text: string} | null>(null);
+  const [appIconStudioTab, setAppIconStudioTab] = useState<'official' | 'custom'>(() =>
+    (preferences.androidAppIcon || 'default') === 'default' ? 'official' : 'custom'
+  );
 
   // AI key management
   const [apiKeyDraft, setApiKeyDraft] = useState(preferences.aiApiKey);
@@ -691,12 +694,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       setSpotlightMatches([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then(setSpotlightMatches)
-        .catch(() => setSpotlightMatches([]));
+        .then((res) => {
+          if (active) setSpotlightMatches(res);
+        })
+        .catch(() => {
+          if (active) setSpotlightMatches([]);
+        });
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [spotlightSearch]);
 
   useEffect(() => {
@@ -709,12 +720,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       setVmMatches([]);
       return;
     }
+    let active = true;
     const timer = setTimeout(() => {
       searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then(setVmMatches)
-        .catch(() => setVmMatches([]));
+        .then((res) => {
+          if (active) setVmMatches(res);
+        })
+        .catch(() => {
+          if (active) setVmMatches([]);
+        });
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [vmSearch]);
 
   useEffect(() => {
@@ -2123,7 +2142,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         onClick={() =>
                           requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
                         }
-                        className="absolute top-3 right-3.5 z-10 min-h-[36px] px-4 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white backdrop-blur-md transition-colors"
+                        className="absolute top-3 right-3.5 z-10 min-h-[36px] px-4 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white transition-colors"
                       >
                         Sign In
                       </button>
@@ -2131,15 +2150,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       <button
                         type="button"
                         onClick={() => setEditingProfile(true)}
-                        className="absolute top-3 right-3.5 z-10 min-h-[34px] px-3 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 backdrop-blur-md transition-colors"
+                        aria-label="Edit profile"
+                        className="absolute top-3 right-3.5 z-10 min-h-[34px] px-2.5 rounded-xl bg-black/55 hover:bg-black/75 border border-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit Profile</span>
+                        <span>Edit</span>
                       </button>
                     )}
                   </div>
 
-                  {/* Overlapping Circular Avatar + Executive Identity */}
+                  {/* Overlapping Circular Avatar + Clean Identity (Zero Duplicate Rank Pills) */}
                   <div
                     className={`px-4 sm:px-6 relative z-10 flex flex-wrap items-end justify-between gap-3 ${
                       hasBanner ? '-mt-11 sm:-mt-12' : '-mt-8 sm:-mt-9'
@@ -2165,61 +2185,37 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         )}
                       </AvatarEnergyWaveFrame>
 
-                      <div className="min-w-0 flex-1 pb-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="min-w-0 flex-1 pb-1 space-y-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate">
                             {user ? displayName : 'Guest Mode'}
                           </h2>
                           {currentUserProfile.username && (
-                            <span className="text-xs font-mono text-[var(--rx-accent-text)]">
+                            <span className="text-xs font-mono text-[var(--rx-accent-text)] truncate">
                               @{currentUserProfile.username}
                             </span>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <StaffRoleBadge
-                            role={getEffectiveUserRole(user?.uid, userRole, {
-                              isOwner: isMonarchAccount,
-                              isAdmin,
-                              sentinelUids: safeSentinelUids,
-                              staffSettings,
-                            })}
-                            isOwnerFlag={isMonarchAccount}
-                            size="sm"
-                          />
-                          <AstralRankPill
-                            rank={seasonalInfo.rank}
-                            color={seasonalInfo.color}
-                            suffix={`Lv.${lifetimeInfo.level}`}
-                            size="sm"
-                            onClick={() => setRanksGuideOpen(true)}
-                          />
+                          {user && friendCode && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyFriendId()}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10.5px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
+                            >
+                              <span>ID: {friendCode}</span>
+                              {copiedFriendId ? (
+                                <Check className="w-2.5 h-2.5 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-2.5 h-2.5" />
+                              )}
+                            </button>
+                          )}
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/35 text-[10.5px] font-bold text-orange-200 tabular-nums shrink-0">
+                            <Flame className="w-3 h-3 text-orange-400" />
+                            <span>{xpStats.dailyStreak}d streak</span>
+                          </span>
                         </div>
-                        {myDisplayedTop5Badges.length > 0 && (
-                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
-                            {myDisplayedTop5Badges.map((badge) => (
-                              <Top5GlobalBadgePill
-                                key={badge.category}
-                                rank={badge.rank}
-                                label={badge.label}
-                                size="xs"
-                              />
-                            ))}
-                            {myGlobalTop5Badges.length >= 3 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditProfileFocus('badges');
-                                  setEditingProfile(true);
-                                }}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
-                              >
-                                <SlidersHorizontal className="w-3 h-3" />
-                                <span>Badges</span>
-                              </button>
-                            )}
-                          </div>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -2228,7 +2224,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             })()}
 
             <div className="p-4 sm:p-6 pt-3 space-y-4">
-              {/* Bio + Friend Code + Daily Streak + Collapsible Account Details */}
+              {/* Bio + Single Horizontal Badge & Account Strip */}
               <div className="space-y-2.5">
                 {(currentUserProfile.mood || !user) && (
                   <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
@@ -2238,41 +2234,46 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {user && friendCode && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyFriendId()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[11px] font-mono font-semibold text-[var(--rx-accent-text)] hover:opacity-90"
-                    >
-                      <span>Friend ID: {friendCode}</span>
-                      {copiedFriendId ? (
-                        <Check className="w-3 h-3 text-emerald-400" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                    </button>
-                  )}
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-400/35 text-[11px] font-bold text-orange-200 tabular-nums shrink-0">
-                    <Flame className="w-3 h-3 text-orange-400" />
-                    <span>{xpStats.dailyStreak}d streak</span>
-                  </span>
-                  {user && (
-                    <button
-                      type="button"
-                      aria-expanded={accountMetaOpen}
-                      onClick={() => setAccountMetaOpen((prev) => !prev)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-white"
-                    >
-                      <span>Account Details</span>
-                      {accountMetaOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  )}
-                </div>
+                {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
+                    {myDisplayedTop5Badges.map((badge) => (
+                      <Top5GlobalBadgePill
+                        key={badge.category}
+                        rank={badge.rank}
+                        label={badge.label}
+                        size="xs"
+                      />
+                    ))}
+                    {myGlobalTop5Badges.length >= 3 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditProfileFocus('badges');
+                          setEditingProfile(true);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
+                      >
+                        <SlidersHorizontal className="w-3 h-3" />
+                        <span>Badges</span>
+                      </button>
+                    )}
+                    {user && (
+                      <button
+                        type="button"
+                        aria-expanded={accountMetaOpen}
+                        onClick={() => setAccountMetaOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
+                      >
+                        <span>Account</span>
+                        {accountMetaOpen ? (
+                          <ChevronUp className="w-3 h-3" />
+                        ) : (
+                          <ChevronDown className="w-3 h-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {user && accountMetaOpen && (
                   <div className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
@@ -2310,14 +2311,14 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   : normalizeRankCrestKey(seasonalInfo.rank);
                 const tierBarPalette: Record<string, {accent: string; secondary: string}> = {
                   monarch: {accent: '#FBBF24', secondary: '#E11D48'},
-                  sentinel: {accent: '#2DD4BF', secondary: '#8B5CF6'},
-                  transcendent: {accent: '#FBBF24', secondary: '#38BDF8'},
-                  celestial: {accent: '#38BDF8', secondary: '#BAE6FD'},
-                  eclipse: {accent: '#8B5CF6', secondary: '#C084FC'},
+                  sentinel: {accent: '#38BDF8', secondary: '#8B5CF6'},
+                  transcendent: {accent: '#FEF08A', secondary: '#34D399'},
+                  celestial: {accent: '#60A5FA', secondary: '#A5F3FC'},
+                  eclipse: {accent: '#A855F7', secondary: '#6366F1'},
                   nova: {accent: '#FB7185', secondary: '#F472B6'},
                   flame: {accent: '#F97316', secondary: '#FBBF24'},
-                  ember: {accent: '#F59E0B', secondary: '#FB923C'},
-                  spark: {accent: '#E2E8F0', secondary: '#F472B6'},
+                  ember: {accent: '#EA580C', secondary: '#FDBA74'},
+                  spark: {accent: '#E5E7EB', secondary: '#F9A8D4'},
                 };
                 const barColors = tierBarPalette[xpCrestKey] ?? tierBarPalette.spark;
                 const barAccent = barColors.accent;
@@ -2335,61 +2336,46 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   lifetimeInfo.nextLevelXp - xpStats.lifetimeXP
                 );
                 const liveSeason = getCurrentAndNextSeason().current;
+                const isStaleFallForDec2026 =
+                  liveSeason.key === 'WINTER_2026' &&
+                  (xpStats.activeSeasonKey === 'FALL_2026' || xpStats.activeSeasonKey === '2026-FALL');
                 const resolvedSeasonKey =
                   xpStats.activeSeasonKey &&
+                  !isStaleFallForDec2026 &&
                   (effectiveSeasonalXp > 0 || xpStats.activeSeasonKey === liveSeason.key)
                     ? xpStats.activeSeasonKey
                     : liveSeason.key;
 
                 return (
                   <div
-                    className="rx-glass-card rounded-2xl bg-[#141722]/90 backdrop-blur-md border border-white/12 px-4 sm:px-5 pt-4 pb-5 space-y-3.5 relative overflow-hidden"
+                    className="rx-glass-card rounded-2xl bg-[#141722]/92 border border-white/12 px-4 sm:px-5 pt-4 pb-5 space-y-3.5 relative overflow-visible"
                     style={{
                       boxShadow:
                         '0 14px 32px -12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.12)',
                     }}
                   >
-                    {/* Subtle Outer Tier-Tinted Ambient Spotlight (kept well away from crest) */}
+                    {/* Clipped inner ambient spotlight so outer crest cosmic glow never clips */}
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 pointer-events-none"
-                      style={{
-                        background: `radial-gradient(circle at 92% 16%, ${barSecondary}14 0%, transparent 48%), radial-gradient(circle at 72% 88%, ${barAccent}0d 0%, transparent 46%)`,
-                      }}
-                    />
+                      className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none"
+                    >
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background: `radial-gradient(circle at 92% 16%, ${barSecondary}14 0%, transparent 48%), radial-gradient(circle at 72% 88%, ${barAccent}0d 0%, transparent 46%)`,
+                        }}
+                      />
+                    </div>
 
                     <div className="relative z-10 flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3.5 min-w-0">
                         <div className="relative w-20 h-20 flex items-center justify-center shrink-0 overflow-visible">
-                          {/* Subtle Soft Outer Tier-Tinted Ambient Ring Well Outside Crest Edges */}
-                          <div
-                            aria-hidden="true"
-                            className="absolute -inset-3 rounded-full blur-xl opacity-40 pointer-events-none"
-                            style={{
-                              background:
-                                xpCrestKey === 'monarch'
-                                  ? 'radial-gradient(circle, transparent 38%, rgba(251,191,36,0.28) 62%, rgba(225,29,72,0.16) 76%, transparent 90%)'
-                                  : xpCrestKey === 'sentinel'
-                                  ? 'radial-gradient(circle, transparent 38%, rgba(45,212,191,0.26) 62%, rgba(139,92,246,0.16) 76%, transparent 90%)'
-                                  : xpCrestKey === 'spark'
-                                  ? 'radial-gradient(circle, transparent 42%, rgba(244,114,182,0.22) 66%, rgba(148,163,184,0.14) 80%, transparent 92%)'
-                                  : `radial-gradient(circle, transparent 40%, ${barAccent}2a 64%, ${barSecondary}18 78%, transparent 92%)`,
-                            }}
-                          />
-                          {/* Dark Obsidian Inner Focal Backdrop so Metallic Crest Retains 100% Contrast */}
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 rounded-full pointer-events-none"
-                            style={{
-                              background:
-                                'radial-gradient(circle, rgba(6,8,14,0.94) 0%, rgba(10,13,22,0.68) 54%, transparent 78%)',
-                            }}
-                          />
                           <RankCrest
                             rank={xpCrestKey}
                             animated
                             crisp
-                            className="relative z-10 w-20 h-20 mix-blend-normal"
+                            showRadialGlow
+                            className="relative z-10 w-20 h-20"
                           />
                         </div>
                         <div className="min-w-0 space-y-1">
@@ -2400,7 +2386,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   className={`font-display text-sm sm:text-base font-black uppercase tracking-[0.14em] bg-clip-text text-transparent ${
                                     isMonarchAccount
                                       ? 'bg-gradient-to-r from-amber-100 via-amber-300 to-rose-400'
-                                      : 'bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300'
+                                      : 'bg-gradient-to-r from-teal-200 via-sky-200 to-violet-300'
                                   }`}
                                 >
                                   {isMonarchAccount ? 'MONARCH' : 'SENTINEL'}
@@ -2524,9 +2510,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 </p>
               )}
 
-              {/* Clean 2-Column Action Row + Top 5 Hall of Fame + AI Wallpaper Studio */}
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-2.5">
+              {/* Clean 2-Column Action Row + Top 5 Hall of Fame */}
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
@@ -2726,18 +2712,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     )}
                   </div>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))}
-                  className="w-full min-h-[42px] px-4 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-[var(--rx-bg)] border border-white/12 hover:border-[var(--rx-accent)]/45 text-xs font-semibold text-white flex items-center justify-between gap-2 transition-colors"
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <ImageIcon className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                    <span className="truncate">Open AI Wallpaper &amp; PFP Studio</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-                </button>
               </div>
 
             {/* Account Privacy: Public Watchlist Shelf Toggle */}
@@ -3986,216 +3960,347 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
                   )}
               </div>
-
-              <div className="pt-2 border-t border-white/8 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs text-slate-400">
-                  Need bespoke 4K phone wallpapers or 1:1 anime profile avatars?
-                </span>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent('ryuxy:open-wallpaper-modal'))}
-                  className="min-h-[34px] px-3 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                >
-                  <ImageIcon className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                  <span>Open Wallpaper &amp; PFP Studio</span>
-                </button>
-              </div>
             </div>
 
-            {/* App Icon Studio (Rank & Season) */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <Smartphone className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-white">
-                      App Icon Studio (Rank &amp; Season)
+            {/* App Icon Studio (Official Icon vs Custom Rank & Season Icons) */}
+            {(() => {
+              const activeAppIcon = preferences.androidAppIcon || 'default';
+              const officialVariant =
+                ANDROID_APP_ICON_VARIANTS.find((v) => v.category === 'base') ||
+                ANDROID_APP_ICON_VARIANTS[0];
+              const customVariants = ANDROID_APP_ICON_VARIANTS.filter(
+                (v) => v.category !== 'base'
+              );
+              const applyIconSelection = (variantId: AndroidAppIconVariant) => {
+                setSwitchingAppIcon(variantId);
+                setIconStudioMsg(null);
+                updatePreferences({androidAppIcon: variantId});
+                void applyAndroidAppIcon(variantId)
+                  .then((res) => {
+                    setIconStudioMsg({ok: res.ok, text: res.message});
+                  })
+                  .finally(() => setSwitchingAppIcon(null));
+              };
+              const isOfficialActive = activeAppIcon === officialVariant.id;
+
+              return (
+                <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Smartphone className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white">
+                          App Icon Studio
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          Switch between Ryuxy’s permanent official crimson icon or custom Rank &amp; Seasonal launcher crests.
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-slate-400">
-                      Customize your Android home-screen app icon by earned Astral Rank, Sovereign Role, or seasonal edition.
-                    </p>
+                    <span className="px-2 py-0.5 rounded-full bg-white/8 border border-white/12 text-[10px] font-mono uppercase tracking-wider text-slate-300">
+                      {isNativeAndroid ? 'Android Live Swap' : 'APK Preference'}
+                    </span>
                   </div>
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-white/8 border border-white/12 text-[10px] font-mono uppercase tracking-wider text-slate-300">
-                  {isNativeAndroid ? 'Android Live Swap' : 'APK Preference'}
-                </span>
-              </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                {ANDROID_APP_ICON_VARIANTS.map((variant) => {
-                  const activeIcon = (preferences.androidAppIcon || 'default') === variant.id;
-                  const rankOrder = ['Spark', 'Ember', 'Flame', 'Nova', 'Eclipse', 'Celestial', 'Transcendent'];
-                  const currRankIdx = Math.max(0, rankOrder.indexOf(seasonalInfo.rank));
-                  const isStaffUnlocked = staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel;
-                  const unlocked =
-                    variant.category === 'base' ||
-                    variant.category === 'season' ||
-                    (variant.id === 'monarch' && staffAuraEligibility.isMonarch) ||
-                    (variant.id === 'sentinel' && isStaffUnlocked) ||
-                    (variant.category === 'rank' &&
-                      (isStaffUnlocked ||
-                        variant.id === 'spark' ||
-                        (variant.id === 'ember' && currRankIdx >= 1) ||
-                        (variant.id === 'flame' && currRankIdx >= 2) ||
-                        (variant.id === 'nova' && currRankIdx >= 3) ||
-                        (variant.id === 'eclipse' && currRankIdx >= 4) ||
-                        (variant.id === 'celestial' && currRankIdx >= 5) ||
-                        (variant.id === 'transcendent' && currRankIdx >= 6)));
-
-                  return (
+                  {/* Two-Mode Switcher: Official Icon | Custom Icons */}
+                  <div
+                    role="tablist"
+                    aria-label="App Icon Studio Modes"
+                    className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/45 border border-white/10"
+                  >
                     <button
-                      key={variant.id}
                       type="button"
-                      disabled={!unlocked || switchingAppIcon !== null}
-                      onClick={() => {
-                        setSwitchingAppIcon(variant.id);
-                        setIconStudioMsg(null);
-                        updatePreferences({androidAppIcon: variant.id});
-                        void applyAndroidAppIcon(variant.id)
-                          .then((res) => {
-                            setIconStudioMsg({ok: res.ok, text: res.message});
-                          })
-                          .finally(() => setSwitchingAppIcon(null));
-                      }}
-                      className={`group relative rounded-2xl p-2.5 border text-left transition flex flex-col items-center gap-2 ${
-                        activeIcon
-                          ? 'border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/30 shadow-md'
-                          : unlocked
-                          ? 'border-white/10 bg-[#070910]/90 hover:border-white/25'
-                          : 'border-white/5 bg-black/35 opacity-55 cursor-not-allowed'
+                      role="tab"
+                      aria-selected={appIconStudioTab === 'official'}
+                      onClick={() => setAppIconStudioTab('official')}
+                      className={`min-h-[38px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        appIconStudioTab === 'official'
+                          ? 'bg-gradient-to-r from-rose-500/25 via-rose-500/15 to-amber-500/15 text-white border border-rose-400/40 shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
                       }`}
                     >
-                      <div
-                        className="relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl flex items-center justify-center overflow-hidden"
-                        style={{
-                          background: `radial-gradient(circle at 38% 30%, ${variant.bgStart} 0%, ${variant.bgEnd} 86%)`,
-                          border: `1.5px solid ${variant.primary}99`,
-                          boxShadow: activeIcon
-                            ? `inset 0 1px 0 rgba(255,255,255,0.2), 0 0 18px -2px ${variant.primary}88`
-                            : `inset 0 1px 0 rgba(255,255,255,0.14)`,
-                        }}
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 pointer-events-none"
-                          style={{
-                            background: `radial-gradient(circle at 50% 48%, ${variant.primary}2c 0%, ${variant.secondary}14 48%, transparent 76%)`,
-                          }}
-                        />
-
-                        {variant.id === 'default' ? (
-                          <img
-                            src="/pwa-192x192.png"
-                            alt={variant.label}
-                            className="relative z-10 w-11 h-11 object-contain"
-                          />
-                        ) : variant.id === 'winter' ? (
-                          <svg
-                            viewBox="0 0 100 100"
-                            aria-hidden="true"
-                            className="relative z-10 w-14 h-14 sm:w-[60px] sm:h-[60px] drop-shadow-[0_0_8px_rgba(103,232,249,0.55)]"
-                          >
-                            <defs>
-                              <linearGradient id="rx-ice-blade" x1="0%" y1="0%" x2="100%" y2="100%">
-                                <stop offset="0%" stopColor="#F0F9FF" />
-                                <stop offset="48%" stopColor="#67E8F9" />
-                                <stop offset="100%" stopColor="#0284C7" />
-                              </linearGradient>
-                            </defs>
-                            <circle cx="50" cy="50" r="38" fill="none" stroke="#67E8F9" strokeOpacity="0.35" strokeWidth="1.2" />
-                            <polygon points="50,18 76,34 76,66 50,82 24,66 24,34" fill="none" stroke="#E0F2FE" strokeOpacity="0.45" strokeWidth="1.2" />
-                            {[0, 60, 120, 180, 240, 300].map((deg) => (
-                              <g key={deg} transform={`rotate(${deg} 50 50)`}>
-                                <polygon points="50,10 54.5,27 50,42 45.5,27" fill="url(#rx-ice-blade)" stroke="#E0F2FE" strokeWidth="0.6" />
-                                <path d="M44 23 L50 18 L56 23" fill="none" stroke="#BAE6FD" strokeWidth="1.3" strokeLinecap="round" />
-                              </g>
-                            ))}
-                            <polygon points="50,36 60,50 50,64 40,50" fill="#FFFFFF" fillOpacity="0.92" stroke="#38BDF8" strokeWidth="1.2" />
-                            <circle cx="50" cy="50" r="4.2" fill="#ECFEFF" />
-                          </svg>
-                        ) : variant.id === 'sakura' ? (
-                          <svg
-                            viewBox="0 0 100 100"
-                            aria-hidden="true"
-                            className="relative z-10 w-14 h-14 sm:w-[60px] sm:h-[60px] drop-shadow-[0_0_8px_rgba(244,114,182,0.55)]"
-                          >
-                            <defs>
-                              <radialGradient id="rx-sakura-petal" cx="50%" cy="35%" r="68%">
-                                <stop offset="0%" stopColor="#FFF1F2" />
-                                <stop offset="55%" stopColor="#F9A8D4" />
-                                <stop offset="100%" stopColor="#DB2777" />
-                              </radialGradient>
-                            </defs>
-                            <circle cx="50" cy="50" r="38" fill="none" stroke="#F472B6" strokeOpacity="0.32" strokeWidth="1.2" />
-                            {[0, 72, 144, 216, 288].map((deg) => (
-                              <g key={deg} transform={`rotate(${deg} 50 50)`}>
-                                <path
-                                  d="M50 47 C41 35, 36 22, 44 13 L50 19 L56 13 C64 22, 59 35, 50 47 Z"
-                                  fill="url(#rx-sakura-petal)"
-                                  stroke="#FDF2F8"
-                                  strokeOpacity="0.7"
-                                  strokeWidth="0.7"
-                                />
-                              </g>
-                            ))}
-                            {[36, 108, 180, 252, 324].map((deg) => (
-                              <line
-                                key={`stamen-${deg}`}
-                                x1="50"
-                                y1="50"
-                                x2={50 + Math.cos((deg * Math.PI) / 180) * 14}
-                                y2={50 + Math.sin((deg * Math.PI) / 180) * 14}
-                                stroke="#FDE68A"
-                                strokeWidth="1.1"
-                                strokeLinecap="round"
-                              />
-                            ))}
-                            <circle cx="50" cy="50" r="5.5" fill="#FDE68A" stroke="#F59E0B" strokeWidth="1" />
-                          </svg>
-                        ) : (
-                          <RankCrest
-                            rank={variant.id}
-                            animated={false}
-                            className="relative z-10 w-14 h-14 sm:w-[60px] sm:h-[60px]"
-                          />
-                        )}
-
-                        {switchingAppIcon === variant.id && (
-                          <span className="absolute inset-0 z-20 bg-black/60 flex items-center justify-center">
-                            <Loader2 className="w-4 h-4 animate-spin text-white" />
-                          </span>
-                        )}
-                      </div>
-                      <div className="w-full text-center">
-                        <div className="text-[11px] font-bold text-white truncate">
-                          {variant.label}
-                        </div>
-                        <div className="text-[9px] text-slate-400 truncate">
-                          {!unlocked && variant.unlockHint ? `Unlock: ${variant.unlockHint}` : variant.subtitle}
-                        </div>
-                      </div>
-                      {activeIcon && (
-                        <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[var(--rx-accent)] text-white flex items-center justify-center">
-                          <Check className="w-2.5 h-2.5" />
-                        </span>
-                      )}
+                      Official Icon
                     </button>
-                  );
-                })}
-              </div>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={appIconStudioTab === 'custom'}
+                      onClick={() => setAppIconStudioTab('custom')}
+                      className={`min-h-[38px] px-3 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                        appIconStudioTab === 'custom'
+                          ? 'bg-gradient-to-r from-[var(--rx-accent-soft)] to-white/10 text-white border border-[var(--rx-accent)]/45 shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      Custom Icons ({customVariants.length})
+                    </button>
+                  </div>
 
-              {iconStudioMsg && (
-                <div
-                  className={`rounded-xl px-3 py-2 text-xs font-medium border ${
-                    iconStudioMsg.ok
-                      ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
-                      : 'bg-amber-500/10 border-amber-400/30 text-amber-200'
-                  }`}
-                >
-                  {iconStudioMsg.text}
+                  {appIconStudioTab === 'official' ? (
+                    <div
+                      className={`rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                        isOfficialActive
+                          ? 'border-rose-400/45 bg-gradient-to-br from-rose-950/30 via-[#090b12] to-[#05060a]'
+                          : 'border-white/10 bg-[#070910]/90'
+                      }`}
+                    >
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div
+                          className="relative w-[76px] h-[76px] shrink-0 rounded-[22%] flex items-center justify-center overflow-hidden"
+                          style={{
+                            background: `radial-gradient(circle at 34% 26%, ${officialVariant.bgStart} 0%, ${officialVariant.bgEnd} 86%)`,
+                            border: `1.5px solid ${officialVariant.primary}99`,
+                            boxShadow: isOfficialActive
+                              ? `inset 0 1px 0 rgba(255,255,255,0.24), inset 0 -1px 0 rgba(0,0,0,0.5), 0 0 22px -4px ${officialVariant.primary}85`
+                              : 'inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(0,0,0,0.45)',
+                          }}
+                        >
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 pointer-events-none"
+                            style={{
+                              background: `radial-gradient(circle at 50% 50%, ${officialVariant.primary}32 0%, ${officialVariant.secondary}14 48%, transparent 76%)`,
+                            }}
+                          />
+                          <svg
+                            viewBox="0 0 100 100"
+                            aria-hidden="true"
+                            className="absolute inset-0 w-full h-full pointer-events-none opacity-35"
+                          >
+                            <circle cx="50" cy="50" r="42" fill="none" stroke={officialVariant.primary} strokeOpacity="0.45" strokeWidth="0.9" />
+                            <circle cx="50" cy="50" r="34" fill="none" stroke={officialVariant.secondary} strokeOpacity="0.3" strokeWidth="0.7" strokeDasharray="3 4" />
+                          </svg>
+                          <img
+                            src="/pwa-512x512.png"
+                            alt={officialVariant.label}
+                            className="relative z-10 w-[56px] h-[56px] object-contain drop-shadow-[0_4px_10px_rgba(225,29,72,0.4)]"
+                          />
+                          {switchingAppIcon === officialVariant.id && (
+                            <span className="absolute inset-0 z-20 bg-black/60 flex items-center justify-center">
+                              <Loader2 className="w-4 h-4 animate-spin text-white" />
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-bold text-white">
+                              {officialVariant.label}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-[9.5px] font-mono font-bold uppercase tracking-wider text-rose-200">
+                              Permanent Official Default
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-300 leading-relaxed">
+                            {officialVariant.subtitle} — Obsidian glass squircle framing Ryuxy’s signature crimson crest.
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isOfficialActive || switchingAppIcon !== null}
+                        onClick={() => applyIconSelection(officialVariant.id)}
+                        className={`min-h-[40px] px-4 rounded-xl text-xs font-bold shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                          isOfficialActive
+                            ? 'bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 cursor-default'
+                            : 'bg-rose-500 hover:bg-rose-600 text-white border border-rose-400/50 shadow-sm'
+                        }`}
+                      >
+                        {isOfficialActive ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Active Official Icon</span>
+                          </>
+                        ) : (
+                          <span>Apply Official Icon</span>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                      {customVariants.map((variant) => {
+                        const activeIcon = activeAppIcon === variant.id;
+                        const rankOrder = [
+                          'Spark',
+                          'Ember',
+                          'Flame',
+                          'Nova',
+                          'Eclipse',
+                          'Celestial',
+                          'Transcendent',
+                        ];
+                        const currRankIdx = Math.max(0, rankOrder.indexOf(seasonalInfo.rank));
+                        const isStaffUnlocked =
+                          staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel;
+                        const unlocked =
+                          variant.category === 'season' ||
+                          (variant.id === 'monarch' && staffAuraEligibility.isMonarch) ||
+                          (variant.id === 'sentinel' && isStaffUnlocked) ||
+                          (variant.category === 'rank' &&
+                            (isStaffUnlocked ||
+                              variant.id === 'spark' ||
+                              (variant.id === 'ember' && currRankIdx >= 1) ||
+                              (variant.id === 'flame' && currRankIdx >= 2) ||
+                              (variant.id === 'nova' && currRankIdx >= 3) ||
+                              (variant.id === 'eclipse' && currRankIdx >= 4) ||
+                              (variant.id === 'celestial' && currRankIdx >= 5) ||
+                              (variant.id === 'transcendent' && currRankIdx >= 6)));
+
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            disabled={!unlocked || switchingAppIcon !== null}
+                            onClick={() => applyIconSelection(variant.id)}
+                            className={`group relative rounded-2xl p-3 border text-left transition flex flex-col items-center gap-2 ${
+                              activeIcon
+                                ? 'border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/30 shadow-md'
+                                : unlocked
+                                ? 'border-white/10 bg-[#070910]/90 hover:border-white/25 cursor-pointer'
+                                : 'border-white/5 bg-black/35 opacity-55 cursor-not-allowed'
+                            }`}
+                          >
+                            <div
+                              className="relative w-[76px] h-[76px] rounded-[22%] flex items-center justify-center overflow-hidden"
+                              style={{
+                                background: `radial-gradient(circle at 36% 28%, ${variant.bgStart} 0%, ${variant.bgEnd} 86%)`,
+                                border: `1.5px solid ${variant.primary}99`,
+                                boxShadow: activeIcon
+                                  ? `inset 0 1px 0 rgba(255,255,255,0.24), inset 0 -1px 0 rgba(0,0,0,0.45), 0 0 18px -2px ${variant.primary}88`
+                                  : 'inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 0 rgba(0,0,0,0.45)',
+                              }}
+                            >
+                              <div
+                                aria-hidden="true"
+                                className="absolute inset-0 pointer-events-none"
+                                style={{
+                                  background: `radial-gradient(circle at 50% 48%, ${variant.primary}34 0%, ${variant.secondary}16 48%, transparent 76%)`,
+                                }}
+                              />
+                              <svg
+                                viewBox="0 0 100 100"
+                                aria-hidden="true"
+                                className="absolute inset-0 w-full h-full pointer-events-none opacity-30"
+                              >
+                                <circle cx="50" cy="50" r="41" fill="none" stroke={variant.primary} strokeOpacity="0.55" strokeWidth="0.9" />
+                                <circle cx="50" cy="50" r="33" fill="none" stroke={variant.secondary} strokeOpacity="0.35" strokeWidth="0.7" strokeDasharray="3 4" />
+                              </svg>
+
+                              {variant.id === 'winter' ? (
+                                <svg
+                                  viewBox="0 0 100 100"
+                                  aria-hidden="true"
+                                  className="relative z-10 w-[56px] h-[56px] drop-shadow-[0_0_8px_rgba(103,232,249,0.55)]"
+                                >
+                                  <defs>
+                                    <linearGradient id="rx-ice-blade" x1="0%" y1="0%" x2="100%" y2="100%">
+                                      <stop offset="0%" stopColor="#F0F9FF" />
+                                      <stop offset="48%" stopColor="#67E8F9" />
+                                      <stop offset="100%" stopColor="#0284C7" />
+                                    </linearGradient>
+                                  </defs>
+                                  <circle cx="50" cy="50" r="38" fill="none" stroke="#67E8F9" strokeOpacity="0.35" strokeWidth="1.2" />
+                                  <polygon points="50,18 76,34 76,66 50,82 24,66 24,34" fill="none" stroke="#E0F2FE" strokeOpacity="0.45" strokeWidth="1.2" />
+                                  {[0, 60, 120, 180, 240, 300].map((deg) => (
+                                    <g key={deg} transform={`rotate(${deg} 50 50)`}>
+                                      <polygon points="50,10 54.5,27 50,42 45.5,27" fill="url(#rx-ice-blade)" stroke="#E0F2FE" strokeWidth="0.6" />
+                                      <path d="M44 23 L50 18 L56 23" fill="none" stroke="#BAE6FD" strokeWidth="1.3" strokeLinecap="round" />
+                                    </g>
+                                  ))}
+                                  <polygon points="50,36 60,50 50,64 40,50" fill="#FFFFFF" fillOpacity="0.92" stroke="#38BDF8" strokeWidth="1.2" />
+                                  <circle cx="50" cy="50" r="4.2" fill="#ECFEFF" />
+                                </svg>
+                              ) : variant.id === 'sakura' ? (
+                                <svg
+                                  viewBox="0 0 100 100"
+                                  aria-hidden="true"
+                                  className="relative z-10 w-[56px] h-[56px] drop-shadow-[0_0_8px_rgba(244,114,182,0.55)]"
+                                >
+                                  <defs>
+                                    <radialGradient id="rx-sakura-petal" cx="50%" cy="35%" r="68%">
+                                      <stop offset="0%" stopColor="#FFF1F2" />
+                                      <stop offset="55%" stopColor="#F9A8D4" />
+                                      <stop offset="100%" stopColor="#DB2777" />
+                                    </radialGradient>
+                                  </defs>
+                                  <circle cx="50" cy="50" r="38" fill="none" stroke="#F472B6" strokeOpacity="0.32" strokeWidth="1.2" />
+                                  {[0, 72, 144, 216, 288].map((deg) => (
+                                    <g key={deg} transform={`rotate(${deg} 50 50)`}>
+                                      <path
+                                        d="M50 47 C41 35, 36 22, 44 13 L50 19 L56 13 C64 22, 59 35, 50 47 Z"
+                                        fill="url(#rx-sakura-petal)"
+                                        stroke="#FDF2F8"
+                                        strokeOpacity="0.7"
+                                        strokeWidth="0.7"
+                                      />
+                                    </g>
+                                  ))}
+                                  {[36, 108, 180, 252, 324].map((deg) => (
+                                    <line
+                                      key={`stamen-${deg}`}
+                                      x1="50"
+                                      y1="50"
+                                      x2={50 + Math.cos((deg * Math.PI) / 180) * 14}
+                                      y2={50 + Math.sin((deg * Math.PI) / 180) * 14}
+                                      stroke="#FDE68A"
+                                      strokeWidth="1.1"
+                                      strokeLinecap="round"
+                                    />
+                                  ))}
+                                  <circle cx="50" cy="50" r="5.5" fill="#FDE68A" stroke="#F59E0B" strokeWidth="1" />
+                                </svg>
+                              ) : (
+                                <RankCrest
+                                  rank={variant.id}
+                                  animated={false}
+                                  showRadialGlow
+                                  className="relative z-10 w-[56px] h-[56px]"
+                                />
+                              )}
+
+                              {switchingAppIcon === variant.id && (
+                                <span className="absolute inset-0 z-20 bg-black/60 flex items-center justify-center">
+                                  <Loader2 className="w-4 h-4 animate-spin text-white" />
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="w-full text-center">
+                              <div className="text-[11px] font-bold text-white truncate">
+                                {variant.label}
+                              </div>
+                              <div className="text-[9px] text-slate-400 truncate">
+                                {!unlocked && variant.unlockHint
+                                  ? `Unlock: ${variant.unlockHint}`
+                                  : variant.subtitle}
+                              </div>
+                            </div>
+                            {activeIcon && (
+                              <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[var(--rx-accent)] text-white flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5" />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {iconStudioMsg && (
+                    <div
+                      className={`rounded-xl px-3 py-2 text-xs font-medium border ${
+                        iconStudioMsg.ok
+                          ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
+                          : 'bg-amber-500/10 border-amber-400/30 text-amber-200'
+                      }`}
+                    >
+                      {iconStudioMsg.text}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </section>
 
           {/* Default Audio, Spoiler Protection, Data Saver */}

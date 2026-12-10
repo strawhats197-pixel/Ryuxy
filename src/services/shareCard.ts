@@ -1,6 +1,7 @@
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {Directory, Filesystem} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
+import {getFirebaseIdToken} from '../lib/firebase';
 import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {getCrestImagePath} from './crestEmblems';
 import type {GlobalPrestigeBadge} from './part2Logic';
@@ -162,7 +163,11 @@ async function loadImageSafe(src?: string | null): Promise<HTMLImageElement | nu
       if (hasConfiguredCloudBackend()) {
         try {
           const proxyUrl = apiUrl(`/api/manga/image-proxy?url=${encodeURIComponent(trimmed)}`);
-          const res = await fetch(proxyUrl, {signal: AbortSignal.timeout(5000)});
+          const token = await getFirebaseIdToken();
+          const res = await fetch(proxyUrl, {
+            headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+            signal: AbortSignal.timeout(5000),
+          });
           if (res.ok) {
             const b = await res.blob();
             const dataUri = await blobToDataUrl(b);

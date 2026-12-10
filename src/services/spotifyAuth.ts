@@ -46,10 +46,16 @@ export interface SpotifyLivePlaybackState {
   spotifyUrl?: string;
 }
 
+import {Capacitor} from '@capacitor/core';
+import {App as CapApp} from '@capacitor/app';
+import {Browser} from '@capacitor/browser';
 import {DEFAULT_SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI} from '../config/spotify';
+
+export const SPOTIFY_NATIVE_REDIRECT_URI = 'ryuxy://auth/spotify/callback';
 
 export const SPOTIFY_KNOWN_CALLBACK_URLS = [
   SPOTIFY_REDIRECT_URI,
+  SPOTIFY_NATIVE_REDIRECT_URI,
   'https://ais-dev-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app/auth/spotify/callback',
   'https://ais-pre-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app/auth/spotify/callback',
 ] as const;
@@ -65,6 +71,7 @@ const SPOTIFY_SCOPES = [
 ].join(' ');
 
 let syncedFirestoreSpotifyClientId = '';
+let refreshPromise: Promise<string | null> | null = null;
 
 function emitSpotifyAuthChange() {
   if (typeof window !== 'undefined') {
@@ -89,6 +96,9 @@ export function setSyncedSpotifyClientId(clientId: string): void {
 }
 
 export function getSpotifyRedirectUri(): string {
+  if (Capacitor.isNativePlatform()) {
+    return SPOTIFY_NATIVE_REDIRECT_URI;
+  }
   if (typeof window === 'undefined' || !window.location?.origin) {
     return SPOTIFY_REDIRECT_URI;
   }
@@ -292,6 +302,118 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
   authUrl.searchParams.set('state', state);
   authUrl.searchParams.set('scope', SPOTIFY_SCOPES);
 
+  if (Capacitor.isNativePlatform()) {
+    return new Promise<SpotifyTokenSession>((resolve, reject) => {
+      let settled = false;
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      let finishedGraceId: ReturnType<typeof setTimeout> | null = null;
+      let appUrlHandle: {remove: () => Promise<void>} | null = null;
+      let browserFinishedHandle: {remove: () => Promise<void>} | null = null;
+
+      const cleanup = () => {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+        if (finishedGraceId !== null) clearTimeout(finishedGraceId);
+        if (appUrlHandle) {
+          void appUrlHandle.remove().catch(() => undefined);
+          appUrlHandle = null;
+        }
+        if (browserFinishedHandle) {
+          void browserFinishedHandle.remove().catch(() => undefined);
+          browserFinishedHandle = null;
+        }
+      };
+
+      const finishWithError = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      void CapApp.addListener('appUrlOpen', ({url}) => {
+        if (!url || settled) return;
+        let parsed: URL;
+        try {
+          parsed = new URL(url);
+        } catch {
+          return;
+        }
+        if (
+          parsed.protocol !== 'ryuxy:' ||
+          parsed.hostname !== 'auth' ||
+          !parsed.pathname.startsWith('/spotify/callback')
+        ) {
+          return;
+        }
+
+        settled = true;
+        cleanup();
+        void Browser.close().catch(() => undefined);
+
+        const error = parsed.searchParams.get('error');
+        const code = parsed.searchParams.get('code');
+        const returnedState = parsed.searchParams.get('state');
+
+        if (error) {
+          reject(new Error(`Spotify authorization canceled: ${error}`));
+          return;
+        }
+        if (!code || returnedState !== state) {
+          reject(new Error('Invalid Spotify OAuth callback state. Please try again.'));
+          return;
+        }
+
+        void exchangeCodeForSpotifyToken({
+          code,
+          codeVerifier,
+          clientId,
+          redirectUri,
+        })
+          .then(resolve)
+          .catch(reject);
+      })
+        .then((handle) => {
+          if (settled) {
+            void handle.remove().catch(() => undefined);
+          } else {
+            appUrlHandle = handle;
+          }
+        })
+        .catch(() => undefined);
+
+      void Browser.addListener('browserFinished', () => {
+        if (settled) return;
+        if (finishedGraceId !== null) clearTimeout(finishedGraceId);
+        finishedGraceId = setTimeout(() => {
+          finishWithError(
+            new Error('Spotify login window was closed before completing authorization.')
+          );
+        }, 900);
+      })
+        .then((handle) => {
+          if (settled) {
+            void handle.remove().catch(() => undefined);
+          } else {
+            browserFinishedHandle = handle;
+          }
+        })
+        .catch(() => undefined);
+
+      timeoutId = setTimeout(() => {
+        void Browser.close().catch(() => undefined);
+        finishWithError(new Error('Spotify login timed out. Please try again.'));
+      }, 180000);
+
+      void Browser.open({url: authUrl.toString()}).catch((err) => {
+        finishWithError(
+          err instanceof Error ? err : new Error('Could not open browser for Spotify sign-in.')
+        );
+      });
+    });
+  }
+
+  const expectedCallbackOrigin = new URL(redirectUri).origin;
+
   const popup = window.open(
     authUrl.toString(),
     'ryuxy_spotify_oauth',
@@ -313,7 +435,10 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
     };
 
     const onMessage = (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return;
+      const isAllowedOrigin =
+        event.origin === window.location.origin || event.origin === expectedCallbackOrigin;
+      if (!isAllowedOrigin) return;
+      if (event.source !== popup) return;
       const payload = event.data as {
         type?: string;
         code?: string;
@@ -378,42 +503,52 @@ export async function getValidSpotifyAccessToken(): Promise<string | null> {
   }
 
   if (!session.refreshToken || !session.clientId) {
-    return session.accessToken || null;
+    return session.accessToken && session.expiresAt > Date.now() ? session.accessToken : null;
   }
 
-  try {
-    const body = new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: session.refreshToken,
-      client_id: session.clientId,
-    });
-    const resp = await fetch('https://accounts.spotify.com/api/token', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: body.toString(),
-    });
-    const data = (await resp.json().catch(() => ({}))) as {
-      access_token?: string;
-      refresh_token?: string;
-      expires_in?: number;
-    };
-    if (!resp.ok || !data.access_token) {
-      if (resp.status === 400 || resp.status === 401) {
-        disconnectSpotify();
-      }
-      return null;
-    }
-    const nextSession: SpotifyTokenSession = {
-      ...session,
-      accessToken: data.access_token,
-      refreshToken: data.refresh_token || session.refreshToken,
-      expiresAt: Date.now() + Math.max(60, Number(data.expires_in || 3600)) * 1000,
-    };
-    saveSpotifySession(nextSession);
-    return nextSession.accessToken;
-  } catch {
-    return session.accessToken || null;
+  if (refreshPromise) {
+    return refreshPromise;
   }
+
+  refreshPromise = (async () => {
+    try {
+      const body = new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: session.refreshToken,
+        client_id: session.clientId,
+      });
+      const resp = await fetch('https://accounts.spotify.com/api/token', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: body.toString(),
+      });
+      const data = (await resp.json().catch(() => ({}))) as {
+        access_token?: string;
+        refresh_token?: string;
+        expires_in?: number;
+      };
+      if (!resp.ok || !data.access_token) {
+        if (resp.status === 400 || resp.status === 401) {
+          disconnectSpotify();
+        }
+        return null;
+      }
+      const nextSession: SpotifyTokenSession = {
+        ...session,
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || session.refreshToken,
+        expiresAt: Date.now() + Math.max(60, Number(data.expires_in || 3600)) * 1000,
+      };
+      saveSpotifySession(nextSession);
+      return nextSession.accessToken;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
 }
 
 async function spotifyApiFetch(path: string, init: RequestInit = {}): Promise<Response> {

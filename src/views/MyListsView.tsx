@@ -462,7 +462,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   const handleDecrementEntry = async (entry: WatchlistEntry) => {
     if (entry.episodesWatched <= 0) return;
     const nextCount = Math.max(0, entry.episodesWatched - 1);
-    const nextWatched = (entry.watchedEpisodeNumbers ?? []).filter((n) => n <= nextCount);
+    const sortedWatched = [...(entry.watchedEpisodeNumbers ?? [])].sort((a, b) => a - b);
+    const nextWatched = sortedWatched.slice(0, -1);
     await upsertWatchlist(entryToMedia(entry), {
       episodesWatched: nextCount,
       watchedEpisodeNumbers: nextWatched,

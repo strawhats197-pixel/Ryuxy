@@ -1,5 +1,6 @@
 import {Browser} from '@capacitor/browser';
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
+import {getFirebaseIdToken} from '../lib/firebase';
 import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
 import {idbCacheGet, idbCacheSet} from './idbCache';
 import {getOfflineChapter, offlineRecordToMangaPages} from './offlineManga';
@@ -1483,24 +1484,52 @@ function guessImageMimeFromUrl(url: string, headerType?: string): string {
   return 'image/jpeg';
 }
 
+function blobToDataUri(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => {
+        resolve(typeof reader.result === 'string' ? reader.result : null);
+      };
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 export async function resolveMangaImageWithReferer(
   rawUrl: string,
   chapterUrl?: string
 ): Promise<string | null> {
-  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return null;
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return null;
+
+  const isProxyOrSuwayomiRelative =
+    trimmed.startsWith('/') ||
+    trimmed.includes('/api/manga/image-proxy') ||
+    trimmed.includes('/api/suwayomi/image');
+
+  if (!isProxyOrSuwayomiRelative && !/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
+
   let refererOrigin = '';
   try {
     refererOrigin = chapterUrl && /^https?:\/\//i.test(chapterUrl)
       ? `${new URL(chapterUrl).origin}/`
-      : `${new URL(rawUrl).origin}/`;
+      : /^https?:\/\//i.test(trimmed)
+      ? `${new URL(trimmed).origin}/`
+      : '';
   } catch {
     refererOrigin = '';
   }
 
-  if (Capacitor.isNativePlatform()) {
+  if (Capacitor.isNativePlatform() && /^https?:\/\//i.test(trimmed) && !trimmed.includes('/api/')) {
     try {
       const resp = await CapacitorHttp.get({
-        url: rawUrl,
+        url: trimmed,
         headers: {
           ...(refererOrigin ? {Referer: refererOrigin} : {}),
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
@@ -1513,7 +1542,7 @@ export async function resolveMangaImageWithReferer(
         if (resp.data.startsWith('data:')) return resp.data;
         const headerType =
           resp.headers?.['Content-Type'] || resp.headers?.['content-type'] || '';
-        const mime = guessImageMimeFromUrl(rawUrl, headerType);
+        const mime = guessImageMimeFromUrl(trimmed, headerType);
         return `data:${mime};base64,${resp.data}`;
       }
     } catch {
@@ -1521,12 +1550,36 @@ export async function resolveMangaImageWithReferer(
     }
   }
 
-  if (hasConfiguredCloudBackend() && !rawUrl.includes('/api/manga/image-proxy')) {
-    return apiUrl(
-      `/api/manga/image-proxy?url=${encodeURIComponent(rawUrl)}${
-        refererOrigin ? `&referer=${encodeURIComponent(refererOrigin)}` : ''
-      }`
-    );
+  if (hasConfiguredCloudBackend()) {
+    let proxyUrl = '';
+    if (trimmed.includes('/api/manga/image-proxy') || trimmed.includes('/api/suwayomi/image')) {
+      proxyUrl = trimmed.startsWith('/') ? apiUrl(trimmed) : trimmed;
+    } else if (trimmed.startsWith('/')) {
+      proxyUrl = apiUrl(`/api/suwayomi/image?path=${encodeURIComponent(trimmed)}`);
+    } else if (/^https?:\/\//i.test(trimmed)) {
+      proxyUrl = apiUrl(
+        `/api/manga/image-proxy?url=${encodeURIComponent(trimmed)}${
+          refererOrigin ? `&referer=${encodeURIComponent(refererOrigin)}` : ''
+        }`
+      );
+    }
+
+    if (proxyUrl) {
+      try {
+        const token = await getFirebaseIdToken();
+        const res = await fetch(proxyUrl, {
+          headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+          signal: AbortSignal.timeout(12000),
+        });
+        if (res.ok) {
+          const blob = await res.blob();
+          const dataUri = await blobToDataUri(blob);
+          if (dataUri) return dataUri;
+        }
+      } catch {
+        // ignore proxy fetch error
+      }
+    }
   }
 
   return null;

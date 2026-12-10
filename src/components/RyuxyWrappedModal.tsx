@@ -141,6 +141,8 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
   const touchStartXRef = useRef<number | null>(null);
   const previewUrlsRef = useRef<Partial<Record<number, string>>>({});
   previewUrlsRef.current = previewUrls;
+  const slideBlobsRef = useRef<Partial<Record<number, Blob>>>({});
+  slideBlobsRef.current = slideBlobs;
 
   useEffect(() => {
     if (!open) return;
@@ -453,20 +455,20 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
 
   // Clear cached slides & video whenever underlying stats/mode/persona change
   useEffect(() => {
+    Object.values(previewUrlsRef.current).forEach((u) => {
+      if (u) URL.revokeObjectURL(u);
+    });
+    previewUrlsRef.current = {};
+    slideBlobsRef.current = {};
     setSlideBlobs({});
     setVideoBlob(null);
-    setPreviewUrls((prev) => {
-      Object.values(prev).forEach((u) => {
-        if (u) URL.revokeObjectURL(u);
-      });
-      return {};
-    });
+    setPreviewUrls({});
   }, [baseParams]);
 
   // Render active slide (and pre-render next slide quietly)
   useEffect(() => {
     if (!open) return;
-    if (previewUrls[slideIndex] && slideBlobs[slideIndex]) return;
+    if (previewUrlsRef.current[slideIndex] && slideBlobsRef.current[slideIndex]) return;
 
     let cancelled = false;
     setRenderingSlide(true);
@@ -481,25 +483,24 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       .then(({blob, generateWrappedSlideBlob}) => {
         if (cancelled) return;
         const url = URL.createObjectURL(blob);
+        const old = previewUrlsRef.current[slideIndex];
+        if (old && old !== url) URL.revokeObjectURL(old);
+        previewUrlsRef.current = {...previewUrlsRef.current, [slideIndex]: url};
+        slideBlobsRef.current = {...slideBlobsRef.current, [slideIndex]: blob};
         setSlideBlobs((prev) => ({...prev, [slideIndex]: blob}));
-        setPreviewUrls((prev) => {
-          const old = prev[slideIndex];
-          if (old) URL.revokeObjectURL(old);
-          return {...prev, [slideIndex]: url};
-        });
+        setPreviewUrls((prev) => ({...prev, [slideIndex]: url}));
 
         // Pre-warm next slide in background
         const nextIdx = (slideIndex + 1) as 0 | 1 | 2 | 3 | 4;
         if (nextIdx <= 4 && !previewUrlsRef.current[nextIdx]) {
           void generateWrappedSlideBlob({...baseParams, slideIndex: nextIdx})
             .then((nextBlob) => {
-              if (cancelled) return;
+              if (cancelled || previewUrlsRef.current[nextIdx]) return;
               const nextUrl = URL.createObjectURL(nextBlob);
+              previewUrlsRef.current = {...previewUrlsRef.current, [nextIdx]: nextUrl};
+              slideBlobsRef.current = {...slideBlobsRef.current, [nextIdx]: nextBlob};
               setSlideBlobs((p) => ({...p, [nextIdx]: nextBlob}));
-              setPreviewUrls((p) => {
-                if (p[nextIdx]) URL.revokeObjectURL(nextUrl);
-                return p[nextIdx] ? p : {...p, [nextIdx]: nextUrl};
-              });
+              setPreviewUrls((p) => (p[nextIdx] ? p : {...p, [nextIdx]: nextUrl}));
             })
             .catch(() => undefined);
         }
@@ -514,7 +515,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, slideIndex, baseParams, previewUrls, slideBlobs]);
+  }, [open, slideIndex, baseParams]);
 
   useEffect(() => {
     return () => {

@@ -12,39 +12,55 @@ export interface ImdbImportRow {
   mediaKind: 'movie' | 'tv';
 }
 
-function splitCsvLine(line: string): string[] {
-  const out: string[] = [];
+function parseCsvRecords(csvText: string): string[][] {
+  const clean = csvText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
   let current = '';
   let inQuotes = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
+
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
     if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
+      if (inQuotes && clean[i + 1] === '"') {
         current += '"';
         i += 1;
       } else {
         inQuotes = !inQuotes;
       }
     } else if (ch === ',' && !inQuotes) {
-      out.push(current.trim());
+      row.push(current.trim());
+      current = '';
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && clean[i + 1] === '\n') {
+        i += 1;
+      }
+      row.push(current.trim());
+      if (row.some((cell) => cell.length > 0)) {
+        rows.push(row);
+      }
+      row = [];
       current = '';
     } else {
       current += ch;
     }
   }
-  out.push(current.trim());
-  return out;
+
+  if (current.length > 0 || row.length > 0) {
+    row.push(current.trim());
+    if (row.some((cell) => cell.length > 0)) {
+      rows.push(row);
+    }
+  }
+
+  return rows;
 }
 
 export function parseImdbCsv(csvText: string): ImdbImportRow[] {
-  const lines = csvText
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 2) return [];
+  const parsedRows = parseCsvRecords(csvText);
+  if (parsedRows.length < 2) return [];
 
-  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase());
+  const headers = parsedRows[0].map((h) => h.toLowerCase());
   const idxOf = (names: string[]) =>
     headers.findIndex((h) => names.some((n) => h === n || h.includes(n)));
 
@@ -58,8 +74,8 @@ export function parseImdbCsv(csvText: string): ImdbImportRow[] {
   if (titleIdx < 0) return [];
 
   const rows: ImdbImportRow[] = [];
-  for (let i = 1; i < lines.length && rows.length < 200; i += 1) {
-    const cols = splitCsvLine(lines[i]);
+  for (let i = 1; i < parsedRows.length && rows.length < 200; i += 1) {
+    const cols = parsedRows[i];
     const rawTitle = cols[titleIdx]?.trim() || '';
     if (!rawTitle) continue;
     const rawConst = constIdx >= 0 ? cols[constIdx]?.trim() || '' : '';
@@ -112,8 +128,9 @@ export async function fetchImdbPublicList(listUrl: string): Promise<ImdbImportRo
 }
 
 function escapeCsvCell(value: string | number | null | undefined): string {
-  const s = value === null || value === undefined ? '' : String(value);
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+  const raw = value === null || value === undefined ? '' : String(value);
+  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;

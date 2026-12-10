@@ -1,4 +1,5 @@
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
+import {getFirebaseIdToken} from '../lib/firebase';
 import {PreferredMusicApp} from '../types/anime';
 import {jikanFetchJson} from './jikan';
 import {apiUrl} from './appMeta';
@@ -806,6 +807,39 @@ export async function ensureTrackPlayableStream(
   }
 
   return track;
+}
+
+export async function resolvePlayableAudioSrc(
+  streamUrl: string
+): Promise<{src: string; revoke: () => void}> {
+  const clean = (streamUrl || '').trim();
+  if (!clean || !clean.includes('/api/music/stream')) {
+    return {src: clean, revoke: () => {}};
+  }
+  try {
+    const token = await getFirebaseIdToken();
+    const res = await fetch(clean, {
+      headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) {
+      return {src: '', revoke: () => {}};
+    }
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    return {
+      src: objUrl,
+      revoke: () => {
+        try {
+          URL.revokeObjectURL(objUrl);
+        } catch {
+          // ignore
+        }
+      },
+    };
+  } catch {
+    return {src: '', revoke: () => {}};
+  }
 }
 
 async function fetchAnimeThemesTracks(animeQuery: string): Promise<ResolvedMusicTrack[]> {

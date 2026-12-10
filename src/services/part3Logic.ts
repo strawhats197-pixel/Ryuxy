@@ -32,7 +32,7 @@ export function normalizeWatchlistDedupeKey(
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/['’`]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
   const bucket = normalizeFormatBucket(format, mediaType);
   return `${bucket}:${normTitle}`;

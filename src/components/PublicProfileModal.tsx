@@ -258,14 +258,24 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
       setSearchingRecommend(false);
       return;
     }
+    let active = true;
     setSearchingRecommend(true);
     const timer = setTimeout(() => {
       searchAnime({search: q, perPage: 5, sort: 'POPULARITY_DESC'})
-        .then(setRecommendResults)
-        .catch(() => setRecommendResults([]))
-        .finally(() => setSearchingRecommend(false));
+        .then((res) => {
+          if (active) setRecommendResults(res);
+        })
+        .catch(() => {
+          if (active) setRecommendResults([]);
+        })
+        .finally(() => {
+          if (active) setSearchingRecommend(false);
+        });
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [recommendOpen, recommendQuery]);
 
   const profile = useMemo(

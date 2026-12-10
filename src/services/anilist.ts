@@ -640,11 +640,11 @@ export function getCurrentAndNextSeason(): {
   const year = now.getFullYear();
 
   const order: MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
-  const currentIdx = month <= 3 ? 0 : month <= 6 ? 1 : month <= 9 ? 2 : 3;
+  const currentIdx = month === 12 || month <= 2 ? 0 : month <= 5 ? 1 : month <= 8 ? 2 : 3;
   const currentSeason = order[currentIdx];
   const nextIdx = (currentIdx + 1) % 4;
   const nextSeason = order[nextIdx];
-  const nextYear = currentIdx === 3 ? year + 1 : year;
+  const nextYear = month === 12 ? year + 1 : year;
 
   const fmt = (s: MediaSeason, y: number) => `${s.charAt(0)}${s.slice(1).toLowerCase()} ${y}`;
   return {

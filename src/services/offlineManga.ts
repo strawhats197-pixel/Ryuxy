@@ -1,4 +1,5 @@
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
+import {getFirebaseIdToken} from '../lib/firebase';
 import {MangaChapter, MangaPage, OfflineChapterRecord} from '../types/anime';
 
 const DB_NAME = 'ryuxy_offline_manga_v1';
@@ -7,7 +8,13 @@ const STORE_NAME = 'chapters';
 
 async function fetchImageBlobForOffline(url: string, referer?: string): Promise<Blob> {
   try {
-    const resp = await fetch(url, {signal: AbortSignal.timeout(15000)});
+    const needsAuth =
+      url.includes('/api/manga/image-proxy') || url.includes('/api/suwayomi/image');
+    const token = needsAuth ? await getFirebaseIdToken() : null;
+    const resp = await fetch(url, {
+      headers: token ? {Authorization: `Bearer ${token}`} : undefined,
+      signal: AbortSignal.timeout(15000),
+    });
     if (resp.ok) {
       return await resp.blob();
     }
@@ -41,9 +48,13 @@ async function fetchImageBlobForOffline(url: string, referer?: string): Promise<
   throw new Error('Unable to fetch offline page image.');
 }
 
+let offlineDbPromise: Promise<IDBDatabase> | null = null;
+
 function openOfflineDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (offlineDbPromise) return offlineDbPromise;
+  offlineDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
+      offlineDbPromise = null;
       reject(new Error('IndexedDB is unavailable on this device.'));
       return;
     }
@@ -56,9 +67,26 @@ function openOfflineDb(): Promise<IDBDatabase> {
         store.createIndex('downloadedAt', 'downloadedAt', {unique: false});
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Failed to open offline manga DB.'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        offlineDbPromise = null;
+      };
+      db.onclose = () => {
+        offlineDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      offlineDbPromise = null;
+      reject(req.error || new Error('Failed to open offline manga DB.'));
+    };
+    req.onblocked = () => {
+      offlineDbPromise = null;
+    };
   });
+  return offlineDbPromise;
 }
 
 export function makeOfflineChapterKey(anilistId: number, chapterId: string): string {
@@ -120,7 +148,6 @@ export async function saveOfflineChapter(params: {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error || new Error('Failed to save offline chapter.'));
   });
-  db.close();
   return record;
 }
 
@@ -136,7 +163,6 @@ export async function getOfflineChapter(
       req.onsuccess = () => resolve((req.result as OfflineChapterRecord | undefined) ?? null);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return record;
   } catch {
     return null;
@@ -153,7 +179,6 @@ export async function getOfflineChaptersForManga(anilistId: number): Promise<Off
       req.onsuccess = () => resolve((req.result as OfflineChapterRecord[]) ?? []);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return list.sort((a, b) => (b.downloadedAt || 0) - (a.downloadedAt || 0));
   } catch {
     return [];
@@ -169,7 +194,6 @@ export async function getAllOfflineChapters(): Promise<OfflineChapterRecord[]> {
       req.onsuccess = () => resolve((req.result as OfflineChapterRecord[]) ?? []);
       req.onerror = () => reject(req.error);
     });
-    db.close();
     return list.sort((a, b) => (b.downloadedAt || 0) - (a.downloadedAt || 0));
   } catch {
     return [];
@@ -185,7 +209,6 @@ export async function deleteOfflineChapter(anilistId: number, chapterId: string)
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
   } catch {
     // ignore
   }
@@ -205,7 +228,6 @@ export async function deleteOfflineManga(anilistId: number): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
-    db.close();
   } catch {
     // ignore
   }
