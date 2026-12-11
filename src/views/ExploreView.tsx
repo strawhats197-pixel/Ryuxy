@@ -700,8 +700,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   return (
     <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
-      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-1.5 pb-1.5 bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">
+      <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-1.5 pb-1.5 max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1 max-w-full min-w-0">
           <button
             type="button"
             onClick={() => {
@@ -758,7 +758,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </div>
 
       {/* Search Input */}
-      <div className="relative">
+      <div className="relative w-full max-w-full min-w-0 box-border">
         <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
@@ -811,7 +811,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       </div>
 
       {/* Compact Ergonomic Filter Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+      <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
         <div className="relative inline-flex items-center rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-2.5 py-1.5 min-h-[34px] shrink-0">
           {exploreMode === 'anime' ? (
             <select
@@ -1035,14 +1035,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       {showAi && <AIRecommenderPanel onSelectMedia={onSelectAnime} />}
 
       {exploreMode === 'anime' && showSeasonal && (
-        <div className="rx-glass-card rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-            <span className="font-display text-sm font-semibold text-[var(--rx-text)]">
+        <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <Calendar className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+            <span className="font-display text-sm font-semibold text-[var(--rx-text)] truncate">
               Seasonal Anime Chart
             </span>
           </div>
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)]">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] max-w-full min-w-0 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setSeasonMode('current')}
@@ -1070,7 +1070,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       )}
 
       {matchedStudio && !loading && (
-        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-accent)]/35">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-accent)]/35">
           <div className="inline-flex items-center gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-xs font-semibold text-[var(--rx-accent-text)] shrink-0">
               <Building2 className="w-3.5 h-3.5" />
@@ -1518,7 +1518,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                 {(
                   [
                     {id: 'ALL', label: 'All'},

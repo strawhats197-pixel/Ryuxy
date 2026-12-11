@@ -967,8 +967,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       )}
 
       {/* Row 1: Category Filter (All | Anime | Manga | Books | Cinema) + Inline Merge + Franchise Toggle + Share */}
-      <div className="flex items-center justify-between flex-nowrap gap-1.5">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0">
+      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between flex-nowrap gap-1.5">
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border">
           {(['ALL', 'ANIME', 'MANGA', 'BOOK', 'CINEMA'] as MediaFilter[]).map((key) => {
             const isSelected = mediaFilter === key;
             const label =
@@ -1062,9 +1062,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       </div>
 
       {/* Row 2: Compact Search + Sort & Single Horizontal Shelf Strip */}
-      <div className="space-y-2">
-        <div className="flex flex-row items-center gap-2">
-          <div className="relative flex-1 min-w-0">
+      <div className="w-full max-w-full min-w-0 box-border space-y-2">
+        <div className="w-full max-w-full min-w-0 box-border flex flex-row items-center gap-2">
+          <div className="relative flex-1 min-w-0 max-w-full box-border">
             <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -1118,7 +1118,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {listTabs.map((tab) => {
             const isActive = !selectedCustomList && activeTab === tab.value;
             return (
@@ -1191,7 +1191,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       </div>
 
       {!selectedCustomList && availableTags.length > 0 && (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--rx-text-muted)] shrink-0">
             <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
             <span>Tags:</span>

@@ -2053,7 +2053,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       }
     >
       {/* Sub-navigation tabs (tap-only) */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="w-full max-w-full min-w-0 box-border flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
           onClick={() => setSection('friends')}
@@ -2907,7 +2907,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             </div>
 
             {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-4">
+            <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-4">
               {(
                 [
                   {key: 'all', label: 'All'},
@@ -3948,7 +3948,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       {section === 'chat' && (
         <div
           onClick={() => setActiveChatMsgId(null)}
-          className="-mx-3 sm:-mx-6 lg:mx-0 flex flex-col max-w-4xl bg-[#080b13] h-[calc(100dvh-172px-max(env(safe-area-inset-top,0px),36px)-env(safe-area-inset-bottom,0px))] lg:h-[calc(100dvh-136px)] min-h-[360px]"
+          className="-mx-3 sm:-mx-6 lg:mx-0 max-w-[100vw] lg:max-w-4xl min-w-0 box-border overflow-x-hidden flex flex-col bg-[#080b13] h-[calc(100dvh-172px-max(env(safe-area-inset-top,0px),36px)-env(safe-area-inset-bottom,0px))] lg:h-[calc(100dvh-136px)] min-h-[360px]"
         >
           {/* Compact 36px Lounge Header */}
           <div className="h-9 min-h-[36px] px-3.5 sm:px-4 border-b border-white/[0.06] bg-[#0a0e18] flex items-center justify-between gap-2 shrink-0">

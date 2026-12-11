@@ -1728,10 +1728,10 @@ const AppShell: React.FC = () => {
         className="lg:hidden sticky top-0 z-30 w-full max-w-full min-w-0 box-border overflow-visible bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
       >
-        <div className="h-12 w-full max-w-full min-w-0 box-border overflow-visible px-4 flex items-center justify-between gap-2">
+        <div className="h-12 w-full max-w-full min-w-0 box-border overflow-visible px-3 sm:px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('explore')}
-            className="flex items-center gap-2.5 min-h-[44px] min-w-0 shrink-0"
+            className="flex items-center gap-2 min-h-[44px] min-w-0 flex-1 overflow-hidden"
           >
             <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg shrink-0" />
             <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight truncate">
@@ -1914,7 +1914,7 @@ const AppShell: React.FC = () => {
                     />
                   </span>
                   <span
-                    className={`text-[10px] tracking-wide leading-none whitespace-nowrap truncate max-w-full transition-opacity duration-200 ${
+                    className={`text-[9.5px] sm:text-[10px] tracking-normal sm:tracking-wide leading-none whitespace-nowrap truncate max-w-full px-0.5 transition-opacity duration-200 ${
                       isActive
                         ? 'font-bold text-white opacity-100'
                         : 'font-medium text-slate-300/75 opacity-90'

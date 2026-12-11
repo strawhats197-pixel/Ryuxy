@@ -2735,11 +2735,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
     >
       {/* Top Floating Bar with Android Safe Area Inset */}
       <div className="sticky top-0 z-30 pt-[max(env(safe-area-inset-top),2.25rem)] bg-[var(--rx-bg)]/95 backdrop-blur-sm border-b border-[var(--rx-border)]">
-        <div className="flex items-center justify-between px-4 sm:px-6 h-14 gap-2">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between px-3 sm:px-6 h-14 gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] min-w-[44px] -ml-2 px-2 flex items-center gap-2 text-sm font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition-colors"
+            className="min-h-[44px] min-w-[44px] px-1.5 flex items-center gap-1.5 text-sm font-medium text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] transition-colors shrink-0"
           >
             <ArrowLeft className="w-5 h-5" />
             <span>Back</span>
@@ -2782,7 +2782,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               type="button"
               onClick={() => void handleShareTitle()}
               aria-label="Share title link"
-              className="min-h-[40px] px-3 -mr-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] flex items-center gap-1.5 text-xs font-semibold text-[var(--rx-text)] hover:border-[var(--rx-accent)] transition-colors"
+              className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] flex items-center gap-1.5 text-xs font-semibold text-[var(--rx-text)] hover:border-[var(--rx-accent)] transition-colors shrink-0"
             >
               {shareCopied ? (
                 <>
@@ -3098,7 +3098,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   })()}
 
                   {detail?.genres && detail.genres.length > 0 && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
+                    <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
                       {detail.genres.map((genre) => (
                         <span
                           key={genre}

@@ -799,7 +799,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
               </div>
 
-              <h1 className="font-display text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2 [text-wrap:balance]">
+              <h1 className="font-display text-xl sm:text-3xl font-bold text-white leading-tight line-clamp-2 break-words [text-wrap:balance]">
                 {getPreferredTitle(currentHero.title)}
               </h1>
 
@@ -832,7 +832,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 )}
               </div>
 
-              <p className="text-xs sm:text-sm text-slate-200 line-clamp-2 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-200 line-clamp-2 break-words leading-relaxed">
                 {stripHtml(currentHero.description)}
               </p>
 
@@ -966,11 +966,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       })()}
 
       {/* Always-Visible Auto-Updated Ryuxy Pulse & News Board */}
-      <section aria-label="Ryuxy Pulse & News Board" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+      <section aria-label="Ryuxy Pulse & News Board" className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="font-display text-[15px] sm:text-lg font-bold text-[var(--rx-text)] whitespace-nowrap">
+            <h2 className="font-display text-[15px] sm:text-lg font-bold text-[var(--rx-text)] truncate">
               Ryuxy Pulse &amp; News Board
             </h2>
           </div>
@@ -986,7 +986,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </span>
         </div>
 
-        <div className="flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1.5">
+        <div className="w-full max-w-full min-w-0 box-border flex gap-3.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1.5">
           {displayMilestones.length === 0 && pulseLoading ? (
             Array.from({length: 4}).map((_, idx) => (
               <div
@@ -1020,15 +1020,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Airing Today / Next 48h */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
+      <section className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-4 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Clock className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
               New Episodes Airing Today
             </h2>
           </div>
-          <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums">
+          <span className="text-xs text-[var(--rx-text-muted)] font-mono tabular-nums shrink-0">
             {airingToday.length} drops
           </span>
         </div>
@@ -1040,7 +1040,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5"
           />
         ) : (
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {airingToday.map((slot) => {
               const m = slot.media;
               const title = getPreferredTitle(m.title);
@@ -1085,7 +1085,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Weekly Airing Schedule (Mon–Sun) */}
-      <section className="rx-glass-card rounded-2xl p-4 sm:p-5 space-y-4">
+      <section className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <CalendarDays className="w-4 h-4 text-[var(--rx-accent-bright)]" />
@@ -1139,7 +1139,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        <div className="w-full max-w-full min-w-0 box-border flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
           {DISPLAY_WEEKDAYS.map((dayIdx) => {
             const count = weeklyByDay[dayIdx]?.length ?? 0;
             const active = selectedWeekday === dayIdx;
@@ -1227,15 +1227,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Recently Added Telegram Drops (Compact Single-Row Layout) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Send className="w-4 h-4 text-sky-400" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
+      <section className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-3 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Send className="w-4 h-4 text-sky-400 shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
               Recently Added Telegram Drops
             </h2>
           </div>
-          <span className="text-[11px] text-[var(--rx-text-muted)] font-mono">
+          <span className="text-[11px] text-[var(--rx-text-muted)] font-mono shrink-0">
             {user ? 'Live Sync' : 'Sign in to sync'}
           </span>
         </div>
@@ -1323,17 +1323,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* Upcoming / Coming Soon (Horizontal 2:3 Poster Shelf, Deduplicated) */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
+      <section className="w-full max-w-full min-w-0 box-border space-y-3">
+        <div className="flex items-center justify-between gap-4 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
               Upcoming &amp; Coming Soon
             </h2>
           </div>
           <button
             onClick={onOpenExploreUpcoming}
-            className="text-xs font-medium text-[var(--rx-accent-text)] hover:underline"
+            className="text-xs font-medium text-[var(--rx-accent-text)] hover:underline shrink-0"
           >
             View all
           </button>
@@ -1346,7 +1346,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
           />
         ) : (
-          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+          <div className="w-full max-w-full min-w-0 box-border flex gap-3 overflow-x-auto no-scrollbar pb-1">
             {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {
               const title = getPreferredTitle(anime.title);
               const dateStr = formatAniListDate(anime.startDate, anime.season, anime.seasonYear);

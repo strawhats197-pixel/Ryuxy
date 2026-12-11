@@ -1601,9 +1601,9 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       {/* Compact Single-Row Sub-Tab Bar: My Manga | Explore | Books + Icon-Only Downloads & Extensions */}
       <nav
         aria-label="Manga and Books sections"
-        className="flex items-center justify-between gap-1.5 p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)]"
+        className="w-full max-w-full min-w-0 box-border flex items-center justify-between gap-1.5 p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)]"
       >
-        <div role="tablist" className="flex items-center gap-1 min-w-0">
+        <div role="tablist" className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
           <button
             type="button"
             role="tab"
@@ -1731,10 +1731,10 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
         )}
 
       {mainSection === 'books' ? (
-        <div className="space-y-4">
+        <div className="w-full max-w-full min-w-0 box-border space-y-4">
           {/* Books Search Bar + Top Import CTA */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <div className="relative flex-1 min-w-0">
+          <div className="w-full max-w-full min-w-0 box-border flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative flex-1 min-w-0 w-full max-w-full box-border">
               <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -1774,7 +1774,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
           </div>
 
           {/* Readable Books Filter Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
+          <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap pb-0.5">
             {BOOK_FILTER_PILLS.map((pill) => (
               <button
                 key={pill.id}
@@ -1915,7 +1915,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
       )}
 
       {/* Row 2: Search Bar */}
-      <div className="relative">
+      <div className="relative w-full max-w-full min-w-0 box-border">
         <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
           type="text"
@@ -1967,7 +1967,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
 
       {/* Row 3: Merged Single Horizontal Scrollable Sort + Filters + Reset + Category Strip */}
       {mainSection !== 'downloads' && (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-nowrap">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-nowrap">
           <div className="flex items-center gap-1.5 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] px-2.5 min-h-[36px] shrink-0 whitespace-nowrap">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
             {isExploreMode ? (

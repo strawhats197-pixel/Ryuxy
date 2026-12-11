@@ -266,11 +266,19 @@
 
 @layer base {
   html,
-  body,
-  #root {
+  body {
     width: 100%;
     max-width: 100vw;
     overflow-x: hidden;
+    overscroll-behavior-x: none;
+    box-sizing: border-box;
+  }
+
+  #root {
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: clip;
+    box-sizing: border-box;
   }
 
   html,
