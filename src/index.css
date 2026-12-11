@@ -2714,8 +2714,147 @@
 [data-data-saver="true"] .rx-asm-monarch-dust,
 [data-data-saver="true"] .rx-crest-idle-breath,
 [data-data-saver="true"] .rx-crest-idle-aura,
-[data-data-saver="true"] .rx-cosmic-mote-rise {
+[data-data-saver="true"] .rx-cosmic-mote-rise,
+[data-data-saver="true"] .rx-raphael-arc-cw,
+[data-data-saver="true"] .rx-raphael-arc-ccw,
+[data-data-saver="true"] .rx-raphael-crescent,
+[data-data-saver="true"] .rx-raphael-star,
+[data-data-saver="true"] .rx-raphael-mote,
+[data-data-saver="true"] .rx-raphael-beam {
   animation: none !important;
+}
+
+/* ==========================================================================
+   Raphael Celestial Crescent & 4-Point Astral Star Sigil (60fps GPU-only)
+   ========================================================================== */
+@keyframes rx-raphael-orbit-cw-kf {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes rx-raphael-orbit-ccw-kf {
+  0% { transform: rotate(360deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes rx-raphael-crescent-idle-kf {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  50% { transform: rotate(4deg) scale(1.028); }
+}
+
+@keyframes rx-raphael-crescent-think-kf {
+  0% { transform: rotate(0deg) scale(0.98); }
+  50% { transform: rotate(180deg) scale(1.055); }
+  100% { transform: rotate(360deg) scale(0.98); }
+}
+
+@keyframes rx-raphael-star-idle-kf {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.96; }
+  50% { transform: scale(1.05) rotate(2deg); opacity: 1; }
+}
+
+@keyframes rx-raphael-star-think-kf {
+  0%, 100% { transform: scale(0.94) rotate(-3deg); opacity: 0.92; }
+  50% { transform: scale(1.12) rotate(3deg); opacity: 1; }
+}
+
+@keyframes rx-raphael-activate-pop-kf {
+  0% { transform: scale(0.76) rotate(-18deg); opacity: 0; }
+  62% { transform: scale(1.07) rotate(3deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes rx-raphael-mote-float-kf {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.85);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(var(--rx-fx, 1.5px), var(--rx-fy, -2.5px), 0) scale(1.18);
+    opacity: 0.95;
+  }
+}
+
+@keyframes rx-raphael-mote-converge-kf {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.85);
+    opacity: 0.35;
+  }
+  48% {
+    transform: translate3d(var(--rx-cx, 0px), var(--rx-cy, 0px), 0) scale(1.38);
+    opacity: 1;
+  }
+  72% {
+    transform: translate3d(calc(var(--rx-cx, 0px) * 1.1), calc(var(--rx-cy, 0px) * 1.1), 0) scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(0.85);
+    opacity: 0.35;
+  }
+}
+
+@keyframes rx-raphael-beam-shimmer-kf {
+  0%, 100% { opacity: 0.55; transform: rotate(-32deg) translate3d(-4%, 0, 0); }
+  50% { opacity: 0.9; transform: rotate(-32deg) translate3d(4%, 0, 0); }
+}
+
+.rx-raphael-svg-center {
+  transform-box: view-box;
+  transform-origin: 32px 32px;
+  will-change: transform, opacity;
+}
+
+.rx-raphael-mote-box {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.rx-raphael-arc-cw {
+  animation: rx-raphael-orbit-cw-kf 18s linear infinite;
+}
+.rx-raphael-thinking .rx-raphael-arc-cw {
+  animation: rx-raphael-orbit-cw-kf 3.6s linear infinite;
+}
+
+.rx-raphael-arc-ccw {
+  animation: rx-raphael-orbit-ccw-kf 13s linear infinite;
+}
+.rx-raphael-thinking .rx-raphael-arc-ccw {
+  animation: rx-raphael-orbit-ccw-kf 2.7s linear infinite;
+}
+
+.rx-raphael-crescent {
+  animation: rx-raphael-crescent-idle-kf 4.8s ease-in-out infinite;
+}
+.rx-raphael-thinking .rx-raphael-crescent {
+  animation: rx-raphael-crescent-think-kf 4.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.rx-raphael-star {
+  animation: rx-raphael-star-idle-kf 3.6s ease-in-out infinite;
+}
+.rx-raphael-thinking .rx-raphael-star {
+  animation: rx-raphael-star-think-kf 1.6s ease-in-out infinite;
+}
+
+.rx-raphael-activating {
+  will-change: transform, opacity;
+  animation: rx-raphael-activate-pop-kf 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-raphael-mote {
+  animation: rx-raphael-mote-float-kf 3.2s ease-in-out infinite;
+}
+.rx-raphael-thinking .rx-raphael-mote,
+.rx-raphael-activating .rx-raphael-mote {
+  animation: rx-raphael-mote-converge-kf 1.75s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rx-raphael-beam {
+  will-change: transform, opacity;
+  animation: rx-raphael-beam-shimmer-kf 5.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2839,7 +2978,14 @@
   .rx-asm-monarch-dust,
   .rx-crest-idle-breath,
   .rx-crest-idle-aura,
-  .rx-cosmic-mote-rise {
+  .rx-cosmic-mote-rise,
+  .rx-raphael-arc-cw,
+  .rx-raphael-arc-ccw,
+  .rx-raphael-crescent,
+  .rx-raphael-star,
+  .rx-raphael-mote,
+  .rx-raphael-activating,
+  .rx-raphael-beam {
     animation: none !important;
   }
 }

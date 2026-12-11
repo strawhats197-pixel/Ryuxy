@@ -952,6 +952,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/crests/monarch.png';
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -963,6 +967,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     loading="lazy"
                     decoding="async"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = '/crests/eclipse.png';
+                    }}
                     className="w-full h-full object-cover"
                   />
                 </div>

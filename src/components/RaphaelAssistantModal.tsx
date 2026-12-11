@@ -179,6 +179,103 @@ function buildModelHistory(messages: RaphaelChatMessage[]): RaphaelHistoryTurn[]
     });
 }
 
+const FILIGREE_CORNERS = [
+  'top-2.5 left-2.5',
+  'top-2.5 right-2.5 scale-x-[-1]',
+  'bottom-2.5 left-2.5 scale-y-[-1]',
+  'bottom-2.5 right-2.5 scale-[-1]',
+] as const;
+
+const CelestialSigilStage: React.FC<{
+  isThinking: boolean;
+  isActivating?: boolean;
+  compact?: boolean;
+  children?: React.ReactNode;
+}> = ({isThinking, isActivating = false, compact = false, children}) => (
+  <div
+    className={`relative overflow-hidden rounded-2xl border border-amber-300/20 bg-gradient-to-b from-[#0C101E] via-[#070913] to-[#05060C] shadow-[inset_0_1px_0_rgba(253,230,138,0.14)] ${
+      compact ? 'px-5 py-6 sm:px-6 sm:py-7' : 'p-5 sm:p-7'
+    }`}
+  >
+    {/* Subtle engraved outer hairline perimeter */}
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-1.5 rounded-xl border border-amber-200/[0.08]"
+    />
+
+    {/* Faint diagonal volumetric light beam behind the sigil (GPU-only transform/opacity) */}
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute -inset-y-16 left-1/2 w-32 -ml-16 rx-raphael-beam"
+      style={{
+        background:
+          'linear-gradient(90deg, transparent 0%, rgba(253,230,138,0.06) 36%, rgba(165,243,252,0.09) 52%, rgba(253,230,138,0.05) 68%, transparent 100%)',
+      }}
+    />
+
+    {/* 4 Chamfered Gold-Filigree Corner Brackets */}
+    {FILIGREE_CORNERS.map((posClass, idx) => (
+      <svg
+        key={idx}
+        viewBox="0 0 20 20"
+        fill="none"
+        aria-hidden="true"
+        className={`pointer-events-none absolute w-4 h-4 ${posClass}`}
+      >
+        <path
+          d="M1 17V5.5L5.5 1H17"
+          stroke="#FDE68A"
+          strokeOpacity="0.62"
+          strokeWidth="1.2"
+          strokeLinecap="square"
+        />
+        <path
+          d="M3.5 13V6.5L6.5 3.5H13"
+          stroke="#67E8F9"
+          strokeOpacity="0.34"
+          strokeWidth="0.8"
+          strokeLinecap="square"
+        />
+        <polygon points="3.5,1 5,2.5 3.5,4 2,2.5" fill="#FDE68A" fillOpacity="0.72" />
+      </svg>
+    ))}
+
+    {/* Subtle sacred geometric hairline rings */}
+    <svg
+      viewBox="0 0 200 200"
+      fill="none"
+      aria-hidden="true"
+      className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 opacity-[0.07]"
+    >
+      <circle cx="100" cy="100" r="88" stroke="#FDE68A" strokeWidth="1" strokeDasharray="4 5" />
+      <circle cx="100" cy="100" r="68" stroke="#67E8F9" strokeWidth="0.9" />
+    </svg>
+
+    <div className="relative z-10 flex flex-col items-center text-center space-y-3">
+      {/* 96px Animated Celestial Crescent & 4-Point Astral Star Centerpiece */}
+      <div className="relative inline-flex items-center justify-center py-1">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-6 rounded-full"
+          style={{
+            background: isThinking
+              ? 'radial-gradient(circle, rgba(165,243,252,0.22) 0%, rgba(253,230,138,0.14) 44%, transparent 72%)'
+              : 'radial-gradient(circle, rgba(253,230,138,0.16) 0%, rgba(103,232,249,0.09) 46%, transparent 72%)',
+          }}
+        />
+        <RaphaelSigilIcon
+          size={96}
+          isThinking={isThinking}
+          isActivating={isActivating}
+          className="relative z-10"
+        />
+      </div>
+
+      {children}
+    </div>
+  </div>
+);
+
 export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
   open,
   onClose,
@@ -934,7 +1031,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </button>
 
             <div className="flex items-center gap-2.5 min-w-0">
-              <RaphaelSigilIcon size={28} className="shrink-0" />
+              <RaphaelSigilIcon size={30} isThinking={loading} isActivating={open} className="shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-sm sm:text-base font-bold text-white truncate">
@@ -966,56 +1063,17 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         <div className="max-w-3xl mx-auto w-full space-y-4">
           {chatMessages.length === 0 && !streamingReply && (
-            <div className="relative overflow-hidden rounded-2xl border border-white/10 border-t-white/20 bg-gradient-to-b from-[#0F1424]/90 to-[#090B14]/95 p-5 sm:p-6 space-y-4">
-              {/* Subtle sacred geometric magic-circle watermark */}
-              <svg
-                viewBox="0 0 180 180"
-                fill="none"
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-8 -bottom-10 w-44 h-44 opacity-[0.07]"
-              >
-                <circle cx="90" cy="90" r="82" stroke="#FBBF24" strokeWidth="1.2" strokeDasharray="5 4" />
-                <circle cx="90" cy="90" r="64" stroke="#E11D48" strokeWidth="1.2" />
-                <rect x="44" y="44" width="92" height="92" stroke="#FBBF24" strokeWidth="1.2" />
-                <rect
-                  x="44"
-                  y="44"
-                  width="92"
-                  height="92"
-                  transform="rotate(45 90 90)"
-                  stroke="#E11D48"
-                  strokeWidth="1.2"
-                />
-                <circle cx="90" cy="90" r="18" stroke="#FEF08A" strokeWidth="1.2" />
-              </svg>
-
-              {/* Hero 72px Full-Detail Raphael Crest Centerpiece */}
-              <div className="relative flex flex-col items-center text-center space-y-2.5 pt-1">
-                <div className="relative inline-flex items-center justify-center">
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -inset-4 rounded-full"
-                    style={{
-                      background:
-                        'radial-gradient(circle, rgba(254,243,199,0.22) 0%, rgba(245,158,11,0.10) 48%, transparent 74%)',
-                    }}
-                  />
-                  <RaphaelSigilIcon
-                    size={56}
-                    className="relative z-10"
-                  />
+            <CelestialSigilStage isThinking={loading} isActivating={open}>
+              <div className="space-y-1 max-w-md">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85">
+                  Wisdom King • Autonomous Archive
                 </div>
-                <div className="space-y-1 max-w-md">
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85">
-                    Wisdom King • Autonomous Archive
-                  </div>
-                  <p className="relative text-xs sm:text-sm text-slate-200 leading-relaxed">
-                    Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
-                  </p>
-                </div>
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                  Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
+                </p>
               </div>
 
-              <div className="relative flex flex-wrap justify-center gap-2">
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
                 {[
                   'Dark psychological thriller like Death Note',
                   'Hype battle shonen with god-tier animation',
@@ -1032,7 +1090,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
+            </CelestialSigilStage>
           )}
 
           {/* Persistent Conversation History */}
@@ -1236,7 +1294,21 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          {statusMsg && (
+          {/* Active Thinking State: 96px Animated Celestial Sigil inside Obsidian Stage */}
+          {loading && !streamingReply && chatMessages.length > 0 && (
+            <CelestialSigilStage isThinking compact>
+              <div className="space-y-1">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-cyan-200/90">
+                  Wisdom King • Processing
+                </div>
+                <p className="text-xs text-amber-100/90 font-medium">
+                  {statusMsg || 'Channeling Raphael archive...'}
+                </p>
+              </div>
+            </CelestialSigilStage>
+          )}
+
+          {statusMsg && !(loading && !streamingReply && chatMessages.length > 0) && (
             <div className="flex items-center gap-2 text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               <span>{statusMsg}</span>

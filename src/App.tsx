@@ -44,7 +44,6 @@ const RaphaelAssistantModal = React.lazy(() =>
 );
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
-import {WallpaperFinderModal} from './components/WallpaperFinderModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
@@ -73,6 +72,7 @@ import {HomeView} from './views/HomeView';
 import {MangaView} from './views/MangaView';
 import {MyListsView} from './views/MyListsView';
 import {ProfileAdminView} from './views/ProfileAdminView';
+import {WallpaperStudioView} from './views/WallpaperStudioView';
 
 type TabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends' | 'profile';
 
@@ -200,7 +200,7 @@ const AppShell: React.FC = () => {
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
-  const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
+  const [wallpaperStudioOpen, setWallpaperStudioOpen] = useState(false);
   const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const [sharedPreview, setSharedPreview] = useState<SharedListPayload | null>(null);
@@ -1086,8 +1086,8 @@ const AppShell: React.FC = () => {
   detailIdRef.current = detailId;
   const raphaelOpenRef = useRef(raphaelOpen);
   raphaelOpenRef.current = raphaelOpen;
-  const wallpaperModalOpenRef = useRef(wallpaperModalOpen);
-  wallpaperModalOpenRef.current = wallpaperModalOpen;
+  const wallpaperStudioOpenRef = useRef(wallpaperStudioOpen);
+  wallpaperStudioOpenRef.current = wallpaperStudioOpen;
   const sharedPreviewRef = useRef(sharedPreview);
   sharedPreviewRef.current = sharedPreview;
   const signInPromptOpenRef = useRef(signInPromptOpen);
@@ -1205,8 +1205,8 @@ const AppShell: React.FC = () => {
         closeSharedPreviewRef.current();
         return;
       }
-      if (wallpaperModalOpenRef.current) {
-        setWallpaperModalOpen(false);
+      if (wallpaperStudioOpenRef.current) {
+        setWallpaperStudioOpen(false);
         return;
       }
       if (raphaelOpenRef.current) {
@@ -1250,17 +1250,19 @@ const AppShell: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const onOpenWallpapersEvent = () => setWallpaperModalOpen(true);
+    const onOpenWallpapersEvent = () => setWallpaperStudioOpen(true);
     const onOpenSquadLounge = () => {
       setDetailId(null);
       setRaphaelOpen(false);
-      setWallpaperModalOpen(false);
+      setWallpaperStudioOpen(false);
       setActiveTab('friends');
     };
     window.addEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
+    window.addEventListener('ryuxy:open-wallpaper-studio', onOpenWallpapersEvent);
     window.addEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     return () => {
       window.removeEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
+      window.removeEventListener('ryuxy:open-wallpaper-studio', onOpenWallpapersEvent);
       window.removeEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     };
   }, []);
@@ -1330,6 +1332,7 @@ const AppShell: React.FC = () => {
       // Close transient overlays so active tab content is never occluded
       if (detailId !== null) setDetailId(null);
       if (raphaelOpen) setRaphaelOpen(false);
+      if (wallpaperStudioOpen) setWallpaperStudioOpen(false);
       if (sharedPreview) closeSharedPreview();
       extra?.();
       setActiveTab(tab);
@@ -1342,7 +1345,7 @@ const AppShell: React.FC = () => {
         });
       }
     },
-    [activeTab, detailId, raphaelOpen, sharedPreview]
+    [activeTab, detailId, raphaelOpen, wallpaperStudioOpen, sharedPreview]
   );
 
   const handleOpenExploreUpcoming = () => {
@@ -1353,7 +1356,7 @@ const AppShell: React.FC = () => {
   };
 
   const handleOpenWallpapers = () => {
-    setWallpaperModalOpen(true);
+    setWallpaperStudioOpen(true);
   };
 
   const handleSelectTab = useCallback(
@@ -1370,7 +1373,7 @@ const AppShell: React.FC = () => {
 
   const mainContainerRef = useRef<HTMLElement | null>(null);
   const swipeBlockedByModal = Boolean(
-    detailId !== null || raphaelOpen || wallpaperModalOpen || sharedPreview || publicProfileUid
+    detailId !== null || raphaelOpen || wallpaperStudioOpen || sharedPreview || publicProfileUid
   );
   const swipeBlockedRef = useRef(swipeBlockedByModal);
   swipeBlockedRef.current = swipeBlockedByModal;
@@ -1544,7 +1547,7 @@ const AppShell: React.FC = () => {
               }`}
               title="Open Raphael"
             >
-              <RaphaelSigilIcon size={20} className="shrink-0" />
+              <RaphaelSigilIcon size={22} className="shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1689,7 +1692,7 @@ const AppShell: React.FC = () => {
               className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
               aria-label="Open Raphael"
             >
-              <RaphaelSigilIcon size={20} className="shrink-0" />
+              <RaphaelSigilIcon size={22} className="shrink-0" />
               <span>Raphael</span>
             </button>
             <button
@@ -2122,10 +2125,9 @@ const AppShell: React.FC = () => {
         </React.Suspense>
       )}
       <PublicProfileModal onSelectAnimeId={openMediaById} />
-      <WallpaperFinderModal
-        open={wallpaperModalOpen}
-        onClose={() => setWallpaperModalOpen(false)}
-      />
+      {wallpaperStudioOpen && (
+        <WallpaperStudioView onBack={() => setWallpaperStudioOpen(false)} />
+      )}
       <RankUpCeremonyModal
         onShareRankCard={() =>
           switchToTab('profile', () => {

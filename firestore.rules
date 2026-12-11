@@ -903,6 +903,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: CommunityWallpaper
+    function isValidCommunityWallpaper(data, wallpaperId) {
+      return data.keys().hasAll(['id', 'uid', 'uploaderName', 'uploaderRole', 'title', 'format', 'imageUrl', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'uploaderName', 'uploaderRole', 'title', 'subtitle', 'format', 'imageUrl', 'status', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == wallpaperId && isValidId(data.id)
+        && data.uid is string && isValidId(data.uid)
+        && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 80
+        && data.uploaderRole in ['monarch', 'sentinel', 'member']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 200))
+        && data.format in ['pfp', 'phone', 'desktop']
+        && data.imageUrl is string && data.imageUrl.size() >= 12 && data.imageUrl.size() <= 450000
+        && (
+          data.imageUrl.matches('^https://.*$') ||
+          data.imageUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+        && data.status in ['approved', 'pending', 'rejected']
+        && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // /users/{userId} - Non-PII user profile, live stats, and explicit subcollection access
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
@@ -1530,6 +1552,41 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['notifiedReferrer', 'updatedAt']))
         );
       allow delete: if isValidId(inviteeUid) && (isMonarch() || isOwner(inviteeUid));
+    }
+
+    // /community_wallpapers/{wallpaperId} - Approved Ryuxy community & staff wallpapers / PFPs
+    match /community_wallpapers/{wallpaperId} {
+      allow get: if isValidId(wallpaperId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && (existing().uid == request.auth.uid || isStaff()))
+      );
+      allow list: if isMonarch()
+        || resource.data.status == 'approved'
+        || (isSignedIn() && (resource.data.uid == request.auth.uid || isStaff()));
+      allow create: if isValidId(wallpaperId) && isVerifiedUser()
+        && isValidCommunityWallpaper(incoming(), wallpaperId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().uploaderRole == 'member' ||
+          (incoming().uploaderRole == 'monarch' && isMonarch()) ||
+          (incoming().uploaderRole == 'sentinel' && isSentinel())
+        )
+        && (
+          incoming().status == 'pending' ||
+          (incoming().status == 'approved' && isStaff() && (!('reviewedBy' in incoming()) || incoming().reviewedBy == request.auth.uid))
+        );
+      allow update: if isValidId(wallpaperId) && isStaff()
+        && isValidCommunityWallpaper(incoming(), wallpaperId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status in ['approved', 'rejected']
+        && (!('reviewedBy' in incoming()) || incoming().reviewedBy == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']);
+      allow delete: if isValidId(wallpaperId) && (isOwner(existing().uid) || isStaff());
     }
   }
 }

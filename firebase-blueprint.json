@@ -1534,6 +1534,65 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["spotifyClientId", "updatedBy", "updatedAt"]
+    },
+    "CommunityWallpaper": {
+      "title": "CommunityWallpaper",
+      "description": "Community and staff-uploaded wallpapers and PFPs displayed in the Wallpapers & PFPs gallery.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploaderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "uploaderRole": {
+          "type": "string",
+          "enum": ["monarch", "sentinel", "member"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "format": {
+          "type": "string",
+          "enum": ["pfp", "phone", "desktop"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 450000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "pending", "rejected"]
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "uploaderName", "uploaderRole", "title", "format", "imageUrl", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1664,6 +1723,10 @@
     "/appConfig/integrations": {
       "schema": { "$ref": "#/entities/AppIntegrationsConfig" },
       "description": "Global Monarch-managed Spotify Client ID and integration config."
+    },
+    "/community_wallpapers/{wallpaperId}": {
+      "schema": { "$ref": "#/entities/CommunityWallpaper" },
+      "description": "Approved community and staff-uploaded wallpapers and PFPs for Wallpapers & PFPs Studio."
     }
   }
 }

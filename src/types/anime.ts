@@ -988,6 +988,24 @@ export interface WallpaperSuggestion {
   artworkOptions?: WallpaperArtworkOption[];
 }
 
+export type CommunityWallpaperRole = 'monarch' | 'sentinel' | 'member';
+export type CommunityWallpaperStatus = 'approved' | 'pending' | 'rejected';
+
+export interface CommunityWallpaperUpload {
+  id: string;
+  uid: string;
+  uploaderName: string;
+  uploaderRole: CommunityWallpaperRole;
+  title: string;
+  subtitle?: string;
+  format: WallpaperFormat;
+  imageUrl: string;
+  status: CommunityWallpaperStatus;
+  reviewedBy?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface GitHubReleaseAsset {
   name: string;
   downloadUrl: string;
