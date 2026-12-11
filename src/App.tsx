@@ -1504,13 +1504,13 @@ const AppShell: React.FC = () => {
 
   if (user && isBanned) {
     return (
-      <div className="min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
-        <div className="rx-glass-panel rounded-3xl p-8 max-w-md w-full text-center space-y-4">
+      <div className="min-h-screen w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
+        <div className="rx-glass-panel rounded-3xl p-8 max-w-md w-full min-w-0 box-border text-center space-y-4">
           <div className="w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto">
             <ShieldBan className="w-7 h-7" />
           </div>
           <h1 className="font-display text-xl font-bold text-[var(--rx-text)]">Account Suspended</h1>
-          <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] leading-relaxed">
+          <p className="text-xs sm:text-sm text-[var(--rx-text-muted)] leading-relaxed break-words">
             Your UID has been restricted from community features by Ryuxy staff. Sign out or contact the Monarch owner for appeal.
           </p>
           <button
@@ -1528,10 +1528,10 @@ const AppShell: React.FC = () => {
 
   if (appLocked) {
     return (
-      <div className="fixed inset-0 z-[200] bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
+      <div className="fixed inset-0 z-[200] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
         <form
           onSubmit={(e) => void handleUnlockAppLock(e)}
-          className="rx-glass-panel rounded-3xl p-7 max-w-sm w-full text-center space-y-5 border border-[var(--rx-accent)]/40 shadow-2xl"
+          className="rx-glass-panel rounded-3xl p-7 max-w-sm w-full min-w-0 box-border text-center space-y-5 border border-[var(--rx-accent)]/40 shadow-2xl"
         >
           <div className="w-14 h-14 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 text-[var(--rx-accent-bright)] flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7" />
@@ -1576,7 +1576,7 @@ const AppShell: React.FC = () => {
   }
 
   return (
-    <div className="relative min-h-screen w-full max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-clip">
+    <div className="relative min-h-screen w-full max-w-full min-w-0 box-border bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-clip">
 
       {/* Desktop Sidebar Navigation */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[var(--rx-sidebar)] border-r border-[var(--rx-border)] p-5 justify-between relative z-10">
@@ -1802,7 +1802,7 @@ const AppShell: React.FC = () => {
       {/* Main Workspace (active tab only mounted for 60fps mobile WebView performance) */}
       <main
         ref={mainContainerRef}
-        className={`relative z-10 flex-1 min-w-0 w-full max-w-full lg:max-w-7xl box-border mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
+        className={`relative z-10 flex-1 w-full max-w-full min-w-0 lg:max-w-7xl box-border overflow-x-clip mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
           isKeyboardOpen ? 'pb-8' : 'pb-28'
         }`}
       >
@@ -1935,14 +1935,14 @@ const AppShell: React.FC = () => {
         createPortal(
           <div
             onClick={closeSharedPreview}
-            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            className="fixed inset-0 z-[100] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
             aria-label="Shared Watchlist Preview"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md sm:max-w-lg max-h-[82dvh] flex flex-col rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden"
+              className="w-full max-w-full sm:max-w-lg min-w-0 box-border max-h-[82dvh] flex flex-col rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] shadow-2xl overflow-hidden"
             >
             <div className="p-4 sm:p-5 border-b border-[var(--rx-border)] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">

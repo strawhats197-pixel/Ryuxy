@@ -9,7 +9,7 @@ interface RaphaelSigilIconProps {
   isDispersing?: boolean;
 }
 
-const CYCLE_SECONDS = 7.0;
+const CYCLE_SECONDS = 6.0;
 
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
@@ -57,22 +57,22 @@ interface DisperseParticleSeed {
 }
 
 const DISPERSE_PARTICLES: DisperseParticleSeed[] = [
-  {angle: -2.55, baseR: 17, travelR: 19, driftY: -12, size: 2.3, delay: 0.0, tone: 'gold', isDiamond: true},
-  {angle: -1.9, baseR: 15, travelR: 22, driftY: -15, size: 1.9, delay: 0.06, tone: 'emerald', isDiamond: false},
-  {angle: -1.25, baseR: 18, travelR: 20, driftY: -16, size: 2.2, delay: 0.04, tone: 'gold', isDiamond: true},
-  {angle: -0.65, baseR: 16, travelR: 25, driftY: -13, size: 2.4, delay: 0.09, tone: 'emerald', isDiamond: true},
-  {angle: -0.15, baseR: 19, travelR: 21, driftY: -9, size: 1.7, delay: 0.12, tone: 'cyan', isDiamond: false},
-  {angle: 0.45, baseR: 17, travelR: 22, driftY: -8, size: 2.1, delay: 0.05, tone: 'gold', isDiamond: true},
-  {angle: 1.05, baseR: 16, travelR: 18, driftY: -6, size: 1.8, delay: 0.14, tone: 'emerald', isDiamond: false},
-  {angle: 1.65, baseR: 15, travelR: 17, driftY: -5, size: 1.9, delay: 0.08, tone: 'gold', isDiamond: false},
-  {angle: 2.25, baseR: 18, travelR: 20, driftY: -7, size: 2.0, delay: 0.11, tone: 'emerald', isDiamond: true},
-  {angle: 2.85, baseR: 16, travelR: 23, driftY: -10, size: 1.7, delay: 0.03, tone: 'cyan', isDiamond: false},
-  {angle: -2.2, baseR: 8, travelR: 28, driftY: -18, size: 1.5, delay: 0.16, tone: 'gold', isDiamond: false},
-  {angle: -0.95, baseR: 10, travelR: 30, driftY: -20, size: 1.6, delay: 0.18, tone: 'emerald', isDiamond: true},
-  {angle: 0.1, baseR: 11, travelR: 27, driftY: -14, size: 1.5, delay: 0.15, tone: 'gold', isDiamond: false},
-  {angle: 2.5, baseR: 12, travelR: 25, driftY: -12, size: 1.6, delay: 0.13, tone: 'emerald', isDiamond: false},
-  {angle: -1.55, baseR: 21, travelR: 18, driftY: -21, size: 1.4, delay: 0.2, tone: 'cyan', isDiamond: true},
-  {angle: -0.4, baseR: 22, travelR: 22, driftY: -16, size: 1.4, delay: 0.17, tone: 'gold', isDiamond: false},
+  {angle: -2.55, baseR: 15, travelR: 15, driftY: -8, size: 1.85, delay: 0.0, tone: 'gold', isDiamond: true},
+  {angle: -1.9, baseR: 13, travelR: 17, driftY: -10, size: 1.5, delay: 0.06, tone: 'emerald', isDiamond: false},
+  {angle: -1.25, baseR: 15, travelR: 16, driftY: -11, size: 1.75, delay: 0.04, tone: 'gold', isDiamond: true},
+  {angle: -0.65, baseR: 14, travelR: 19, driftY: -9, size: 1.9, delay: 0.09, tone: 'emerald', isDiamond: true},
+  {angle: -0.15, baseR: 16, travelR: 16, driftY: -6, size: 1.4, delay: 0.12, tone: 'cyan', isDiamond: false},
+  {angle: 0.45, baseR: 14, travelR: 17, driftY: -5, size: 1.7, delay: 0.05, tone: 'gold', isDiamond: true},
+  {angle: 1.05, baseR: 13, travelR: 14, driftY: -4, size: 1.45, delay: 0.14, tone: 'emerald', isDiamond: false},
+  {angle: 1.65, baseR: 13, travelR: 13, driftY: -3, size: 1.5, delay: 0.08, tone: 'gold', isDiamond: false},
+  {angle: 2.25, baseR: 15, travelR: 16, driftY: -5, size: 1.65, delay: 0.11, tone: 'emerald', isDiamond: true},
+  {angle: 2.85, baseR: 14, travelR: 18, driftY: -7, size: 1.4, delay: 0.03, tone: 'cyan', isDiamond: false},
+  {angle: -2.2, baseR: 7, travelR: 21, driftY: -12, size: 1.3, delay: 0.16, tone: 'gold', isDiamond: false},
+  {angle: -0.95, baseR: 8, travelR: 22, driftY: -13, size: 1.35, delay: 0.18, tone: 'emerald', isDiamond: true},
+  {angle: 0.1, baseR: 9, travelR: 20, driftY: -9, size: 1.3, delay: 0.15, tone: 'gold', isDiamond: false},
+  {angle: 2.5, baseR: 10, travelR: 19, driftY: -8, size: 1.35, delay: 0.13, tone: 'emerald', isDiamond: false},
+  {angle: -1.55, baseR: 17, travelR: 14, driftY: -14, size: 1.25, delay: 0.2, tone: 'cyan', isDiamond: true},
+  {angle: -0.4, baseR: 18, travelR: 17, driftY: -10, size: 1.25, delay: 0.17, tone: 'gold', isDiamond: false},
 ];
 
 interface WingedMoteSeed {
@@ -84,20 +84,21 @@ interface WingedMoteSeed {
   tone: 'gold' | 'cyan' | 'emerald';
 }
 
+// Coordinates relative to 64x64 compact sigil viewBox center (32, 32)
 const STAGE3_MOTES: WingedMoteSeed[] = [
-  {x: 24, y: -22, r: 1.7, speed: 2.4, phase: 0.2, tone: 'gold'},
-  {x: 33, y: -15, r: 1.4, speed: 2.9, phase: 1.3, tone: 'cyan'},
-  {x: 37, y: -26, r: 1.25, speed: 2.1, phase: 2.4, tone: 'emerald'},
-  {x: -29, y: -18, r: 1.45, speed: 2.6, phase: 0.9, tone: 'cyan'},
-  {x: -35, y: 12, r: 1.35, speed: 2.2, phase: 1.8, tone: 'gold'},
-  {x: 28, y: 18, r: 1.55, speed: 2.7, phase: 3.1, tone: 'gold'},
-  {x: 16, y: -33, r: 1.2, speed: 3.0, phase: 2.0, tone: 'emerald'},
-  {x: -18, y: -31, r: 1.2, speed: 2.5, phase: 0.6, tone: 'gold'},
+  {x: -20, y: -16, r: 1.75, speed: 2.4, phase: 0.2, tone: 'gold'},
+  {x: 20, y: -17, r: 1.65, speed: 2.9, phase: 1.3, tone: 'cyan'},
+  {x: 23, y: -6, r: 1.35, speed: 2.1, phase: 2.4, tone: 'emerald'},
+  {x: -23, y: -4, r: 1.4, speed: 2.6, phase: 0.9, tone: 'cyan'},
+  {x: -19, y: 14, r: 1.65, speed: 2.2, phase: 1.8, tone: 'gold'},
+  {x: 21, y: 10, r: 1.8, speed: 2.7, phase: 3.1, tone: 'gold'},
+  {x: 11, y: -23, r: 1.3, speed: 3.0, phase: 2.0, tone: 'emerald'},
+  {x: -12, y: -22, r: 1.3, speed: 2.5, phase: 0.6, tone: 'gold'},
 ];
 
 function drawWingedSigilParts(
   ctx: CanvasRenderingContext2D,
-  s: number,
+  u: number,
   cx: number,
   cy: number,
   params: {
@@ -109,6 +110,7 @@ function drawWingedSigilParts(
     starScale?: number;
     pendulumExtend?: number;
     motesAlpha?: number;
+    radiantBoost?: number;
   }
 ) {
   const {
@@ -120,265 +122,249 @@ function drawWingedSigilParts(
     starScale = 1,
     pendulumExtend = 1,
     motesAlpha = 1,
+    radiantBoost = 0,
   } = params;
   if (vis <= 0.005) return;
 
-  const floatY = Math.sin((t - 2.2) * 2.35) * 1.35 * s;
-  const shimmer = 0.88 + 0.12 * Math.sin(t * 4.2);
-  const centerY = cy - 2.0 * s + floatY;
+  // Match the exact 64x64 compact SVG proportions (centered around x=32, y=32)
+  const floatY = Math.sin(t * 2.15) * 1.1 * u;
 
   ctx.save();
   ctx.globalAlpha *= vis;
 
-  // 1. Soft translucent teal-emerald inner celestial orb
+  // 1. Soft translucent teal-emerald inner celestial orb (cx=32, cy=30, r=10.2)
   if (orbScale > 0.02) {
-    const orbR = 14.2 * s * orbScale;
+    const orbCx = cx;
+    const orbCy = cy - 2.0 * u + floatY * 0.5;
+    const orbR = 10.2 * u * orbScale;
     const orbGrad = ctx.createRadialGradient(
-      cx - 2.5 * s,
-      centerY - 3 * s,
-      1 * s,
-      cx,
-      centerY,
+      orbCx,
+      orbCy,
+      0.5 * u,
+      orbCx,
+      orbCy,
       orbR
     );
-    orbGrad.addColorStop(0, 'rgba(167, 243, 208, 0.34)');
-    orbGrad.addColorStop(0.55, 'rgba(45, 212, 191, 0.16)');
-    orbGrad.addColorStop(1, 'rgba(16, 185, 129, 0.03)');
+    orbGrad.addColorStop(0, `rgba(167, 243, 208, ${0.46 + radiantBoost * 0.22})`);
+    orbGrad.addColorStop(0.6, `rgba(45, 212, 191, ${0.22 + radiantBoost * 0.14})`);
+    orbGrad.addColorStop(1, 'rgba(16, 185, 129, 0)');
     ctx.fillStyle = orbGrad;
     ctx.beginPath();
-    ctx.arc(cx, centerY, orbR, 0, Math.PI * 2);
+    ctx.arc(orbCx, orbCy, orbR, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.strokeStyle = 'rgba(167, 243, 208, 0.34)';
-    ctx.lineWidth = 0.8 * s;
+    ctx.strokeStyle = `rgba(167, 243, 208, ${0.34 + radiantBoost * 0.25})`;
+    ctx.lineWidth = 0.7 * u;
     ctx.beginPath();
-    ctx.arc(cx, centerY, orbR, 0, Math.PI * 2);
+    ctx.arc(orbCx, orbCy, orbR, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // 2. Swept Cyan-Gold Outer Wingtips with subtle wingtip sparkle
-  if (wingSpread > 0.05) {
-    ctx.save();
-    ctx.translate(cx, cy + floatY);
-    ctx.scale(wingSpread, 0.92 + 0.08 * wingSpread);
-
-    for (const dir of [-1, 1] as const) {
-      const tipX = dir * 38.5 * s;
-      const tipY = -8.5 * s;
-      const wingGrad = ctx.createLinearGradient(dir * 10 * s, 14 * s, tipX, tipY);
-      wingGrad.addColorStop(0, 'rgba(254, 243, 199, 0.88)');
-      wingGrad.addColorStop(0.55, 'rgba(253, 230, 138, 0.68)');
-      wingGrad.addColorStop(0.82, 'rgba(103, 232, 249, 0.62)');
-      wingGrad.addColorStop(1, 'rgba(167, 243, 208, 0.9)');
-
-      ctx.fillStyle = wingGrad;
-      ctx.beginPath();
-      ctx.moveTo(dir * 9.5 * s, 15.5 * s);
-      ctx.quadraticCurveTo(dir * 25.5 * s, 9.5 * s, tipX, tipY);
-      ctx.quadraticCurveTo(dir * 23.0 * s, 3.2 * s, dir * 13.0 * s, 10.5 * s);
-      ctx.closePath();
-      ctx.fill();
-
-      // Secondary lower feather sweep
-      ctx.fillStyle = 'rgba(253, 230, 138, 0.42)';
-      ctx.beginPath();
-      ctx.moveTo(dir * 7.5 * s, 18.0 * s);
-      ctx.quadraticCurveTo(dir * 21.5 * s, 15.5 * s, dir * 32.0 * s, 2.5 * s);
-      ctx.quadraticCurveTo(dir * 20.0 * s, 11.5 * s, dir * 10.5 * s, 15.5 * s);
-      ctx.closePath();
-      ctx.fill();
-
-      // Tiny 4-point wingtip sparkle
-      const sparkAlpha = 0.55 + 0.45 * Math.sin(t * 5.2 + (dir > 0 ? 1.4 : 0));
-      ctx.save();
-      ctx.globalAlpha *= sparkAlpha * shimmer;
-      ctx.fillStyle = '#FFFDF7';
-      drawFourPointStar(ctx, tipX * 0.94, tipY + 0.8 * s, 2.8 * s, 0.85 * s);
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-  }
-
-  // 3. Symmetrical Tapered Liquid-Gold Crescent Horns
-  if (crescentScale > 0.05) {
+  // 2. Exact Winged Crescent Cradle + Swept Cyan-Gold Outer Wingtips
+  if (crescentScale > 0.04) {
     ctx.save();
     ctx.translate(cx, cy + floatY);
     ctx.scale(crescentScale, crescentScale);
+    ctx.translate(-32 * u, -32 * u);
 
-    const hornGrad = ctx.createLinearGradient(0, -24 * s, 0, 23 * s);
+    // Swept lateral cyan-gold wingtips (exact compact SVG paths)
+    if (wingSpread > 0.04) {
+      ctx.save();
+      ctx.translate(32 * u, 32 * u);
+      ctx.scale(wingSpread, 0.9 + 0.1 * wingSpread);
+      ctx.translate(-32 * u, -32 * u);
+
+      const wingGrad = ctx.createLinearGradient(6 * u, 22 * u, 58 * u, 44 * u);
+      wingGrad.addColorStop(0, 'rgba(165, 243, 252, 0.94)');
+      wingGrad.addColorStop(0.5, 'rgba(254, 243, 199, 0.9)');
+      wingGrad.addColorStop(1, 'rgba(110, 231, 183, 0.88)');
+      ctx.fillStyle = wingGrad;
+
+      // Left swept wingtip
+      ctx.beginPath();
+      ctx.moveTo(6.5 * u, 23.5 * u);
+      ctx.bezierCurveTo(11.8 * u, 30.2 * u, 17.5 * u, 36.8 * u, 25.5 * u, 43.2 * u);
+      ctx.bezierCurveTo(20.0 * u, 40.4 * u, 13.0 * u, 34.0 * u, 6.5 * u, 23.5 * u);
+      ctx.closePath();
+      ctx.fill();
+
+      // Right swept wingtip
+      ctx.beginPath();
+      ctx.moveTo(57.5 * u, 23.5 * u);
+      ctx.bezierCurveTo(52.2 * u, 30.2 * u, 46.5 * u, 36.8 * u, 38.5 * u, 43.2 * u);
+      ctx.bezierCurveTo(44.0 * u, 40.4 * u, 51.0 * u, 34.0 * u, 57.5 * u, 23.5 * u);
+      ctx.closePath();
+      ctx.fill();
+
+      // Wingtip luminous diamond glints (amplify during Radiant Pulse)
+      const tipSparkAlpha = Math.min(1, 0.45 + 0.35 * Math.sin(t * 4.8) + radiantBoost * 0.55);
+      const tipSize = (1.65 + radiantBoost * 1.15) * u;
+      ctx.save();
+      ctx.globalAlpha *= tipSparkAlpha;
+      ctx.fillStyle = '#FFFDF7';
+      drawFourPointStar(ctx, 6.5 * u, 23.5 * u, tipSize, tipSize * 0.32);
+      ctx.fill();
+      drawFourPointStar(ctx, 57.5 * u, 23.5 * u, tipSize, tipSize * 0.32);
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    // Symmetrical upward-curving golden crescent horns (exact compact SVG path)
+    const hornGrad = ctx.createLinearGradient(14 * u, 13 * u, 50 * u, 50 * u);
     hornGrad.addColorStop(0, '#FFFDF5');
-    hornGrad.addColorStop(0.28, '#FDE68A');
-    hornGrad.addColorStop(0.75, '#F59E0B');
+    hornGrad.addColorStop(0.32, '#FDE68A');
+    hornGrad.addColorStop(0.78, '#F59E0B');
     hornGrad.addColorStop(1, '#D97706');
 
     ctx.fillStyle = hornGrad;
     ctx.beginPath();
-    // Outer arc left-to-right
-    ctx.moveTo(-20.5 * s, -22.5 * s);
-    ctx.bezierCurveTo(-29.5 * s, -10.0 * s, -29.0 * s, 8.5 * s, -17.0 * s, 17.8 * s);
-    ctx.bezierCurveTo(-9.5 * s, 22.8 * s, -3.5 * s, 23.6 * s, 0, 23.8 * s);
-    ctx.bezierCurveTo(3.5 * s, 23.6 * s, 9.5 * s, 22.8 * s, 17.0 * s, 17.8 * s);
-    ctx.bezierCurveTo(29.0 * s, 8.5 * s, 29.5 * s, -10.0 * s, 20.5 * s, -22.5 * s);
-    // Inner arc right-to-left
-    ctx.bezierCurveTo(23.5 * s, -10.5 * s, 21.8 * s, 4.5 * s, 13.5 * s, 12.2 * s);
-    ctx.bezierCurveTo(8.5 * s, 16.5 * s, 3.8 * s, 17.8 * s, 0, 18.0 * s);
-    ctx.bezierCurveTo(-3.8 * s, 17.8 * s, -8.5 * s, 16.5 * s, -13.5 * s, 12.2 * s);
-    ctx.bezierCurveTo(-21.8 * s, 4.5 * s, -23.5 * s, -10.5 * s, -20.5 * s, -22.5 * s);
+    ctx.moveTo(18.2 * u, 14.2 * u);
+    ctx.bezierCurveTo(11.4 * u, 22.0 * u, 11.0 * u, 33.8 * u, 17.0 * u, 42.4 * u);
+    ctx.bezierCurveTo(21.2 * u, 48.2 * u, 27.0 * u, 50.2 * u, 32.0 * u, 50.4 * u);
+    ctx.bezierCurveTo(37.0 * u, 50.2 * u, 42.8 * u, 48.2 * u, 47.0 * u, 42.4 * u);
+    ctx.bezierCurveTo(53.0 * u, 33.8 * u, 52.6 * u, 22.0 * u, 45.8 * u, 14.2 * u);
+    ctx.bezierCurveTo(47.8 * u, 21.6 * u, 46.6 * u, 31.8 * u, 41.8 * u, 38.4 * u);
+    ctx.bezierCurveTo(38.5 * u, 42.6 * u, 35.0 * u, 44.2 * u, 32.0 * u, 44.4 * u);
+    ctx.bezierCurveTo(29.0 * u, 44.2 * u, 25.5 * u, 42.6 * u, 22.2 * u, 38.4 * u);
+    ctx.bezierCurveTo(17.4 * u, 31.8 * u, 16.2 * u, 21.6 * u, 18.2 * u, 14.2 * u);
     ctx.closePath();
     ctx.fill();
 
-    // Specular ivory inner rim highlight
-    ctx.strokeStyle = 'rgba(255, 253, 247, 0.78)';
-    ctx.lineWidth = 0.8 * s;
-    ctx.beginPath();
-    ctx.moveTo(-20.2 * s, -21.2 * s);
-    ctx.bezierCurveTo(-24.8 * s, -9.2 * s, -23.5 * s, 6.2 * s, -14.2 * s, 14.5 * s);
-    ctx.bezierCurveTo(-8.0 * s, 19.6 * s, -2.5 * s, 20.6 * s, 0, 20.8 * s);
-    ctx.bezierCurveTo(2.5 * s, 20.6 * s, 8.0 * s, 19.6 * s, 14.2 * s, 14.5 * s);
-    ctx.bezierCurveTo(23.5 * s, 6.2 * s, 24.8 * s, -9.2 * s, 20.2 * s, -21.2 * s);
+    // Subtle ivory-cyan tip shimmer on horns
+    ctx.strokeStyle = `rgba(255, 253, 247, ${0.42 + radiantBoost * 0.45})`;
+    ctx.lineWidth = 0.55 * u;
     ctx.stroke();
+
+    // Crescent horn tip sparkles during Radiant Pulse
+    if (radiantBoost > 0.04) {
+      ctx.save();
+      ctx.globalAlpha *= radiantBoost;
+      ctx.fillStyle = '#A5F3FC';
+      drawFourPointStar(ctx, 18.2 * u, 14.2 * u, 2.5 * u * radiantBoost, 0.75 * u);
+      ctx.fill();
+      drawFourPointStar(ctx, 45.8 * u, 14.2 * u, 2.5 * u * radiantBoost, 0.75 * u);
+      ctx.restore();
+    }
 
     ctx.restore();
   }
 
-  // 4. Slender Golden Pendulum Tassel below the bottom junction
+  // 3. Top micro diamond crest (32, 9.5)
+  if (starScale > 0.08) {
+    ctx.save();
+    ctx.globalAlpha *= Math.min(1, starScale);
+    ctx.fillStyle = '#FDE68A';
+    drawFourPointStar(ctx, cx, cy - 22.5 * u + floatY * 0.7, 2.35 * u, 0.76 * u);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 4. Slender hanging golden pendulum tassel below bottom junction (32, 50.8 -> 62.2)
   if (pendulumExtend > 0.05) {
     ctx.save();
     ctx.globalAlpha *= pendulumExtend;
-    const sway = Math.sin(t * 2.1) * 0.035;
-    ctx.translate(cx, cy + 23.6 * s + floatY);
+    const sway = Math.sin(t * 2.15) * 0.03;
+    ctx.translate(cx, cy + 18.8 * u + floatY);
     ctx.rotate(sway);
 
-    // Clasp ring bead
     ctx.fillStyle = '#FFFBEB';
     ctx.beginPath();
-    ctx.arc(0, 0.8 * s, 1.45 * s, 0, Math.PI * 2);
+    ctx.arc(0, 0, 1.15 * u, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 0.7 * s;
+
+    ctx.strokeStyle = '#FDE68A';
+    ctx.lineWidth = 0.95 * u;
+    ctx.beginPath();
+    ctx.moveTo(0, 1.1 * u);
+    ctx.lineTo(0, (1.1 + 3.3 * pendulumExtend) * u);
     ctx.stroke();
 
-    // Filament stem
-    ctx.strokeStyle = 'rgba(253, 230, 138, 0.88)';
-    ctx.lineWidth = 0.9 * s;
+    const tipTop = (1.1 + 2.9 * pendulumExtend) * u;
+    const tipMid = tipTop + 3.7 * u * pendulumExtend;
+    const tipEnd = tipTop + 7.4 * u * pendulumExtend;
+    ctx.fillStyle = '#FDE68A';
     ctx.beginPath();
-    ctx.moveTo(0, 2.2 * s);
-    ctx.lineTo(0, 7.0 * s * pendulumExtend);
-    ctx.stroke();
-
-    // Faceted pendulum spear tassel
-    const tipStart = 6.6 * s * pendulumExtend;
-    const tipEnd = tipStart + 10.2 * s * pendulumExtend;
-    const tipMid = tipStart + 3.4 * s * pendulumExtend;
-    const tasselGrad = ctx.createLinearGradient(0, tipStart, 0, tipEnd);
-    tasselGrad.addColorStop(0, '#FFFDF7');
-    tasselGrad.addColorStop(0.45, '#FDE68A');
-    tasselGrad.addColorStop(1, '#D97706');
-    ctx.fillStyle = tasselGrad;
-    ctx.beginPath();
-    ctx.moveTo(0, tipStart);
-    ctx.lineTo(2.3 * s, tipMid);
+    ctx.moveTo(0, tipTop);
+    ctx.lineTo(2.0 * u, tipMid);
     ctx.lineTo(0, tipEnd);
-    ctx.lineTo(-2.3 * s, tipMid);
+    ctx.lineTo(-2.0 * u, tipMid);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
 
-  // 5. Top Diamond Drop Crest
-  if (starScale > 0.05) {
-    ctx.save();
-    ctx.globalAlpha *= starScale;
-    ctx.fillStyle = '#FDE68A';
-    drawFourPointStar(ctx, cx, cy - 30.0 * s + floatY * 0.7, 3.0 * s, 0.95 * s);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 6. Sharp Central White-Gold 4-Point Astral Star
+  // 5. Sharp Central White-Gold 4-Point Astral Star Core (32, 30.2)
   if (starScale > 0.02) {
     ctx.save();
-    ctx.translate(cx, centerY);
+    ctx.translate(cx, cy - 1.8 * u + floatY * 0.9);
     ctx.scale(starScale, starScale);
 
-    // Soft core aura
-    const coreGlow = ctx.createRadialGradient(0, 0, 0, 0, 0, 18 * s);
-    coreGlow.addColorStop(0, 'rgba(255, 253, 247, 0.72)');
-    coreGlow.addColorStop(0.35, 'rgba(253, 230, 138, 0.34)');
-    coreGlow.addColorStop(0.7, 'rgba(103, 232, 249, 0.14)');
+    // Core aura (soft white-gold + cyan during radiant pulse)
+    const auraR = (15.5 + radiantBoost * 6.5) * u;
+    const coreGlow = ctx.createRadialGradient(0, 0, 0, 0, 0, auraR);
+    coreGlow.addColorStop(0, `rgba(255, 253, 247, ${0.72 + radiantBoost * 0.26})`);
+    coreGlow.addColorStop(0.35, `rgba(253, 230, 138, ${0.34 + radiantBoost * 0.3})`);
+    coreGlow.addColorStop(0.7, `rgba(103, 232, 249, ${0.14 + radiantBoost * 0.26})`);
     coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = coreGlow;
     ctx.beginPath();
-    ctx.arc(0, 0, 18 * s, 0, Math.PI * 2);
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle hairline cardinal crosshairs
-    ctx.strokeStyle = 'rgba(255, 253, 247, 0.48)';
-    ctx.lineWidth = 0.75 * s;
-    ctx.beginPath();
-    ctx.moveTo(0, -25.5 * s);
-    ctx.lineTo(0, 25.5 * s);
-    ctx.moveTo(-28.0 * s, 0);
-    ctx.lineTo(28.0 * s, 0);
-    ctx.stroke();
-
-    // Faceted 4-point star
-    const oR = 20.5 * s;
-    const iR = 5.2 * s;
-    const starGrad = ctx.createLinearGradient(-oR * 0.6, -oR * 0.6, oR * 0.6, oR * 0.6);
+    // Exact 4-point astral star polygon from compact SVG (16.4 vertical radius, 16.8 horizontal radius, 4.6 inner)
+    const starGrad = ctx.createLinearGradient(-14 * u, -16.4 * u, 14 * u, 16.4 * u);
     starGrad.addColorStop(0, '#FFFFFF');
-    starGrad.addColorStop(0.45, '#FEF3C7');
-    starGrad.addColorStop(0.85, '#FDE68A');
-    starGrad.addColorStop(1, '#A5F3FC');
+    starGrad.addColorStop(0.48, '#FEF3C7');
+    starGrad.addColorStop(1, '#FDE68A');
 
     ctx.fillStyle = starGrad;
-    drawFourPointStar(ctx, 0, 0, oR, iR);
-    ctx.fill();
-
-    // Subtle dark-gold lower facet shading for crisp 3D depth
-    ctx.fillStyle = 'rgba(217, 119, 6, 0.25)';
     ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(iR, iR);
-    ctx.lineTo(0, oR);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(oR, 0);
-    ctx.lineTo(iR, iR);
+    ctx.moveTo(0, -16.4 * u);
+    ctx.lineTo(4.6 * u, -4.6 * u);
+    ctx.lineTo(16.8 * u, 0);
+    ctx.lineTo(4.6 * u, 4.6 * u);
+    ctx.lineTo(0, 16.4 * u);
+    ctx.lineTo(-4.6 * u, 4.6 * u);
+    ctx.lineTo(-16.8 * u, 0);
+    ctx.lineTo(-4.6 * u, -4.6 * u);
     ctx.closePath();
     ctx.fill();
 
-    // Center white glint diamond
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 0.65 * u;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Center pure white dot
     ctx.fillStyle = '#FFFFFF';
-    drawFourPointStar(ctx, 0, 0, 5.2 * s, 1.8 * s);
+    ctx.beginPath();
+    ctx.arc(0, 0, (1.45 + radiantBoost * 0.45) * u, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
   }
 
-  // 7. Drifting Gold & Cyan Starlight Motes
+  // 6. Drifting Gold-Green & Cyan Starlight Motes
   if (motesAlpha > 0.02) {
     for (const mote of STAGE3_MOTES) {
-      const tw = 0.42 + 0.58 * Math.sin(t * mote.speed + mote.phase);
-      const dx = Math.cos(t * 1.1 + mote.phase) * 1.8 * s;
-      const dy = Math.sin(t * 1.4 + mote.phase) * 2.2 * s;
+      const tw = 0.45 + 0.55 * Math.sin(t * mote.speed + mote.phase);
+      const dx = Math.cos(t * 1.15 + mote.phase) * 1.45 * u;
+      const dy = Math.sin(t * 1.45 + mote.phase) * 1.75 * u;
       ctx.save();
       ctx.globalAlpha *= motesAlpha * tw;
       ctx.fillStyle =
         mote.tone === 'gold'
           ? '#FDE68A'
           : mote.tone === 'emerald'
-          ? '#6EE7B7'
-          : '#A5F3FC';
+          ? '#34D399'
+          : '#67E8F9';
       drawFourPointStar(
         ctx,
-        cx + mote.x * s + dx,
-        cy + mote.y * s + dy + floatY * 0.4,
-        mote.r * s * 1.5,
-        mote.r * s * 0.48
+        cx + mote.x * u + dx,
+        cy + mote.y * u + dy + floatY * 0.4,
+        mote.r * u * 1.2,
+        mote.r * u * 0.4
       );
       ctx.fill();
       ctx.restore();
@@ -388,7 +374,7 @@ function drawWingedSigilParts(
   ctx.restore();
 }
 
-function drawFullSevenSecondFrame(
+function drawFullSixSecondFrame(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -397,60 +383,45 @@ function drawFullSevenSecondFrame(
   ctx.clearRect(0, 0, width, height);
   const cx = width * 0.5;
   const cy = height * 0.49;
-  const s = Math.min(width, height) / 100;
+  const u = Math.min(width, height) / 64;
 
   // -------------------------------------------------------------------------
-  // STAGE 1 (0.0s - 1.2s): Cyan-Gold Filament Bloom
+  // 1. BLOOM (0.0s - 1.35s): Six curved cyan-gold filaments bloom from center star
   // -------------------------------------------------------------------------
-  const s1In = smoothstep(0.0, 0.25, t);
-  const s1Out = 1 - smoothstep(1.0, 1.48, t);
-  const s1Vis = s1In * s1Out;
-  if (s1Vis > 0.005) {
-    const bloom = smoothstep(0.04, 0.92, t);
-    const corePulse = 0.72 + 0.28 * Math.sin(t * 7.5);
+  const bloomIn = smoothstep(0.0, 0.28, t);
+  const bloomOut = 1 - smoothstep(1.0, 1.5, t);
+  const bloomVis = bloomIn * bloomOut;
+  if (bloomVis > 0.005) {
+    const bloom = smoothstep(0.04, 1.05, t);
+    const corePulse = 0.78 + 0.22 * Math.sin(t * 7.2);
     ctx.save();
-    ctx.globalAlpha = s1Vis;
+    ctx.globalAlpha = bloomVis;
 
-    // Bright glowing white-gold core + radial bloom
-    const coreAura = ctx.createRadialGradient(cx, cy, 0, cx, cy, 24 * s);
-    coreAura.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-    coreAura.addColorStop(0.28, 'rgba(253, 230, 138, 0.48)');
-    coreAura.addColorStop(0.62, 'rgba(103, 232, 249, 0.22)');
+    // Luminous center star bloom aura
+    const coreAura = ctx.createRadialGradient(cx, cy - 1.8 * u, 0, cx, cy - 1.8 * u, 18 * u);
+    coreAura.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+    coreAura.addColorStop(0.32, 'rgba(253, 230, 138, 0.48)');
+    coreAura.addColorStop(0.68, 'rgba(103, 232, 249, 0.22)');
     coreAura.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = coreAura;
     ctx.beginPath();
-    ctx.arc(cx, cy, 24 * s * (0.45 + 0.55 * bloom), 0, Math.PI * 2);
+    ctx.arc(cx, cy - 1.8 * u, 18 * u * (0.45 + 0.55 * bloom), 0, Math.PI * 2);
     ctx.fill();
 
-    // Thin broken golden halo around core
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-0.35 + t * 0.85);
-    ctx.strokeStyle = 'rgba(253, 230, 138, 0.82)';
-    ctx.lineWidth = 1.25 * s;
-    const haloR = (10 + 7.5 * bloom) * s;
-    for (let k = 0; k < 3; k++) {
-      const a0 = (k * Math.PI * 2) / 3 + 0.15;
-      ctx.beginPath();
-      ctx.arc(0, 0, haloR, a0, a0 + 1.35);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 6 symmetrical curved cyan-gold energy filaments blooming outward
+    // 6 symmetrical curved cyan-gold energy filaments blooming outward from center star
     for (let i = 0; i < 6; i++) {
-      const angle = (i * Math.PI) / 3 - Math.PI / 2 + bloom * 0.22;
-      const startR = 6.2 * s;
-      const endR = (12 + 23 * bloom) * s;
+      const angle = (i * Math.PI) / 3 - Math.PI / 2 + bloom * 0.24;
+      const startR = 3.8 * u;
+      const endR = (8.5 + 17.5 * bloom) * u;
       const x0 = cx + Math.cos(angle) * startR;
-      const y0 = cy + Math.sin(angle) * startR;
-      const tipAngle = angle + (i % 2 === 0 ? 0.34 : -0.34) * bloom;
+      const y0 = cy - 1.8 * u + Math.sin(angle) * startR;
+      const tipAngle = angle + (i % 2 === 0 ? 0.36 : -0.36) * bloom;
       const x2 = cx + Math.cos(tipAngle) * endR;
-      const y2 = cy + Math.sin(tipAngle) * endR;
-      const cpAngle = angle - (i % 2 === 0 ? 0.16 : -0.16);
-      const cpR = (startR + endR) * 0.54;
+      const y2 = cy - 1.8 * u + Math.sin(tipAngle) * endR;
+      const cpAngle = angle - (i % 2 === 0 ? 0.18 : -0.18);
+      const cpR = (startR + endR) * 0.55;
       const x1 = cx + Math.cos(cpAngle) * cpR;
-      const y1 = cy + Math.sin(cpAngle) * cpR;
+      const y1 = cy - 1.8 * u + Math.sin(cpAngle) * cpR;
 
       const filGrad = ctx.createLinearGradient(x0, y0, x2, y2);
       filGrad.addColorStop(0, '#FFFDF7');
@@ -459,7 +430,7 @@ function drawFullSevenSecondFrame(
       filGrad.addColorStop(1, 'rgba(103, 232, 249, 0)');
 
       ctx.strokeStyle = filGrad;
-      ctx.lineWidth = (2.1 - 0.5 * bloom) * s;
+      ctx.lineWidth = (1.55 - 0.35 * bloom) * u;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(x0, y0);
@@ -467,205 +438,58 @@ function drawFullSevenSecondFrame(
       ctx.stroke();
     }
 
-    // Glowing white-gold scalloped starburst center
-    ctx.fillStyle = '#FFFFFF';
-    drawFourPointStar(ctx, cx, cy, 8.8 * s * corePulse, 4.2 * s);
-    ctx.fill();
-    drawFourPointStar(ctx, cx, cy, 8.4 * s * corePulse, 4.0 * s, Math.PI / 4);
+    // Center 4-point star emerging during Bloom
+    ctx.fillStyle = '#FFFDF7';
+    drawFourPointStar(ctx, cx, cy - 1.8 * u, (6.5 + 5.0 * bloom) * u * corePulse, (2.2 + 1.2 * bloom) * u);
     ctx.fill();
 
     ctx.restore();
   }
 
   // -------------------------------------------------------------------------
-  // STAGE 2 (1.2s - 2.2s): Golden Crescent Sweep + Downward Apex Arrow
+  // 2. WINGED CRESCENT REVEAL (0.95s - 4.4s) & 3. RADIANT PULSE (4.4s - 5.45s)
+  //    (Uses the exact Winged Crescent & 4-Point Star Sigil — NO dark orb!)
   // -------------------------------------------------------------------------
-  const s2In = smoothstep(1.05, 1.38, t);
-  const s2Out = 1 - smoothstep(2.05, 2.38, t);
-  const s2Vis = s2In * s2Out;
-  if (s2Vis > 0.005) {
-    const p2 = clamp01((t - 1.15) / 1.05);
-    ctx.save();
-    ctx.globalAlpha = s2Vis;
+  const sigilReveal = smoothstep(0.88, 1.75, t);
+  const sigilFadeOut = 1 - smoothstep(5.0, 5.75, t);
+  const sigilVis = sigilReveal * sigilFadeOut;
 
-    // Sweeping golden outer arc trails swirling inward into crescent
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(p2 * 2.25);
-    const ringGrad = ctx.createLinearGradient(-26 * s, -26 * s, 26 * s, 26 * s);
-    ringGrad.addColorStop(0, '#FFFDF7');
-    ringGrad.addColorStop(0.5, '#FDE68A');
-    ringGrad.addColorStop(1, 'rgba(103, 232, 249, 0)');
-    ctx.strokeStyle = ringGrad;
-    ctx.lineWidth = (2.2 - 0.8 * p2) * s;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(0, 0, (29 - 6 * p2) * s, -0.35, Math.PI * 0.95);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(0, 0, (26 - 4 * p2) * s, Math.PI * 0.82, Math.PI * 1.95);
-    ctx.stroke();
-    ctx.restore();
+  if (sigilVis > 0.005) {
+    const lockP = smoothstep(0.92, 1.85, t);
+    const pulseUp = smoothstep(4.3, 4.82, t);
+    const pulseDown = 1 - smoothstep(4.95, 5.55, t);
+    const radiantBoost = pulseUp * pulseDown;
 
-    // Downward apex pointer arrow (matching 00:01)
-    const arrowY = cy - (39 - 9 * p2) * s;
-    const arrowAlpha = 1 - smoothstep(0.7, 1.0, p2);
-    if (arrowAlpha > 0.02) {
-      ctx.save();
-      ctx.globalAlpha *= arrowAlpha;
-      ctx.strokeStyle = '#FDE68A';
-      ctx.lineWidth = 1.2 * s;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx, arrowY - 5 * s);
-      ctx.lineTo(cx, arrowY + 2 * s);
-      ctx.moveTo(cx - 2.6 * s, arrowY - 0.8 * s);
-      ctx.lineTo(cx, arrowY + 2.4 * s);
-      ctx.lineTo(cx + 2.6 * s, arrowY - 0.8 * s);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Swelling golden crescent bowl & emerging 4-point star
-    drawWingedSigilParts(ctx, s, cx, cy, {
-      vis: smoothstep(0.15, 0.95, p2),
+    drawWingedSigilParts(ctx, u, cx, cy, {
+      vis: sigilVis,
       t,
-      orbScale: smoothstep(0.25, 1.0, p2),
-      crescentScale: 0.82 + 0.18 * p2,
-      wingSpread: smoothstep(0.45, 1.0, p2) * 0.75,
-      starScale: 0.45 + 0.55 * smoothstep(0.2, 1.0, p2),
-      pendulumExtend: smoothstep(0.65, 1.0, p2) * 0.5,
-      motesAlpha: 0.4,
-    });
-
-    ctx.restore();
-  }
-
-  // -------------------------------------------------------------------------
-  // STAGE 3 (2.2s - 4.8s): Winged Sigil & Pendulum Lock
-  // -------------------------------------------------------------------------
-  const s3In = smoothstep(2.05, 2.35, t);
-  const s3Out = 1 - smoothstep(4.65, 4.98, t);
-  const s3Vis = s3In * s3Out;
-  if (s3Vis > 0.005) {
-    const fold = smoothstep(4.62, 5.02, t);
-    drawWingedSigilParts(ctx, s, cx, cy, {
-      vis: s3Vis,
-      t,
-      orbScale: 1,
-      crescentScale: 1 - 0.14 * fold,
-      wingSpread: 1 - fold,
-      starScale: 1 - 0.85 * fold,
-      pendulumExtend: 1 - fold,
-      motesAlpha: 1 - fold * 0.6,
+      orbScale: 0.4 + 0.6 * lockP + radiantBoost * 0.12,
+      crescentScale: 0.8 + 0.2 * lockP + radiantBoost * 0.035,
+      wingSpread: lockP,
+      starScale: 0.55 + 0.45 * lockP + radiantBoost * 0.14,
+      pendulumExtend: smoothstep(1.1, 1.95, t),
+      motesAlpha: smoothstep(1.25, 2.0, t) * (1 - smoothstep(5.05, 5.65, t)),
+      radiantBoost,
     });
   }
 
   // -------------------------------------------------------------------------
-  // STAGE 4 (4.8s - 6.0s): Eclipsed Golden Ring Spin around Dark Glossy Orb
+  // 3b. DISSOLVE SPARKLES (4.65s - 6.0s): Scatter tiny starlight sparkles & loop cleanly
   // -------------------------------------------------------------------------
-  const s4In = smoothstep(4.68, 5.02, t);
-  const s4Out = 1 - smoothstep(5.82, 6.18, t);
-  const s4Vis = s4In * s4Out;
-  if (s4Vis > 0.005) {
-    const p4 = clamp01((t - 4.8) / 1.2);
-    const spin = p4 * Math.PI * 3.1;
-    const orbR = 19.2 * s;
-    const ringR = 21.8 * s;
-
-    ctx.save();
-    ctx.globalAlpha = s4Vis;
-
-    // Dark glossy obsidian center orb
-    const darkGrad = ctx.createRadialGradient(
-      cx - 5 * s,
-      cy - 6 * s,
-      2 * s,
-      cx,
-      cy,
-      orbR
-    );
-    darkGrad.addColorStop(0, 'rgba(42, 58, 56, 0.92)');
-    darkGrad.addColorStop(0.45, 'rgba(9, 14, 15, 0.97)');
-    darkGrad.addColorStop(0.88, 'rgba(3, 5, 7, 0.98)');
-    darkGrad.addColorStop(1, 'rgba(253, 230, 138, 0.25)');
-    ctx.fillStyle = darkGrad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, orbR, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle internal curved light reflection inside dark orb
-    ctx.strokeStyle = 'rgba(209, 250, 229, 0.22)';
-    ctx.lineWidth = 1.1 * s;
-    ctx.beginPath();
-    ctx.arc(cx, cy, orbR * 0.72, -2.4 + spin * 0.2, -1.25 + spin * 0.2);
-    ctx.stroke();
-
-    // Two thick tapered spinning white-gold eclipse crescent arcs (00:05)
-    for (let arcIdx = 0; arcIdx < 2; arcIdx++) {
-      const baseTheta = spin + arcIdx * Math.PI;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(baseTheta);
-
-      const arcGrad = ctx.createLinearGradient(0, -ringR, ringR, 0);
-      arcGrad.addColorStop(0, '#FFFDF7');
-      arcGrad.addColorStop(0.5, '#FDE68A');
-      arcGrad.addColorStop(1, 'rgba(245, 158, 11, 0.15)');
-
-      ctx.fillStyle = arcGrad;
-      ctx.beginPath();
-      ctx.arc(0, 0, ringR + 2.8 * s, -Math.PI * 0.62, Math.PI * 0.12, false);
-      ctx.arc(0, 0, ringR - 1.2 * s, Math.PI * 0.12, -Math.PI * 0.62, true);
-      ctx.closePath();
-      ctx.fill();
-
-      // Trailing thin outer sparkle filament
-      ctx.strokeStyle = 'rgba(254, 243, 199, 0.68)';
-      ctx.lineWidth = 0.85 * s;
-      ctx.beginPath();
-      ctx.arc(0, 0, ringR + 3.6 * s, -Math.PI * 0.85, -Math.PI * 0.28);
-      ctx.stroke();
-
-      ctx.restore();
-    }
-
-    ctx.restore();
-  }
-
-  // -------------------------------------------------------------------------
-  // STAGE 5 (6.0s - 7.0s): Starlight Disperse into Gold & Emerald Motes
-  // -------------------------------------------------------------------------
-  if (t >= 5.88 && t <= 7.0) {
-    const p5 = clamp01((t - 5.9) / 1.1);
-    const arcFade = 1 - smoothstep(0.0, 0.34, p5);
-
-    if (arcFade > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = arcFade * 0.72;
-      ctx.strokeStyle = '#FDE68A';
-      ctx.lineWidth = 1.0 * s;
-      ctx.beginPath();
-      ctx.arc(cx, cy, (21 + 8 * p5) * s, -1.9, -0.5);
-      ctx.stroke();
-      ctx.strokeStyle = '#6EE7B7';
-      ctx.beginPath();
-      ctx.arc(cx, cy, (20 + 7 * p5) * s, 1.1, 2.35);
-      ctx.stroke();
-      ctx.restore();
-    }
+  if (t >= 4.6) {
+    const pDisperse = clamp01((t - 4.65) / 1.35);
 
     for (const part of DISPERSE_PARTICLES) {
-      const localP = clamp01((p5 - part.delay) / (1 - part.delay));
+      const localP = clamp01((pDisperse - part.delay) / (1 - part.delay));
       if (localP <= 0 || localP >= 1) continue;
       const alpha =
-        smoothstep(0.0, 0.18, localP) * (1 - smoothstep(0.45, 1.0, localP));
+        smoothstep(0.0, 0.2, localP) * (1 - smoothstep(0.45, 1.0, localP));
       if (alpha <= 0.01) continue;
 
-      const dist = (part.baseR + part.travelR * Math.pow(localP, 0.78)) * s;
+      const dist = (part.baseR + part.travelR * Math.pow(localP, 0.8)) * u * 0.65;
       const px = cx + Math.cos(part.angle) * dist;
-      const py = cy + Math.sin(part.angle) * dist + part.driftY * localP * s;
-      const pSize = part.size * s * (1.0 - 0.35 * localP);
+      const py = cy - 1.8 * u + Math.sin(part.angle) * dist + part.driftY * localP * u * 0.65;
+      const pSize = part.size * u * 0.72 * (1.0 - 0.35 * localP);
 
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -677,7 +501,7 @@ function drawFullSevenSecondFrame(
           : '#A5F3FC';
 
       if (part.isDiamond) {
-        drawFourPointStar(ctx, px, py, pSize * 1.45, pSize * 0.42);
+        drawFourPointStar(ctx, px, py, pSize * 1.4, pSize * 0.42);
       } else {
         ctx.beginPath();
         ctx.arc(px, py, pSize * 0.78, 0, Math.PI * 2);
@@ -735,25 +559,25 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
     if (prefersReduced) {
       ctx.save();
       ctx.scale(dpr, dpr);
-      drawFullSevenSecondFrame(ctx, canvasLogicalSize, canvasLogicalSize, 3.2);
+      drawFullSixSecondFrame(ctx, canvasLogicalSize, canvasLogicalSize, 2.8);
       ctx.restore();
       return;
     }
 
     let rafId = 0;
     let lastTs = performance.now();
-    // Start smoothly at Stage 1 or jump softly into Stage 5 when answer finishes
-    let phaseSeconds = isDispersing ? 5.95 : 0.05;
+    // Start smoothly at Bloom or jump into Radiant Pulse & Dissolve when answer completes
+    let phaseSeconds = isDispersing ? 4.45 : 0.05;
 
     const renderLoop = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
       lastTs = now;
-      const rate = isThinking ? 1.45 : isDispersing ? 1.2 : 1.0;
+      const rate = isThinking ? 1.35 : isDispersing ? 1.15 : 1.0;
       phaseSeconds = (phaseSeconds + dt * rate) % CYCLE_SECONDS;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawFullSevenSecondFrame(ctx, canvasLogicalSize, canvasLogicalSize, phaseSeconds);
+      drawFullSixSecondFrame(ctx, canvasLogicalSize, canvasLogicalSize, phaseSeconds);
       ctx.restore();
 
       rafId = window.requestAnimationFrame(renderLoop);

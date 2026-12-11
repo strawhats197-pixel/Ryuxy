@@ -187,13 +187,13 @@ const CelestialSigilStage: React.FC<{
   children?: React.ReactNode;
 }> = ({isThinking, isActivating = false, isDispersing = false, compact = false, children}) => (
   <div
-    className={`relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-b from-[#071110] via-[#06090D] to-[#05060A] ${
-      compact ? 'px-5 py-6 sm:px-6 sm:py-7' : 'p-5 sm:p-7'
+    className={`relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl border border-amber-200/20 bg-gradient-to-b from-[#071110] via-[#06090D] to-[#05060A] ${
+      compact ? 'px-4 py-6 sm:px-6 sm:py-7' : 'p-4 sm:p-7'
     }`}
   >
-    <div className="relative z-10 flex flex-col items-center text-center space-y-3">
-      {/* 110px 7-Second Celestial Crescent & 4-Point Astral Star Centerpiece */}
-      <div className="relative inline-flex items-center justify-center py-1">
+    <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center space-y-3">
+      {/* 110px 6-Second Winged Crescent & 4-Point Astral Star Centerpiece */}
+      <div className="relative inline-flex items-center justify-center py-1 max-w-full">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -inset-10 rounded-full"
@@ -756,8 +756,8 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         : 0;
 
     return (
-      <div className="rx-glass-card rounded-2xl p-3.5 space-y-3 border border-[var(--rx-accent)]/35">
-        <div className="flex items-center gap-3">
+      <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 space-y-3 border border-[var(--rx-accent)]/35">
+        <div className="flex items-center gap-3 w-full max-w-full min-w-0">
           <div className="w-12 h-12 rounded-xl overflow-hidden bg-[var(--rx-accent-soft)] border border-white/10 shrink-0 flex items-center justify-center">
             {displayedTrack.artworkUrl ? (
               <img
@@ -972,8 +972,8 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     >
       {/* Top App Bar */}
       <header className="shrink-0 w-full max-w-full min-w-0 box-border border-b border-white/10 bg-[#09090d]/95 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.75rem)] px-3 sm:px-4 pb-3">
-        <div className="max-w-3xl mx-auto w-full min-w-0 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={onClose}
@@ -987,7 +987,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <RaphaelSigilIcon size={30} mode="compact" isThinking={loading} isActivating={open} isDispersing={isDispersing} className="shrink-0" />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                   <h2 className="text-sm sm:text-base font-bold text-white truncate">
                     Raphael
                   </h2>
@@ -1015,34 +1015,36 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
       {/* Scrollable Conversation Thread */}
       <main className="flex-1 min-h-0 w-full max-w-full min-w-0 box-border overflow-y-auto overflow-x-hidden px-3 sm:px-4 py-4">
-        <div className="max-w-3xl mx-auto w-full min-w-0 space-y-4">
+        <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-4">
           {chatMessages.length === 0 && !streamingReply && (
             <CelestialSigilStage isThinking={loading} isActivating={open} isDispersing={isDispersing}>
-              <div className="space-y-1 max-w-md">
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85">
+              <div className="w-full max-w-full sm:max-w-md min-w-0 box-border space-y-1">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85 break-words whitespace-normal">
                   Wisdom King • Autonomous Archive
                 </div>
-                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed break-words whitespace-normal">
                   Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
                 </p>
               </div>
 
-              <div className="flex flex-wrap justify-center gap-2 pt-1">
-                {[
-                  'Dark psychological thriller like Death Note',
-                  'Hype battle shonen with god-tier animation',
-                  'Play Attack on Titan openings and endings',
-                  'Play chill music',
-                ].map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => void handleAsk(chip)}
-                    className="text-xs px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-left transition"
-                  >
-                    {chip}
-                  </button>
-                ))}
+              <div className="w-full max-w-full min-w-0 box-border overflow-x-auto no-scrollbar pt-1">
+                <div className="flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-2 w-max sm:w-full max-w-none sm:max-w-full min-w-0 mx-auto">
+                  {[
+                    'Dark psychological thriller like Death Note',
+                    'Hype battle shonen with god-tier animation',
+                    'Play Attack on Titan openings and endings',
+                    'Play chill music',
+                  ].map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => void handleAsk(chip)}
+                      className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-left transition"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
               </div>
             </CelestialSigilStage>
           )}
@@ -1050,28 +1052,28 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           {/* Persistent Conversation History */}
           {chatMessages.map((msg) =>
             msg.role === 'user' ? (
-              <div key={msg.id} className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-sm text-white space-y-1">
+              <div key={msg.id} className="flex justify-end w-full max-w-full min-w-0 box-border">
+                <div className="max-w-[85%] min-w-0 box-border rounded-2xl rounded-br-sm px-3.5 py-2.5 bg-[var(--rx-accent)]/25 border border-[var(--rx-accent)]/40 text-sm text-white space-y-1">
                   {msg.hasScreenshot && (
                     <div className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--rx-accent-text)]">
                       <ImageIcon className="w-3 h-3" />
                       <span>Screenshot scan</span>
                     </div>
                   )}
-                  <p className="whitespace-pre-line leading-relaxed">{msg.text}</p>
+                  <p className="whitespace-pre-line break-words leading-relaxed">{msg.text}</p>
                 </div>
               </div>
             ) : (
-              <div key={msg.id} className="space-y-3">
+              <div key={msg.id} className="w-full max-w-full min-w-0 box-border space-y-3">
                 {(msg.text || msg.detectedTitle) && (
-                  <div className="rx-glass-card rounded-2xl rounded-tl-sm p-3.5 sm:p-4 space-y-2 border border-white/10">
+                  <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl rounded-tl-sm p-3.5 sm:p-4 space-y-2 border border-white/10">
                     {msg.detectedTitle && (
-                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)]">
-                        <Wand2 className="w-3.5 h-3.5" />
-                        Detected: {msg.detectedTitle}
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] max-w-full break-words">
+                        <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="break-words">Detected: {msg.detectedTitle}</span>
                       </div>
                     )}
-                    <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+                    <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
                       {msg.text}
                     </p>
                   </div>
@@ -1241,21 +1243,21 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
           {/* Live Streaming Draft */}
           {streamingReply && (
-            <div className="rx-glass-card rounded-2xl rounded-tl-sm p-4 border border-[var(--rx-accent)]/30">
-              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line">
+            <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl rounded-tl-sm p-4 border border-[var(--rx-accent)]/30">
+              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
                 {streamingReply}
               </p>
             </div>
           )}
 
-          {/* Active Thinking State: 96px Animated Celestial Sigil inside Obsidian Stage */}
+          {/* Active Thinking State: 110px Animated Winged Crescent Sigil inside Obsidian Stage */}
           {loading && !streamingReply && chatMessages.length > 0 && (
             <CelestialSigilStage isThinking compact>
-              <div className="space-y-1">
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-cyan-200/90">
+              <div className="w-full max-w-full min-w-0 box-border space-y-1">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-cyan-200/90 break-words whitespace-normal">
                   Wisdom King • Processing
                 </div>
-                <p className="text-xs text-amber-100/90 font-medium">
+                <p className="text-xs text-amber-100/90 font-medium break-words whitespace-normal">
                   {statusMsg || 'Channeling Raphael archive...'}
                 </p>
               </div>
@@ -1263,14 +1265,14 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           )}
 
           {statusMsg && !(loading && !streamingReply && chatMessages.length > 0) && (
-            <div className="flex items-center gap-2 text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
+            <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              <span>{statusMsg}</span>
+              <span className="break-words min-w-0">{statusMsg}</span>
             </div>
           )}
 
           {errorMsg && (
-            <div className="text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-2.5 rounded-xl">
+            <div className="w-full max-w-full min-w-0 box-border text-xs text-rose-300 bg-rose-500/15 border border-rose-500/30 px-3 py-2.5 rounded-xl break-words">
               {errorMsg}
             </div>
           )}
@@ -1281,15 +1283,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
       {/* Sticky Bottom Composer Bar */}
       <footer className="shrink-0 w-full max-w-full min-w-0 box-border border-t border-white/10 bg-[#09090d]/95 backdrop-blur-xl px-3 sm:px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
-        <div className="max-w-3xl mx-auto w-full min-w-0 space-y-2.5">
+        <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-2.5">
           {imageDataUrl && (
-            <div className="relative inline-flex items-center gap-3 p-2 rounded-xl bg-black/50 border border-white/10">
+            <div className="relative inline-flex max-w-full min-w-0 box-border items-center gap-3 p-2 rounded-xl bg-black/50 border border-white/10">
               <img
                 src={imageDataUrl}
                 alt="Screenshot preview"
-                className="h-14 w-20 object-cover rounded-lg"
+                className="h-14 w-20 object-cover rounded-lg shrink-0"
               />
-              <div className="text-xs text-slate-300 pr-7">
+              <div className="text-xs text-slate-300 pr-7 min-w-0 break-words">
                 Screenshot attached for Vision scan
               </div>
               <button
@@ -1303,7 +1305,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </div>
           )}
 
-          <div className="rx-glass-card rounded-2xl p-3 space-y-2.5 border border-white/15">
+          <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3 space-y-2.5 border border-white/15">
             <textarea
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
@@ -1315,10 +1317,10 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               }}
               rows={2}
               placeholder='Ask follow-ups ("add those", "play its ending"), upload a screenshot, or request music...'
-              className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
+              className="w-full max-w-full min-w-0 box-border bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none resize-none"
             />
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 w-full max-w-full min-w-0">
               <div className="flex items-center gap-2">
                 <input
                   ref={fileRef}
