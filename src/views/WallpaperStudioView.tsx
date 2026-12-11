@@ -42,12 +42,7 @@ import {
 } from 'firebase/firestore';
 import {WallpaperFinderPanel} from '../components/WallpaperFinderPanel';
 import {useVault} from '../context/VaultContext';
-import {db, formatFirestoreErrorMessage} from '../lib/firebase';
-import {
-  fetchTrendingAnime,
-  getPreferredTitle,
-  isMangaMedia,
-} from '../services/anilist';
+import {db, formatFirestoreErrorMessage, isOwnerAuthUser} from '../lib/firebase';
 import {
   extractDominantHexFromImage,
   getThemeMeta,
@@ -60,7 +55,12 @@ import {
 } from '../services/part4Logic';
 import {saveCardBlobToDevice} from '../services/shareCard';
 import {
-  AnimeMedia,
+  isBlockedWallpaperItem,
+  normalizeStudioSourceLabel,
+  normalizeWallpaperBlockId,
+  normalizeWallpaperUrlKey,
+} from '../services/wallpapersFeed';
+import {
   CommunityWallpaperRole,
   CommunityWallpaperStatus,
   CommunityWallpaperUpload,
@@ -98,11 +98,24 @@ interface StudioGalleryItem {
   createdAtMs?: number;
 }
 
+interface CuratedFeedItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  sourceLabel: 'Aesthetic Art' | 'Character PFP';
+  format: WallpaperFormat;
+  imageUrl: string;
+  externalUrl?: string;
+  accentHex?: string;
+}
+
 interface StudioToast {
   id: number;
   text: string;
   tone: 'success' | 'info';
   fallbackUrl?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 const UNIFIED_FILTER_CHIPS: {
@@ -115,84 +128,9 @@ const UNIFIED_FILTER_CHIPS: {
   {value: 'pfp', label: 'PFPs', icon: UserCheck},
   {value: 'phone', label: 'Phone 9:16', icon: Smartphone},
   {value: 'desktop', label: 'Desktop 16:9', icon: Monitor},
-  {value: 'crests', label: 'Ryuxy Crests', icon: Crown},
-];
-
-const CREST_GALLERY_SEEDS: {
-  slug: string;
-  title: string;
-  subtitle: string;
-  accentHex: string;
-  glowHex: string;
-}[] = [
-  {
-    slug: 'monarch',
-    title: 'Sovereign Monarch Crest',
-    subtitle: '24K Gold & Crimson Sovereign PFP',
-    accentHex: '#E11D48',
-    glowHex: '#FBBF24',
-  },
-  {
-    slug: 'sentinel',
-    title: 'Obsidian Sentinel Crest',
-    subtitle: 'Aegis Sovereign Guardian PFP',
-    accentHex: '#06B6D4',
-    glowHex: '#A855F7',
-  },
-  {
-    slug: 'transcendent',
-    title: 'Transcendent Astral Emblem',
-    subtitle: 'Apex Gold Astrolabe PFP',
-    accentHex: '#FBBF24',
-    glowHex: '#FEF08A',
-  },
-  {
-    slug: 'celestial',
-    title: 'Celestial Zenith Crest',
-    subtitle: 'Astral Sapphire Astrolabe PFP',
-    accentHex: '#38BDF8',
-    glowHex: '#93C5FD',
-  },
-  {
-    slug: 'eclipse',
-    title: 'Eclipse Singularity Crest',
-    subtitle: 'Limitless Amethyst Astrolabe PFP',
-    accentHex: '#8B5CF6',
-    glowHex: '#C084FC',
-  },
-  {
-    slug: 'nova',
-    title: 'Crimson Nova Crest',
-    subtitle: 'Starburst Rose-Gold PFP',
-    accentHex: '#E11D48',
-    glowHex: '#FB7185',
-  },
-  {
-    slug: 'flame',
-    title: 'Vermilion Flame Crest',
-    subtitle: 'Blazing Amber Astrolabe PFP',
-    accentHex: '#F97316',
-    glowHex: '#FDBA74',
-  },
-  {
-    slug: 'ember',
-    title: 'Molten Ember Crest',
-    subtitle: 'Solar Forge Astrolabe PFP',
-    accentHex: '#FB923C',
-    glowHex: '#FDE047',
-  },
-  {
-    slug: 'spark',
-    title: 'Starlight Spark Crest',
-    subtitle: 'Platinum Obsidian Astrolabe PFP',
-    accentHex: '#94A3B8',
-    glowHex: '#E2E8F0',
-  },
 ];
 
 function buildThemeStudioSvgDataUrl(opts: {
-  title: string;
-  subtitle: string;
   bgHex: string;
   accentHex: string;
   secondaryHex: string;
@@ -203,23 +141,15 @@ function buildThemeStudioSvgDataUrl(opts: {
   const height = opts.format === 'desktop' ? 900 : 1600;
   const cx = width / 2;
   const cy = height / 2;
-  const r1 = Math.min(width, height) * 0.34;
+  const r1 = Math.min(width, height) * 0.35;
   const r2 = Math.min(width, height) * 0.24;
   const r3 = Math.min(width, height) * 0.14;
-  const escapedTitle = opts.title
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-  const escapedSub = opts.subtitle
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
   <defs>
-    <radialGradient id="gBg" cx="50%" cy="42%" r="72%">
+    <radialGradient id="gBg" cx="50%" cy="46%" r="74%">
       <stop offset="0%" stop-color="${opts.accentHex}" stop-opacity="0.34"/>
-      <stop offset="42%" stop-color="${opts.secondaryHex}" stop-opacity="0.14"/>
+      <stop offset="44%" stop-color="${opts.secondaryHex}" stop-opacity="0.14"/>
       <stop offset="100%" stop-color="${opts.bgHex}" stop-opacity="1"/>
     </radialGradient>
     <linearGradient id="gBlade" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -245,22 +175,31 @@ function buildThemeStudioSvgDataUrl(opts: {
     <circle cx="${cx}" cy="${cy}" r="${r3 * 0.55}" fill="${opts.bgHex}" stroke="${opts.glowHex}" stroke-width="3.5"/>
     <circle cx="${cx}" cy="${cy}" r="${r3 * 0.18}" fill="${opts.glowHex}"/>
   </g>
-  <g fill="#F8FAFC" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif">
-    <text x="${cx}" y="${height - Math.round(height * 0.1)}" font-size="${opts.format === 'desktop' ? 34 : 38}" font-weight="700" letter-spacing="4">${escapedTitle.toUpperCase()}</text>
-    <text x="${cx}" y="${height - Math.round(height * 0.065)}" font-size="${opts.format === 'desktop' ? 18 : 22}" fill="${opts.glowHex}" opacity="0.86" letter-spacing="2">${escapedSub}</text>
-  </g>
 </svg>`;
 
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-function readCachedHomeTrendingSync(): AnimeMedia[] {
+const WALLPAPER_FEED_CACHE_KEY = 'ryuxy_wallpaper_feed_v2';
+
+function isCleanFeedItem(entry: CuratedFeedItem | null | undefined): entry is CuratedFeedItem {
+  if (!entry) return false;
+  const url = String(entry.imageUrl || '').trim();
+  const title = String(entry.title || '').trim();
+  if (!url || !title) return false;
+  if (url.includes('/crests/')) return false;
+  if (/#[A-Z0-9]{3,}/i.test(title)) return false;
+  return true;
+}
+
+function readCachedWallpaperFeedSync(): CuratedFeedItem[] {
   if (typeof localStorage === 'undefined') return [];
   try {
-    const raw = localStorage.getItem('ryuxy_home_swr_v1');
+    localStorage.removeItem('ryuxy_wallpaper_feed_v1');
+    const raw = localStorage.getItem(WALLPAPER_FEED_CACHE_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as {trending?: AnimeMedia[]};
-    return Array.isArray(parsed?.trending) ? parsed.trending : [];
+    const parsed = JSON.parse(raw) as {items?: CuratedFeedItem[]};
+    return Array.isArray(parsed?.items) ? parsed.items.filter(isCleanFeedItem) : [];
   } catch {
     return [];
   }
@@ -482,27 +421,43 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     isAdmin,
     isStaff,
     requestSignIn,
-    watchlistArray,
     preferences,
     activeAvatarUrl,
     setCustomAvatar,
     updatePreferences,
     friendProfiles,
     myFriendUids,
+    userRole,
   } = useVault();
+
+  const canDeleteAll = Boolean(
+    user &&
+      !user.isAnonymous &&
+      (isOwner ||
+        isAdmin ||
+        isStaff ||
+        userRole === 'owner' ||
+        userRole === 'admin' ||
+        isOwnerAuthUser(user, null))
+  );
 
   const [studioTab, setStudioTab] = useState<WallpaperStudioTab>(initialTab);
   const [unifiedFilter, setUnifiedFilter] = useState<StudioUnifiedFilter>('all');
   const [communityOnly, setCommunityOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [trendingMedia, setTrendingMedia] = useState<AnimeMedia[]>(() =>
-    readCachedHomeTrendingSync()
+  const [feedItems, setFeedItems] = useState<CuratedFeedItem[]>(() =>
+    readCachedWallpaperFeedSync()
   );
   const [communityUploads, setCommunityUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [pendingUploads, setPendingUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [myPendingCount, setMyPendingCount] = useState(0);
   const [sharedWithMe, setSharedWithMe] = useState<SharedMediaRecord[]>([]);
   const [sharedByMe, setSharedByMe] = useState<SharedMediaRecord[]>([]);
+
+  const [firestoreBlockedIds, setFirestoreBlockedIds] = useState<string[]>([]);
+  const [firestoreBlockedUrls, setFirestoreBlockedUrls] = useState<string[]>([]);
+  const [optimisticBlockedIds, setOptimisticBlockedIds] = useState<string[]>([]);
+  const [optimisticBlockedUrls, setOptimisticBlockedUrls] = useState<string[]>([]);
 
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
   const [previewItem, setPreviewItem] = useState<StudioGalleryItem | null>(null);
@@ -519,6 +474,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [moderatingId, setModeratingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState<StudioToast | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Upload modal state
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -535,12 +491,29 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const activeTheme = getThemeMeta(preferences.theme);
 
   const showToast = useCallback(
-    (text: string, tone: 'success' | 'info' = 'info', fallbackUrl?: string) => {
+    (
+      text: string,
+      tone: 'success' | 'info' = 'info',
+      fallbackUrl?: string,
+      opts?: {actionLabel?: string; onAction?: () => void; durationMs?: number}
+    ) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
       const id = Date.now();
-      setToast({id, text, tone, fallbackUrl});
-      window.setTimeout(() => {
+      setToast({
+        id,
+        text,
+        tone,
+        fallbackUrl,
+        actionLabel: opts?.actionLabel,
+        onAction: opts?.onAction,
+      });
+      toastTimerRef.current = window.setTimeout(() => {
         setToast((prev) => (prev?.id === id ? null : prev));
-      }, 4800);
+        toastTimerRef.current = null;
+      }, opts?.durationMs ?? 4500);
     },
     []
   );
@@ -738,13 +711,47 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     return () => unsub();
   }, [user, isStaff]);
 
-  // Non-blocking background refresh of trending anime banners & covers
+  // Subscribe to Monarch blockedWallpapers tombstones
+  useEffect(() => {
+    const qBlocked = query(collection(db, 'blockedWallpapers'), limit(250));
+    const unsub = onSnapshot(
+      qBlocked,
+      (snap) => {
+        const nextIds: string[] = [];
+        const nextUrls: string[] = [];
+        snap.forEach((d) => {
+          const data = d.data() as {id?: string; imageUrl?: string};
+          nextIds.push(data.id || d.id);
+          if (typeof data.imageUrl === 'string' && data.imageUrl.trim()) {
+            const rawUrl = data.imageUrl.trim();
+            nextUrls.push(rawUrl);
+            const norm = normalizeWallpaperUrlKey(rawUrl);
+            if (norm) nextUrls.push(norm);
+          }
+        });
+        setFirestoreBlockedIds(nextIds);
+        setFirestoreBlockedUrls(nextUrls);
+      },
+      () => {
+        // Ignore unauthenticated/offline blocklist errors cleanly
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Fetch curated textless anime aesthetic backdrops (9:16 / 16:9) & 1:1 Character PFPs
   useEffect(() => {
     let active = true;
-    fetchTrendingAnime(1, 14)
-      .then((items) => {
-        if (active && Array.isArray(items) && items.length > 0) {
-          setTrendingMedia(items);
+    fetch('/api/wallpapers/feed')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: {ok?: boolean; items?: CuratedFeedItem[]} | null) => {
+        if (!active || !json?.ok || !Array.isArray(json.items)) return;
+        const cleaned = json.items.filter(isCleanFeedItem);
+        setFeedItems(cleaned);
+        try {
+          localStorage.setItem(WALLPAPER_FEED_CACHE_KEY, JSON.stringify({items: cleaned}));
+        } catch {
+          // ignore storage quota errors
         }
       })
       .catch(() => undefined);
@@ -752,6 +759,16 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       active = false;
     };
   }, []);
+
+  const blockedIdSet = useMemo(
+    () => new Set([...firestoreBlockedIds, ...optimisticBlockedIds]),
+    [firestoreBlockedIds, optimisticBlockedIds]
+  );
+
+  const blockedUrlSet = useMemo(
+    () => new Set([...firestoreBlockedUrls, ...optimisticBlockedUrls]),
+    [firestoreBlockedUrls, optimisticBlockedUrls]
+  );
 
   const studioItems = useMemo<StudioGalleryItem[]>(() => {
     const items: StudioGalleryItem[] = [];
@@ -761,10 +778,10 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     for (const upload of communityUploads) {
       const roleLabel =
         upload.uploaderRole === 'monarch'
-          ? 'Monarch Vault'
+          ? 'Monarch Curated'
           : upload.uploaderRole === 'sentinel'
-          ? 'Sentinel Drop'
-          : `@${upload.uploaderName}`;
+            ? 'Sentinel Drop'
+            : `@${upload.uploaderName}`;
       items.push({
         id: `community-${upload.id}`,
         docId: upload.id,
@@ -784,116 +801,38 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       });
     }
 
-    // 1. User's Watchlist Library Artwork (Immediate, Zero Network Wait)
-    const prioritizedVault = [
-      ...watchlistArray.filter((e) => e.status === 'watching'),
-      ...watchlistArray.filter((e) => e.mustWatch || (e.rating ?? 0) >= 8),
-      ...watchlistArray,
-    ];
-    for (const entry of prioritizedVault) {
-      if (isMangaMedia({type: entry.mediaType, format: entry.format})) continue;
-      const cover = entry.coverImage?.trim();
-      if (!cover || seenUrls.has(`vault-${cover}`)) continue;
-      seenUrls.add(`vault-${cover}`);
+    // 1. Curated Clean Aesthetic Backdrops (9:16 / 16:9) & Square Character PFPs (1:1)
+    for (const entry of feedItems) {
+      const url = (entry.imageUrl || '').trim();
+      if (!url || url.includes('/crests/') || /#[A-Z0-9]{3,}/i.test(entry.title) || seenUrls.has(url)) {
+        continue;
+      }
+      seenUrls.add(url);
       items.push({
-        id: `vault-phone-${entry.anilistId}`,
+        id: entry.id,
         title: entry.title,
-        subtitle:
-          entry.status === 'watching'
-            ? 'Currently Watching · Lockscreen Crop'
-            : 'Saved Vault Series · Key Visual',
-        sourceLabel: 'My Vault',
+        subtitle: entry.subtitle,
+        sourceLabel: normalizeStudioSourceLabel(entry.sourceLabel),
         source: 'auto',
-        collection: 'vault',
-        format: 'phone',
-        imageUrl: cover,
-        externalUrl: `https://anilist.co/anime/${entry.anilistId}`,
-      });
-      if (items.filter((i) => i.collection === 'vault').length < 8) {
-        items.push({
-          id: `vault-pfp-${entry.anilistId}`,
-          title: `${entry.title} Avatar`,
-          subtitle: '1:1 Square Collector PFP Crop',
-          sourceLabel: 'My Vault',
-          source: 'auto',
-          collection: 'vault',
-          format: 'pfp',
-          imageUrl: cover,
-          externalUrl: `https://anilist.co/anime/${entry.anilistId}`,
-        });
-      }
-      if (items.filter((i) => i.collection === 'vault').length >= 16) break;
-    }
-
-    // 2. Live/Cached Trending Anime Key Visuals & Widescreen Banners
-    for (const media of trendingMedia.slice(0, 14)) {
-      const title = getPreferredTitle(media.title);
-      const banner = media.bannerImage?.trim();
-      const cover = (media.coverImage?.extraLarge || media.coverImage?.large || '').trim();
-      const aniUrl = `https://anilist.co/anime/${media.id}`;
-
-      if (banner && !seenUrls.has(banner)) {
-        seenUrls.add(banner);
-        items.push({
-          id: `anime-desktop-${media.id}`,
-          title,
-          subtitle: `${media.genres.slice(0, 2).join(' · ') || 'Trending Anime'} · 16:9 Backdrop`,
-          sourceLabel: 'AniList Backdrop',
-          source: 'auto',
-          collection: 'anime',
-          format: 'desktop',
-          imageUrl: banner,
-          externalUrl: aniUrl,
-          accentHex: media.coverImage?.color || undefined,
-        });
-      }
-      if (cover && !seenUrls.has(`anime-cover-${cover}`)) {
-        seenUrls.add(`anime-cover-${cover}`);
-        items.push({
-          id: `anime-phone-${media.id}`,
-          title,
-          subtitle: `${media.format?.replace('_', ' ') || 'TV'} Key Visual`,
-          sourceLabel: 'AniList Visual',
-          source: 'auto',
-          collection: 'anime',
-          format: 'phone',
-          imageUrl: cover,
-          externalUrl: aniUrl,
-          accentHex: media.coverImage?.color || undefined,
-        });
-      }
-    }
-
-    // 3. Offline-Guaranteed Ryuxy Astral Crests (1:1 PFPs)
-    for (const crest of CREST_GALLERY_SEEDS) {
-      items.push({
-        id: `crest-pfp-${crest.slug}`,
-        title: crest.title,
-        subtitle: crest.subtitle,
-        sourceLabel: 'Ryuxy Crest',
-        source: 'studio',
-        collection: 'crests',
-        format: 'pfp',
-        imageUrl: `/crests/${crest.slug}.png`,
-        accentHex: crest.accentHex,
-        glowHex: crest.glowHex,
-        bgHex: '#000000',
+        collection: 'anime',
+        format: entry.format,
+        imageUrl: url,
+        externalUrl: entry.externalUrl,
+        accentHex: entry.accentHex,
       });
     }
 
-    // 4. Offline-Guaranteed Theme Edition 9:16 & 16:9 Studio Backdrops
+    // 2. Offline-Guaranteed Clean Textless 4K AMOLED 9:16 & 16:9 Studio Backdrops
     for (const theme of THEME_OPTIONS.slice(0, 6)) {
       items.push({
         id: `studio-phone-${theme.id}`,
         title: `${theme.name} Sigil`,
-        subtitle: `${theme.subtitle} · 9:16 Edition`,
-        sourceLabel: 'Ryuxy Edition',
+        subtitle: `${theme.subtitle} · 9:16 AMOLED`,
+        sourceLabel: '4K AMOLED',
         source: 'studio',
-        collection: 'crests',
+        collection: 'vault',
         format: 'phone',
         imageUrl: buildThemeStudioSvgDataUrl({
-          title: theme.name,
-          subtitle: theme.subtitle,
           bgHex: theme.bgHex,
           accentHex: theme.accentHex,
           secondaryHex: theme.secondaryHex,
@@ -907,14 +846,12 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       items.push({
         id: `studio-desktop-${theme.id}`,
         title: `${theme.name} Horizon`,
-        subtitle: `${theme.subtitle} · 16:9 Edition`,
-        sourceLabel: 'Ryuxy Edition',
+        subtitle: `${theme.subtitle} · 16:9 AMOLED`,
+        sourceLabel: '4K AMOLED',
         source: 'studio',
-        collection: 'crests',
+        collection: 'vault',
         format: 'desktop',
         imageUrl: buildThemeStudioSvgDataUrl({
-          title: theme.name,
-          subtitle: theme.subtitle,
           bgHex: theme.bgHex,
           accentHex: theme.accentHex,
           secondaryHex: theme.secondaryHex,
@@ -927,8 +864,12 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       });
     }
 
-    return items;
-  }, [communityUploads, watchlistArray, trendingMedia]);
+    return items.filter(
+      (item) =>
+        !item.imageUrl.includes('/crests/') &&
+        !isBlockedWallpaperItem(item, blockedIdSet, blockedUrlSet)
+    );
+  }, [communityUploads, feedItems, blockedIdSet, blockedUrlSet]);
 
   const filteredItems = useMemo(
     () =>
@@ -938,6 +879,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         searchQuery,
       }),
     [studioItems, communityOnly, unifiedFilter, searchQuery]
+  );
+
+  const visibleItems = useMemo(
+    () => filteredItems.filter((item) => !brokenIds[item.id]),
+    [filteredItems, brokenIds]
   );
 
   // Auto-open Artwork Detail Lightbox when opened via ?media=<id>
@@ -1185,6 +1131,78 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       showToast(`Removed "${item.title}" from Community Vault.`, 'info');
     } catch (err) {
       showToast(formatFirestoreErrorMessage(err, 'Unable to remove this upload.'), 'info');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleMonarchDeleteItem = async (item: StudioGalleryItem) => {
+    if (!user || !canDeleteAll) return;
+    const blockId = normalizeWallpaperBlockId(item.imageUrl || item.id);
+    const normUrl = normalizeWallpaperUrlKey(item.imageUrl);
+    const rawUrl = (item.imageUrl || '').trim();
+
+    // Instant 0ms optimistic hide
+    setOptimisticBlockedIds((prev) => Array.from(new Set([...prev, blockId, item.id])));
+    setOptimisticBlockedUrls((prev) =>
+      Array.from(new Set([...prev, ...(normUrl ? [normUrl] : []), ...(rawUrl ? [rawUrl] : [])]))
+    );
+    if (previewItem?.id === item.id) {
+      setPreviewItem(null);
+    }
+    setDeletingId(item.id);
+
+    let communityBackup: Record<string, unknown> | null = null;
+    try {
+      if (item.source === 'community' && item.docId) {
+        const existingSnap = await getDoc(doc(db, 'community_wallpapers', item.docId));
+        if (existingSnap.exists()) {
+          communityBackup = existingSnap.data() as Record<string, unknown>;
+        }
+        await deleteDoc(doc(db, 'community_wallpapers', item.docId));
+      }
+
+      await setDoc(doc(db, 'blockedWallpapers', blockId), {
+        id: blockId,
+        imageUrl: (rawUrl || item.id).slice(0, 450000),
+        title: (item.title || 'Wallpaper').slice(0, 140),
+        createdBy: user.uid,
+        createdAt: serverTimestamp(),
+      });
+
+      const undoDelete = async () => {
+        setOptimisticBlockedIds((prev) => prev.filter((id) => id !== blockId && id !== item.id));
+        setOptimisticBlockedUrls((prev) =>
+          prev.filter((u) => u !== normUrl && u !== rawUrl)
+        );
+        try {
+          await deleteDoc(doc(db, 'blockedWallpapers', blockId));
+          if (item.source === 'community' && item.docId && communityBackup) {
+            await setDoc(doc(db, 'community_wallpapers', item.docId), {
+              ...communityBackup,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          showToast(`Restored "${item.title}".`, 'success');
+        } catch (undoErr) {
+          showToast(
+            formatFirestoreErrorMessage(undoErr, 'Could not undo deletion.'),
+            'info'
+          );
+        }
+      };
+
+      showToast(`Deleted "${item.title}".`, 'info', undefined, {
+        actionLabel: 'Undo',
+        onAction: () => void undoDelete(),
+        durationMs: 4000,
+      });
+    } catch (err) {
+      setOptimisticBlockedIds((prev) => prev.filter((id) => id !== blockId && id !== item.id));
+      setOptimisticBlockedUrls((prev) =>
+        prev.filter((u) => u !== normUrl && u !== rawUrl)
+      );
+      showToast(formatFirestoreErrorMessage(err, 'Unable to delete this item.'), 'info');
     } finally {
       setDeletingId(null);
     }
@@ -1493,7 +1511,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[55] bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-[55] w-full max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col overflow-hidden"
       role="region"
       aria-label="Wallpapers and PFPs Studio"
     >
@@ -1612,7 +1630,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Filter anime, crest, or uploader..."
+                    placeholder="Filter anime, aesthetic, or uploader..."
                     className="w-full min-h-[42px] rounded-xl bg-[#0D101B] border border-white/10 pl-10 pr-9 text-xs sm:text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
                   />
                   {searchQuery && (
@@ -1757,7 +1775,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               )}
 
               {/* Edge-to-Edge 2-Column Masonry Gallery */}
-              {filteredItems.length === 0 ? (
+              {visibleItems.length === 0 ? (
                 <div className="rx-glass-card rounded-2xl p-8 text-center space-y-3.5">
                   {communityOnly ? (
                     <>
@@ -1837,8 +1855,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                 </div>
               ) : (
                 <div className="columns-2 md:columns-3 xl:columns-4 gap-2.5 sm:gap-3.5">
-                  {filteredItems.map((item) => {
-                    const isBroken = Boolean(brokenIds[item.id]);
+                  {visibleItems.map((item) => {
                     const isAvatarActive = activeAvatarUrl === item.imageUrl;
 
                     return (
@@ -1854,32 +1871,25 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                             item.format
                           )}`}
                         >
-                          {!isBroken ? (
-                            <img
-                              src={item.imageUrl}
-                              alt={item.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              onError={() =>
-                                setBrokenIds((prev) => ({...prev, [item.id]: true}))
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onLoad={(e) => {
+                              if (item.imageUrl.startsWith('data:')) return;
+                              const img = e.currentTarget;
+                              const minDim = item.format === 'pfp' ? 150 : 300;
+                              if ((img.naturalWidth || 0) < minDim || (img.naturalHeight || 0) < minDim) {
+                                setBrokenIds((prev) => ({...prev, [item.id]: true}));
                               }
-                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                            />
-                          ) : (
-                            <div
-                              className="w-full h-full flex flex-col items-center justify-center p-4 text-center"
-                              style={{
-                                background:
-                                  'radial-gradient(circle at 30% 25%, rgba(225,29,72,0.28), #090d16 75%)',
-                              }}
-                            >
-                              <Sparkles className="w-6 h-6 text-amber-300 mb-1.5" />
-                              <span className="text-xs font-semibold text-white line-clamp-2">
-                                {item.title}
-                              </span>
-                            </div>
-                          )}
+                            }}
+                            onError={() =>
+                              setBrokenIds((prev) => ({...prev, [item.id]: true}))
+                            }
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
 
                           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
                           <div className="pointer-events-none absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-1.5">
@@ -1894,7 +1904,11 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                             )}
                           </div>
 
-                          <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 pr-16 space-y-0.5">
+                          <div
+                            className={`pointer-events-none absolute inset-x-0 bottom-0 p-2.5 space-y-0.5 ${
+                              canDeleteAll ? 'pr-24' : 'pr-16'
+                            }`}
+                          >
                             <h2 className="font-display text-xs sm:text-[13px] font-bold text-white line-clamp-1 drop-shadow">
                               {item.title}
                             </h2>
@@ -1910,7 +1924,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           </div>
                         </button>
 
-                        {/* Compact Frosted Overlay Quick Actions (Download & Share) */}
+                        {/* Compact Frosted Overlay Quick Actions (Download, Share & Monarch/Admin Delete) */}
                         <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5">
                           <button
                             type="button"
@@ -1942,6 +1956,26 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           >
                             <Share2 className="w-3.5 h-3.5" />
                           </button>
+
+                          {canDeleteAll && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleMonarchDeleteItem(item);
+                              }}
+                              disabled={deletingId === item.id}
+                              aria-label={`Delete ${item.title}`}
+                              title="Delete"
+                              className="w-8 h-8 rounded-xl bg-rose-950/80 hover:bg-rose-600/80 backdrop-blur-md border border-rose-400/40 text-rose-200 hover:text-white flex items-center justify-center transition-colors disabled:opacity-60"
+                            >
+                              {deletingId === item.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
                         </div>
                       </article>
                     );
@@ -2450,7 +2484,22 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   <span>Match Theme</span>
                 </button>
 
-                {previewItem.source === 'community' &&
+                {canDeleteAll ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleMonarchDeleteItem(previewItem)}
+                    disabled={deletingId === previewItem.id}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-rose-500/18 hover:bg-rose-500/30 border border-rose-400/45 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  >
+                    {deletingId === previewItem.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                    <span>Delete</span>
+                  </button>
+                ) : (
+                  previewItem.source === 'community' &&
                   Boolean(previewItem.docId) &&
                   Boolean(user && (isStaff || previewItem.uid === user.uid)) && (
                     <button
@@ -2466,7 +2515,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                       )}
                       <span>Remove</span>
                     </button>
-                  )}
+                  )
+                )}
 
                 {previewItem.externalUrl && (
                   <a
@@ -2658,17 +2708,30 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               />
               <span className="text-xs text-slate-100 leading-snug">{toast.text}</span>
             </div>
-            {toast.fallbackUrl && (
-              <a
-                href={toast.fallbackUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-semibold text-[var(--rx-accent-text)] hover:underline whitespace-nowrap shrink-0 inline-flex items-center gap-1"
-              >
-                <span>Open</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              {toast.actionLabel && toast.onAction && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.onAction?.();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--rx-accent)] hover:bg-[var(--rx-accent-hover)] text-white text-xs font-bold whitespace-nowrap transition-colors"
+                >
+                  {toast.actionLabel}
+                </button>
+              )}
+              {toast.fallbackUrl && (
+                <a
+                  href={toast.fallbackUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs font-semibold text-[var(--rx-accent-text)] hover:underline whitespace-nowrap shrink-0 inline-flex items-center gap-1"
+                >
+                  <span>Open</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
           </div>,
           document.body
         )}

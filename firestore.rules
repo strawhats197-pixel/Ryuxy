@@ -954,6 +954,17 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    // Validation blueprint: BlockedWallpaper
+    function isValidBlockedWallpaper(data, blockId) {
+      return data.keys().hasAll(['id', 'imageUrl', 'title', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'imageUrl', 'title', 'createdBy', 'createdAt'])
+        && data.id is string && data.id == blockId && isValidId(data.id)
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 450000
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
     // /users/{userId} - Non-PII user profile, live stats, and explicit subcollection access
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
@@ -1639,6 +1650,19 @@ service cloud.firestore {
         isMonarch() ||
         (isVerifiedUser() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid))
       );
+    }
+
+    // /blockedWallpapers/{blockId} - Global Monarch/Admin-blocked studio wallpapers/PFPs
+    match /blockedWallpapers/{blockId} {
+      allow get: if isValidId(blockId);
+      allow list: if true;
+      allow create: if isValidId(blockId)
+        && isStaff()
+        && isValidBlockedWallpaper(incoming(), blockId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(blockId) && isStaff();
     }
   }
 }

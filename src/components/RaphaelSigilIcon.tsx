@@ -138,15 +138,26 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
           <stop offset="100%" stopColor="#FDE68A" stopOpacity="0" />
         </linearGradient>
 
-        <radialGradient id={coreGlowGradId} cx="32" cy="32" r="18" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#E0F2FE" stopOpacity="0.48" />
-          <stop offset="45%" stopColor="#FDE68A" stopOpacity="0.18" />
+        <radialGradient id={coreGlowGradId} cx="32" cy="31" r="19" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#E0F2FE" stopOpacity="0.62" />
+          <stop offset="38%" stopColor="#67E8F9" stopOpacity="0.28" />
+          <stop offset="72%" stopColor="#FDE68A" stopOpacity="0.1" />
           <stop offset="100%" stopColor="#06B6D4" stopOpacity="0" />
         </radialGradient>
       </defs>
 
-      {/* Soft Core Radiance */}
-      <circle cx="32" cy="32" r="18" fill={`url(#${coreGlowGradId})`} />
+      {/* Luminous Translucent Celestial Moon Orb cradling behind the Star */}
+      <circle cx="32" cy="31.5" r="17.5" fill={`url(#${coreGlowGradId})`} />
+      <circle
+        cx="32"
+        cy="31"
+        r="11.2"
+        fill="#67E8F9"
+        fillOpacity="0.14"
+        stroke="#A5F3FC"
+        strokeOpacity="0.34"
+        strokeWidth="0.6"
+      />
 
       {/* Stage 1 Awakening: Sweeping diagonal light beam */}
       <rect
@@ -162,13 +173,13 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
       {/* Layer 1A: Outer Clockwise Cyan-Silver Filament Arcs */}
       <g className="rx-raphael-svg-center rx-raphael-arc-cw">
         <path
-          d="M 10.5 19.5 A 25 25 0 0 1 44.5 10.4"
+          d="M 11.2 19.8 A 24.5 24.5 0 0 1 44.2 10.6"
           stroke={`url(#${cyanArcGradId})`}
-          strokeWidth="1.25"
+          strokeWidth="1.2"
           strokeLinecap="round"
         />
         <path
-          d="M 54.2 42.8 A 25 25 0 0 1 18.8 53.3"
+          d="M 53.5 42.4 A 24.5 24.5 0 0 1 19.2 52.8"
           stroke={`url(#${cyanArcGradId})`}
           strokeWidth="1.15"
           strokeLinecap="round"
@@ -176,24 +187,24 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
         <circle
           cx="32"
           cy="32"
-          r="27.2"
+          r="26.8"
           stroke="#67E8F9"
           strokeOpacity="0.28"
-          strokeWidth="0.65"
-          strokeDasharray="2.2 5.4"
+          strokeWidth="0.6"
+          strokeDasharray="2.2 5.2"
         />
       </g>
 
       {/* Layer 1B: Inner Counter-Rotating Ice-Cyan Energy Filaments */}
       <g className="rx-raphael-svg-center rx-raphael-arc-ccw">
         <path
-          d="M 48.2 15.8 A 22.8 22.8 0 0 1 52.5 41.2"
+          d="M 48.0 16.0 A 22.5 22.5 0 0 1 52.2 40.8"
           stroke={`url(#${cyanArcGradId})`}
-          strokeWidth="1.4"
+          strokeWidth="1.35"
           strokeLinecap="round"
         />
         <path
-          d="M 13.8 45.6 A 22.8 22.8 0 0 1 14.5 19.2"
+          d="M 14.0 45.2 A 22.5 22.5 0 0 1 14.8 19.4"
           stroke="#A5F3FC"
           strokeOpacity="0.82"
           strokeWidth="1.15"
@@ -202,7 +213,7 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
         <circle
           cx="32"
           cy="32"
-          r="19.6"
+          r="19.5"
           stroke="#E0F2FE"
           strokeOpacity="0.34"
           strokeWidth="0.6"
@@ -215,7 +226,7 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
         <circle
           cx="32"
           cy="32"
-          r="21.5"
+          r="21.4"
           stroke="#FDE68A"
           strokeWidth="1.35"
           strokeDasharray="24 8 10 10"
@@ -223,32 +234,36 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
         />
       </g>
 
-      {/* Stage 2 & 3: Counter-Clockwise Golden Crescent Arc + Symmetrical Winged Crescent */}
+      {/* Stage 2 & 3: Symmetrical Twin Sweeping Golden Crescent Wings */}
       <g className="rx-raphael-svg-center rx-raphael-crescent">
-        {/* Primary sweeping tapered outer crescent */}
+        {/* Left & Right Symmetrical Tapered Winged Crescent Cradle */}
         <path
-          d="M 27.5 6.8 C 12.2 9.4 4.2 24.4 7.8 39.2 C 11.4 53.8 26.8 60.8 42.6 55.6 C 47.6 54.0 51.6 51.0 54.6 47.2 C 49.4 50.8 42.4 52.6 35.0 51.8 C 20.6 50.2 11.2 37.8 12.8 23.8 C 13.9 14.2 19.8 8.8 27.5 6.8 Z"
+          d="M 17.4 13.6 C 11.2 21.6 10.6 33.4 16.4 42.2 C 20.6 48.2 26.8 50.6 32.0 50.8 C 37.2 50.6 43.4 48.2 47.6 42.2 C 53.4 33.4 52.8 21.6 46.6 13.6 C 48.8 21.2 47.6 31.8 42.6 38.4 C 39.2 42.8 35.4 44.6 32.0 44.8 C 28.6 44.6 24.8 42.8 21.4 38.4 C 16.4 31.8 15.2 21.2 17.4 13.6 Z"
           fill={`url(#${crescentMainId})`}
         />
-        {/* Specular inner rim highlight along primary crescent */}
+        {/* Swept Outer Cyan-Gold Lateral Wing Tips matching reference 00:02–00:04 */}
         <path
-          d="M 25.8 7.5 C 14.5 10.6 8.2 23.0 10.6 36.2 C 13.2 49.4 26.4 56.2 40.4 53.4"
+          d="M 8.2 25.4 C 12.2 31.2 17.2 37.6 25.6 44.2 C 20.4 41.2 13.6 34.8 8.2 25.4 Z"
+          fill={`url(#${crescentTrailId})`}
+        />
+        <path
+          d="M 55.8 25.4 C 51.8 31.2 46.8 37.6 38.4 44.2 C 43.6 41.2 50.4 34.8 55.8 25.4 Z"
+          fill={`url(#${crescentTrailId})`}
+        />
+        {/* Crisp Specular Rim Highlights along Inner Crescent Bowl */}
+        <path
+          d="M 17.4 14.4 C 12.4 22.0 12.2 33.0 17.6 41.0 C 21.4 46.6 26.8 48.8 32.0 49.0 C 37.2 48.8 42.6 46.6 46.4 41.0 C 51.8 33.0 51.6 22.0 46.6 14.4"
           stroke="#FFFDF7"
           strokeOpacity="0.72"
-          strokeWidth="0.7"
+          strokeWidth="0.65"
           strokeLinecap="round"
-        />
-        {/* Counter-balancing symmetrical right crescent wing */}
-        <path
-          d="M 38.6 8.2 C 49.8 10.8 57.0 21.4 55.8 33.4 C 55.3 37.8 53.8 41.4 51.4 44.5 C 53.2 39.8 53.6 34.0 51.8 28.0 C 49.0 18.6 43.8 11.8 38.6 8.2 Z"
-          fill={`url(#${crescentTrailId})`}
         />
       </g>
 
       {/* Stage 1 & 2: Top downward pointer (↓) + apex micro star */}
       <g className="rx-raphael-pointer-down">
         <path
-          d="M32 3.2 L32 8.4 M29.8 6.4 L32 9.1 L34.2 6.4"
+          d="M32 3.2 L32 8.2 M29.8 6.2 L32 8.8 L34.2 6.2"
           stroke="#A5F3FC"
           strokeWidth="1.05"
           strokeLinecap="round"
@@ -256,38 +271,39 @@ export const RaphaelSigilIcon: React.FC<RaphaelSigilIconProps> = ({
         />
       </g>
       <g className="rx-raphael-apex-drop">
-        <path d={microDiamond(32, 10.4, 2.1, 0.72)} fill="#FDE68A" />
+        <path d={microDiamond(32, 10.6, 2.0, 0.68)} fill="#FDE68A" />
       </g>
 
-      {/* Stage 3: Suspended golden pendulum spire below */}
+      {/* Stage 3: Clasp Diamond & Suspended Golden Pendulum Spire below */}
       <g className="rx-raphael-pendulum">
-        <line x1="32" y1="53.6" x2="32" y2="57.2" stroke="#FDE68A" strokeOpacity="0.8" strokeWidth="0.75" />
-        <polygon points="32,56.8 33.5,59.4 32,62 30.5,59.4" fill="#FDE68A" />
+        <circle cx="32" cy="51.2" r="1.1" fill="#FDE68A" />
+        <line x1="32" y1="52.3" x2="32" y2="55.4" stroke="#FDE68A" strokeOpacity="0.85" strokeWidth="0.75" />
+        <polygon points="32,55.2 33.8,58.6 32,62 30.2,58.6" fill="#FDE68A" />
       </g>
 
       {/* Layer 3: Sharp Faceted 4-Point Astral Star Core */}
       <g className="rx-raphael-svg-center rx-raphael-star">
-        <line x1="32" y1="11.2" x2="32" y2="52.8" stroke="#E0F2FE" strokeOpacity="0.48" strokeWidth="0.75" />
-        <line x1="9.5" y1="32" x2="54.5" y2="32" stroke="#FDE68A" strokeOpacity="0.48" strokeWidth="0.75" />
+        <line x1="32" y1="11.2" x2="32" y2="50.2" stroke="#E0F2FE" strokeOpacity="0.48" strokeWidth="0.7" />
+        <line x1="10.2" y1="31.5" x2="53.8" y2="31.5" stroke="#FDE68A" strokeOpacity="0.48" strokeWidth="0.7" />
 
-        <polygon points="32,12.2 32,32 26.4,26.4" fill={`url(#${goldCyanLightId})`} />
-        <polygon points="32,12.2 37.6,26.4 32,32" fill="#FDE68A" />
-        <polygon points="12.2,32 26.4,26.4 32,32" fill={`url(#${goldCyanLightId})`} />
-        <polygon points="12.2,32 32,32 26.4,37.6" fill={`url(#${goldCyanRichId})`} />
-        <polygon points="51.8,32 32,32 37.6,26.4" fill="#A5F3FC" />
-        <polygon points="51.8,32 37.6,37.6 32,32" fill={`url(#${goldCyanRichId})`} />
-        <polygon points="32,51.8 26.4,37.6 32,32" fill="#67E8F9" />
-        <polygon points="32,51.8 32,32 37.6,37.6" fill={`url(#${goldCyanRichId})`} />
+        <polygon points="32,12.4 32,31.5 26.8,26.3" fill={`url(#${goldCyanLightId})`} />
+        <polygon points="32,12.4 37.2,26.3 32,31.5" fill="#FDE68A" />
+        <polygon points="12.8,31.5 26.8,26.3 32,31.5" fill={`url(#${goldCyanLightId})`} />
+        <polygon points="12.8,31.5 32,31.5 26.8,36.7" fill={`url(#${goldCyanRichId})`} />
+        <polygon points="51.2,31.5 32,31.5 37.2,26.3" fill="#A5F3FC" />
+        <polygon points="51.2,31.5 37.2,36.7 32,31.5" fill={`url(#${goldCyanRichId})`} />
+        <polygon points="32,50.2 26.8,36.7 32,31.5" fill="#67E8F9" />
+        <polygon points="32,50.2 32,31.5 37.2,36.7" fill={`url(#${goldCyanRichId})`} />
 
         <path
-          d="M32 12.2 L37.6 26.4 L51.8 32 L37.6 37.6 L32 51.8 L26.4 37.6 L12.2 32 L26.4 26.4 Z"
+          d="M32 12.4 L37.2 26.3 L51.2 31.5 L37.2 36.7 L32 50.2 L26.8 36.7 L12.8 31.5 L26.8 26.3 Z"
           stroke="#FFFDF7"
           strokeOpacity="0.92"
           strokeWidth="0.65"
           strokeLinejoin="round"
         />
-        <path d={microDiamond(32, 32, 4.4, 1.5)} fill="#FFFDF7" fillOpacity="0.95" />
-        <circle cx="32" cy="32" r="1.45" fill="#E0F2FE" />
+        <path d={microDiamond(32, 31.5, 4.2, 1.45)} fill="#FFFDF7" fillOpacity="0.95" />
+        <circle cx="32" cy="31.5" r="1.35" fill="#E0F2FE" />
       </g>
 
       {/* Layer 4: Drifting Starlight Motes */}

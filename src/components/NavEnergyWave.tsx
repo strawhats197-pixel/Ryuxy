@@ -1156,7 +1156,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center rounded-full shrink-0 ${className}`}
+      className={`relative inline-flex items-center justify-center rounded-full shrink-0 overflow-visible ${className}`}
       style={
         enabled
           ? {
@@ -1169,8 +1169,8 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     >
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute z-0 ${
-          isSmall ? '-inset-[4px]' : '-inset-[5px]'
+        className={`pointer-events-none absolute z-0 overflow-visible ${
+          isSmall ? '-inset-[4.5px]' : '-inset-[5px]'
         } flex items-center justify-center`}
       >
         <svg
@@ -1201,36 +1201,36 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           />
 
           {/* Sentinel Twin Wing-Fin Arcs flanking the avatar */}
-          {enabled && !isSmall && evolution.accentMotif === 'wing_fins' && (
+          {enabled && evolution.accentMotif === 'wing_fins' && (
             <g opacity="0.9">
               <path
                 d="M1.5 38C-2 45 -2 55 1.5 62M-1 46L4 48M0 54L4 54.5"
                 stroke={palette.c1}
-                strokeWidth="1.3"
+                strokeWidth={isSmall ? '1.8' : '1.3'}
                 strokeLinecap="round"
               />
               <path
                 d="M98.5 38C102 45 102 55 98.5 62M101 46L96 48M100 54L96 54.5"
                 stroke={palette.c3}
-                strokeWidth="1.3"
+                strokeWidth={isSmall ? '1.8' : '1.3'}
                 strokeLinecap="round"
               />
             </g>
           )}
 
           {/* Monarch Sculpted 3-Point Crown Crest crowning top of avatar */}
-          {enabled && !isSmall && evolution.accentMotif === 'crown_crest' && (
+          {enabled && evolution.accentMotif === 'crown_crest' && (
             <g>
               <path
                 d="M40 4.5L44.5 -2L50 2L55.5 -2L60 4.5"
                 stroke={palette.c0}
-                strokeWidth="1.4"
+                strokeWidth={isSmall ? '2.0' : '1.4'}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              <circle cx="50" cy="-2.2" r="1.5" fill={palette.c2} />
-              <circle cx="44.5" cy="-2" r="1.1" fill={palette.c0} />
-              <circle cx="55.5" cy="-2" r="1.1" fill={palette.c0} />
+              <circle cx="50" cy="-2.2" r={isSmall ? '2.1' : '1.5'} fill={palette.c2} />
+              <circle cx="44.5" cy="-2" r={isSmall ? '1.55' : '1.1'} fill={palette.c0} />
+              <circle cx="55.5" cy="-2" r={isSmall ? '1.55' : '1.1'} fill={palette.c0} />
             </g>
           )}
 
@@ -1245,7 +1245,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                 d={d}
                 fill="none"
                 stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={evolution.strokeWidth}
+                strokeWidth={isSmall ? Math.max(1.2, evolution.strokeWidth * 0.9) : evolution.strokeWidth}
                 vectorEffect="non-scaling-stroke"
                 strokeOpacity={STRAND_SPECS[idx].opacity}
                 strokeLinecap="round"
@@ -1254,7 +1254,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
 
           {/* Nova 4 Star-Flares & Celestial 5 Ice-Diamond Glints */}
           {enabled &&
-            !isSmall &&
             (evolution.accentMotif === 'star_flares' ||
               evolution.accentMotif === 'diamond_glints') &&
             (evolution.accentMotif === 'star_flares'
@@ -1267,7 +1266,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
               return (
                 <path
                   key={idx}
-                  d={star4Path(cx, cy, 2.5)}
+                  d={star4Path(cx, cy, isSmall ? 3.2 : 2.5)}
                   fill={idx % 2 === 0 ? palette.c0 : palette.c2}
                   className="rx-star-twinkle"
                   style={{animationDelay: `${idx * 0.42}s`}}
@@ -1277,7 +1276,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
 
           {/* Orbiting Particles */}
           {enabled &&
-            !isSmall &&
             (evolution.accentMotif === 'ember_sparks' ||
               evolution.accentMotif === 'star_motes' ||
               evolution.accentMotif === 'crown_crest') &&
@@ -1296,7 +1294,15 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                 }}
                 cx="50"
                 cy="3"
-                r={evolution.accentMotif === 'ember_sparks' ? '1.6' : '1.3'}
+                r={
+                  isSmall
+                    ? evolution.accentMotif === 'ember_sparks'
+                      ? '2.1'
+                      : '1.75'
+                    : evolution.accentMotif === 'ember_sparks'
+                    ? '1.6'
+                    : '1.3'
+                }
                 fill={idx % 2 === 0 ? palette.c0 : palette.c3}
                 opacity="0.95"
               />

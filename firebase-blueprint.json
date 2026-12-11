@@ -1618,6 +1618,19 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "senderUid", "senderName", "recipientUid", "recipientName", "mediaId", "title", "format", "imageUrl", "createdAt"]
+    },
+    "BlockedWallpaper": {
+      "title": "BlockedWallpaper",
+      "description": "Global Monarch-blocked wallpaper or PFP tombstone hiding deleted studio items across all sessions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 450000 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "imageUrl", "title", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -1756,6 +1769,10 @@
     "/sharedMedia/{shareId}": {
       "schema": { "$ref": "#/entities/SharedMedia" },
       "description": "Direct friend-to-friend shared wallpapers and collector PFPs."
+    },
+    "/blockedWallpapers/{blockId}": {
+      "schema": { "$ref": "#/entities/BlockedWallpaper" },
+      "description": "Global Monarch-blocked wallpaper or PFP tombstones hidden from the gallery."
     }
   }
 }

@@ -2048,8 +2048,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     <div
       className={
         section === 'chat'
-          ? 'space-y-1.5 pb-0 -mb-24 lg:mb-0'
-          : 'space-y-6 pb-28 lg:pb-8'
+          ? 'w-full max-w-full min-w-0 box-border space-y-1.5 pb-0 -mb-24 lg:mb-0'
+          : 'w-full max-w-full min-w-0 box-border space-y-6 pb-28 lg:pb-8'
       }
     >
       {/* Sub-navigation tabs (tap-only) */}

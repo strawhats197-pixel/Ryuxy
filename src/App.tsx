@@ -28,7 +28,6 @@ import {hasColdBootPlayed, LaunchCrestOverlay} from './components/LaunchCrestOve
 import {LevelMilestoneModal} from './components/LevelMilestoneModal';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {
-  AvatarEnergyWaveFrame,
   NavPerimeterEnergyWave,
   PentagonActiveMedallion,
   resolveUserWaveCoatKey,
@@ -39,7 +38,8 @@ import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton'
 import {PublicProfileModal} from './components/PublicProfileModal';
 import {RankUpCeremonyModal} from './components/RankUpCeremonyModal';
 import {RaphaelSigilIcon} from './components/RaphaelSigilIcon';
-import {RyuCompanion} from './components/RyuCompanion';
+import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
+import {RyuSanctuaryModal} from './components/RyuSanctuaryModal';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
@@ -48,7 +48,7 @@ import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
-import {db, getAppLockConfig, verifyAppLockPin} from './lib/firebase';
+import {db, getAppLockConfig, isOwnerAuthUser, verifyAppLockPin} from './lib/firebase';
 import {computeEffectiveSeasonalRank, computeLifetimeLevel} from './services/appMeta';
 import {
   ResolvedMusicTrack,
@@ -191,6 +191,7 @@ const AppShell: React.FC = () => {
     signOut,
     syncPendingWidgetUpdates,
     preferences,
+    updatePreferences,
     signInPromptOpen,
     setSignInPromptOpen,
     toastNotification,
@@ -205,6 +206,7 @@ const AppShell: React.FC = () => {
   const [detailInitial, setDetailInitial] = useState<AnimeMedia | null>(null);
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
+  const [ryuSanctuaryOpen, setRyuSanctuaryOpen] = useState(false);
   const [wallpaperStudioOpen, setWallpaperStudioOpen] = useState(false);
   const [deepLinkMediaId, setDeepLinkMediaId] = useState<string | null>(null);
   const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
@@ -835,6 +837,13 @@ const AppShell: React.FC = () => {
     [xpStats.lifetimeXP]
   );
 
+  const isMonarchAccount = useMemo(
+    () =>
+      isOwner ||
+      userRole === 'owner' ||
+      (user ? isOwnerAuthUser(user, null) : false),
+    [isOwner, userRole, user]
+  );
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const activeCoatKey = useMemo(
     () =>
@@ -843,7 +852,7 @@ const AppShell: React.FC = () => {
         coatMode: preferences.navCoatMode || 'role',
         uid: user?.uid,
         role: userRole,
-        isOwner,
+        isOwner: isMonarchAccount,
         isAdmin,
         sentinelUids,
         staffSettings,
@@ -853,7 +862,7 @@ const AppShell: React.FC = () => {
       preferences.navCoatMode,
       user?.uid,
       userRole,
-      isOwner,
+      isMonarchAccount,
       isAdmin,
       sentinelUids,
       staffSettings,
@@ -1284,6 +1293,7 @@ const AppShell: React.FC = () => {
 
   useEffect(() => {
     const onOpenWallpapersEvent = () => setWallpaperStudioOpen(true);
+    const onOpenSanctuaryEvent = () => setRyuSanctuaryOpen(true);
     const onOpenSquadLounge = () => {
       setDetailId(null);
       setRaphaelOpen(false);
@@ -1292,13 +1302,26 @@ const AppShell: React.FC = () => {
     };
     window.addEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
     window.addEventListener('ryuxy:open-wallpaper-studio', onOpenWallpapersEvent);
+    window.addEventListener('ryuxy:open-ryu-sanctuary', onOpenSanctuaryEvent);
     window.addEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     return () => {
       window.removeEventListener('ryuxy:open-wallpaper-modal', onOpenWallpapersEvent);
       window.removeEventListener('ryuxy:open-wallpaper-studio', onOpenWallpapersEvent);
+      window.removeEventListener('ryuxy:open-ryu-sanctuary', onOpenSanctuaryEvent);
       window.removeEventListener('ryuxy:open-squad-lounge', onOpenSquadLounge);
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.dispatchEvent(
+        new CustomEvent('ryuxy:music-state', {detail: {isPlaying: isMusicPlaying}})
+      );
+    } catch {
+      // ignore
+    }
+  }, [isMusicPlaying]);
 
   const openMedia = (media: AnimeMedia) => {
     setDetailScrollTarget(null);
@@ -1553,7 +1576,7 @@ const AppShell: React.FC = () => {
   }
 
   return (
-    <div className="relative min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-clip">
+    <div className="relative min-h-screen w-full max-w-[100vw] min-w-0 box-border bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-clip">
 
       {/* Desktop Sidebar Navigation */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[var(--rx-sidebar)] border-r border-[var(--rx-border)] p-5 justify-between relative z-10">
@@ -1643,16 +1666,19 @@ const AppShell: React.FC = () => {
                 : 'bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border-[var(--rx-border)]'
             }`}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 overflow-visible">
               <CollectorAvatarMedallion
-                avatarUrl={activeAvatarUrl}
+                avatarUrl={user ? activeAvatarUrl : null}
                 displayName={displayName}
                 sizeClass="w-9 h-9"
                 rank={seasonalRankInfo.rank}
                 role={userRole}
-                isOwner={isOwner}
-                isAdmin={isAdmin}
+                isOwner={user ? isMonarchAccount : false}
+                isAdmin={user ? isAdmin : false}
                 isSignedIn={Boolean(user)}
+                coatKey={navCoatKey}
+                energyWaveEnabled={Boolean(user) && energyWaveEnabled}
+                waveSize="sm"
               />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
@@ -1699,16 +1725,16 @@ const AppShell: React.FC = () => {
 
       {/* Mobile Compact App Header (100% opaque #090d16 covering top safe-area inset to stop scroll bleed-through) */}
       <header
-        className="lg:hidden sticky top-0 z-30 bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
+        className="lg:hidden sticky top-0 z-30 w-full max-w-full min-w-0 box-border overflow-visible bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
       >
-        <div className="h-12 px-4 flex items-center justify-between gap-2">
+        <div className="h-12 w-full max-w-full min-w-0 box-border overflow-visible px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('explore')}
-            className="flex items-center gap-2.5 min-h-[44px] shrink-0"
+            className="flex items-center gap-2.5 min-h-[44px] min-w-0 shrink-0"
           >
-            <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg" />
-            <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight">
+            <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg shrink-0" />
+            <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight truncate">
               {activeTab === 'explore'
                 ? 'Ryuxy'
                 : activeTab === 'profile'
@@ -1717,7 +1743,7 @@ const AppShell: React.FC = () => {
             </span>
           </button>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0 overflow-visible">
             {!['explore', 'manga', 'lists'].includes(activeTab) && (
               <button
                 onClick={() => handleSelectTab('explore')}
@@ -1750,17 +1776,20 @@ const AppShell: React.FC = () => {
                   ? `Profile and settings (${seasonalRankInfo.rank} Rank)`
                   : 'Profile and settings'
               }
-              className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full focus:outline-none transition-transform active:scale-95"
+              className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full overflow-visible focus:outline-none transition-transform active:scale-95"
             >
               <CollectorAvatarMedallion
-                avatarUrl={activeAvatarUrl}
+                avatarUrl={user ? activeAvatarUrl : null}
                 displayName={displayName}
                 sizeClass="w-9 h-9"
                 rank={seasonalRankInfo.rank}
                 role={userRole}
-                isOwner={isOwner}
-                isAdmin={isAdmin}
+                isOwner={user ? isMonarchAccount : false}
+                isAdmin={user ? isAdmin : false}
                 isSignedIn={Boolean(user)}
+                coatKey={navCoatKey}
+                energyWaveEnabled={Boolean(user) && energyWaveEnabled}
+                waveSize="sm"
               />
               {hasUpdate && (
                 <span className="absolute top-0.5 right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[#090d16]" />
@@ -1773,8 +1802,8 @@ const AppShell: React.FC = () => {
       {/* Main Workspace (active tab only mounted for 60fps mobile WebView performance) */}
       <main
         ref={mainContainerRef}
-        className={`relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
-          isKeyboardOpen || activeTab === 'profile' ? 'pb-8' : 'pb-28'
+        className={`relative z-10 flex-1 min-w-0 w-full max-w-full lg:max-w-7xl box-border mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
+          isKeyboardOpen ? 'pb-8' : 'pb-28'
         }`}
       >
         {activeTab === 'anime' && (
@@ -1812,7 +1841,7 @@ const AppShell: React.FC = () => {
       <nav
         aria-label="Mobile Navigation"
         aria-hidden={isKeyboardOpen || activeTab === 'profile' || undefined}
-        className={`lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[30px] box-border pointer-events-none transition-[transform,opacity] duration-200 ease-out ${
+        className={`lg:hidden fixed inset-x-0 bottom-0 z-40 w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto pt-[30px] box-border pointer-events-none transition-[transform,opacity] duration-200 ease-out ${
           isKeyboardOpen || activeTab === 'profile'
             ? 'translate-y-full opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
@@ -1827,25 +1856,7 @@ const AppShell: React.FC = () => {
               : 'drop-shadow(0 14px 24px rgba(0, 0, 0, 0.8))',
           }}
         >
-          {/* Roaming Ryu Spirit Companion perched along the top edge of the mobile nav bar */}
-          {activeTab !== 'profile' &&
-            !isKeyboardOpen &&
-            detailId === null &&
-            !raphaelOpen &&
-            !wallpaperStudioOpen &&
-            !sharedPreview &&
-            !publicProfileUid &&
-            preferences.ryuCompanionEnabled !== false && (
-              <RyuCompanion
-                activeNavIndex={activeNavIndex}
-                navCount={PRIMARY_NAV_ITEMS.length}
-                activeCoatKey={activeCoatKey}
-                rank={seasonalRankInfo.rank}
-                level={ryuLevel}
-                name={preferences.ryuCompanionName || 'Ryu'}
-                enabled
-              />
-            )}
+          {/* Roaming Ryu Companion lives in RyuCompanionOverlay at viewport root */}
 
           {/* Solid dark-obsidian stadium-pill bar + luminous multi-strand flowing top energy waves */}
           <NavPerimeterEnergyWave
@@ -2228,6 +2239,42 @@ const AppShell: React.FC = () => {
       <SignInModal />
       <UpdateAvailableModal />
       <OfflineIndicator />
+      <RyuCompanionOverlay
+        enabled={preferences.ryuCompanionEnabled !== false}
+        hidden={
+          activeTab === 'profile' ||
+          isKeyboardOpen ||
+          detailId !== null ||
+          raphaelOpen ||
+          wallpaperStudioOpen ||
+          Boolean(sharedPreview) ||
+          Boolean(publicProfileUid) ||
+          ryuSanctuaryOpen
+        }
+        activeTab={activeTab}
+        level={ryuLevel}
+        rank={seasonalRankInfo.rank}
+        activeCoatKey={activeCoatKey}
+        name={preferences.ryuCompanionName || 'Ryu'}
+        flightMode={preferences.ryuFlightMode || 'roam'}
+        anticsEnabled={preferences.ryuAnticsEnabled !== false}
+        auraTheme={preferences.ryuAuraTheme || 'rank'}
+        isMusicPlaying={isMusicPlaying}
+        onOpenSanctuary={() => setRyuSanctuaryOpen(true)}
+      />
+      <RyuSanctuaryModal
+        open={ryuSanctuaryOpen}
+        onClose={() => setRyuSanctuaryOpen(false)}
+        level={ryuLevel}
+        rank={seasonalRankInfo.rank}
+        activeCoatKey={activeCoatKey}
+        name={preferences.ryuCompanionName || 'Ryu'}
+        enabled={preferences.ryuCompanionEnabled !== false}
+        flightMode={preferences.ryuFlightMode || 'roam'}
+        anticsEnabled={preferences.ryuAnticsEnabled !== false}
+        auraTheme={preferences.ryuAuraTheme || 'rank'}
+        onUpdatePreferences={updatePreferences}
+      />
       <WaterRippleOverlay />
       {!appLocked &&
         !launchCrestDismissed &&

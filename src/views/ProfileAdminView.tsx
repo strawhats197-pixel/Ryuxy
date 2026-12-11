@@ -85,7 +85,6 @@ import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectL
 import {EditProfileModal, EditProfilePayload} from '../components/EditProfileModal';
 import {MangaExtensionsManager} from '../components/MangaExtensionsManager';
 import {
-  AvatarEnergyWaveFrame,
   detectStaffAuraEligibility,
   resolveUserWaveCoatKey,
 } from '../components/NavEnergyWave';
@@ -93,6 +92,8 @@ import {PWAInstallButton} from '../components/PWAInstallButton';
 import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
 import {RankCrest, normalizeRankCrestKey} from '../components/RankCrest';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
+import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
+import {resolveRyuAuraColors} from '../services/ryuLogic';
 import {ShareCardPreviewModal} from '../components/ShareCardPreviewModal';
 const RanksXpGuideModal = React.lazy(() =>
   import('../components/RanksXpGuideModal').then((m) => ({default: m.RanksXpGuideModal}))
@@ -619,6 +620,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     useState<DirectLinkSubmissionPreset | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [editingRyuName, setEditingRyuName] = useState(false);
+  const [ryuNameDraft, setRyuNameDraft] = useState(preferences.ryuCompanionName || 'Ryu');
 
   // Announcement & Community Links editor state
   const [announceText, setAnnounceText] = useState(announcement?.message ?? '');
@@ -2091,7 +2094,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   );
 
   return (
-    <div ref={sectionContainerRef} className="space-y-4 px-0 pb-12 max-w-4xl">
+    <div
+      ref={sectionContainerRef}
+      className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4 px-0 pb-12"
+    >
       {/* Profile Header with Top-Left Back Button & Internal Settings Tabs */}
       <div className="flex items-center gap-2">
         {onBack && (
@@ -2242,7 +2248,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               : 'ASTRAL TIER';
 
             return (
-              <div className="rx-keep-white relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0D16] via-[#101525] to-[#06080E] border border-white/15 border-t-white/25 p-4 sm:p-5 space-y-4 shadow-[0_20px_44px_-18px_rgba(0,0,0,0.95)]">
+              <div className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0D16] via-[#101525] to-[#06080E] border border-white/15 border-t-white/25 p-4 sm:p-5 space-y-4 shadow-[0_20px_44px_-18px_rgba(0,0,0,0.95)]">
                 {hasBanner && currentUserProfile.bannerUrl ? (
                   <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
                     <img
@@ -2265,65 +2271,49 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                 {/* Top Half: Collector Identity */}
                 <div className="relative z-10 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                      {user ? (
-                        <AvatarEnergyWaveFrame
-                          coatKey={profileWaveCoatKey}
-                          enabled={energyWaveEnabled}
-                          size="lg"
-                        >
-                          <CollectorAvatarMedallion
-                            avatarUrl={activeAvatarUrl}
-                            displayName={displayName}
-                            sizeClass="w-15 h-15"
-                            rank={seasonalInfo.rank}
-                            role={userRole}
-                            isOwner={isMonarchAccount}
-                            isAdmin={isAdmin}
-                            isSignedIn
-                          />
-                        </AvatarEnergyWaveFrame>
-                      ) : (
-                        <CollectorAvatarMedallion
-                          avatarUrl={null}
-                          displayName={displayName}
-                          sizeClass="w-15 h-15"
-                          rank={seasonalInfo.rank}
-                          role={userRole}
-                          isOwner={false}
-                          isAdmin={false}
-                          isSignedIn={false}
-                        />
-                      )}
+                  <div className="flex items-center justify-between gap-2.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1 overflow-visible">
+                      <CollectorAvatarMedallion
+                        avatarUrl={user ? activeAvatarUrl : null}
+                        displayName={displayName}
+                        sizeClass="w-15 h-15"
+                        rank={seasonalInfo.rank}
+                        role={userRole}
+                        isOwner={user ? isMonarchAccount : false}
+                        isAdmin={user ? isAdmin : false}
+                        isSignedIn={Boolean(user)}
+                        coatKey={profileWaveCoatKey}
+                        energyWaveEnabled={Boolean(user) && energyWaveEnabled}
+                        waveSize="lg"
+                      />
 
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <h2 className="font-display text-lg sm:text-xl font-bold text-white truncate">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                          <h2 className="font-display text-base sm:text-xl font-bold text-white truncate max-w-full">
                             {user ? displayName : 'Guest Mode'}
                           </h2>
                           {currentUserProfile.username && (
-                            <span className="text-xs font-mono text-[var(--rx-accent-text)] truncate">
+                            <span className="text-[11px] sm:text-xs font-mono text-[var(--rx-accent-text)] truncate max-w-full">
                               @{currentUserProfile.username}
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10.5px] font-bold text-orange-200 tabular-nums shrink-0">
-                            <Flame className="w-3 h-3 text-orange-400" />
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] sm:text-[10.5px] font-bold text-orange-200 tabular-nums shrink-0">
+                            <Flame className="w-3 h-3 text-orange-400 shrink-0" />
                             <span>{xpStats.dailyStreak}d streak</span>
                           </span>
                           {user && friendCode && (
                             <button
                               type="button"
                               onClick={() => void handleCopyFriendId()}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/10 border border-white/10 text-[10.5px] font-mono font-semibold text-slate-200 transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/10 border border-white/10 text-[10px] sm:text-[10.5px] font-mono font-semibold text-slate-200 transition-colors max-w-full min-w-0"
                             >
-                              <span>ID: {friendCode}</span>
+                              <span className="truncate">ID: {friendCode}</span>
                               {copiedFriendId ? (
-                                <Check className="w-2.5 h-2.5 text-emerald-400" />
+                                <Check className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
                               ) : (
-                                <Copy className="w-2.5 h-2.5 text-slate-400" />
+                                <Copy className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                               )}
                             </button>
                           )}
@@ -2465,13 +2455,13 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
 
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="font-display text-lg sm:text-xl font-bold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent uppercase leading-none">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
+                          <span className="font-display text-base sm:text-xl font-bold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent uppercase leading-tight break-words max-w-full">
                             {displayRankTitle}
                           </span>
                           <span
-                            className="px-2 py-0.5 rounded-full border text-[9px] font-mono font-bold uppercase tracking-[0.14em] text-slate-100 whitespace-nowrap"
+                            className="px-2 py-0.5 rounded-full border text-[9.5px] font-mono font-bold uppercase tracking-[0.1em] text-slate-100 max-w-full"
                             style={{
                               background: `linear-gradient(135deg, ${barAccent}28, ${barSecondary}18)`,
                               borderColor: `${barAccent}5a`,
@@ -2481,8 +2471,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           </span>
                         </div>
 
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/12 font-mono text-[10px] font-semibold tracking-wide text-slate-100 tabular-nums whitespace-nowrap shrink-0">
-                          <span>
+                        <span className="inline-flex flex-wrap items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/12 font-mono text-[10.5px] sm:text-xs font-semibold tracking-wide text-slate-100 tabular-nums max-w-full min-w-0">
+                          <span className="break-words">
                             LV. {lifetimeInfo.level} • {xpStats.lifetimeXP.toLocaleString()} /{' '}
                             {lifetimeInfo.nextLevelXp.toLocaleString()} XP
                           </span>
@@ -2491,16 +2481,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </div>
 
                       {isSovereignHolder ? (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-300/90 tabular-nums">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-300/90 tabular-nums min-w-0">
                           <span
-                            className="inline-flex items-center gap-1 font-semibold"
+                            className="inline-flex items-center gap-1 font-semibold max-w-full"
                             style={{color: seasonalInfo.color}}
                           >
                             <RankCrest
                               rank={seasonalInfo.rank}
                               sizeVariant="micro"
                               animated={false}
-                              className="w-3.5 h-3.5"
+                              className="w-3.5 h-3.5 shrink-0"
                             />
                             <span>{seasonalInfo.rank.toUpperCase()}</span>
                           </span>
@@ -2537,7 +2527,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
 
                   {/* Footer Metadata */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/85 tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/85 tabular-nums min-w-0">
                     <span>{formatSeasonLabel(resolvedSeasonKey)}</span>
                     <span className="font-semibold text-slate-100">
                       {seasonalInfo.nextRank && seasonalInfo.nextThreshold
@@ -2588,78 +2578,123 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </button>
           </div>
 
-          {/* 3B. Ryu Spirit Companion Status & Settings Card */}
+          {/* 3B. Ryu Spirit Sanctuary Card */}
           {(() => {
             const ryuEnabled = preferences.ryuCompanionEnabled !== false;
             const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
             const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
+            const ryuPalette = resolveRyuAuraColors(
+              preferences.ryuAuraTheme || 'rank',
+              profileWaveCoatKey,
+              seasonalInfo.rank
+            );
+            const commitInlineRyuName = () => {
+              const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
+              setRyuNameDraft(cleaned);
+              updatePreferences({ryuCompanionName: cleaned});
+              setEditingRyuName(false);
+            };
             return (
-              <div className="rx-keep-white rounded-2xl bg-[#0E121E]/95 border border-white/10 p-3.5 sm:p-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-amber-400/12 border border-amber-300/30 text-amber-200 flex items-center justify-center shrink-0">
-                      <Sparkles className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold text-white truncate">
-                          {ryuNameValue.trim() || 'Ryu'} Companion
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[10px] font-mono font-semibold text-amber-200 shrink-0">
+              <div className="rx-keep-white rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-3.5 sm:p-4">
+                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-[52px] h-[52px] rounded-2xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-visible">
+                      <RyuSpiritAvatar
+                        pose="idle_happy"
+                        stage={ryuEvo.stage}
+                        palette={ryuPalette}
+                        size={48}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                        {editingRyuName ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitInlineRyuName();
+                            }}
+                            className="flex items-center gap-1"
+                          >
+                            <input
+                              autoFocus
+                              type="text"
+                              maxLength={18}
+                              value={ryuNameDraft}
+                              onChange={(e) => setRyuNameDraft(e.target.value)}
+                              onBlur={commitInlineRyuName}
+                              aria-label="Edit Ryu Spirit Name"
+                              className="h-7 px-2 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white w-28 focus:outline-none focus:border-amber-300"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Save name"
+                              className="w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-300 flex items-center justify-center"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <span className="text-xs sm:text-sm font-bold text-white truncate">
+                              {ryuNameValue.trim() || 'Ryu'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRyuNameDraft(ryuNameValue.trim() || 'Ryu');
+                                setEditingRyuName(true);
+                              }}
+                              aria-label="Edit Ryu Spirit Name"
+                              className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          </>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono font-semibold text-amber-200 shrink-0">
                           Stage {ryuEvo.stage} · {ryuEvo.title}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-400 truncate">
-                        Roams your nav bar, celebrates XP gains &amp; evolves with your level
+                        Interactive astral dragon buddy • tap to open Sanctuary
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Toggle Ryu Companion"
-                    aria-checked={ryuEnabled}
-                    onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
-                    className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                      ryuEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                    }`}
-                  >
-                    <span
-                      className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                        ryuEnabled ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
 
-                {ryuEnabled && (
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <label
-                      htmlFor="rx-ryu-name-input"
-                      className="text-[11px] text-slate-400 font-medium shrink-0"
-                    >
-                      Spirit Name:
-                    </label>
-                    <input
-                      id="rx-ryu-name-input"
-                      type="text"
-                      maxLength={18}
-                      value={ryuNameValue}
-                      onChange={(e) =>
-                        updatePreferences({
-                          ryuCompanionName: e.target.value.slice(0, 18),
-                        })
-                      }
-                      onBlur={(e) => {
-                        if (!e.target.value.trim()) {
-                          updatePreferences({ryuCompanionName: 'Ryu'});
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
+                        } catch {
+                          // ignore
                         }
                       }}
-                      placeholder="Ryu"
-                      className="flex-1 min-w-0 min-h-[34px] px-2.5 rounded-lg bg-[#070910] border border-white/12 text-xs text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
+                      className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                    >
+                      <span>Open Sanctuary</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                    </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Toggle Ryu Companion"
+                      aria-checked={ryuEnabled}
+                      onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
+                      className={`w-10 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                        ryuEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
+                          ryuEnabled ? 'translate-x-4' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
                   </div>
-                )}
+                </div>
               </div>
             );
           })()}
@@ -3068,18 +3103,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
           <div className="flex items-center gap-2 px-1 pt-1">
             <span className="text-[11px] font-mono font-bold uppercase tracking-[0.2em] text-[var(--rx-accent-text)]">
-              03 • COMMUNITY &amp; APP GUIDE
+              03 • APP &amp; COMMUNITY
             </span>
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
           {/* Native App Card */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5">
+          <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
               <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
                 <Smartphone className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <h2 className="font-display text-base font-semibold text-white">
                   Ryuxy Native App Experience
                 </h2>
@@ -3095,15 +3130,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
           {/* Community & Support Links Bar (3-column horizontal icon pills) */}
           {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
-            <section className="rx-glass-card rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+            <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-3.5 sm:p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[var(--rx-accent-bright)]" />
-                  <h2 className="font-display text-sm font-semibold text-white">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Users className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                  <h2 className="font-display text-sm font-semibold text-white truncate">
                     Community &amp; Support
                   </h2>
                 </div>
-                <span className="text-[10.5px] text-slate-400">Alerts &amp; Help</span>
+                <span className="text-[10.5px] text-slate-400 shrink-0">Alerts &amp; Help</span>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
@@ -3111,7 +3146,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void openExternalReaderUrl(communityLinks.instagram)}
-                    className="min-h-[44px] px-2.5 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-pink-500/15 border border-white/10 hover:border-pink-400/45 flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-pink-500/15 border border-white/[0.08] hover:border-pink-400/45 flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span className="w-6 h-6 rounded-md bg-pink-500/20 text-pink-300 flex items-center justify-center shrink-0">
                       <Camera className="w-3.5 h-3.5" />
@@ -3124,7 +3159,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void openExternalReaderUrl(communityLinks.discord)}
-                    className="min-h-[44px] px-2.5 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-indigo-500/15 border border-white/10 hover:border-indigo-400/45 flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-indigo-500/15 border border-white/[0.08] hover:border-indigo-400/45 flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span className="w-6 h-6 rounded-md bg-indigo-500/20 text-indigo-300 flex items-center justify-center shrink-0">
                       <MessageCircle className="w-3.5 h-3.5" />
@@ -3137,7 +3172,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => void openExternalReaderUrl(communityLinks.telegram)}
-                    className="min-h-[44px] px-2.5 rounded-xl bg-[var(--rx-bg)]/80 hover:bg-sky-500/15 border border-white/10 hover:border-sky-400/45 flex items-center justify-center gap-1.5 transition-colors"
+                    className="min-h-[44px] px-2.5 rounded-xl bg-white/[0.04] hover:bg-sky-500/15 border border-white/[0.08] hover:border-sky-400/45 flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span className="w-6 h-6 rounded-md bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
                       <Send className="w-3.5 h-3.5" />
@@ -3149,28 +3184,28 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </section>
           )}
 
-          {/* Compact Ryuxy Feature Handbook Card */}
-          <section className="rx-glass-card rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                <BookOpenCheck className="w-5 h-5" />
+          {/* Unified Obsidian Row: Ryuxy Feature Handbook */}
+          <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center text-slate-200 shrink-0">
+                <BookOpenCheck className="w-4 h-4" />
               </div>
-              <div className="space-y-0.5 min-w-0">
-                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                  Ryuxy App Guide ({APP_GUIDE_FEATURES.length} Features)
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-semibold text-white truncate">
+                  Ryuxy App Guide • {APP_GUIDE_FEATURES.length} Features
                 </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Complete handbook covering every feature, shortcut &amp; tool in Ryuxy.
+                <p className="text-[11px] text-slate-400 truncate">
+                  Shortcuts, lists, sync &amp; tools handbook
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setFullGuideOpen(true)}
-              className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap"
+              className="min-h-[36px] px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors"
             >
-              <BookOpenCheck className="w-4 h-4" />
-              <span>Open Full Handbook ({APP_GUIDE_FEATURES.length} Features)</span>
+              <span>Open Guide</span>
+              <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
             </button>
           </section>
 
@@ -7823,7 +7858,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         <p className="text-xs font-medium text-slate-400">Created by: Nilesh Parmar</p>
       </footer>
 
-      {isStaff && (
+      {isStaff && linkModalOpen && (
         <DirectLinkModal
           open={linkModalOpen}
           editingLink={editingLink}
@@ -7870,31 +7905,35 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
           />
         </Suspense>
       )}
-      <EditProfileModal
-        open={editingProfile}
-        initialProfile={currentUserProfile}
-        bannerSuggestionTitles={watchlistArray.slice(0, 6).map((w) => w.title)}
-        earnedTop5Badges={myGlobalTop5Badges}
-        initialFocusSection={editProfileFocus}
-        onClose={() => {
-          setEditingProfile(false);
-          setEditProfileFocus(null);
-        }}
-        checkUsernameAvailable={checkUsernameAvailable}
-        onSave={async (payload: EditProfilePayload) => {
-          await updateUserProfile(payload);
-          setProfileMsg({ok: true, text: 'Profile saved and synced!'});
-        }}
-      />
-      <ShareCardPreviewModal
-        open={Boolean(rankCardPreview)}
-        blob={rankCardPreview?.blob ?? null}
-        fileName={rankCardPreview?.fileName ?? 'ryuxy-rank-card.png'}
-        title={rankCardPreview?.title ?? ''}
-        shareText={rankCardPreview?.shareText ?? ''}
-        heading="Rank Share Card"
-        onClose={() => setRankCardPreview(null)}
-      />
+      {editingProfile && (
+        <EditProfileModal
+          open={editingProfile}
+          initialProfile={currentUserProfile}
+          bannerSuggestionTitles={watchlistArray.slice(0, 6).map((w) => w.title)}
+          earnedTop5Badges={myGlobalTop5Badges}
+          initialFocusSection={editProfileFocus}
+          onClose={() => {
+            setEditingProfile(false);
+            setEditProfileFocus(null);
+          }}
+          checkUsernameAvailable={checkUsernameAvailable}
+          onSave={async (payload: EditProfilePayload) => {
+            await updateUserProfile(payload);
+            setProfileMsg({ok: true, text: 'Profile saved and synced!'});
+          }}
+        />
+      )}
+      {Boolean(rankCardPreview) && (
+        <ShareCardPreviewModal
+          open={Boolean(rankCardPreview)}
+          blob={rankCardPreview?.blob ?? null}
+          fileName={rankCardPreview?.fileName ?? 'ryuxy-rank-card.png'}
+          title={rankCardPreview?.title ?? ''}
+          shareText={rankCardPreview?.shareText ?? ''}
+          heading="Rank Share Card"
+          onClose={() => setRankCardPreview(null)}
+        />
+      )}
 
       {deleteModalOpen &&
         user &&

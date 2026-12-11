@@ -345,6 +345,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       setDebouncedQuery(trimmed);
       setPage(1);
       addRecentSearch(trimmed);
+      try {
+        window.dispatchEvent(
+          new CustomEvent('ryuxy:search-active', {detail: {active: true}})
+        );
+      } catch {
+        // ignore
+      }
     }, 350);
     return () => clearTimeout(t);
   }, [query]);
@@ -691,7 +698,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   }, [discoverOpen]);
 
   return (
-    <div className="space-y-2.5 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
       {/* Sticky Top Mode Switcher: Anime | Cinema + Customize (flush opaque surface, zero bleed-through) */}
       <div className="sticky top-[calc(3rem+max(env(safe-area-inset-top,2.25rem),2.25rem))] lg:top-0 z-30 -mx-3 px-3 sm:-mx-6 sm:px-6 -mt-3 pt-1.5 pb-1.5 bg-[var(--rx-bg)] border-b border-[var(--rx-border)] shadow-sm flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center p-1 rounded-2xl bg-[var(--rx-surface)] border border-[var(--rx-border)] gap-1">

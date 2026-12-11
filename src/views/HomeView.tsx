@@ -673,7 +673,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const dailyQuote = ANIME_QUOTES[getDailyAnimeQuoteIndex(quoteOffset)];
 
   return (
-    <div className="space-y-4 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-4 pb-28 lg:pb-8">
       {/* Unified Slim Top Banner (APK Update takes priority over Broadcast Announcement) */}
       {showUpdateBanner && (
         <div className="rx-glass-card rounded-xl px-3 py-1.5 my-0.5 flex items-center justify-between gap-2.5 border border-emerald-400/40 bg-emerald-500/10">
@@ -734,7 +734,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onTouchStart={handleHeroTouchStart}
         onTouchMove={handleHeroTouchMove}
         onTouchEnd={handleHeroTouchEnd}
-        className="relative rounded-3xl overflow-hidden bg-slate-950 border border-[var(--rx-border)] min-h-[245px] sm:min-h-[305px] flex items-end select-none"
+        className="relative w-full max-w-full min-w-0 box-border rounded-3xl overflow-hidden bg-slate-950 border border-[var(--rx-border)] min-h-[245px] sm:min-h-[305px] flex items-end select-none"
       >
         {loading && !currentHero ? (
           <div className="w-full h-[245px] sm:h-[305px] bg-white/5 animate-pulse" />
@@ -762,7 +762,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/55 to-black/15" />
             <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/40 to-transparent" />
 
-            <div className="relative z-10 w-full px-4 sm:px-7 pt-4 pb-9 sm:pb-10 flex flex-col gap-2 max-w-2xl">
+            <div className="relative z-10 w-full max-w-2xl min-w-0 box-border px-4 sm:px-7 pt-4 pb-9 sm:pb-10 flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--rx-secondary)]">
                 {isPinnedHeroSlide ? (
                   <>
@@ -917,7 +917,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       e.currentTarget.onerror = null;
-                      e.currentTarget.src = '/crests/monarch.png';
+                      if (FALLBACK_HERO) {
+                        e.currentTarget.src = FALLBACK_HERO;
+                      } else {
+                        e.currentTarget.style.display = 'none';
+                      }
                     }}
                     className="w-full h-full object-cover"
                   />
@@ -932,7 +936,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     referrerPolicy="no-referrer"
                     onError={(e) => {
                       e.currentTarget.onerror = null;
-                      e.currentTarget.src = '/crests/eclipse.png';
+                      if (FALLBACK_HERO) {
+                        e.currentTarget.src = FALLBACK_HERO;
+                      } else {
+                        e.currentTarget.style.display = 'none';
+                      }
                     }}
                     className="w-full h-full object-cover"
                   />

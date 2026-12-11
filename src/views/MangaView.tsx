@@ -718,6 +718,18 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   }, [reloadOfflineRecords]);
 
   useEffect(() => {
+    const isReading = activeReaderIdx !== null || Boolean(activeBookReader);
+    if (!isReading) return;
+    try {
+      window.dispatchEvent(
+        new CustomEvent('ryuxy:manga-reading', {detail: {active: true}})
+      );
+    } catch {
+      // ignore
+    }
+  }, [activeReaderIdx, activeBookReader]);
+
+  useEffect(() => {
     const trimmed = bookQuery.trim();
     if (!trimmed) {
       setDebouncedBookQuery('');
@@ -1559,7 +1571,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   };
 
   return (
-    <div className="space-y-2.5 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
       {/* Hidden inputs for Books import & per-card attach */}
       <input
         ref={bookImportInputRef}

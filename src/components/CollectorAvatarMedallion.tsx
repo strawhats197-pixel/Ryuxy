@@ -1,7 +1,8 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {User} from 'lucide-react';
 import {StaffRole} from '../types/anime';
 import {getLuxuryFrameKey, LuxuryFrameKey} from './AstralRankBadge';
+import {AvatarEnergyWaveFrame} from './NavEnergyWave';
 import {RankCrest} from './RankCrest';
 
 export interface CollectorAvatarMedallionProps {
@@ -15,6 +16,9 @@ export interface CollectorAvatarMedallionProps {
   isSignedIn?: boolean;
   rounded?: boolean;
   showCrestBadge?: boolean;
+  coatKey?: LuxuryFrameKey | null;
+  energyWaveEnabled?: boolean;
+  waveSize?: 'sm' | 'lg';
   className?: string;
 }
 
@@ -71,50 +75,54 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
   isSignedIn = true,
   rounded = false,
   showCrestBadge = false,
+  coatKey,
+  energyWaveEnabled = false,
+  waveSize = 'sm',
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarUrl]);
 
   const effectiveRole: StaffRole | undefined =
     role || (isOwner ? 'owner' : isAdmin ? 'admin' : undefined);
   const frameKey = getLuxuryFrameKey(rank, effectiveRole);
   const ringStyle = METALLIC_RING_STYLES[frameKey];
   const showImage = isSignedIn && Boolean(avatarUrl) && !imgFailed;
+  const resolvedWaveCoatKey = coatKey !== undefined ? coatKey : frameKey;
 
-  if (!showImage) {
-    return (
-      <div
-        className={`relative inline-flex items-center justify-center shrink-0 ${
-          rounded ? 'rounded-[15px]' : 'rounded-full'
-        } ${className}`}
-      >
-        <div
-          className={`${sizeClass} ${
-            rounded ? 'rounded-[15px]' : 'rounded-full'
-          } bg-[#131726] border border-white/15 overflow-hidden flex items-center justify-center`}
-        >
-          <User
-            className="w-[46%] h-[46%] text-slate-400"
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-        </div>
-
-        {showCrestBadge && isSignedIn && (
-          <span
-            aria-hidden="true"
-            className="absolute -bottom-1 -right-1 z-20 w-5 h-5 rounded-full bg-[#090b13] border border-white/20 flex items-center justify-center shadow-md"
-          >
-            <RankCrest rank={frameKey} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
-          </span>
-        )}
-      </div>
-    );
-  }
-
-  return (
+  const medallionNode = !showImage ? (
     <div
-      className={`relative inline-flex items-center justify-center shrink-0 ${
+      className={`relative inline-flex items-center justify-center shrink-0 overflow-visible ${
+        rounded ? 'rounded-[15px]' : 'rounded-full'
+      } ${className}`}
+    >
+      <div
+        className={`${sizeClass} ${
+          rounded ? 'rounded-[15px]' : 'rounded-full'
+        } bg-[#131726] border border-white/15 overflow-hidden flex items-center justify-center`}
+      >
+        <User
+          className="w-[46%] h-[46%] text-slate-400"
+          strokeWidth={1.6}
+          aria-hidden="true"
+        />
+      </div>
+
+      {showCrestBadge && isSignedIn && (
+        <span
+          aria-hidden="true"
+          className="absolute -bottom-1 -right-1 z-20 w-5 h-5 rounded-full bg-[#090b13] border border-white/20 flex items-center justify-center shadow-md"
+        >
+          <RankCrest rank={frameKey} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
+        </span>
+      )}
+    </div>
+  ) : (
+    <div
+      className={`relative inline-flex items-center justify-center shrink-0 overflow-visible ${
         rounded ? 'rounded-[15px]' : 'rounded-full'
       } ${className}`}
       style={{
@@ -147,4 +155,19 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
       )}
     </div>
   );
+
+  if (energyWaveEnabled && isSignedIn && resolvedWaveCoatKey) {
+    return (
+      <AvatarEnergyWaveFrame
+        coatKey={resolvedWaveCoatKey}
+        enabled
+        size={waveSize}
+        className="overflow-visible"
+      >
+        {medallionNode}
+      </AvatarEnergyWaveFrame>
+    );
+  }
+
+  return medallionNode;
 };

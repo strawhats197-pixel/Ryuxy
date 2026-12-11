@@ -926,6 +926,9 @@ export interface UserPreferences {
   androidAppIcon?: AndroidAppIconVariant;
   ryuCompanionEnabled?: boolean;
   ryuCompanionName?: string;
+  ryuFlightMode?: 'roam' | 'perch';
+  ryuAnticsEnabled?: boolean;
+  ryuAuraTheme?: 'rank' | 'monarch' | 'cyan' | 'violet';
 }
 
 export interface HeroSpotlightOverride {

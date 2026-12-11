@@ -924,6 +924,9 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   androidAppIcon: 'default',
   ryuCompanionEnabled: true,
   ryuCompanionName: 'Ryu',
+  ryuFlightMode: 'roam',
+  ryuAnticsEnabled: true,
+  ryuAuraTheme: 'rank',
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1306,6 +1309,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             typeof parsed.ryuCompanionName === 'string' && parsed.ryuCompanionName.trim()
               ? parsed.ryuCompanionName.trim().slice(0, 18)
               : 'Ryu',
+          ryuFlightMode: parsed.ryuFlightMode === 'perch' ? 'perch' : 'roam',
+          ryuAnticsEnabled: parsed.ryuAnticsEnabled !== false,
+          ryuAuraTheme:
+            parsed.ryuAuraTheme === 'monarch' ||
+            parsed.ryuAuraTheme === 'cyan' ||
+            parsed.ryuAuraTheme === 'violet'
+              ? parsed.ryuAuraTheme
+              : 'rank',
         };
       }
     } catch {
@@ -6163,6 +6174,21 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         },
         {merge: true}
       );
+
+      if (typeof window !== 'undefined' && (patch.rating !== undefined || patch.status !== undefined)) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ryuxy:media-rated', {
+              detail: {
+                rating: nextRating ?? null,
+                status: nextStatus,
+              },
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
 
       // Secondary fan-out writes (group trend summary, friend stats, social feed) must never break primary watchlist saves
       try {
@@ -11082,6 +11108,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               seasonalRank: seasonalRankName,
             }
       );
+      if (typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ryuxy:level-up', {detail: {level: currentLevel}})
+          );
+        } catch {
+          // ignore
+        }
+      }
       void persistUserSettings(
         {...userSettings, lastCelebratedMilestoneLevel: crossedDecade},
         user

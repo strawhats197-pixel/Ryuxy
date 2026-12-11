@@ -20,6 +20,7 @@ import {
   stripCinemaTitleParentheticals,
   upgradeItunesArtworkUrl,
 } from './src/services/mediaUtils.ts';
+import {isValidCharacterPortraitUrl} from './src/services/wallpapersFeed.ts';
 import {
   ResolvedAiConfig,
   ServerAiProvider,
@@ -1663,7 +1664,7 @@ async function startServer() {
         coverLarge: media.coverImage?.extraLarge || media.coverImage?.large || undefined,
         bannerImage: media.bannerImage || undefined,
         characters: (media.characters?.nodes ?? [])
-          .filter((c) => Boolean(c.image?.large))
+          .filter((c) => isValidCharacterPortraitUrl(c.image?.large))
           .map((c) => ({
             name: c.name?.full || 'Character',
             image: c.image!.large!,
@@ -1879,7 +1880,7 @@ async function startServer() {
           const artworkOptions: {label: string; imageUrl: string; sourceUrl: string}[] = [];
           if (wh) {
             artworkOptions.push({
-              label: 'Wallhaven HD',
+              label: 'Aesthetic Art HD',
               imageUrl: wh.imageUrl,
               sourceUrl: wh.sourceUrl,
             });
@@ -1893,28 +1894,21 @@ async function startServer() {
               });
             }
           }
-          if (ani?.bannerImage) {
+          if (artworkOptions.length === 0 && ani?.bannerImage && normalizedFormat === 'desktop') {
             artworkOptions.push({
-              label: 'AniList Banner',
+              label: 'Widescreen Scene',
               imageUrl: ani.bannerImage,
-              sourceUrl: ani.siteUrl || pinterestUrl,
-            });
-          }
-          if (ani?.coverLarge) {
-            artworkOptions.push({
-              label: 'AniList Cover',
-              imageUrl: ani.coverLarge,
               sourceUrl: ani.siteUrl || pinterestUrl,
             });
           }
 
           let previewImageUrl: string | undefined = artworkOptions[0]?.imageUrl;
           if (normalizedFormat === 'pfp') {
-            previewImageUrl = ani?.characters?.[0]?.image || wh?.imageUrl || ani?.coverLarge;
+            previewImageUrl = ani?.characters?.[0]?.image || wh?.imageUrl;
           } else if (normalizedFormat === 'desktop') {
-            previewImageUrl = wh?.imageUrl || ani?.bannerImage || ani?.coverLarge;
+            previewImageUrl = wh?.imageUrl || ani?.bannerImage;
           } else {
-            previewImageUrl = wh?.imageUrl || ani?.coverLarge || ani?.characters?.[0]?.image;
+            previewImageUrl = wh?.imageUrl || ani?.characters?.[0]?.image;
           }
 
           return {
@@ -11353,6 +11347,528 @@ async function startServer() {
     }
     return null;
   }
+
+  interface CuratedStudioFeedItem {
+    id: string;
+    title: string;
+    subtitle: string;
+    sourceLabel: 'Aesthetic Art' | 'Character PFP';
+    format: 'pfp' | 'phone' | 'desktop';
+    imageUrl: string;
+    externalUrl?: string;
+    accentHex?: string;
+  }
+
+  const wallpaperFeedCache = new BoundedLruCache<string, CuratedStudioFeedItem[]>(
+    8,
+    20 * 60 * 1000
+  );
+
+  const WALLHAVEN_CURATED_TITLES: Record<string, string[]> = {
+    'Astral Silhouette': [
+      'Crimson Eclipse Silhouette',
+      'Obsidian Moonlit Skyline',
+      'Nocturnal Katana Horizon',
+      'Midnight Shrine Lanterns',
+      'Starfall Silhouette Vista',
+      'Shadowed Torii Dusk',
+      'Silent Astral Rooftop',
+      'Abyssal Velvet Night',
+    ],
+    'Neon Dusk': [
+      'Rain-Slicked Cyber Alley',
+      'Tokyo Violet Dusk',
+      'Hologram Skyway Overpass',
+      'Neon Crossing Midnight',
+      'Synthwave Rooftop Vista',
+      'Electric Rain Reflections',
+      'Cobalt Skyline Drift',
+      'Cyberpunk Arcade Dusk',
+    ],
+    'Celestial Horizon': [
+      'Aurora Starlight Valley',
+      'Twilight Cloud Sea',
+      'Celestial Comet Sky',
+      'Lantern Lake Reflection',
+      'Moonlit Blossom Ridge',
+      'Pastel Dawn Horizon',
+      'Astral Observatory Night',
+      'Drifting Sky Citadel',
+    ],
+    'Obsidian Vista': [
+      'Monochrome Moon Peak',
+      'Minimalist Eclipse Orbit',
+      'Obsidian Void Horizon',
+      'Crimson Starlight Arc',
+      'Silent Solitude Crest',
+      'Deep Cosmos Silhouette',
+      'Midnight Solitude Ridge',
+      'Velvet Abyssal Horizon',
+    ],
+  };
+
+  function getCuratedSceneTitle(categoryLabel: string, index: number): string {
+    const list = WALLHAVEN_CURATED_TITLES[categoryLabel];
+    if (list && list.length > 0) {
+      return list[index % list.length];
+    }
+    return `${categoryLabel} Scene`;
+  }
+
+  function formatSafebooruTitle(rawTags: string | undefined, fallbackLabel: string): string {
+    const ignored = new Set([
+      'highres',
+      'absurdres',
+      'scenery',
+      'wallpaper',
+      'wide_image',
+      '16:9',
+      '9:16',
+      '1:1',
+      'no_humans',
+      'solo',
+      '1girl',
+      '1boy',
+      'original',
+      'signed',
+      'commentary_request',
+      'translated',
+      'photoshop_(medium)',
+      'digital_media_(artwork)',
+    ]);
+    const tokens = String(rawTags || '')
+      .split(/\s+/)
+      .map((t) => t.trim().toLowerCase())
+      .filter(
+        (t) =>
+          t.length >= 3 &&
+          t.length <= 20 &&
+          !ignored.has(t) &&
+          !/^\d+$/.test(t) &&
+          !t.includes('artist_name') &&
+          !t.includes('pixiv')
+      );
+    const niceWords = tokens
+      .slice(0, 3)
+      .map((t) =>
+        t
+          .replace(/[()]/g, '')
+          .split('_')
+          .filter(Boolean)
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(' ')
+      )
+      .filter(Boolean);
+    if (niceWords.length >= 2) {
+      return `${niceWords[0]} · ${niceWords[1]}`.slice(0, 48);
+    }
+    if (niceWords.length === 1) {
+      return `${niceWords[0]} Aesthetic`.slice(0, 48);
+    }
+    return fallbackLabel;
+  }
+
+  async function verifyReachableImageUrl(url: string): Promise<boolean> {
+    if (!url || !/^https:\/\//i.test(url)) return false;
+    try {
+      const resp = await fetch(url, {
+        method: 'HEAD',
+        headers: {'User-Agent': 'Ryuxy/1.0', Accept: 'image/*'},
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!resp.ok) return false;
+      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
+      if (ctype && !ctype.startsWith('image/')) return false;
+      const len = Number(resp.headers.get('content-length') || 0);
+      if (len > 0 && len < 4096) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function fetchWallhavenAestheticBatch(opts: {
+    query: string;
+    ratios: string;
+    format: 'phone' | 'desktop' | 'pfp';
+    label: string;
+    limit: number;
+  }): Promise<CuratedStudioFeedItem[]> {
+    try {
+      const url = `https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(
+        opts.query
+      )}&categories=010&purity=100&sorting=favorites&order=desc&ratios=${encodeURIComponent(
+        opts.ratios
+      )}`;
+      const resp = await fetch(url, {
+        headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!resp.ok) return [];
+      const json = (await resp.json()) as {
+        data?: {
+          id?: string;
+          url?: string;
+          path?: string;
+          thumbs?: {large?: string; original?: string};
+          dimension_x?: number;
+          dimension_y?: number;
+          colors?: string[];
+        }[];
+      };
+      const rows = Array.isArray(json.data) ? json.data : [];
+      const candidates: CuratedStudioFeedItem[] = [];
+      for (let i = 0; i < rows.length && candidates.length < opts.limit + 4; i += 1) {
+        const row = rows[i];
+        const imageUrl = (row.path || '').trim();
+        if (!isValidCharacterPortraitUrl(imageUrl)) continue;
+        const w = Number(row.dimension_x || 0);
+        const h = Number(row.dimension_y || 0);
+        if (w > 0 && h > 0 && (w < 400 || h < 400)) continue;
+        if (opts.format === 'phone' && w > 0 && h > 0 && h < w * 1.15) continue;
+        if (opts.format === 'desktop' && w > 0 && h > 0 && w < h * 1.3) continue;
+        if (opts.format === 'pfp' && w > 0 && h > 0 && Math.abs(w - h) > Math.max(w, h) * 0.2) {
+          continue;
+        }
+        const accentHex = Array.isArray(row.colors) && row.colors[0] ? row.colors[0] : undefined;
+        const aspectText =
+          opts.format === 'desktop'
+            ? '16:9 Clean Scene'
+            : opts.format === 'pfp'
+              ? '1:1 Aesthetic PFP'
+              : '9:16 Clean Lockscreen';
+        candidates.push({
+          id: `wh-${opts.format}-${row.id || i}`,
+          title: getCuratedSceneTitle(opts.label, candidates.length),
+          subtitle: aspectText,
+          sourceLabel: opts.format === 'pfp' ? 'Character PFP' : 'Aesthetic Art',
+          format: opts.format,
+          imageUrl,
+          externalUrl: row.url || (row.id ? `https://wallhaven.cc/w/${row.id}` : undefined),
+          accentHex,
+        });
+      }
+
+      const checks = await Promise.all(
+        candidates.map(async (item) => ((await verifyReachableImageUrl(item.imageUrl)) ? item : null))
+      );
+      return checks.filter((it): it is CuratedStudioFeedItem => it !== null).slice(0, opts.limit);
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchSafebooruAestheticBatch(opts: {
+    tags: string;
+    format: 'phone' | 'desktop';
+    label: string;
+    limit: number;
+  }): Promise<CuratedStudioFeedItem[]> {
+    try {
+      const url = `https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&limit=28&tags=${encodeURIComponent(
+        opts.tags
+      )}`;
+      const resp = await fetch(url, {
+        headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!resp.ok) return [];
+      const rows = (await resp.json()) as {
+        id?: number;
+        sample_url?: string;
+        file_url?: string;
+        width?: number;
+        height?: number;
+        tags?: string;
+      }[];
+      if (!Array.isArray(rows)) return [];
+      const candidates: CuratedStudioFeedItem[] = [];
+      for (const row of rows) {
+        const w = Number(row.width || 0);
+        const h = Number(row.height || 0);
+        if (w < 600 || h < 600) continue;
+        if (opts.format === 'phone' && h < w * 1.1) continue;
+        if (opts.format === 'desktop' && w < h * 1.25) continue;
+        const imageUrl = (row.sample_url || row.file_url || '').trim();
+        if (!isValidCharacterPortraitUrl(imageUrl)) continue;
+        candidates.push({
+          id: `sb-${opts.format}-${row.id || candidates.length}`,
+          title: formatSafebooruTitle(row.tags, `${opts.label} Scene`),
+          subtitle: opts.format === 'desktop' ? '16:9 Clean Scene' : '9:16 Clean Lockscreen',
+          sourceLabel: 'Aesthetic Art',
+          format: opts.format,
+          imageUrl,
+          externalUrl: row.id ? `https://safebooru.org/index.php?page=post&s=view&id=${row.id}` : undefined,
+        });
+        if (candidates.length >= opts.limit + 4) break;
+      }
+      const checks = await Promise.all(
+        candidates.map(async (item) => ((await verifyReachableImageUrl(item.imageUrl)) ? item : null))
+      );
+      return checks.filter((it): it is CuratedStudioFeedItem => it !== null).slice(0, opts.limit);
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchAniListScenicBanners(): Promise<CuratedStudioFeedItem[]> {
+    try {
+      const query = `
+        query {
+          Page(page: 1, perPage: 24) {
+            media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) {
+              id
+              siteUrl
+              bannerImage
+              title { english romaji }
+              genres
+              coverImage { color }
+            }
+          }
+        }
+      `;
+      const resp = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+        body: JSON.stringify({query}),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!resp.ok) return [];
+      const json = (await resp.json()) as {
+        data?: {
+          Page?: {
+            media?: {
+              id?: number;
+              siteUrl?: string;
+              bannerImage?: string;
+              title?: {english?: string; romaji?: string};
+              genres?: string[];
+              coverImage?: {color?: string};
+            }[];
+          };
+        };
+      };
+      const out: CuratedStudioFeedItem[] = [];
+      for (const m of json.data?.Page?.media ?? []) {
+        const img = (m.bannerImage || '').trim();
+        const title = (m.title?.english || m.title?.romaji || '').trim();
+        if (!title || !isValidCharacterPortraitUrl(img)) continue;
+        const genreHint = Array.isArray(m.genres) && m.genres.length > 0 ? m.genres.slice(0, 2).join(' · ') : 'Anime Visual';
+        out.push({
+          id: `al-banner-${m.id || out.length}`,
+          title,
+          subtitle: `16:9 Scene · ${genreHint}`,
+          sourceLabel: 'Aesthetic Art',
+          format: 'desktop',
+          imageUrl: img,
+          externalUrl: m.siteUrl || undefined,
+          accentHex: m.coverImage?.color || undefined,
+        });
+        if (out.length >= 10) break;
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  async function fetchCharacterPortraitBatch(): Promise<CuratedStudioFeedItem[]> {
+    const out: CuratedStudioFeedItem[] = [];
+    const seenUrls = new Set<string>();
+
+    try {
+      const query = `
+        query {
+          Page(page: 1, perPage: 28) {
+            characters(sort: FAVOURITES_DESC) {
+              id
+              name { full }
+              siteUrl
+              image { large }
+              media(perPage: 1, sort: POPULARITY_DESC) {
+                nodes {
+                  title { english romaji }
+                }
+              }
+            }
+          }
+        }
+      `;
+      const resp = await fetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+        body: JSON.stringify({query}),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (resp.ok) {
+        const json = (await resp.json()) as {
+          data?: {
+            Page?: {
+              characters?: {
+                id?: number;
+                name?: {full?: string};
+                siteUrl?: string;
+                image?: {large?: string};
+                media?: {nodes?: {title?: {english?: string; romaji?: string}}[]};
+              }[];
+            };
+          };
+        };
+        const chars = json.data?.Page?.characters ?? [];
+        for (const ch of chars) {
+          const img = (ch.image?.large || '').trim();
+          const name = (ch.name?.full || '').trim();
+          if (!name || !isValidCharacterPortraitUrl(img) || seenUrls.has(img)) continue;
+          seenUrls.add(img);
+          const seriesNode = ch.media?.nodes?.[0];
+          const seriesTitle =
+            seriesNode?.title?.english?.trim() || seriesNode?.title?.romaji?.trim() || '';
+          out.push({
+            id: `char-anilist-${ch.id || seenUrls.size}`,
+            title: name,
+            subtitle: seriesTitle ? `${seriesTitle} · Character Portrait` : '1:1 Character PFP',
+            sourceLabel: 'Character PFP',
+            format: 'pfp',
+            imageUrl: img,
+            externalUrl: ch.siteUrl || undefined,
+          });
+          if (out.length >= 16) break;
+        }
+      }
+    } catch {
+      // Fallback to Jikan below if AniList fails
+    }
+
+    if (out.length < 8) {
+      try {
+        const jikanRes = await fetch('https://api.jikan.moe/v4/top/characters?limit=20', {
+          headers: {Accept: 'application/json'},
+          signal: AbortSignal.timeout(4500),
+        });
+        if (jikanRes.ok) {
+          const jJson = (await jikanRes.json()) as {
+            data?: {
+              mal_id?: number;
+              name?: string;
+              url?: string;
+              images?: {jpg?: {image_url?: string}; webp?: {image_url?: string}};
+            }[];
+          };
+          for (const ch of jJson.data ?? []) {
+            const img = (ch.images?.webp?.image_url || ch.images?.jpg?.image_url || '').trim();
+            const name = (ch.name || '').trim();
+            if (!name || !isValidCharacterPortraitUrl(img) || seenUrls.has(img)) continue;
+            seenUrls.add(img);
+            out.push({
+              id: `char-mal-${ch.mal_id || seenUrls.size}`,
+              title: name,
+              subtitle: '1:1 Character Portrait',
+              sourceLabel: 'Character PFP',
+              format: 'pfp',
+              imageUrl: img,
+              externalUrl: ch.url || undefined,
+            });
+            if (out.length >= 18) break;
+          }
+        }
+      } catch {
+        // Return whatever character portraits succeeded
+      }
+    }
+
+    return out;
+  }
+
+  app.get('/api/wallpapers/feed', async (_req, res) => {
+    const cached = wallpaperFeedCache.get('v2-clean');
+    if (cached && cached.length > 0) {
+      res.json({ok: true, items: cached});
+      return;
+    }
+
+    try {
+      const [
+        phoneDark,
+        phoneCyber,
+        safebooruPhone,
+        desktopScenic,
+        desktopNeon,
+        anilistBanners,
+        safebooruDesktop,
+        characterPfps,
+      ] = await Promise.all([
+        fetchWallhavenAestheticBatch({
+          query: 'dark anime aesthetic',
+          ratios: '9x16,9x18,10x16',
+          format: 'phone',
+          label: 'Astral Silhouette',
+          limit: 6,
+        }),
+        fetchWallhavenAestheticBatch({
+          query: 'cyberpunk night anime',
+          ratios: '9x16,9x18,10x16',
+          format: 'phone',
+          label: 'Neon Dusk',
+          limit: 6,
+        }),
+        fetchSafebooruAestheticBatch({
+          tags: 'scenery highres no_humans',
+          format: 'phone',
+          label: 'Celestial Night',
+          limit: 6,
+        }),
+        fetchWallhavenAestheticBatch({
+          query: 'anime scenery night sky',
+          ratios: '16x9,16x10,21x9',
+          format: 'desktop',
+          label: 'Celestial Horizon',
+          limit: 6,
+        }),
+        fetchWallhavenAestheticBatch({
+          query: 'dark anime minimal',
+          ratios: '16x9,16x10,21x9',
+          format: 'desktop',
+          label: 'Obsidian Vista',
+          limit: 6,
+        }),
+        fetchAniListScenicBanners(),
+        fetchSafebooruAestheticBatch({
+          tags: 'scenery night_sky highres',
+          format: 'desktop',
+          label: 'Starlight Horizon',
+          limit: 6,
+        }),
+        fetchCharacterPortraitBatch(),
+      ]);
+
+      const mergedRaw = [
+        ...phoneDark,
+        ...anilistBanners,
+        ...characterPfps,
+        ...safebooruPhone,
+        ...desktopScenic,
+        ...phoneCyber,
+        ...safebooruDesktop,
+        ...desktopNeon,
+      ];
+      const seen = new Set<string>();
+      const deduped: CuratedStudioFeedItem[] = [];
+      for (const item of mergedRaw) {
+        if (!item.imageUrl || seen.has(item.imageUrl)) continue;
+        seen.add(item.imageUrl);
+        deduped.push(item);
+      }
+
+      if (deduped.length > 0) {
+        wallpaperFeedCache.set('v2-clean', deduped);
+      }
+
+      res.json({ok: true, items: deduped});
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load wallpaper feed.';
+      res.status(500).json({ok: false, error: msg, items: []});
+    }
+  });
 
   app.get('/api/link-preview', async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';

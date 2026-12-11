@@ -944,7 +944,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   };
 
   return (
-    <div className="space-y-2.5 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
       {authReady && !user && (
         <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
