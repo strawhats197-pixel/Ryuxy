@@ -1663,7 +1663,7 @@ const CURATED_RELEASE_HIGHLIGHTS: Array<{
   {
     bucket: 'whatsNew',
     text: 'Per-Rank & Seasonal Dynamic Android Launcher Icons',
-    keywords: ['app icon', 'launcher icon', 'winter solstice', 'sakura season'],
+    keywords: ['app icon', 'launcher icon', 'winter solstice', 'obsidian noir'],
   },
   {
     bucket: 'improvements',

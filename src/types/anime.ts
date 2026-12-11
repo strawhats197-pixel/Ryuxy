@@ -924,6 +924,8 @@ export interface UserPreferences {
   navCoatEnabled?: boolean;
   navCoatMode?: 'rank' | 'role';
   androidAppIcon?: AndroidAppIconVariant;
+  ryuCompanionEnabled?: boolean;
+  ryuCompanionName?: string;
 }
 
 export interface HeroSpotlightOverride {

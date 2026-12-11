@@ -4,6 +4,7 @@ import {
   Check,
   Download,
   Globe,
+  HelpCircle,
   Loader2,
   MessageCircle,
   Plus,
@@ -125,6 +126,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
   const [busyPkg, setBusyPkg] = useState<string | null>(null);
   const [extActionMsg, setExtActionMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [showWebFallback, setShowWebFallback] = useState(false);
+  const [showRepoGuide, setShowRepoGuide] = useState(false);
 
   const [name, setName] = useState('');
   const [urlTemplate, setUrlTemplate] = useState('https://example.com/search?q={query}');
@@ -329,51 +331,31 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Obsidian-Gold Repo Discovery Guide Card */}
-      <div
-        className="relative overflow-hidden rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#141008] via-[#0f131f] to-[#0a0c14] p-4 sm:p-5 shadow-[inset_0_1px_0_rgba(251,191,36,0.22),0_16px_38px_-20px_rgba(245,158,11,0.35)]"
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-12 -right-10 w-44 h-44 rounded-full bg-amber-400/15 blur-2xl"
-        />
-        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-          <div className="space-y-1.5 min-w-0">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/12 border border-amber-300/35 text-[10.5px] font-bold uppercase tracking-wider text-amber-200">
-              <Sparkles className="w-3 h-3 text-amber-300" />
-              <span>Repo Discovery Guide</span>
-            </div>
-            <h3 className="font-display text-sm sm:text-base font-bold text-amber-50">
-              Where to find valid Extension Repo URLs
-            </h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Paste any valid Mihon, Tachiyomi, or Aniyomi JSON repository link (ending in{' '}
-              <span className="font-mono text-amber-200">index.min.json</span> or{' '}
-              <span className="font-mono text-amber-200">owner/repo</span>) from community lists on{' '}
-              <span className="text-amber-100 font-medium">GitHub / online</span> — or ask fellow readers for trusted repo URLs in{' '}
-              <span className="text-amber-100 font-medium">Squad Lounge</span> or Discord.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleAskInSquadLounge}
-            className="min-h-[40px] px-4 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-bold text-xs inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_6px_20px_-6px_rgba(245,158,11,0.65)] transition"
-          >
-            <MessageCircle className="w-4 h-4 shrink-0" />
-            <span>Ask in Squad Lounge</span>
-          </button>
-        </div>
-      </div>
-
       {/* Suwayomi + Keiyoushi Per-User Extension Manager */}
-      <div className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4">
+      <div className="rounded-2xl bg-[var(--rx-surface)]/85 border border-white/10 p-4 sm:p-5 space-y-4 relative">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Puzzle className="w-5 h-5 text-[var(--rx-accent-bright)]" />
-            <div>
-              <h3 className="font-display text-sm sm:text-base font-semibold text-white">
-                Ryuxy Manga Extensions ({installedExtPkgs.length} installed)
-              </h3>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Puzzle className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h3 className="font-display text-sm sm:text-base font-semibold text-white truncate">
+                  Ryuxy Manga Extensions ({installedExtPkgs.length} installed)
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowRepoGuide((prev) => !prev)}
+                  aria-expanded={showRepoGuide}
+                  aria-label="Repo Discovery Guide"
+                  title="Repo Discovery Guide"
+                  className={`w-6 h-6 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors ${
+                    showRepoGuide
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                      : 'bg-white/[0.06] hover:bg-white/12 border-white/15 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                </button>
+              </div>
               <p className="text-xs text-slate-400">
                 Ryuxy-compatible repos &amp; 1-tap extension installs ({catalog.length} cataloged)
               </p>
@@ -409,6 +391,31 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
             )}
           </div>
         </div>
+
+        {/* Compact ? Info Popover for Repo Discovery Guide */}
+        {showRepoGuide && (
+          <div className="rounded-xl border border-amber-400/35 bg-[#12100a]/95 p-3.5 space-y-2.5 shadow-lg">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>Repo Discovery Guide</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleAskInSquadLounge}
+                className="min-h-[30px] px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] inline-flex items-center gap-1.5 shrink-0 transition"
+              >
+                <MessageCircle className="w-3 h-3 shrink-0" />
+                <span>Ask in Squad Lounge</span>
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Paste any valid Mihon, Tachiyomi, or Aniyomi JSON repository link (ending in{' '}
+              <span className="font-mono text-amber-200">index.min.json</span> or{' '}
+              <span className="font-mono text-amber-200">owner/repo</span>) from GitHub or ask fellow readers in Squad Lounge.
+            </p>
+          </div>
+        )}
 
         {/* Extension Repositories */}
         <div className="rounded-xl bg-[var(--rx-bg)]/70 border border-white/10 p-3 space-y-2.5">
@@ -529,7 +536,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
                 return (
                   <div
                     key={ext.pkgName}
-                    className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2.5 flex items-center justify-between gap-2.5"
+                    className="rounded-xl bg-[var(--rx-bg)]/80 border border-white/10 p-2 flex items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <ExtensionIcon src={ext.iconUrl} name={ext.name} />

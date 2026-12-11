@@ -127,13 +127,13 @@ const VARIANTS = [
   {
     id: 'sakura',
     alias: 'LauncherSakura',
-    label: 'Ryuxy Sakura',
+    label: 'Ryuxy Obsidian Noir',
     isDefault: false,
-    bgStart: '#261020',
-    bgEnd: '#100814',
-    ringPrimary: '#F472B6',
-    ringSecondary: '#FDE68A',
-    badgeTint: '#FBCFE8',
+    bgStart: '#0D0E14',
+    bgEnd: '#000000',
+    ringPrimary: '#F8FAFC',
+    ringSecondary: '#94A3B8',
+    badgeTint: '#E2E8F0',
   },
 ];
 
@@ -144,6 +144,24 @@ const MIPMAP_DENSITIES = [
   {dir: 'mipmap-xxhdpi', launcherPx: 144, foregroundPx: 324},
   {dir: 'mipmap-xxxhdpi', launcherPx: 192, foregroundPx: 432},
 ];
+
+const MONOGRAM_STOP_OVERRIDES = {
+  default: ['#FFF1F2', '#FB7185', '#E11D48', '#FDE68A', '#FBBF24'],
+  sakura: ['#FFFFFF', '#CBD5E1', '#64748B', '#F8FAFC', '#E2E8F0'],
+  monarch: ['#FEF9C3', '#FBBF24', '#B45309', '#FEF08A', '#F43F5E'],
+  sentinel: ['#ECFEFF', '#2DD4BF', '#8B5CF6', '#A5F3FC', '#A78BFA'],
+  transcendent: ['#FEF3C7', '#FDE68A', '#38BDF8', '#FFFBEB', '#34D399'],
+  celestial: ['#F8FAFC', '#7DD3FC', '#0284C7', '#E0F2FE', '#BAE6FD'],
+  eclipse: ['#F5F3FF', '#A78BFA', '#5B21B6', '#DDD6FE', '#C084FC'],
+  nova: ['#FFE4E6', '#FB7185', '#BE123C', '#FDE68A', '#FBBF24'],
+  flame: ['#FEF3C7', '#FB923C', '#EA580C', '#FDE68A', '#FACC15'],
+  ember: ['#FDE68A', '#D97706', '#92400E', '#FCD34D', '#FB923C'],
+  spark: ['#FFFFFF', '#E2E8F0', '#94A3B8', '#F8FAFC', '#F472B6'],
+  winter: ['#ECFEFF', '#67E8F9', '#0891B2', '#CFFAFE', '#E0F2FE'],
+};
+
+const CORE_R_PATH =
+  'M24 18 H56 C69 18 77 25 77 36.5 C77 45.2 71.5 51.3 62.6 54 L79.5 82 H62.5 L48.2 56.2 H38.8 V82 H24 V18 Z M38.8 30 V45 H53.2 C59.4 45 63 41.8 63 37.5 C63 33.1 59.4 30 53.2 30 H38.8 Z';
 
 function parseCliArgs(argv) {
   const out = {
@@ -218,88 +236,62 @@ function buildOverlayRingSvg(variant, size = 512) {
   </svg>`;
 }
 
-function buildSeasonalCrestSvg(variantId, size = 512) {
-  if (variantId === 'winter') {
-    const blades = [0, 60, 120, 180, 240, 300]
-      .map(
-        (deg) => `<g transform="rotate(${deg} 50 50)">
-          <polygon points="50,10 54.5,27 50,42 45.5,27" fill="url(#rx-ice-blade)" stroke="#E0F2FE" stroke-width="0.6" />
-          <path d="M44 23 L50 18 L56 23" fill="none" stroke="#BAE6FD" stroke-width="1.3" stroke-linecap="round" />
-        </g>`
-      )
-      .join('\n');
+function buildMonogramArtworkSvg(variant, size = 512) {
+  const [s1, s2, s3, stroke, accent] =
+    MONOGRAM_STOP_OVERRIDES[variant.id] || MONOGRAM_STOP_OVERRIDES.default;
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
-      <defs>
-        <linearGradient id="rx-ice-blade" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#F0F9FF" />
-          <stop offset="48%" stop-color="#67E8F9" />
-          <stop offset="100%" stop-color="#0284C7" />
-        </linearGradient>
-      </defs>
-      <circle cx="50" cy="50" r="38" fill="none" stroke="#67E8F9" stroke-opacity="0.35" stroke-width="1.2" />
-      <polygon points="50,18 76,34 76,66 50,82 24,66 24,34" fill="none" stroke="#E0F2FE" stroke-opacity="0.45" stroke-width="1.2" />
-      ${blades}
-      <polygon points="50,36 60,50 50,64 40,50" fill="#FFFFFF" fill-opacity="0.92" stroke="#38BDF8" stroke-width="1.2" />
-      <circle cx="50" cy="50" r="4.2" fill="#ECFEFF" />
-    </svg>`;
+  let motif = '';
+  if (variant.id === 'default') {
+    motif = `<polygon points="36,16 42,8 50,14 58,8 64,16" fill="${accent}" stroke="#FFFBEB" stroke-width="0.9" />`;
+  } else if (variant.id === 'sakura') {
+    motif = `<line x1="12" y1="86" x2="88" y2="14" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.2" /><circle cx="50" cy="50" r="41" fill="none" stroke="#E2E8F0" stroke-opacity="0.22" stroke-width="1.1" />`;
+  } else if (variant.id === 'monarch') {
+    motif = `<path d="M10 38 L22 31 L22 44 L13 48 Z" fill="${accent}" opacity="0.92" /><path d="M90 38 L78 31 L78 44 L87 48 Z" fill="${accent}" opacity="0.92" /><polygon points="35,16 41,7 50,13 59,7 65,16" fill="#FDE047" stroke="#FEF9C3" stroke-width="0.9" />`;
+  } else if (variant.id === 'sentinel') {
+    motif = `<polygon points="12,30 20,22 20,68 14,62" fill="${s2}" opacity="0.72" /><polygon points="88,24 81,31 81,55 88,48" fill="${accent}" opacity="0.72" /><polygon points="50,6 54,13 50,17 46,13" fill="#ECFEFF" />`;
+  } else if (variant.id === 'transcendent') {
+    motif = `<circle cx="50" cy="50" r="40" fill="none" stroke="${accent}" stroke-opacity="0.38" stroke-width="1.4" /><polygon points="73,9 75.5,17.5 84,20 75.5,22.5 73,31 70.5,22.5 62,20 70.5,17.5" fill="#FFFBEB" />`;
+  } else if (variant.id === 'celestial') {
+    motif = `<path d="M72 14 C50 6, 15 20, 14 51 C13 80, 48 93, 73 84 C52 88, 25 76, 25 50 C25 25, 51 12, 72 14 Z" fill="${accent}" opacity="0.58" />`;
+  } else if (variant.id === 'eclipse') {
+    motif = `<circle cx="50" cy="49" r="34" fill="#04020B" stroke="${accent}" stroke-width="3.2" stroke-opacity="0.88" /><circle cx="50" cy="49" r="39" fill="none" stroke="#F5F3FF" stroke-width="0.9" stroke-opacity="0.45" />`;
+  } else if (variant.id === 'nova') {
+    motif = `<polygon points="50,5 56,42 94,50 56,58 50,95 44,58 6,50 44,42" fill="${accent}" fill-opacity="0.30" stroke="${stroke}" stroke-opacity="0.50" stroke-width="0.8" />`;
+  } else if (variant.id === 'flame') {
+    motif = `<path d="M12 66 C12 42, 22 28, 32 18 C22 36, 20 50, 22 72 Z" fill="${accent}" opacity="0.72" /><path d="M88 64 C88 42, 78 28, 68 18 C78 36, 80 50, 78 70 Z" fill="${s2}" opacity="0.72" />`;
+  } else if (variant.id === 'ember') {
+    motif = `<polygon points="15,24 19,20 22,25 18,29" fill="${accent}" /><polygon points="82,22 86,18 89,23 85,27" fill="${s1}" /><circle cx="50" cy="50" r="39" fill="none" stroke="${accent}" stroke-opacity="0.30" stroke-width="1.5" stroke-dasharray="6 6" />`;
+  } else if (variant.id === 'spark') {
+    motif = `<polygon points="80,12 82.2,18.8 89,21 82.2,23.2 80,30 77.8,23.2 71,21 77.8,18.8" fill="${accent}" /><polygon points="18,70 19.8,75.2 25,77 19.8,78.8 18,84 16.2,78.8 11,77 16.2,75.2" fill="${s3}" />`;
+  } else if (variant.id === 'winter') {
+    motif = `<polygon points="50,8 86,29 86,71 50,92 14,71 14,29" fill="none" stroke="${accent}" stroke-opacity="0.45" stroke-width="1.5" /><polygon points="50,6 53,12 50,16 47,12" fill="#ECFEFF" />`;
   }
-
-  const petals = [0, 72, 144, 216, 288]
-    .map(
-      (deg) => `<g transform="rotate(${deg} 50 50)">
-        <path d="M50 47 C41 35, 36 22, 44 13 L50 19 L56 13 C64 22, 59 35, 50 47 Z" fill="url(#rx-sakura-petal)" stroke="#FDF2F8" stroke-opacity="0.7" stroke-width="0.7" />
-      </g>`
-    )
-    .join('\n');
-
-  const stamens = [36, 108, 180, 252, 324]
-    .map((deg) => {
-      const x2 = (50 + Math.cos((deg * Math.PI) / 180) * 14).toFixed(2);
-      const y2 = (50 + Math.sin((deg * Math.PI) / 180) * 14).toFixed(2);
-      return `<line x1="50" y1="50" x2="${x2}" y2="${y2}" stroke="#FDE68A" stroke-width="1.1" stroke-linecap="round" />`;
-    })
-    .join('\n');
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 100 100">
     <defs>
-      <radialGradient id="rx-sakura-petal" cx="50%" cy="35%" r="68%">
-        <stop offset="0%" stop-color="#FFF1F2" />
-        <stop offset="55%" stop-color="#F9A8D4" />
-        <stop offset="100%" stop-color="#DB2777" />
-      </radialGradient>
+      <linearGradient id="rx-mg-${variant.id}" x1="18%" y1="12%" x2="86%" y2="88%">
+        <stop offset="0%" stop-color="${s1}" />
+        <stop offset="50%" stop-color="${s2}" />
+        <stop offset="100%" stop-color="${s3}" />
+      </linearGradient>
     </defs>
-    <circle cx="50" cy="50" r="38" fill="none" stroke="#F472B6" stroke-opacity="0.32" stroke-width="1.2" />
-    ${petals}
-    ${stamens}
-    <circle cx="50" cy="50" r="5.5" fill="#FDE68A" stroke="#F59E0B" stroke-width="1" />
+    ${motif}
+    <path d="${CORE_R_PATH}" fill="#05060B" transform="translate(2, 2.5)" opacity="0.72" />
+    <path d="${CORE_R_PATH}" fill="url(#rx-mg-${variant.id})" fill-rule="evenodd" stroke="${stroke}" stroke-width="1.6" stroke-linejoin="round" />
+    <path d="M26.5 20.5 H55.5 C65.8 20.5 73.2 26 74 34.2 C70 28.4 63.4 25.5 54 25.5 H31.5 V79 H26.5 V20.5 Z" fill="#FFFFFF" fill-opacity="0.34" />
   </svg>`;
 }
 
-function resolveVariantArtwork(sourceBuf, variant, crestsDir) {
-  if (variant.isDefault) {
-    return {artBuf: sourceBuf, fgLogoSize: 310, legacyLogoSize: 360};
-  }
-  if (variant.id === 'winter' || variant.id === 'sakura') {
-    return {
-      artBuf: Buffer.from(buildSeasonalCrestSvg(variant.id, 512)),
-      fgLogoSize: 340,
-      legacyLogoSize: 396,
-    };
-  }
-  const crestPath = path.join(crestsDir, `${variant.id}.png`);
-  if (fs.existsSync(crestPath)) {
-    return {
-      artBuf: fs.readFileSync(crestPath),
-      fgLogoSize: 344,
-      legacyLogoSize: 396,
-    };
-  }
-  return {artBuf: sourceBuf, fgLogoSize: 310, legacyLogoSize: 360};
+function resolveVariantArtwork(_sourceBuf, variant) {
+  return {
+    artBuf: Buffer.from(buildMonogramArtworkSvg(variant, 512)),
+    fgLogoSize: 336,
+    legacyLogoSize: 404,
+  };
 }
 
-async function generateVariantMasterBuffers(sharp, sourceBuf, variant, crestsDir) {
-  const {artBuf, fgLogoSize, legacyLogoSize} = resolveVariantArtwork(sourceBuf, variant, crestsDir);
+async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
+  const {artBuf, fgLogoSize, legacyLogoSize} = resolveVariantArtwork(sourceBuf, variant);
   const resizedLogo = await sharp(artBuf)
     .resize(fgLogoSize, fgLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
     .png()

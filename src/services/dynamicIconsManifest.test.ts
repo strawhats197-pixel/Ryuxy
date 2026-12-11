@@ -69,7 +69,7 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSpark/g)?.length, 1);
 });
 
-test('runDynamicIconGeneration generates 12 distinct launcher variants using real rank crests & seasonal SVGs', async () => {
+test('runDynamicIconGeneration generates 12 distinct launcher variants using bespoke R monogram SVGs', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rx-dynamic-icons-'));
   const resDir = path.join(tmpRoot, 'res');
   const manifestPath = path.join(tmpRoot, 'AndroidManifest.xml');

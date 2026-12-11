@@ -922,6 +922,8 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   navCoatEnabled: true,
   navCoatMode: 'role',
   androidAppIcon: 'default',
+  ryuCompanionEnabled: true,
+  ryuCompanionName: 'Ryu',
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
@@ -1299,6 +1301,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           launchCrestEnabled: parsed.launchCrestEnabled !== false,
           navCoatEnabled: parsed.navCoatEnabled !== false,
           navCoatMode: parsed.navCoatMode === 'rank' ? 'rank' : 'role',
+          ryuCompanionEnabled: parsed.ryuCompanionEnabled !== false,
+          ryuCompanionName:
+            typeof parsed.ryuCompanionName === 'string' && parsed.ryuCompanionName.trim()
+              ? parsed.ryuCompanionName.trim().slice(0, 18)
+              : 'Ryu',
         };
       }
     } catch {
@@ -2212,6 +2219,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         pastSeasonTrophies: trophies.slice(0, 6),
       };
       setLocalXpStats(next);
+      if (typeof window !== 'undefined' && deltaRounded > 0) {
+        try {
+          window.dispatchEvent(
+            new CustomEvent('ryuxy:xp-earned', {
+              detail: {xp: deltaRounded, seasonalXP: nextSeasonal, lifetimeXP: nextLifetime},
+            })
+          );
+        } catch {
+          // ignore
+        }
+      }
       return next;
     },
     [xpStats]

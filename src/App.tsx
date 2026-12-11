@@ -39,6 +39,7 @@ import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton'
 import {PublicProfileModal} from './components/PublicProfileModal';
 import {RankUpCeremonyModal} from './components/RankUpCeremonyModal';
 import {RaphaelSigilIcon} from './components/RaphaelSigilIcon';
+import {RyuCompanion} from './components/RyuCompanion';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
@@ -48,7 +49,7 @@ import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
 import {db, getAppLockConfig, verifyAppLockPin} from './lib/firebase';
-import {computeEffectiveSeasonalRank} from './services/appMeta';
+import {computeEffectiveSeasonalRank, computeLifetimeLevel} from './services/appMeta';
 import {
   ResolvedMusicTrack,
   ensureTrackPlayableStream,
@@ -829,6 +830,10 @@ const AppShell: React.FC = () => {
     () => computeEffectiveSeasonalRank(xpStats),
     [xpStats]
   );
+  const ryuLevel = useMemo(
+    () => computeLifetimeLevel(xpStats.lifetimeXP).level,
+    [xpStats.lifetimeXP]
+  );
 
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const activeCoatKey = useMemo(
@@ -1352,10 +1357,18 @@ const AppShell: React.FC = () => {
   };
   openMediaByIdRef.current = openMediaById;
 
+  const lastNonProfileTabRef = useRef<TabKey>('anime');
+
   const switchToTab = useCallback(
     (tab: TabKey, extra?: () => void) => {
       if (typeof window !== 'undefined') {
         scrollTopByTabRef.current[activeTab] = window.scrollY;
+      }
+      if (activeTab !== 'profile') {
+        lastNonProfileTabRef.current = activeTab;
+      }
+      if (tab !== 'profile') {
+        lastNonProfileTabRef.current = tab;
       }
       // Close transient overlays so active tab content is never occluded
       if (detailId !== null) setDetailId(null);
@@ -1716,7 +1729,14 @@ const AppShell: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => setRaphaelOpen(true)}
+              onClick={() => {
+                try {
+                  window.dispatchEvent(new CustomEvent('ryuxy:raphael-summon'));
+                } catch {
+                  // ignore
+                }
+                setRaphaelOpen(true);
+              }}
               className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
               aria-label="Open Raphael"
             >
@@ -1754,7 +1774,7 @@ const AppShell: React.FC = () => {
       <main
         ref={mainContainerRef}
         className={`relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
-          isKeyboardOpen ? 'pb-4' : 'pb-28'
+          isKeyboardOpen || activeTab === 'profile' ? 'pb-8' : 'pb-28'
         }`}
       >
         {activeTab === 'anime' && (
@@ -1780,15 +1800,22 @@ const AppShell: React.FC = () => {
           />
         )}
         {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
-        {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
+        {activeTab === 'profile' && (
+          <ProfileAdminView
+            onSelectMedia={openMedia}
+            onBack={() => handleSelectTab(lastNonProfileTabRef.current || 'anime')}
+          />
+        )}
       </main>
 
-      {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar with 58x58 Wave-Border Pentagon & Flowing Top Energy Ribbons */}
+      {/* Floating Solid-Obsidian Stadium-Pill Bottom Navigation Bar (hidden on ProfileAdminView & keyboard open) */}
       <nav
         aria-label="Mobile Navigation"
-        aria-hidden={isKeyboardOpen || undefined}
+        aria-hidden={isKeyboardOpen || activeTab === 'profile' || undefined}
         className={`lg:hidden fixed left-2.5 right-2.5 bottom-0 z-40 w-[calc(100%-20px)] max-w-md mx-auto pt-[30px] box-border pointer-events-none transition-[transform,opacity] duration-200 ease-out ${
-          isKeyboardOpen ? 'translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+          isKeyboardOpen || activeTab === 'profile'
+            ? 'translate-y-full opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100'
         }`}
         style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
@@ -1800,6 +1827,26 @@ const AppShell: React.FC = () => {
               : 'drop-shadow(0 14px 24px rgba(0, 0, 0, 0.8))',
           }}
         >
+          {/* Roaming Ryu Spirit Companion perched along the top edge of the mobile nav bar */}
+          {activeTab !== 'profile' &&
+            !isKeyboardOpen &&
+            detailId === null &&
+            !raphaelOpen &&
+            !wallpaperStudioOpen &&
+            !sharedPreview &&
+            !publicProfileUid &&
+            preferences.ryuCompanionEnabled !== false && (
+              <RyuCompanion
+                activeNavIndex={activeNavIndex}
+                navCount={PRIMARY_NAV_ITEMS.length}
+                activeCoatKey={activeCoatKey}
+                rank={seasonalRankInfo.rank}
+                level={ryuLevel}
+                name={preferences.ryuCompanionName || 'Ryu'}
+                enabled
+              />
+            )}
+
           {/* Solid dark-obsidian stadium-pill bar + luminous multi-strand flowing top energy waves */}
           <NavPerimeterEnergyWave
             coatKey={navCoatKey}

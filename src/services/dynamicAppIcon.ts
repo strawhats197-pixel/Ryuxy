@@ -142,13 +142,13 @@ export const ANDROID_APP_ICON_VARIANTS: readonly AppIconVariantMeta[] = [
   },
   {
     id: 'sakura',
-    label: 'Sakura Season',
-    subtitle: 'Spring Blossom Edition',
+    label: 'Obsidian Noir',
+    subtitle: 'Pure OLED Liquid Chrome',
     category: 'season',
-    primary: '#F472B6',
-    secondary: '#FDE68A',
-    bgStart: '#261020',
-    bgEnd: '#100814',
+    primary: '#F8FAFC',
+    secondary: '#94A3B8',
+    bgStart: '#0D0E14',
+    bgEnd: '#000000',
   },
 ];
 

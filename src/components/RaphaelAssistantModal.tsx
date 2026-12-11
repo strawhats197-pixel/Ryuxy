@@ -189,11 +189,12 @@ const FILIGREE_CORNERS = [
 const CelestialSigilStage: React.FC<{
   isThinking: boolean;
   isActivating?: boolean;
+  isDispersing?: boolean;
   compact?: boolean;
   children?: React.ReactNode;
-}> = ({isThinking, isActivating = false, compact = false, children}) => (
+}> = ({isThinking, isActivating = false, isDispersing = false, compact = false, children}) => (
   <div
-    className={`relative overflow-hidden rounded-2xl border border-amber-300/20 bg-gradient-to-b from-[#0C101E] via-[#070913] to-[#05060C] shadow-[inset_0_1px_0_rgba(253,230,138,0.14)] ${
+    className={`relative overflow-hidden rounded-2xl border border-amber-200/20 bg-gradient-to-b from-[#0C101E] via-[#070913] to-[#05060C] shadow-[inset_0_1px_0_rgba(253,230,138,0.14)] ${
       compact ? 'px-5 py-6 sm:px-6 sm:py-7' : 'p-5 sm:p-7'
     }`}
   >
@@ -267,6 +268,7 @@ const CelestialSigilStage: React.FC<{
           size={96}
           isThinking={isThinking}
           isActivating={isActivating}
+          isDispersing={isDispersing}
           className="relative z-10"
         />
       </div>
@@ -308,16 +310,28 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     loadStoredChatMessages()
   );
   const [streamingReply, setStreamingReply] = useState('');
+  const [isDispersing, setIsDispersing] = useState(false);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const speechRecRef = useRef<{stop: () => void} | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const prevLoadingRef = useRef(false);
 
   useEffect(() => {
     persistChatMessages(chatMessages);
   }, [chatMessages]);
+
+  useEffect(() => {
+    if (prevLoadingRef.current && !loading && open) {
+      setIsDispersing(true);
+      const timer = window.setTimeout(() => setIsDispersing(false), 1050);
+      prevLoadingRef.current = loading;
+      return () => window.clearTimeout(timer);
+    }
+    prevLoadingRef.current = loading;
+  }, [loading, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -1031,7 +1045,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             </button>
 
             <div className="flex items-center gap-2.5 min-w-0">
-              <RaphaelSigilIcon size={30} isThinking={loading} isActivating={open} className="shrink-0" />
+              <RaphaelSigilIcon size={30} isThinking={loading} isActivating={open} isDispersing={isDispersing} className="shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h2 className="text-sm sm:text-base font-bold text-white truncate">
@@ -1063,7 +1077,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       <main className="flex-1 min-h-0 overflow-y-auto px-4 py-4">
         <div className="max-w-3xl mx-auto w-full space-y-4">
           {chatMessages.length === 0 && !streamingReply && (
-            <CelestialSigilStage isThinking={loading} isActivating={open}>
+            <CelestialSigilStage isThinking={loading} isActivating={open} isDispersing={isDispersing}>
               <div className="space-y-1 max-w-md">
                 <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85">
                   Wisdom King • Autonomous Archive
