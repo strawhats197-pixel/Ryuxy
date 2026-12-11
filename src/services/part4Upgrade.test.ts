@@ -2,10 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildArcEpisodeSlice,
+  buildMediaDeepLinkUrl,
   computeArcRequiredJikanPages,
   dedupeUpcomingMedia,
+  filterStudioGalleryItems,
   groupConsecutiveChatMessages,
+  normalizeCinemaBackdropAndCredits,
+  parseMediaDeepLinkParam,
   shouldHandleHorizontalSwipe,
+  shouldShowEpisodeRangeTabs,
+  shouldShowFlatChecklistBelowArcs,
 } from './part4Logic';
 import {normalizeThemeId, THEME_OPTIONS} from './appMeta';
 import {AnimeMedia} from '../types/anime';
@@ -133,3 +139,53 @@ test('Obsidian Noir theme replaces legacy sakura id cleanly', () => {
   assert.equal(normalizeThemeId('obsidian-noir'), 'obsidian-noir');
   assert.ok(THEME_OPTIONS.some((t) => t.id === 'obsidian-noir' && t.name === 'Obsidian Noir'));
 });
+
+test('filterStudioGalleryItems filters by communityOnly, unified filter strip, and search query', () => {
+  const sample = [
+    {id: '1', title: 'Sovereign Monarch', subtitle: '24K Gold', sourceLabel: 'Monarch Vault', source: 'community' as const, collection: 'community' as const, format: 'pfp' as const, uploaderName: 'Apex'},
+    {id: '2', title: 'Frieren Dusk', subtitle: '9:16 Phone', sourceLabel: 'AniList', source: 'auto' as const, collection: 'anime' as const, format: 'phone' as const},
+    {id: '3', title: 'Monarch Horizon', subtitle: '16:9 Desktop', sourceLabel: 'Ryuxy Edition', source: 'studio' as const, collection: 'crests' as const, format: 'desktop' as const},
+    {id: '4', title: 'Sentinel Crest', subtitle: 'PFP', sourceLabel: 'Ryuxy Crest', source: 'studio' as const, collection: 'crests' as const, format: 'pfp' as const},
+  ];
+  assert.equal(filterStudioGalleryItems(sample, {communityOnly: true, filter: 'all', searchQuery: ''}).length, 1);
+  assert.equal(filterStudioGalleryItems(sample, {communityOnly: false, filter: 'wallpapers', searchQuery: ''}).length, 2);
+  assert.equal(filterStudioGalleryItems(sample, {communityOnly: false, filter: 'crests', searchQuery: ''}).length, 2);
+  assert.equal(filterStudioGalleryItems(sample, {communityOnly: false, filter: 'pfp', searchQuery: 'monarch'}).length, 1);
+});
+
+test('deep link helpers build and parse ?media= parameters safely', () => {
+  const url = buildMediaDeepLinkUrl('https://ryuxy.app/', 'crest-pfp-monarch');
+  assert.equal(url, 'https://ryuxy.app/?media=crest-pfp-monarch');
+  assert.equal(parseMediaDeepLinkParam('?media=crest-pfp-monarch&foo=bar'), 'crest-pfp-monarch');
+  assert.equal(parseMediaDeepLinkParam(''), null);
+  assert.equal(parseMediaDeepLinkParam('?media=<script>'), null);
+});
+
+test('episode checklist helpers avoid duplicate range pills and flat lists when arcs exist', () => {
+  assert.equal(shouldShowEpisodeRangeTabs('arcs', 6, 12), false);
+  assert.equal(shouldShowEpisodeRangeTabs('quick', 6, 12), true);
+  assert.equal(shouldShowEpisodeRangeTabs('arcs', 0, 4), true);
+  assert.equal(shouldShowFlatChecklistBelowArcs(6), false);
+  assert.equal(shouldShowFlatChecklistBelowArcs(0), true);
+});
+
+test('normalizeCinemaBackdropAndCredits resolves backdrop, creator, and cast portraits', () => {
+  const normalized = normalizeCinemaBackdropAndCredits(
+    {
+      poster_path: '/poster.jpg',
+      backdrop_path: '/backdrop.jpg',
+      created_by: [{id: 1, name: 'Nic Pizzolatto'}],
+      credits: {
+        cast: [
+          {id: 10, name: 'Matthew McConaughey', character: 'Rust Cohle', profile_path: '/mm.jpg'},
+        ],
+      },
+    },
+    'tv'
+  );
+  assert.equal(normalized.backdropUrl, 'https://image.tmdb.org/t/p/w1280/backdrop.jpg');
+  assert.equal(normalized.director, 'Nic Pizzolatto');
+  assert.equal(normalized.cast.length, 1);
+  assert.equal(normalized.cast[0].profileUrl, 'https://image.tmdb.org/t/p/w185/mm.jpg');
+});
+

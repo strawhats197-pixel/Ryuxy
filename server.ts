@@ -2963,6 +2963,16 @@ async function startServer() {
     500,
     30 * 60 * 1000
   );
+  const cinemaDetailProxyCache = new BoundedLruCache<
+    string,
+    {
+      ok: boolean;
+      detail: Record<string, unknown>;
+      backdropUrl: string | null;
+      director: string | null;
+      cast: {id: number; name: string; character: string; profileUrl: string | null}[];
+    }
+  >(400, 30 * 60 * 1000);
 
   async function lookupImdbSuggestion(query: string): Promise<{
     id: string;
@@ -4504,6 +4514,209 @@ async function startServer() {
       res.json({ok: true, results: mixed});
     } catch (err) {
       res.status(502).json({ok: false, error: err instanceof Error ? err.message : 'Cinema discover error'});
+    }
+  });
+
+  function extractCinemaBackdropAndCreditsFromDetail(
+    detail: Record<string, unknown>,
+    kind: 'movie' | 'tv'
+  ): {
+    backdropUrl: string | null;
+    director: string | null;
+    cast: {id: number; name: string; character: string; profileUrl: string | null}[];
+  } {
+    const resolveImg = (pathVal: unknown, size: string): string | null => {
+      if (typeof pathVal !== 'string') return null;
+      const trimmed = pathVal.trim();
+      if (!trimmed) return null;
+      if (/^https?:\/\//i.test(trimmed)) return trimmed;
+      return `https://image.tmdb.org/t/p/${size}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+    };
+
+    const posterPath = typeof detail.poster_path === 'string' ? detail.poster_path.trim() : '';
+    const directBackdrop = typeof detail.backdrop_path === 'string' ? detail.backdrop_path.trim() : '';
+    const imagesObj = detail.images as {backdrops?: {file_path?: string}[]} | undefined;
+    const altBackdrop =
+      Array.isArray(imagesObj?.backdrops) && typeof imagesObj.backdrops[0]?.file_path === 'string'
+        ? imagesObj.backdrops[0].file_path.trim()
+        : '';
+    const chosenBackdrop = directBackdrop || altBackdrop;
+    const backdropUrl =
+      chosenBackdrop && chosenBackdrop !== posterPath ? resolveImg(chosenBackdrop, 'w1280') : null;
+
+    let director: string | null = null;
+    const createdBy = Array.isArray(detail.created_by)
+      ? (detail.created_by as {name?: string}[])
+      : [];
+    if (kind === 'tv' && createdBy.length > 0) {
+      director =
+        createdBy
+          .map((c) => (typeof c?.name === 'string' ? c.name.trim() : ''))
+          .filter(Boolean)
+          .slice(0, 2)
+          .join(', ') || null;
+    }
+
+    const credits = detail.credits as
+      | {
+          crew?: {name?: string; job?: string}[];
+          cast?: {id?: number; name?: string; character?: string; profile_path?: string | null}[];
+        }
+      | undefined;
+
+    if (!director && Array.isArray(credits?.crew)) {
+      const directors = credits.crew
+        .filter((c) => /director|creator|showrunner/i.test(String(c?.job || '')) && Boolean(c?.name?.trim()))
+        .map((c) => c.name!.trim());
+      if (directors.length > 0) {
+        director = Array.from(new Set(directors)).slice(0, 2).join(', ');
+      }
+    }
+
+    const cast = Array.isArray(credits?.cast)
+      ? credits.cast
+          .filter((c) => Boolean(c?.name?.trim()))
+          .slice(0, 15)
+          .map((c, idx) => ({
+            id: typeof c.id === 'number' ? c.id : idx + 1,
+            name: c.name!.trim(),
+            character: (typeof c.character === 'string' ? c.character : '').trim(),
+            profileUrl: resolveImg(c.profile_path ?? null, 'w185'),
+          }))
+      : [];
+
+    return {backdropUrl, director, cast};
+  }
+
+  app.get('/api/cinema/:mediaType/:id', async (req, res) => {
+    const mediaType = req.params.mediaType === 'tv' ? 'tv' : req.params.mediaType === 'movie' ? 'movie' : null;
+    const rawId = Number(req.params.id);
+    const source = typeof req.query.source === 'string' ? req.query.source : 'tmdb';
+    const imdbParam = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
+    const titleHint = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+    const userTmdbKey = (req.header('x-tmdb-api-key') || '').trim();
+    const userOmdbKey = (req.header('x-omdb-api-key') || process.env.OMDB_API_KEY || '').trim();
+
+    if (!mediaType || !Number.isFinite(rawId) || rawId <= 0) {
+      res.status(400).json({ok: false, error: 'Invalid Cinema mediaType or ID'});
+      return;
+    }
+
+    const cacheKey = `${mediaType}:${Math.round(rawId)}:${source}:${imdbParam}:${titleHint.toLowerCase()}`;
+    if (!userTmdbKey && !userOmdbKey) {
+      const cached = cinemaDetailProxyCache.get(cacheKey);
+      if (cached) {
+        res.json(cached);
+        return;
+      }
+    }
+
+    try {
+      if (source === 'tmdb') {
+        let resolvedKind: 'movie' | 'tv' = mediaType;
+        const appendParts =
+          'credits,images,recommendations,similar,videos,external_ids,release_dates,content_ratings';
+        let r = await fetchTmdbJson(
+          `/${resolvedKind}/${Math.round(rawId)}?append_to_response=${appendParts}`,
+          userTmdbKey
+        );
+        if (!r.ok && !r.missingKey && r.status === 404) {
+          const altKind: 'movie' | 'tv' = resolvedKind === 'tv' ? 'movie' : 'tv';
+          const altResp = await fetchTmdbJson(
+            `/${altKind}/${Math.round(rawId)}?append_to_response=${appendParts}`,
+            userTmdbKey
+          );
+          if (altResp.ok) {
+            r = altResp;
+            resolvedKind = altKind;
+          }
+        }
+        if (r.ok && r.data) {
+          const detailPayload: Record<string, unknown> = {
+            ...(r.data as Record<string, unknown>),
+            media_type: resolvedKind,
+          };
+          const {backdropUrl, director, cast} = extractCinemaBackdropAndCreditsFromDetail(
+            detailPayload,
+            resolvedKind
+          );
+          const payload = {
+            ok: true,
+            detail: detailPayload,
+            backdropUrl,
+            director,
+            cast,
+          };
+          if (!userTmdbKey && !userOmdbKey) {
+            cinemaDetailProxyCache.set(cacheKey, payload);
+          }
+          res.json(payload);
+          return;
+        }
+      }
+
+      if (source === 'tvmaze') {
+        const r = await fetch(
+          `https://api.tvmaze.com/shows/${Math.round(rawId)}?embed[]=seasons&embed[]=episodes&embed[]=cast&embed[]=crew`,
+          {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(7000)}
+        );
+        if (r.ok) {
+          const show = (await r.json()) as TvMazeRawShow;
+          const detailPayload = tvMazeToNormalized(show) as unknown as Record<string, unknown>;
+          const {backdropUrl, director, cast} = extractCinemaBackdropAndCreditsFromDetail(
+            detailPayload,
+            'tv'
+          );
+          const payload = {ok: true, detail: detailPayload, backdropUrl, director, cast};
+          cinemaDetailProxyCache.set(cacheKey, payload);
+          res.json(payload);
+          return;
+        }
+      }
+
+      const qs = new URLSearchParams({source});
+      if (imdbParam) qs.set('imdbId', imdbParam);
+      if (titleHint) qs.set('title', titleHint);
+      const localUrl = `http://127.0.0.1:${PORT}/api/tmdb/detail/${mediaType}/${Math.round(rawId)}?${qs.toString()}`;
+      const localHeaders: Record<string, string> = {};
+      if (userTmdbKey) localHeaders['x-tmdb-api-key'] = userTmdbKey;
+      if (userOmdbKey) localHeaders['x-omdb-api-key'] = userOmdbKey;
+      const fallbackResp = await fetch(localUrl, {
+        headers: localHeaders,
+        signal: AbortSignal.timeout(7000),
+      });
+      if (fallbackResp.ok) {
+        const fbJson = (await fallbackResp.json()) as {
+          ok?: boolean;
+          detail?: Record<string, unknown>;
+        };
+        if (fbJson.ok && fbJson.detail) {
+          const resolvedKind = fbJson.detail.media_type === 'tv' ? 'tv' : mediaType;
+          const {backdropUrl, director, cast} = extractCinemaBackdropAndCreditsFromDetail(
+            fbJson.detail,
+            resolvedKind
+          );
+          const payload = {
+            ok: true,
+            detail: fbJson.detail,
+            backdropUrl,
+            director,
+            cast,
+          };
+          if (!userTmdbKey && !userOmdbKey) {
+            cinemaDetailProxyCache.set(cacheKey, payload);
+          }
+          res.json(payload);
+          return;
+        }
+      }
+
+      res.status(404).json({ok: false, error: 'Cinema details unavailable.'});
+    } catch (err) {
+      res.status(502).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Cinema detail proxy error',
+      });
     }
   });
 

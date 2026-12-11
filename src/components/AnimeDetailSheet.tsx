@@ -155,6 +155,8 @@ import {
 import {
   buildArcEpisodeSlice,
   computeArcRequiredJikanPages,
+  shouldShowEpisodeRangeTabs,
+  shouldShowFlatChecklistBelowArcs,
 } from '../services/part4Logic';
 import {
   CINEMA_SEARCH_TEMPLATES,
@@ -2799,9 +2801,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
       </div>
 
       <div className="max-w-5xl mx-auto pb-24">
-        {/* Hero Banner (Collapses cleanly when no genuine landscape banner exists) */}
+        {/* Hero Banner (Widescreen landscape or atmospheric blurred ambient poster backdrop) */}
         {!preferences.dataSaver && hasLandscapeBanner && rawBannerSrc ? (
-          <div className="relative h-36 sm:h-48 w-full overflow-hidden bg-[var(--rx-surface)]">
+          <div className="relative h-44 sm:h-56 w-full overflow-hidden bg-[var(--rx-surface)]">
             <img
               key={rawBannerSrc}
               src={rawBannerSrc}
@@ -2821,7 +2823,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 }
               }}
               onError={() => setBannerRatioLandscape(false)}
-              className="w-full h-full object-cover object-center opacity-60"
+              className="w-full h-full object-cover object-center opacity-65"
             />
             <div
               className="pointer-events-none absolute inset-0"
@@ -2831,14 +2833,33 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               }}
             />
           </div>
+        ) : !preferences.dataSaver && coverSrc ? (
+          <div className="relative h-40 sm:h-48 w-full overflow-hidden bg-[#090d16]">
+            <img
+              key={`ambient-${coverSrc}`}
+              src={coverSrc}
+              alt=""
+              aria-hidden="true"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center scale-125 blur-2xl opacity-45"
+            />
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(to top, #090d16 0%, rgba(9,13,22,0.82) 45%, rgba(9,13,22,0.35) 100%)',
+              }}
+            />
+          </div>
         ) : (
           <div className="h-3 sm:h-4 w-full" />
         )}
 
         <div
           className={`px-4 sm:px-6 ${
-            !preferences.dataSaver && hasLandscapeBanner && rawBannerSrc
-              ? '-mt-14 sm:-mt-16'
+            !preferences.dataSaver && ((hasLandscapeBanner && rawBannerSrc) || coverSrc)
+              ? '-mt-20 sm:-mt-24'
               : 'mt-0'
           } relative z-10 space-y-2.5 sm:space-y-3`}
         >
@@ -4874,9 +4895,116 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
             return (
               <div className="space-y-3">
-                {/* 1. Movie / Show Info Grid */}
+                {/* 1. Cast & Director Circular Avatar Carousel (Directly Below Synopsis) */}
+                {(castList.length > 0 || directorStr) && (
+                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                        <h2 className="font-display text-base font-semibold text-white">
+                          Cast &amp; Director
+                        </h2>
+                      </div>
+                      {directorStr && (
+                        <span className="text-[11px] font-medium text-slate-400 truncate max-w-[200px]">
+                          {detail.format === 'MOVIE' ? 'Dir.' : 'Creator'} {directorStr}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                      {directorStr && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSpotlightCredit({
+                              kind: 'cinema_person',
+                              name: directorStr.split(',')[0].trim(),
+                              roleLabel: detail.format === 'MOVIE' ? 'Director' : 'Creator',
+                            })
+                          }
+                          className="w-20 shrink-0 flex flex-col items-center text-center gap-1.5 group focus:outline-none"
+                        >
+                          <div className="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-amber-200 font-display text-sm font-bold shadow-sm group-hover:border-amber-300 transition-colors">
+                            {directorStr
+                              .split(',')[0]
+                              .trim()
+                              .split(/\s+/)
+                              .map((w) => w[0])
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .join('')
+                              .toUpperCase() || 'DR'}
+                          </div>
+                          <div className="w-full space-y-0.5">
+                            <div className="text-[11px] font-semibold text-amber-200 line-clamp-1">
+                              {directorStr.split(',')[0].trim()}
+                            </div>
+                            <div className="text-[10px] text-amber-300/80 line-clamp-1">
+                              {detail.format === 'MOVIE' ? 'Director' : 'Creator'}
+                            </div>
+                          </div>
+                        </button>
+                      )}
+
+                      {castList.map((member) => {
+                        const initials = member.name
+                          .split(/\s+/)
+                          .map((w) => w[0])
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .join('')
+                          .toUpperCase();
+                        return (
+                          <button
+                            key={`${member.id}-${member.character}-${member.name}`}
+                            type="button"
+                            onClick={() =>
+                              setSpotlightCredit({
+                                kind: 'cinema_person',
+                                id: member.id,
+                                name: member.name,
+                                roleLabel: member.character || 'Cast',
+                              })
+                            }
+                            className="w-20 shrink-0 flex flex-col items-center text-center gap-1.5 group focus:outline-none"
+                          >
+                            <div className="w-14 h-14 rounded-full overflow-hidden bg-white/[0.05] border border-white/15 group-hover:border-[var(--rx-accent)] transition-colors flex items-center justify-center shrink-0">
+                              {member.profileUrl ? (
+                                <img
+                                  src={member.profileUrl}
+                                  alt={member.name}
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover object-top"
+                                />
+                              ) : (
+                                <span className="font-display text-xs font-bold text-slate-300">
+                                  {initials || <User className="w-5 h-5 text-slate-500" />}
+                                </span>
+                              )}
+                            </div>
+                            <div className="w-full space-y-0.5">
+                              <div className="text-[11px] font-semibold text-white line-clamp-1">
+                                {member.name}
+                              </div>
+                              {member.character && (
+                                <div className="text-[10px] text-slate-400 line-clamp-1">
+                                  {member.character}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {/* 2. Movie / Series Info Grid */}
                 {infoCards.length > 0 && (
-                  <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-2.5">
+                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-2.5">
                     <h2 className="font-display text-base font-semibold text-white">
                       {detail.format === 'MOVIE' ? 'Movie Info' : 'Series Info'}
                     </h2>
@@ -4887,7 +5015,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             key={card.key}
                             type="button"
                             onClick={card.onClick}
-                            className="rounded-xl bg-[#121216] hover:border-[var(--rx-accent)]/60 border border-white/10 p-3 space-y-1 min-w-0 text-left transition-colors"
+                            className="rounded-xl bg-white/[0.03] hover:border-[var(--rx-accent)]/60 border border-white/[0.06] p-3 space-y-1 min-w-0 text-left transition-colors"
                           >
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                               {card.icon}
@@ -4900,7 +5028,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         ) : (
                           <div
                             key={card.key}
-                            className="rounded-xl bg-[#121216] border border-white/10 p-3 space-y-1 min-w-0"
+                            className="rounded-xl bg-white/[0.03] border border-white/[0.06] p-3 space-y-1 min-w-0"
                           >
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                               {card.icon}
@@ -4916,9 +5044,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </section>
                 )}
 
-                {/* 2. Trailers & Teasers */}
+                {/* 3. Trailers & Teasers */}
                 {trailerItems.length > 0 && (
-                  <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Video className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
@@ -4965,7 +5093,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             className={`w-56 sm:w-64 shrink-0 text-left group rounded-xl overflow-hidden border transition-colors ${
                               isPlayingThis
                                 ? 'bg-[var(--rx-accent-soft)]/25 border-[var(--rx-accent)]'
-                                : 'bg-[#121216] border-white/10 hover:border-[var(--rx-accent)]/60'
+                                : 'bg-white/[0.03] border-white/[0.06] hover:border-[var(--rx-accent)]/60'
                             }`}
                           >
                             <div className="relative aspect-video w-full bg-black overflow-hidden">
@@ -4997,108 +5125,6 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   </section>
                 )}
-
-                {/* 3. Director & Cast (Clickable Spotlight Chips, Single Deduplicated Creator Header) */}
-                {(castList.length > 0 || directorStr) && (() => {
-                  const hasPortraitPhotos = castList.some((m) => Boolean(m.profileUrl));
-                  return (
-                    <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                          <h2 className="font-display text-base font-semibold text-white">
-                            {hasPortraitPhotos ? 'Top Cast & Crew' : 'Director & Cast'}
-                          </h2>
-                        </div>
-                        {directorStr && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSpotlightCredit({
-                                kind: 'cinema_person',
-                                name: directorStr.split(',')[0].trim(),
-                                roleLabel: detail.format === 'MOVIE' ? 'Director' : 'Creator',
-                              })
-                            }
-                            className="text-[11px] text-[var(--rx-accent-text)] hover:underline truncate max-w-[220px]"
-                          >
-                            {detail.format === 'MOVIE' ? 'Director:' : 'Creator:'} {directorStr}
-                          </button>
-                        )}
-                      </div>
-
-                      {hasPortraitPhotos ? (
-                        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                          {castList.map((member) => (
-                            <button
-                              key={`${member.id}-${member.character}`}
-                              type="button"
-                              onClick={() =>
-                                setSpotlightCredit({
-                                  kind: 'cinema_person',
-                                  id: member.id,
-                                  name: member.name,
-                                  roleLabel: member.character || 'Cast',
-                                })
-                              }
-                              className="w-28 sm:w-32 shrink-0 text-left rounded-xl bg-[#121216] border border-white/10 hover:border-[var(--rx-accent)]/60 overflow-hidden transition-colors"
-                            >
-                              <div className="aspect-[3/4] w-full bg-[var(--rx-bg)] overflow-hidden">
-                                {member.profileUrl ? (
-                                  <img
-                                    src={member.profileUrl}
-                                    alt={member.name}
-                                    loading="lazy"
-                                    decoding="async"
-                                    referrerPolicy="no-referrer"
-                                    className="w-full h-full object-cover object-top"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full flex items-center justify-center">
-                                    <User className="w-7 h-7 text-slate-600" />
-                                  </div>
-                                )}
-                              </div>
-                              <div className="p-2 space-y-0.5">
-                                <div className="text-xs font-semibold text-white line-clamp-1">
-                                  {member.name}
-                                </div>
-                                {member.character && (
-                                  <div className="text-[11px] text-slate-400 line-clamp-2 leading-snug">
-                                    {member.character}
-                                  </div>
-                                )}
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {castList.map((member) => (
-                            <button
-                              key={`${member.id}-${member.name}`}
-                              type="button"
-                              onClick={() =>
-                                setSpotlightCredit({
-                                  kind: 'cinema_person',
-                                  id: member.id,
-                                  name: member.name,
-                                  roleLabel: member.character || 'Cast',
-                                })
-                              }
-                              className="px-3 py-2 rounded-xl bg-[#121216] hover:border-[var(--rx-accent)]/60 border border-white/10 flex items-center gap-2 transition-colors"
-                            >
-                              <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span className="text-xs font-medium text-white">
-                                {member.name}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </section>
-                  );
-                })()}
 
                 {/* 4a. Franchise Collection */}
                 {cinemaCollectionParts.length > 1 && (
@@ -5733,7 +5759,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               </div>
 
-              {epTotalPages > 1 && (
+              {shouldShowEpisodeRangeTabs(epViewMode, storyArcs.length, epTotalPages) && (
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {Array.from({length: epTotalPages}).map((_, idx) => {
                     const p = idx + 1;
@@ -5817,7 +5843,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           {ep.mal_id}
                           {checked && (
                             <span
-                              className="absolute top-0.5 right-0.5 w-3 h-3 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center"
+                              className="absolute top-1 right-1 w-3 h-3 rounded-full bg-emerald-500 text-[8px] font-bold text-black flex items-center justify-center"
                               aria-label="Watched"
                             >
                               ✓
@@ -5849,11 +5875,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             key={`${arc.name}-${arc.start}`}
                             className="rounded-2xl bg-[var(--rx-bg)]/75 border border-white/10 overflow-hidden"
                           >
-                            <div className="px-3.5 py-2.5 flex items-start justify-between gap-2.5">
+                            <div className="px-3.5 py-2.5 space-y-2">
                               <button
                                 type="button"
                                 onClick={() => handleToggleStoryArc(arc)}
-                                className="flex items-start gap-2 text-left min-w-0 flex-1"
+                                className="flex items-start gap-2 text-left w-full min-w-0"
                               >
                                 <span className="mt-0.5 shrink-0">
                                   {isArcOpen ? (
@@ -5862,37 +5888,37 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     <ChevronDown className="w-4 h-4 text-slate-400" />
                                   )}
                                 </span>
-                                <div className="min-w-0 flex-1 space-y-1">
-                                  <span className="block text-xs sm:text-sm font-semibold text-white whitespace-normal break-words leading-snug">
-                                    {arc.name}
+                                <span className="flex-1 text-xs sm:text-sm font-semibold text-white whitespace-normal break-words leading-snug">
+                                  {arc.name}
+                                </span>
+                              </button>
+                              <div className="pl-6 flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                  <span className="font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
+                                    Ep {arc.start}–{arc.end}
                                   </span>
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                                      Ep {arc.start}–{arc.end}
-                                    </span>
-                                    <span
-                                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase ${
-                                        arc.type === 'filler'
-                                          ? 'bg-amber-500/15 text-amber-300'
-                                          : arc.type === 'anime_canon'
-                                          ? 'bg-violet-500/15 text-violet-300'
-                                          : arc.type === 'mixed'
-                                          ? 'bg-cyan-500/15 text-cyan-300'
-                                          : 'bg-emerald-500/15 text-emerald-300'
-                                      }`}
-                                    >
-                                      {getEpisodeKindLabel(arc.type)}
-                                    </span>
-                                  </div>
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase whitespace-nowrap ${
+                                      arc.type === 'filler'
+                                        ? 'bg-amber-500/15 text-amber-300'
+                                        : arc.type === 'anime_canon'
+                                        ? 'bg-violet-500/15 text-violet-300'
+                                        : arc.type === 'mixed'
+                                        ? 'bg-cyan-500/15 text-cyan-300'
+                                        : 'bg-emerald-500/15 text-emerald-300'
+                                    }`}
+                                  >
+                                    {getEpisodeKindLabel(arc.type)}
+                                  </span>
                                 </div>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleSetWatchedUpTo(arc.end)}
-                                className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap"
-                              >
-                                Mark Arc
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleSetWatchedUpTo(arc.end)}
+                                  className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white shrink-0 whitespace-nowrap"
+                                >
+                                  Mark Arc
+                                </button>
+                              </div>
                             </div>
                             {isArcOpen && arcEps.length > 0 && (
                               <div className="divide-y divide-white/8 border-t border-white/8 max-h-80 overflow-y-auto">
@@ -5925,27 +5951,29 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </div>
                   )}
 
-                  <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 overflow-hidden max-h-[26rem] overflow-y-auto">
-                    {mergedEpisodes.map((ep) => {
-                      const checked =
-                        watchedSet.has(ep.mal_id) ||
-                        (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
-                      const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
-                      return (
-                        <ChecklistEpisodeRow
-                          key={ep.mal_id}
-                          epNumber={ep.mal_id}
-                          title={ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
-                          kind={ep.kind}
-                          recap={ep.recap}
-                          aired={ep.aired}
-                          checked={checked}
-                          lockedUnaired={lockedUnaired}
-                          onToggle={handleToggleEpisodeCheck}
-                        />
-                      );
-                    })}
-                  </div>
+                  {shouldShowFlatChecklistBelowArcs(storyArcs.length) && (
+                    <div className="divide-y divide-white/8 rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 overflow-hidden max-h-[26rem] overflow-y-auto">
+                      {mergedEpisodes.map((ep) => {
+                        const checked =
+                          watchedSet.has(ep.mal_id) ||
+                          (!entry?.watchedEpisodeNumbers?.length && currentProgress >= ep.mal_id);
+                        const lockedUnaired = availableCap !== null && ep.mal_id > availableCap;
+                        return (
+                          <ChecklistEpisodeRow
+                            key={ep.mal_id}
+                            epNumber={ep.mal_id}
+                            title={ep.title || ep.title_romanji || `Episode ${ep.mal_id}`}
+                            kind={ep.kind}
+                            recap={ep.recap}
+                            aired={ep.aired}
+                            checked={checked}
+                            lockedUnaired={lockedUnaired}
+                            onToggle={handleToggleEpisodeCheck}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </section>

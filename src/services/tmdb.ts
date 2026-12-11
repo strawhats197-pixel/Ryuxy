@@ -1,6 +1,7 @@
 import {apiUrl, getStoredCinemaKeys} from './appMeta';
 import {SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
 import {AnimeMedia, CountryCode, MediaFormat, MediaStatus, MediaType} from '../types/anime';
+import {normalizeCinemaBackdropAndCredits} from './part4Logic';
 
 function isTmdbAbortLikeError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -146,6 +147,8 @@ export interface RawTmdbResult {
   overview?: string;
   poster_path?: string | null;
   backdrop_path?: string | null;
+  backdropUrl?: string | null;
+  images?: {backdrops?: {file_path?: string}[]};
   vote_average?: number;
   popularity?: number;
   release_date?: string;
@@ -251,10 +254,16 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
   const posterSource = raw.poster_path || null;
   const posterCard = resolveCinemaImageUrl(posterSource, 'w342');
   const posterLarge = resolveCinemaImageUrl(posterSource, 'w500');
+  const normalizedCreditsAndBackdrop = normalizeCinemaBackdropAndCredits(
+    raw as unknown as Record<string, unknown>,
+    kind
+  );
   const rawBackdropUrl =
-    raw.backdrop_path && raw.backdrop_path !== raw.poster_path
+    raw.backdropUrl ||
+    normalizedCreditsAndBackdrop.backdropUrl ||
+    (raw.backdrop_path && raw.backdrop_path !== raw.poster_path
       ? resolveCinemaImageUrl(raw.backdrop_path, 'w1280')
-      : null;
+      : null);
   const backdrop = isGenuineLandscapeBanner(rawBackdropUrl, posterLarge) ? rawBackdropUrl : null;
   const dateStr = raw.release_date || raw.first_air_date || '';
   const year = dateStr ? Number(dateStr.slice(0, 4)) || null : null;
@@ -306,34 +315,13 @@ export function normalizeTmdbToAnimeMedia(raw: RawTmdbResult, forcedKind?: 'movi
   }
 
   // Resolve Director (movie) or Creator / Showrunner (TV)
-  let directorOrCreator: string | null = null;
-  if (kind === 'tv' && Array.isArray(raw.created_by) && raw.created_by.length > 0) {
-    directorOrCreator = raw.created_by
-      .map((c) => c.name?.trim())
-      .filter((n): n is string => Boolean(n))
-      .slice(0, 2)
-      .join(', ') || null;
-  }
-  if (!directorOrCreator && Array.isArray(raw.credits?.crew)) {
-    const directors = raw.credits.crew
-      .filter((c) => c.job === 'Director' && Boolean(c.name?.trim()))
-      .map((c) => c.name!.trim());
-    if (directors.length > 0) {
-      directorOrCreator = Array.from(new Set(directors)).slice(0, 2).join(', ');
-    }
-  }
-
-  const castList = Array.isArray(raw.credits?.cast)
-    ? raw.credits.cast
-        .filter((c) => Boolean(c.name?.trim()))
-        .slice(0, 15)
-        .map((c, idx) => ({
-          id: c.id ?? idx + 1,
-          name: c.name!.trim(),
-          character: (c.character || '').trim(),
-          profileUrl: resolveCinemaImageUrl(c.profile_path, 'w185'),
-        }))
-    : [];
+  const directorOrCreator: string | null = normalizedCreditsAndBackdrop.director;
+  const castList = normalizedCreditsAndBackdrop.cast.map((c) => ({
+    id: c.id,
+    name: c.name,
+    character: c.character,
+    profileUrl: c.profileUrl ? resolveCinemaImageUrl(c.profileUrl, 'w185') : null,
+  }));
 
   const productionStudios = Array.isArray(raw.production_companies)
     ? raw.production_companies
@@ -1734,7 +1722,7 @@ export async function fetchCinemaDetail(
       let detailMedia: AnimeMedia | null = null;
       try {
         const res = await fetch(
-          apiUrl(`/api/tmdb/detail/${parsed.kind}/${parsed.rawId}?${qs.toString()}`),
+          apiUrl(`/api/cinema/${parsed.kind}/${parsed.rawId}?${qs.toString()}`),
           {
             headers: getCinemaKeyHeaders(),
             signal: buildTmdbSignal(sig, CINEMA_TMDB_TIMEOUT_MS),
@@ -1745,18 +1733,50 @@ export async function fetchCinemaDetail(
             ok?: boolean;
             error?: string;
             detail?: RawTmdbResult;
+            backdropUrl?: string | null;
           };
           if (json.ok && json.detail) {
             const resolvedKind =
               json.detail.media_type === 'tv' || json.detail.media_type === 'movie'
                 ? json.detail.media_type
                 : parsed.kind;
-            detailMedia = normalizeTmdbToAnimeMedia(json.detail, resolvedKind);
+            detailMedia = normalizeTmdbToAnimeMedia(
+              {...json.detail, backdropUrl: json.backdropUrl ?? json.detail.backdropUrl ?? null},
+              resolvedKind
+            );
           }
         }
       } catch (err) {
         if ((err as {name?: string})?.name === 'AbortError' && sig?.aborted) throw err;
         // Timed out (2.5s) or ISP-blocked -> proceed immediately to public fallbacks
+      }
+
+      if (!detailMedia) {
+        try {
+          const res = await fetch(
+            apiUrl(`/api/tmdb/detail/${parsed.kind}/${parsed.rawId}?${qs.toString()}`),
+            {
+              headers: getCinemaKeyHeaders(),
+              signal: buildTmdbSignal(sig, CINEMA_TMDB_TIMEOUT_MS),
+            }
+          );
+          if (res.ok) {
+            const json = (await res.json()) as {
+              ok?: boolean;
+              error?: string;
+              detail?: RawTmdbResult;
+            };
+            if (json.ok && json.detail) {
+              const resolvedKind =
+                json.detail.media_type === 'tv' || json.detail.media_type === 'movie'
+                  ? json.detail.media_type
+                  : parsed.kind;
+              detailMedia = normalizeTmdbToAnimeMedia(json.detail, resolvedKind);
+            }
+          }
+        } catch (err) {
+          if ((err as {name?: string})?.name === 'AbortError' && sig?.aborted) throw err;
+        }
       }
 
       if (!detailMedia && parsed.source === 'tvmaze') {

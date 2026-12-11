@@ -65,7 +65,11 @@ import {
   toggleSpotifyPlayPause,
 } from './services/spotifyAuth';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
-import {isSwipeTargetBlocked, shouldHandleHorizontalSwipe} from './services/part4Logic';
+import {
+  isSwipeTargetBlocked,
+  parseMediaDeepLinkParam,
+  shouldHandleHorizontalSwipe,
+} from './services/part4Logic';
 import {ExploreView} from './views/ExploreView';
 import {FriendsView} from './views/FriendsView';
 import {HomeView} from './views/HomeView';
@@ -201,6 +205,7 @@ const AppShell: React.FC = () => {
   const [detailScrollTarget, setDetailScrollTarget] = useState<'launcher' | null>(null);
   const [raphaelOpen, setRaphaelOpen] = useState(false);
   const [wallpaperStudioOpen, setWallpaperStudioOpen] = useState(false);
+  const [deepLinkMediaId, setDeepLinkMediaId] = useState<string | null>(null);
   const {hasUpdate, openModal: openUpdateModal} = useAppUpdater();
   const [exitToastVisible, setExitToastVisible] = useState(false);
   const [sharedPreview, setSharedPreview] = useState<SharedListPayload | null>(null);
@@ -1051,6 +1056,27 @@ const AppShell: React.FC = () => {
     }
   }, [customLists, user, watchlist]);
 
+  // Parse ?media= deep link on mount to open Wallpaper Studio detail lightbox
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaId = parseMediaDeepLinkParam(window.location.search);
+    if (!mediaId) return;
+    setDeepLinkMediaId(mediaId);
+    setWallpaperStudioOpen(true);
+  }, []);
+
+  const closeWallpaperStudio = useCallback(() => {
+    setWallpaperStudioOpen(false);
+    setDeepLinkMediaId(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('media')) {
+        url.searchParams.delete('media');
+        window.history.replaceState({}, '', url.toString());
+      }
+    }
+  }, []);
+
   const closeSharedPreview = () => {
     setSharedPreview(null);
     if (typeof window !== 'undefined') {
@@ -1098,6 +1124,8 @@ const AppShell: React.FC = () => {
   syncPendingWidgetUpdatesRef.current = syncPendingWidgetUpdates;
   const closeSharedPreviewRef = useRef(closeSharedPreview);
   closeSharedPreviewRef.current = closeSharedPreview;
+  const closeWallpaperStudioRef = useRef(closeWallpaperStudio);
+  closeWallpaperStudioRef.current = closeWallpaperStudio;
   const openMediaByIdRef = useRef<(id: number, options?: {scrollTo?: 'launcher'}) => void>(() => {});
   const savedBackgroundScrollYRef = useRef<number | null>(null);
 
@@ -1206,7 +1234,7 @@ const AppShell: React.FC = () => {
         return;
       }
       if (wallpaperStudioOpenRef.current) {
-        setWallpaperStudioOpen(false);
+        closeWallpaperStudioRef.current();
         return;
       }
       if (raphaelOpenRef.current) {
@@ -1332,7 +1360,7 @@ const AppShell: React.FC = () => {
       // Close transient overlays so active tab content is never occluded
       if (detailId !== null) setDetailId(null);
       if (raphaelOpen) setRaphaelOpen(false);
-      if (wallpaperStudioOpen) setWallpaperStudioOpen(false);
+      if (wallpaperStudioOpen) closeWallpaperStudio();
       if (sharedPreview) closeSharedPreview();
       extra?.();
       setActiveTab(tab);
@@ -1345,7 +1373,7 @@ const AppShell: React.FC = () => {
         });
       }
     },
-    [activeTab, detailId, raphaelOpen, wallpaperStudioOpen, sharedPreview]
+    [activeTab, detailId, raphaelOpen, wallpaperStudioOpen, sharedPreview, closeWallpaperStudio]
   );
 
   const handleOpenExploreUpcoming = () => {
@@ -2126,7 +2154,10 @@ const AppShell: React.FC = () => {
       )}
       <PublicProfileModal onSelectAnimeId={openMediaById} />
       {wallpaperStudioOpen && (
-        <WallpaperStudioView onBack={() => setWallpaperStudioOpen(false)} />
+        <WallpaperStudioView
+          onBack={closeWallpaperStudio}
+          initialMediaId={deepLinkMediaId}
+        />
       )}
       <RankUpCeremonyModal
         onShareRankCard={() =>

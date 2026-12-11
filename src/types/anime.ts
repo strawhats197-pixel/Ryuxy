@@ -1002,8 +1002,29 @@ export interface CommunityWallpaperUpload {
   imageUrl: string;
   status: CommunityWallpaperStatus;
   reviewedBy?: string;
+  accentHex?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export interface SharedMediaRecord {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderPhoto?: string;
+  recipientUid: string;
+  recipientName: string;
+  mediaId: string;
+  docId?: string;
+  title: string;
+  subtitle?: string;
+  format: WallpaperFormat;
+  imageUrl: string;
+  sourceLabel?: string;
+  uploaderName?: string;
+  uploaderRole?: CommunityWallpaperRole;
+  note?: string;
+  createdAt?: unknown;
 }
 
 export interface GitHubReleaseAsset {

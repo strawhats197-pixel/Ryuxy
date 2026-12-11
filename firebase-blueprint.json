@@ -1593,6 +1593,31 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "uid", "uploaderName", "uploaderRole", "title", "format", "imageUrl", "status", "createdAt", "updatedAt"]
+    },
+    "SharedMedia": {
+      "title": "SharedMedia",
+      "description": "Direct friend-to-friend shared wallpaper or collector PFP record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderPhoto": { "type": "string", "maxLength": 150000 },
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "mediaId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "docId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 200 },
+        "format": { "type": "string", "enum": ["pfp", "phone", "desktop"] },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 450000 },
+        "sourceLabel": { "type": "string", "maxLength": 80 },
+        "uploaderName": { "type": "string", "maxLength": 80 },
+        "uploaderRole": { "type": "string", "enum": ["monarch", "sentinel", "member"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderUid", "senderName", "recipientUid", "recipientName", "mediaId", "title", "format", "imageUrl", "createdAt"]
     }
   },
   "firestore": {
@@ -1727,6 +1752,10 @@
     "/community_wallpapers/{wallpaperId}": {
       "schema": { "$ref": "#/entities/CommunityWallpaper" },
       "description": "Approved community and staff-uploaded wallpapers and PFPs for Wallpapers & PFPs Studio."
+    },
+    "/sharedMedia/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedMedia" },
+      "description": "Direct friend-to-friend shared wallpapers and collector PFPs."
     }
   }
 }

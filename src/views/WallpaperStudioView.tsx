@@ -4,17 +4,20 @@ import {
   ArrowLeft,
   Check,
   Clock,
+  Copy,
   Crown,
   Download,
   ExternalLink,
   Image as ImageIcon,
+  Inbox,
   Layers,
   Loader2,
-  Maximize2,
   Monitor,
   Palette,
   Plus,
   Search,
+  Send,
+  Share2,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -28,6 +31,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   limit,
   onSnapshot,
   query,
@@ -50,21 +54,28 @@ import {
   THEME_OPTIONS,
 } from '../services/appMeta';
 import {
+  buildMediaDeepLinkUrl,
+  filterStudioGalleryItems,
+  StudioUnifiedFilter,
+} from '../services/part4Logic';
+import {saveCardBlobToDevice} from '../services/shareCard';
+import {
   AnimeMedia,
   CommunityWallpaperRole,
   CommunityWallpaperStatus,
   CommunityWallpaperUpload,
+  FriendProfile,
+  SharedMediaRecord,
   WallpaperFormat,
 } from '../types/anime';
 
-export type WallpaperStudioTab = 'gallery' | 'finder';
-type GalleryFormatFilter = 'all' | 'wallpapers' | WallpaperFormat;
-type GalleryCollectionFilter = 'all' | 'vault' | 'anime' | 'crests';
+export type WallpaperStudioTab = 'gallery' | 'shared' | 'finder';
 type GalleryItemSource = 'community' | 'auto' | 'studio';
 
 export interface WallpaperStudioViewProps {
   onBack: () => void;
   initialTab?: WallpaperStudioTab;
+  initialMediaId?: string | null;
 }
 
 interface StudioGalleryItem {
@@ -75,7 +86,7 @@ interface StudioGalleryItem {
   subtitle: string;
   sourceLabel: string;
   source: GalleryItemSource;
-  collection: Exclude<GalleryCollectionFilter, 'all'> | 'community';
+  collection: 'community' | 'vault' | 'anime' | 'crests';
   format: WallpaperFormat;
   imageUrl: string;
   externalUrl?: string;
@@ -94,8 +105,8 @@ interface StudioToast {
   fallbackUrl?: string;
 }
 
-const FORMAT_OPTIONS: {
-  value: GalleryFormatFilter;
+const UNIFIED_FILTER_CHIPS: {
+  value: StudioUnifiedFilter;
   label: string;
   icon: React.ComponentType<{className?: string}>;
 }[] = [
@@ -104,16 +115,7 @@ const FORMAT_OPTIONS: {
   {value: 'pfp', label: 'PFPs', icon: UserCheck},
   {value: 'phone', label: 'Phone 9:16', icon: Smartphone},
   {value: 'desktop', label: 'Desktop 16:9', icon: Monitor},
-];
-
-const COLLECTION_OPTIONS: {
-  value: GalleryCollectionFilter;
-  label: string;
-}[] = [
-  {value: 'all', label: 'All Studio'},
-  {value: 'vault', label: 'My Vault'},
-  {value: 'anime', label: 'Anime Drops'},
-  {value: 'crests', label: 'Ryuxy Crests'},
+  {value: 'crests', label: 'Ryuxy Crests', icon: Crown},
 ];
 
 const CREST_GALLERY_SEEDS: {
@@ -274,16 +276,21 @@ function sanitizeFilename(raw: string): string {
   );
 }
 
-function getPreviewContainerClass(format: WallpaperFormat): string {
-  if (format === 'pfp') return 'w-full max-w-[220px] aspect-square mx-auto';
-  if (format === 'desktop') return 'w-full aspect-video';
-  return 'w-full max-w-[180px] aspect-[9/16] mx-auto';
+function getMasonryMediaAspectClass(format: WallpaperFormat): string {
+  if (format === 'pfp') return 'aspect-square';
+  if (format === 'desktop') return 'aspect-video';
+  return 'aspect-[9/16]';
 }
 
 function getAspectLabel(format: WallpaperFormat): string {
   if (format === 'pfp') return '1:1 PFP';
   if (format === 'phone') return '9:16 Phone';
   return '16:9 Desktop';
+}
+
+async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const res = await fetch(dataUrl);
+  return res.blob();
 }
 
 function extractCreatedAtMs(val: unknown): number {
@@ -466,6 +473,7 @@ function renderRoleBadge(role?: CommunityWallpaperRole, uploaderName?: string) {
 export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   onBack,
   initialTab = 'gallery',
+  initialMediaId = null,
 }) => {
   const {
     user,
@@ -479,11 +487,12 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     activeAvatarUrl,
     setCustomAvatar,
     updatePreferences,
+    friendProfiles,
+    myFriendUids,
   } = useVault();
 
   const [studioTab, setStudioTab] = useState<WallpaperStudioTab>(initialTab);
-  const [formatFilter, setFormatFilter] = useState<GalleryFormatFilter>('all');
-  const [collectionFilter, setCollectionFilter] = useState<GalleryCollectionFilter>('all');
+  const [unifiedFilter, setUnifiedFilter] = useState<StudioUnifiedFilter>('all');
   const [communityOnly, setCommunityOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [trendingMedia, setTrendingMedia] = useState<AnimeMedia[]>(() =>
@@ -492,9 +501,18 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [communityUploads, setCommunityUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [pendingUploads, setPendingUploads] = useState<CommunityWallpaperUpload[]>([]);
   const [myPendingCount, setMyPendingCount] = useState(0);
+  const [sharedWithMe, setSharedWithMe] = useState<SharedMediaRecord[]>([]);
+  const [sharedByMe, setSharedByMe] = useState<SharedMediaRecord[]>([]);
 
   const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
   const [previewItem, setPreviewItem] = useState<StudioGalleryItem | null>(null);
+  const [shareItem, setShareItem] = useState<StudioGalleryItem | null>(null);
+  const [shareNote, setShareNote] = useState('');
+  const [sharingFriendUid, setSharingFriendUid] = useState<string | null>(null);
+  const [sharedSentFriendUids, setSharedSentFriendUids] = useState<Record<string, boolean>>({});
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [removingShareId, setRemovingShareId] = useState<string | null>(null);
+
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [settingAvatarId, setSettingAvatarId] = useState<string | null>(null);
   const [matchingThemeId, setMatchingThemeId] = useState<string | null>(null);
@@ -512,6 +530,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   const [compressingUpload, setCompressingUpload] = useState(false);
   const [submittingUpload, setSubmittingUpload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const handledDeepLinkRef = useRef<string | null>(null);
 
   const activeTheme = getThemeMeta(preferences.theme);
 
@@ -534,7 +553,9 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (uploadOpen) {
+      if (shareItem) {
+        setShareItem(null);
+      } else if (uploadOpen) {
         setUploadOpen(false);
       } else if (previewItem) {
         setPreviewItem(null);
@@ -544,7 +565,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onBack, previewItem, uploadOpen]);
+  }, [onBack, previewItem, uploadOpen, shareItem]);
 
   // Subscribe to approved community & staff wallpapers/PFPs
   useEffect(() => {
@@ -570,6 +591,95 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     );
     return () => unsub();
   }, []);
+
+  // Subscribe to Shared With Me & Shared By Me (/sharedMedia)
+  useEffect(() => {
+    if (!user || user.isAnonymous) {
+      setSharedWithMe([]);
+      setSharedByMe([]);
+      return;
+    }
+
+    const parseSharedDoc = (id: string, data: Record<string, unknown>): SharedMediaRecord | null => {
+      const mediaId = typeof data.mediaId === 'string' ? data.mediaId : '';
+      const title = typeof data.title === 'string' ? data.title : '';
+      const imageUrl = typeof data.imageUrl === 'string' ? data.imageUrl : '';
+      const senderUid = typeof data.senderUid === 'string' ? data.senderUid : '';
+      const recipientUid = typeof data.recipientUid === 'string' ? data.recipientUid : '';
+      if (!mediaId || !title || !imageUrl || !senderUid || !recipientUid) return null;
+      const rawFmt = typeof data.format === 'string' ? data.format : 'phone';
+      const format: WallpaperFormat =
+        rawFmt === 'pfp' || rawFmt === 'desktop' ? rawFmt : 'phone';
+      const rawRole = typeof data.uploaderRole === 'string' ? data.uploaderRole : undefined;
+      const uploaderRole: CommunityWallpaperRole | undefined =
+        rawRole === 'monarch' || rawRole === 'sentinel' || rawRole === 'member'
+          ? rawRole
+          : undefined;
+      return {
+        id: typeof data.id === 'string' && data.id ? data.id : id,
+        senderUid,
+        senderName: typeof data.senderName === 'string' ? data.senderName : 'Collector',
+        senderPhoto: typeof data.senderPhoto === 'string' ? data.senderPhoto : undefined,
+        recipientUid,
+        recipientName: typeof data.recipientName === 'string' ? data.recipientName : 'Friend',
+        mediaId,
+        docId: typeof data.docId === 'string' ? data.docId : undefined,
+        title,
+        subtitle: typeof data.subtitle === 'string' ? data.subtitle : undefined,
+        format,
+        imageUrl,
+        sourceLabel: typeof data.sourceLabel === 'string' ? data.sourceLabel : undefined,
+        uploaderName: typeof data.uploaderName === 'string' ? data.uploaderName : undefined,
+        uploaderRole,
+        note: typeof data.note === 'string' ? data.note : undefined,
+        createdAt: data.createdAt,
+      };
+    };
+
+    const qInbound = query(
+      collection(db, 'sharedMedia'),
+      where('recipientUid', '==', user.uid),
+      limit(40)
+    );
+    const qOutbound = query(
+      collection(db, 'sharedMedia'),
+      where('senderUid', '==', user.uid),
+      limit(40)
+    );
+
+    const unsubIn = onSnapshot(
+      qInbound,
+      (snap) => {
+        const list: SharedMediaRecord[] = [];
+        snap.forEach((d) => {
+          const parsed = parseSharedDoc(d.id, d.data() as Record<string, unknown>);
+          if (parsed) list.push(parsed);
+        });
+        list.sort((a, b) => extractCreatedAtMs(b.createdAt) - extractCreatedAtMs(a.createdAt));
+        setSharedWithMe(list);
+      },
+      () => setSharedWithMe([])
+    );
+
+    const unsubOut = onSnapshot(
+      qOutbound,
+      (snap) => {
+        const list: SharedMediaRecord[] = [];
+        snap.forEach((d) => {
+          const parsed = parseSharedDoc(d.id, d.data() as Record<string, unknown>);
+          if (parsed) list.push(parsed);
+        });
+        list.sort((a, b) => extractCreatedAtMs(b.createdAt) - extractCreatedAtMs(a.createdAt));
+        setSharedByMe(list);
+      },
+      () => setSharedByMe([])
+    );
+
+    return () => {
+      unsubIn();
+      unsubOut();
+    };
+  }, [user]);
 
   // Subscribe to pending moderation queue when user is Monarch or Sentinel
   useEffect(() => {
@@ -820,39 +930,111 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     return items;
   }, [communityUploads, watchlistArray, trendingMedia]);
 
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return studioItems.filter((item) => {
-      if (communityOnly && item.source !== 'community') return false;
-      if (formatFilter === 'wallpapers') {
-        if (item.format !== 'phone' && item.format !== 'desktop') return false;
-      } else if (formatFilter !== 'all' && item.format !== formatFilter) {
-        return false;
-      }
-      if (!communityOnly && collectionFilter !== 'all' && item.collection !== collectionFilter) {
-        return false;
-      }
-      if (
-        q &&
-        !item.title.toLowerCase().includes(q) &&
-        !item.subtitle.toLowerCase().includes(q) &&
-        !item.sourceLabel.toLowerCase().includes(q) &&
-        !(item.uploaderName || '').toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [studioItems, communityOnly, formatFilter, collectionFilter, searchQuery]);
+  const filteredItems = useMemo(
+    () =>
+      filterStudioGalleryItems(studioItems, {
+        communityOnly,
+        filter: unifiedFilter,
+        searchQuery,
+      }),
+    [studioItems, communityOnly, unifiedFilter, searchQuery]
+  );
+
+  // Auto-open Artwork Detail Lightbox when opened via ?media=<id>
+  useEffect(() => {
+    const cleanId = initialMediaId?.trim();
+    if (!cleanId) {
+      handledDeepLinkRef.current = null;
+      return;
+    }
+    if (handledDeepLinkRef.current === cleanId) return;
+
+    const matchStudio = studioItems.find(
+      (it) =>
+        it.id === cleanId ||
+        it.docId === cleanId ||
+        (cleanId.startsWith('community-') && it.docId === cleanId.slice('community-'.length))
+    );
+    if (matchStudio) {
+      handledDeepLinkRef.current = cleanId;
+      setStudioTab('gallery');
+      setPreviewItem(matchStudio);
+      return;
+    }
+
+    const matchShared = [...sharedWithMe, ...sharedByMe].find(
+      (rec) => rec.mediaId === cleanId || rec.id === cleanId || rec.docId === cleanId
+    );
+    if (matchShared) {
+      handledDeepLinkRef.current = cleanId;
+      setStudioTab('shared');
+      setPreviewItem({
+        id: matchShared.mediaId,
+        docId: matchShared.docId,
+        title: matchShared.title,
+        subtitle: matchShared.subtitle || `Recommended by ${matchShared.senderName}`,
+        sourceLabel: matchShared.sourceLabel || `Shared by ${matchShared.senderName}`,
+        source: matchShared.docId ? 'community' : 'auto',
+        collection: matchShared.docId ? 'community' : 'anime',
+        format: matchShared.format,
+        imageUrl: matchShared.imageUrl,
+        uploaderName: matchShared.uploaderName,
+        uploaderRole: matchShared.uploaderRole,
+      });
+      return;
+    }
+
+    const docLookupId = cleanId.startsWith('community-')
+      ? cleanId.slice('community-'.length)
+      : cleanId;
+    if (/^[a-zA-Z0-9_-]{3,128}$/.test(docLookupId)) {
+      let active = true;
+      void getDoc(doc(db, 'community_wallpapers', docLookupId))
+        .then((snap) => {
+          if (!active || !snap.exists()) return;
+          const parsed = mapDocToCommunityUpload(snap.id, snap.data() as Record<string, unknown>);
+          if (!parsed) return;
+          handledDeepLinkRef.current = cleanId;
+          setStudioTab('gallery');
+          setPreviewItem({
+            id: `community-${parsed.id}`,
+            docId: parsed.id,
+            uid: parsed.uid,
+            title: parsed.title,
+            subtitle:
+              parsed.subtitle ||
+              `Shared by ${parsed.uploaderName} · ${getAspectLabel(parsed.format)}`,
+            sourceLabel:
+              parsed.uploaderRole === 'monarch'
+                ? 'Monarch Vault'
+                : parsed.uploaderRole === 'sentinel'
+                ? 'Sentinel Drop'
+                : `@${parsed.uploaderName}`,
+            source: 'community',
+            collection: 'community',
+            format: parsed.format,
+            imageUrl: parsed.imageUrl,
+            uploaderName: parsed.uploaderName,
+            uploaderRole: parsed.uploaderRole,
+            createdAtMs: extractCreatedAtMs(parsed.createdAt),
+          });
+        })
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }
+  }, [initialMediaId, studioItems, sharedWithMe, sharedByMe]);
+
+  const myFriendsList = useMemo<FriendProfile[]>(() => {
+    const uidSet = new Set(myFriendUids);
+    return friendProfiles.filter(
+      (f) => f.uid && f.uid !== user?.uid && uidSet.has(f.uid)
+    );
+  }, [friendProfiles, myFriendUids, user?.uid]);
 
   const handleToggleCommunityOnly = () => {
-    setCommunityOnly((prev) => {
-      const next = !prev;
-      if (next) {
-        setCollectionFilter('all');
-      }
-      return next;
-    });
+    setCommunityOnly((prev) => !prev);
   };
 
   const openUploadModal = () => {
@@ -861,8 +1043,8 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
       return;
     }
     setUploadError(null);
-    if (formatFilter === 'pfp' || formatFilter === 'phone' || formatFilter === 'desktop') {
-      setUploadFormat(formatFilter);
+    if (unifiedFilter === 'pfp' || unifiedFilter === 'phone' || unifiedFilter === 'desktop') {
+      setUploadFormat(unifiedFilter);
     }
     setUploadOpen(true);
   };
@@ -1008,15 +1190,6 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     }
   };
 
-  const triggerDownloadUrl = (url: string, filename: string) => {
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const handleDownload = async (item: StudioGalleryItem) => {
     setDownloadingId(item.id);
     try {
@@ -1027,8 +1200,17 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
 
       if (item.imageUrl.startsWith('data:image/svg+xml')) {
         const pngUrl = await rasterizeImageToPngDataUrl(item.imageUrl, targetW, targetH);
-        triggerDownloadUrl(pngUrl, `${sanitizeFilename(item.title)}.png`);
-        showToast(`Saved "${item.title}" as PNG.`, 'success');
+        const blob = await dataUrlToBlob(pngUrl);
+        const res = await saveCardBlobToDevice({
+          blob,
+          fileName: `${sanitizeFilename(item.title)}.png`,
+        });
+        showToast(
+          res.status === 'pictures'
+            ? `Saved "${item.title}" to Pictures/Ryuxy.`
+            : `Saved "${item.title}" as PNG.`,
+          'success'
+        );
         return;
       }
 
@@ -1038,14 +1220,34 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
           : item.imageUrl.includes('png')
           ? 'png'
           : 'jpg';
-        triggerDownloadUrl(item.imageUrl, `${sanitizeFilename(item.title)}.${ext}`);
-        showToast(`Saved "${item.title}".`, 'success');
+        const blob = await dataUrlToBlob(item.imageUrl);
+        const res = await saveCardBlobToDevice({
+          blob,
+          fileName: `${sanitizeFilename(item.title)}.${ext}`,
+        });
+        showToast(
+          res.status === 'pictures'
+            ? `Saved "${item.title}" to Pictures/Ryuxy.`
+            : `Saved "${item.title}".`,
+          'success'
+        );
         return;
       }
 
       if (item.imageUrl.startsWith('/')) {
-        triggerDownloadUrl(item.imageUrl, `${sanitizeFilename(item.title)}.png`);
-        showToast(`Saved "${item.title}".`, 'success');
+        const response = await fetch(item.imageUrl);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const blob = await response.blob();
+        const res = await saveCardBlobToDevice({
+          blob,
+          fileName: `${sanitizeFilename(item.title)}.png`,
+        });
+        showToast(
+          res.status === 'pictures'
+            ? `Saved "${item.title}" to Pictures/Ryuxy.`
+            : `Saved "${item.title}".`,
+          'success'
+        );
         return;
       }
 
@@ -1058,10 +1260,16 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         : blob.type.includes('webp')
         ? 'webp'
         : 'jpg';
-      const blobUrl = URL.createObjectURL(blob);
-      triggerDownloadUrl(blobUrl, `${sanitizeFilename(item.title)}.${ext}`);
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
-      showToast(`Downloaded "${item.title}".`, 'success');
+      const res = await saveCardBlobToDevice({
+        blob,
+        fileName: `${sanitizeFilename(item.title)}.${ext}`,
+      });
+      showToast(
+        res.status === 'pictures'
+          ? `Saved "${item.title}" to Pictures/Ryuxy.`
+          : `Downloaded "${item.title}".`,
+        'success'
+      );
     } catch {
       const target = item.externalUrl || item.imageUrl;
       if (target) {
@@ -1081,6 +1289,143 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
     } finally {
       setDownloadingId(null);
     }
+  };
+
+  const openShareSheet = (item: StudioGalleryItem) => {
+    setShareItem(item);
+    setShareNote('');
+    setCopiedShareLink(false);
+    setSharedSentFriendUids({});
+  };
+
+  const getShareDeepLink = (item: StudioGalleryItem): string => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://ryuxy.app';
+    return buildMediaDeepLinkUrl(origin, item.id);
+  };
+
+  const handleCopyShareLink = async (item: StudioGalleryItem) => {
+    const url = getShareDeepLink(item);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedShareLink(true);
+      window.setTimeout(() => setCopiedShareLink(false), 2400);
+      showToast(`Copied deep link for "${item.title}".`, 'success');
+    } catch {
+      showToast('Unable to access clipboard in this browser.', 'info');
+    }
+  };
+
+  const handleNativeSocialShare = async (item: StudioGalleryItem) => {
+    const url = getShareDeepLink(item);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `${item.title} · Ryuxy Studio`,
+          text: `${item.title} (${getAspectLabel(item.format)}) on Ryuxy`,
+          url,
+        });
+        showToast(`Shared "${item.title}".`, 'success');
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    await handleCopyShareLink(item);
+  };
+
+  const handleShareWithFriend = async (item: StudioGalleryItem, friend: FriendProfile) => {
+    if (!user || user.isAnonymous) {
+      requestSignIn('Sign in to recommend wallpapers and PFPs directly to your Ryuxy friends.');
+      return;
+    }
+    if (!friend.uid || friend.uid === user.uid) return;
+    if (item.imageUrl.length > 450000) {
+      showToast('This artwork payload is too large to send directly.', 'info');
+      return;
+    }
+
+    setSharingFriendUid(friend.uid);
+    try {
+      const shareId = `sm_${user.uid.slice(0, 8)}_${friend.uid.slice(0, 8)}_${Date.now().toString(36)}`;
+      const senderName =
+        (currentUserProfile.displayName || user.displayName || 'Collector').trim().slice(0, 80) ||
+        'Collector';
+      const recipientName =
+        (friend.displayName || friend.username || 'Friend').trim().slice(0, 80) || 'Friend';
+
+      const payload: Record<string, unknown> = {
+        id: shareId,
+        senderUid: user.uid,
+        senderName,
+        recipientUid: friend.uid,
+        recipientName,
+        mediaId: item.id.slice(0, 160),
+        title: item.title.slice(0, 120) || 'Artwork',
+        format: item.format,
+        imageUrl: item.imageUrl,
+        createdAt: serverTimestamp(),
+      };
+
+      const cleanPhoto = (activeAvatarUrl || currentUserProfile.photoURL || user.photoURL || '').trim();
+      if (cleanPhoto && cleanPhoto.length <= 150000) {
+        payload.senderPhoto = cleanPhoto;
+      }
+      if (item.docId && /^[a-zA-Z0-9_-]{3,128}$/.test(item.docId)) {
+        payload.docId = item.docId;
+      }
+      const cleanSub = item.subtitle?.trim().slice(0, 200);
+      if (cleanSub) payload.subtitle = cleanSub;
+      const cleanSource = item.sourceLabel?.trim().slice(0, 80);
+      if (cleanSource) payload.sourceLabel = cleanSource;
+      const cleanUploader = item.uploaderName?.trim().slice(0, 80);
+      if (cleanUploader) payload.uploaderName = cleanUploader;
+      if (item.uploaderRole) payload.uploaderRole = item.uploaderRole;
+      const cleanNote = shareNote.trim().slice(0, 240);
+      if (cleanNote) payload.note = cleanNote;
+
+      await setDoc(doc(db, 'sharedMedia', shareId), payload);
+      setSharedSentFriendUids((prev) => ({...prev, [friend.uid]: true}));
+      showToast(`Recommended "${item.title}" to ${recipientName}!`, 'success');
+    } catch (err) {
+      showToast(
+        formatFirestoreErrorMessage(err, 'Could not send recommendation right now.'),
+        'info'
+      );
+    } finally {
+      setSharingFriendUid(null);
+    }
+  };
+
+  const handleRemoveSharedMedia = async (rec: SharedMediaRecord) => {
+    if (!user || user.isAnonymous) return;
+    setRemovingShareId(rec.id);
+    try {
+      await deleteDoc(doc(db, 'sharedMedia', rec.id));
+      showToast(`Removed "${rec.title}" from Shared.`, 'info');
+    } catch (err) {
+      showToast(formatFirestoreErrorMessage(err, 'Unable to remove shared item.'), 'info');
+    } finally {
+      setRemovingShareId(null);
+    }
+  };
+
+  const openSharedRecordInLightbox = (rec: SharedMediaRecord) => {
+    setPreviewItem({
+      id: rec.mediaId,
+      docId: rec.docId,
+      title: rec.title,
+      subtitle: rec.subtitle || `Recommended by ${rec.senderName}`,
+      sourceLabel: rec.sourceLabel || `Shared by ${rec.senderName}`,
+      source: rec.docId ? 'community' : 'auto',
+      collection: rec.docId ? 'community' : 'anime',
+      format: rec.format,
+      imageUrl: rec.imageUrl,
+      uploaderName: rec.uploaderName,
+      uploaderRole: rec.uploaderRole,
+    });
   };
 
   const handleSetAvatar = async (item: StudioGalleryItem) => {
@@ -1205,28 +1550,47 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
               role="tab"
               aria-selected={studioTab === 'gallery'}
               onClick={() => setStudioTab('gallery')}
-              className={`flex-1 sm:flex-initial min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial min-h-[38px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 studioTab === 'gallery'
                   ? 'rx-pill-cta text-white'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
               <ImageIcon className="w-4 h-4 shrink-0" />
-              <span>Wallpapers &amp; PFPs</span>
+              <span>Gallery</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={studioTab === 'shared'}
+              onClick={() => setStudioTab('shared')}
+              className={`flex-1 sm:flex-initial min-h-[38px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                studioTab === 'shared'
+                  ? 'rx-pill-cta text-white'
+                  : 'text-slate-300 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              <Inbox className="w-4 h-4 shrink-0" />
+              <span>Shared</span>
+              {sharedWithMe.length > 0 && (
+                <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-mono leading-none">
+                  {sharedWithMe.length}
+                </span>
+              )}
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={studioTab === 'finder'}
               onClick={() => setStudioTab('finder')}
-              className={`flex-1 sm:flex-initial min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-initial min-h-[38px] px-3 sm:px-4 rounded-xl text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                 studioTab === 'finder'
                   ? 'rx-pill-cta text-white'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
               <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Wallpaper &amp; PFP Finder</span>
+              <span>Finder</span>
             </button>
           </div>
         </div>
@@ -1237,116 +1601,94 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
         className="flex-1 overflow-y-auto"
         style={{paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 2rem)'}}
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-6 lg:px-8 py-3.5 sm:py-5">
           {studioTab === 'gallery' ? (
-            <div className="space-y-4">
-              {/* Filter & Search Bar */}
-              <div className="rx-glass-card rounded-2xl p-3.5 sm:p-4 space-y-3">
-                <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center justify-between">
-                  <div className="relative flex-1 max-w-md">
-                    <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Filter anime, crest, or uploader..."
-                      className="w-full min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] pl-10 pr-9 text-xs sm:text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="Clear filter"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-
-                  {!communityOnly && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {COLLECTION_OPTIONS.map((opt) => {
-                        const active = collectionFilter === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => setCollectionFilter(opt.value)}
-                            className={`min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                              active
-                                ? 'bg-white text-slate-950'
-                                : 'bg-[var(--rx-bg)] text-[var(--rx-text-muted)] border border-[var(--rx-border)] hover:text-[var(--rx-text)]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Format Filter Chips + Community Only Toggle */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {FORMAT_OPTIONS.map((chip) => {
-                      const Icon = chip.icon;
-                      const active = formatFilter === chip.value;
-                      return (
-                        <button
-                          key={chip.value}
-                          type="button"
-                          onClick={() => setFormatFilter(chip.value)}
-                          className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                            active
-                              ? 'rx-pill-cta text-white'
-                              : 'bg-[var(--rx-bg)] text-[var(--rx-text-muted)] border border-[var(--rx-border)] hover:text-[var(--rx-text)]'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
-                          <span>{chip.label}</span>
-                        </button>
-                      );
-                    })}
-
+            <div className="space-y-3.5">
+              {/* Compact Search + Single-Row Horizontal Filter Strip */}
+              <div className="space-y-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-[var(--rx-text-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter anime, crest, or uploader..."
+                    className="w-full min-h-[42px] rounded-xl bg-[#0D101B] border border-white/10 pl-10 pr-9 text-xs sm:text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                  {searchQuery && (
                     <button
                       type="button"
-                      aria-pressed={communityOnly}
-                      onClick={handleToggleCommunityOnly}
-                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap border ${
-                        communityOnly
-                          ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/20 to-violet-500/25 border-amber-400/60 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.22)]'
-                          : 'bg-[var(--rx-bg)] text-[var(--rx-text-muted)] border-[var(--rx-border)] hover:text-[var(--rx-text)] hover:border-white/25'
-                      }`}
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear filter"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]"
                     >
-                      <Users
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          communityOnly ? 'text-amber-300' : ''
-                        }`}
-                      />
-                      <span>Community Only</span>
-                      <span
-                        className={`ml-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
-                          communityOnly
-                            ? 'bg-amber-400/20 text-amber-200'
-                            : 'bg-white/[0.06] text-slate-400'
-                        }`}
-                      >
-                        {communityCount}
-                      </span>
+                      <X className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-
-                  {myPendingCount > 0 && (
-                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
-                      <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                      <span>
-                        {myPendingCount} upload{myPendingCount > 1 ? 's' : ''} awaiting approval
-                      </span>
-                    </span>
                   )}
                 </div>
+
+                {/* Single-Row Horizontal Scrollable Strip */}
+                <div
+                  role="toolbar"
+                  aria-label="Gallery filters"
+                  className="flex overflow-x-auto no-scrollbar gap-2 py-1 items-center"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={communityOnly}
+                    onClick={handleToggleCommunityOnly}
+                    className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border ${
+                      communityOnly
+                        ? 'bg-gradient-to-r from-amber-500/25 via-rose-500/20 to-violet-500/25 border-amber-400/60 text-amber-100 shadow-[0_0_14px_rgba(251,191,36,0.2)]'
+                        : 'bg-[#0D101B] text-[var(--rx-text-muted)] border-white/10 hover:text-[var(--rx-text)] hover:border-white/25'
+                    }`}
+                  >
+                    <Users
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        communityOnly ? 'text-amber-300' : ''
+                      }`}
+                    />
+                    <span>Community Only</span>
+                    <span
+                      className={`ml-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
+                        communityOnly
+                          ? 'bg-amber-400/20 text-amber-200'
+                          : 'bg-white/[0.06] text-slate-400'
+                      }`}
+                    >
+                      {communityCount}
+                    </span>
+                  </button>
+
+                  {UNIFIED_FILTER_CHIPS.map((chip) => {
+                    const Icon = chip.icon;
+                    const active = unifiedFilter === chip.value;
+                    return (
+                      <button
+                        key={chip.value}
+                        type="button"
+                        onClick={() => setUnifiedFilter(chip.value)}
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 border ${
+                          active
+                            ? 'rx-pill-cta border-transparent text-white'
+                            : 'bg-[#0D101B] text-[var(--rx-text-muted)] border-white/10 hover:text-[var(--rx-text)] hover:border-white/25'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{chip.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {myPendingCount > 0 && (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-400/30 px-2.5 py-1.5 text-[11px] font-medium text-amber-200">
+                    <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>
+                      {myPendingCount} upload{myPendingCount > 1 ? 's' : ''} awaiting approval
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Staff Pending Moderation Strip (Monarch & Sentinel only) */}
@@ -1359,7 +1701,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                         Pending Community Uploads ({pendingUploads.length})
                       </h2>
                     </div>
-                    <span className="text-[11px] text-amber-200/80">
+                    <span className="text-[11px] text-amber-200/80 hidden sm:inline">
                       Approve to publish into Community Vault
                     </span>
                   </div>
@@ -1414,7 +1756,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                 </div>
               )}
 
-              {/* Gallery Grid / Empty States */}
+              {/* Edge-to-Edge 2-Column Masonry Gallery */}
               {filteredItems.length === 0 ? (
                 <div className="rx-glass-card rounded-2xl p-8 text-center space-y-3.5">
                   {communityOnly ? (
@@ -1437,12 +1779,12 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           <Plus className="w-4 h-4" />
                           <span>+ Upload</span>
                         </button>
-                        {(searchQuery || formatFilter !== 'all') && (
+                        {(searchQuery || unifiedFilter !== 'all') && (
                           <button
                             type="button"
                             onClick={() => {
                               setSearchQuery('');
-                              setFormatFilter('all');
+                              setUnifiedFilter('all');
                             }}
                             className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)]"
                           >
@@ -1466,7 +1808,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           No matching artwork in this filter
                         </h2>
                         <p className="text-xs text-[var(--rx-text-muted)]">
-                          Clear your search or switch to the Wallpaper &amp; PFP Finder tab for personalized AI queries.
+                          Clear your search or switch to the Finder tab for personalized AI queries.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1474,8 +1816,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                           type="button"
                           onClick={() => {
                             setSearchQuery('');
-                            setFormatFilter('all');
-                            setCollectionFilter('all');
+                            setUnifiedFilter('all');
                             setCommunityOnly(false);
                           }}
                           className="min-h-[44px] px-4 rounded-xl bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-[var(--rx-text)]"
@@ -1495,165 +1836,287 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <div className="columns-2 md:columns-3 xl:columns-4 gap-2.5 sm:gap-3.5">
                   {filteredItems.map((item) => {
                     const isBroken = Boolean(brokenIds[item.id]);
                     const isAvatarActive = activeAvatarUrl === item.imageUrl;
-                    const canDelete =
-                      item.source === 'community' &&
-                      Boolean(item.docId) &&
-                      Boolean(user && (isStaff || item.uid === user.uid));
 
                     return (
                       <article
                         key={item.id}
-                        className="rounded-2xl bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/50 p-3.5 flex flex-col justify-between gap-3 transition-colors rx-keep-white"
+                        className="break-inside-avoid mb-2.5 sm:mb-3.5 relative rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 hover:border-[var(--rx-accent)]/60 transition-colors group rx-keep-white"
                       >
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10.5px] font-mono font-semibold text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-2 py-0.5 rounded-md">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItem(item)}
+                          aria-label={`Inspect ${item.title}`}
+                          className={`relative block w-full overflow-hidden bg-[#06080f] text-left focus:outline-none ${getMasonryMediaAspectClass(
+                            item.format
+                          )}`}
+                        >
+                          {!isBroken ? (
+                            <img
+                              src={item.imageUrl}
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              onError={() =>
+                                setBrokenIds((prev) => ({...prev, [item.id]: true}))
+                              }
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
+                          ) : (
+                            <div
+                              className="w-full h-full flex flex-col items-center justify-center p-4 text-center"
+                              style={{
+                                background:
+                                  'radial-gradient(circle at 30% 25%, rgba(225,29,72,0.28), #090d16 75%)',
+                              }}
+                            >
+                              <Sparkles className="w-6 h-6 text-amber-300 mb-1.5" />
+                              <span className="text-xs font-semibold text-white line-clamp-2">
+                                {item.title}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent" />
+                          <div className="pointer-events-none absolute inset-x-0 top-0 p-2 flex items-center justify-between gap-1.5">
+                            <span className="rounded-md bg-black/60 backdrop-blur-md border border-white/15 px-1.5 py-0.5 text-[9.5px] font-mono font-semibold text-slate-100">
                               {getAspectLabel(item.format)}
                             </span>
-                            {item.source === 'community' ? (
-                              renderRoleBadge(item.uploaderRole, item.uploaderName)
-                            ) : (
-                              <span className="text-[11px] text-slate-400 truncate">
-                                {item.sourceLabel}
+                            {isAvatarActive && (
+                              <span className="rounded-md bg-emerald-500/25 backdrop-blur-md border border-emerald-400/50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-200 inline-flex items-center gap-1">
+                                <Check className="w-2.5 h-2.5" />
+                                <span>PFP</span>
                               </span>
                             )}
                           </div>
 
-                          <div className="rounded-xl overflow-hidden bg-[#06080f] border border-white/10 p-2">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewItem(item)}
-                              className={`relative block overflow-hidden rounded-lg group focus:outline-none ${getPreviewContainerClass(
-                                item.format
-                              )}`}
-                            >
-                              {!isBroken ? (
-                                <img
-                                  src={item.imageUrl}
-                                  alt={item.title}
-                                  loading="lazy"
-                                  decoding="async"
-                                  referrerPolicy="no-referrer"
-                                  onError={() =>
-                                    setBrokenIds((prev) => ({...prev, [item.id]: true}))
-                                  }
-                                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                                />
-                              ) : (
-                                <div
-                                  className="w-full h-full flex flex-col items-center justify-center p-4 text-center"
-                                  style={{
-                                    background:
-                                      'radial-gradient(circle at 30% 25%, rgba(225,29,72,0.28), #090d16 75%)',
-                                  }}
-                                >
-                                  <Sparkles className="w-6 h-6 text-amber-300 mb-1.5" />
-                                  <span className="text-xs font-semibold text-white line-clamp-2">
-                                    {item.title}
-                                  </span>
-                                </div>
-                              )}
-                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/35 transition-colors flex items-center justify-center">
-                                <span className="opacity-0 group-hover:opacity-100 transition-opacity rounded-lg bg-black/80 px-2.5 py-1.5 text-[11px] font-semibold text-white inline-flex items-center gap-1">
-                                  <Maximize2 className="w-3.5 h-3.5" />
-                                  <span>Preview</span>
-                                </span>
-                              </div>
-                            </button>
-                          </div>
-
-                          <div className="space-y-0.5">
-                            <h2 className="font-display text-sm font-bold text-white line-clamp-1">
+                          <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 pr-16 space-y-0.5">
+                            <h2 className="font-display text-xs sm:text-[13px] font-bold text-white line-clamp-1 drop-shadow">
                               {item.title}
                             </h2>
-                            <p className="text-[11px] text-slate-400 line-clamp-1">
-                              {item.subtitle}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              {item.source === 'community' ? (
+                                renderRoleBadge(item.uploaderRole, item.uploaderName)
+                              ) : (
+                                <span className="text-[10px] text-slate-300 truncate">
+                                  {item.sourceLabel}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                        </div>
+                        </button>
 
-                        <div className="space-y-1.5 pt-2 border-t border-white/8">
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleDownload(item)}
-                              disabled={downloadingId === item.id}
-                              className="flex-1 min-h-[40px] px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/45 text-[var(--rx-accent-text)] text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
-                            >
-                              {downloadingId === item.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Download className="w-3.5 h-3.5" />
-                              )}
-                              <span>Download</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => void handleMatchTheme(item)}
-                              disabled={matchingThemeId === item.id}
-                              aria-label={`Match app theme to ${item.title}`}
-                              title="Match App Theme to Wallpaper"
-                              className="min-h-[40px] px-3 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
-                            >
-                              {matchingThemeId === item.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Palette className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                              )}
-                              <span>Theme</span>
-                            </button>
-
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => void handleDeleteCommunityItem(item)}
-                                disabled={deletingId === item.id}
-                                aria-label={`Delete ${item.title}`}
-                                title="Delete Community Upload"
-                                className="min-h-[40px] min-w-[40px] rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/25 text-rose-300 flex items-center justify-center disabled:opacity-60"
-                              >
-                                {deletingId === item.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                )}
-                              </button>
+                        {/* Compact Frosted Overlay Quick Actions (Download & Share) */}
+                        <div className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleDownload(item);
+                            }}
+                            disabled={downloadingId === item.id}
+                            aria-label={`Download ${item.title}`}
+                            title="Download"
+                            className="w-8 h-8 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-60"
+                          >
+                            {downloadingId === item.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
                             )}
-                          </div>
+                          </button>
 
-                          {item.format === 'pfp' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleSetAvatar(item)}
-                              disabled={settingAvatarId === item.id}
-                              className={`w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-                                isAvatarActive
-                                  ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
-                                  : 'bg-[var(--rx-secondary)] hover:opacity-90 text-white'
-                              }`}
-                            >
-                              {settingAvatarId === item.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : isAvatarActive ? (
-                                <Check className="w-3.5 h-3.5" />
-                              ) : (
-                                <UserCheck className="w-3.5 h-3.5" />
-                              )}
-                              <span>
-                                {isAvatarActive ? 'Active Ryuxy Avatar' : 'Set as My Ryuxy Avatar'}
-                              </span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openShareSheet(item);
+                            }}
+                            aria-label={`Share ${item.title}`}
+                            title="Share"
+                            className="w-8 h-8 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-md border border-white/20 text-white flex items-center justify-center transition-colors"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </article>
                     );
                   })}
                 </div>
+              )}
+            </div>
+          ) : studioTab === 'shared' ? (
+            <div className="space-y-6">
+              {!user || user.isAnonymous ? (
+                <div className="rx-glass-card rounded-2xl p-8 text-center space-y-3">
+                  <Inbox className="w-9 h-9 text-[var(--rx-accent-bright)] mx-auto" />
+                  <h2 className="font-display text-base font-bold text-[var(--rx-text)]">
+                    Sign in to view Shared Artwork
+                  </h2>
+                  <p className="text-xs text-[var(--rx-text-muted)] max-w-md mx-auto">
+                    Send and receive wallpapers &amp; collector PFPs directly with your Ryuxy friends.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => requestSignIn('Sign in with Google to sync shared wallpapers and PFPs with friends.')}
+                    className="rx-pill-cta min-h-[42px] px-5 rounded-xl text-xs font-semibold text-white"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {/* Shared With You */}
+                  <section className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
+                        Shared With You ({sharedWithMe.length})
+                      </h2>
+                    </div>
+
+                    {sharedWithMe.length === 0 ? (
+                      <div className="rounded-2xl bg-[#0D101B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                        No wallpapers or PFPs shared with you yet. When friends recommend art, it appears here.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {sharedWithMe.map((rec) => (
+                          <article
+                            key={rec.id}
+                            className="rounded-2xl bg-[#0D101B] border border-white/10 p-3 flex items-center gap-3 rx-keep-white"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openSharedRecordInLightbox(rec)}
+                              className="w-20 h-20 rounded-xl overflow-hidden bg-black border border-white/10 shrink-0"
+                            >
+                              <img
+                                src={rec.imageUrl}
+                                alt={rec.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <button
+                                type="button"
+                                onClick={() => openSharedRecordInLightbox(rec)}
+                                className="text-left block w-full"
+                              >
+                                <h3 className="font-display text-xs sm:text-sm font-bold text-white truncate hover:text-[var(--rx-accent-text)]">
+                                  {rec.title}
+                                </h3>
+                              </button>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                From <span className="text-slate-200 font-semibold">{rec.senderName}</span> · {getAspectLabel(rec.format)}
+                              </p>
+                              {rec.note && (
+                                <p className="text-[11px] italic text-amber-200/90 line-clamp-2">
+                                  “{rec.note}”
+                                </p>
+                              )}
+                              <div className="flex items-center gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openSharedRecordInLightbox(rec)}
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-white"
+                                >
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={removingShareId === rec.id}
+                                  onClick={() => void handleRemoveSharedMedia(rec)}
+                                  aria-label={`Remove ${rec.title} from shared`}
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/20 text-[11px] font-semibold text-rose-300 inline-flex items-center gap-1 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Remove</span>
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Shared By You */}
+                  <section className="space-y-3">
+                    <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
+                      Shared By You ({sharedByMe.length})
+                    </h2>
+                    {sharedByMe.length === 0 ? (
+                      <div className="rounded-2xl bg-[#0D101B] border border-white/10 p-6 text-center text-xs text-slate-400">
+                        Use the Share button on any wallpaper or PFP to recommend it to your Ryuxy friends.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {sharedByMe.map((rec) => (
+                          <article
+                            key={rec.id}
+                            className="rounded-2xl bg-[#0D101B] border border-white/10 p-3 flex items-center gap-3 rx-keep-white"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openSharedRecordInLightbox(rec)}
+                              className="w-20 h-20 rounded-xl overflow-hidden bg-black border border-white/10 shrink-0"
+                            >
+                              <img
+                                src={rec.imageUrl}
+                                alt={rec.title}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <button
+                                type="button"
+                                onClick={() => openSharedRecordInLightbox(rec)}
+                                className="text-left block w-full"
+                              >
+                                <h3 className="font-display text-xs sm:text-sm font-bold text-white truncate hover:text-[var(--rx-accent-text)]">
+                                  {rec.title}
+                                </h3>
+                              </button>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                To <span className="text-slate-200 font-semibold">{rec.recipientName}</span> · {getAspectLabel(rec.format)}
+                              </p>
+                              {rec.note && (
+                                <p className="text-[11px] italic text-slate-300 line-clamp-2">
+                                  “{rec.note}”
+                                </p>
+                              )}
+                              <div className="flex items-center gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openSharedRecordInLightbox(rec)}
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-white"
+                                >
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={removingShareId === rec.id}
+                                  onClick={() => void handleRemoveSharedMedia(rec)}
+                                  aria-label={`Delete sent share ${rec.title}`}
+                                  className="min-h-[30px] px-2.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/20 text-[11px] font-semibold text-rose-300 inline-flex items-center gap-1 disabled:opacity-50"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Remove</span>
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
               )}
             </div>
           ) : (
@@ -1877,7 +2340,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
           document.body
         )}
 
-      {/* Full-Screen Artwork Preview Modal */}
+      {/* Full-Screen Artwork Detail Lightbox */}
       {previewItem &&
         typeof document !== 'undefined' &&
         createPortal(
@@ -1885,7 +2348,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
             onClick={(e) => {
               if (e.target === e.currentTarget) setPreviewItem(null);
             }}
-            className="fixed inset-0 z-[110] bg-black/88 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
             role="dialog"
             aria-modal="true"
             aria-label={previewItem.title}
@@ -1909,7 +2372,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPreviewItem(null)}
-                  aria-label="Close artwork preview"
+                  aria-label="Close artwork detail view"
                   className="min-h-[44px] min-w-[44px] rounded-xl bg-white/8 hover:bg-white/15 text-slate-200 hover:text-white flex items-center justify-center shrink-0"
                 >
                   <X className="w-5 h-5" />
@@ -1947,7 +2410,7 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  <span>Download</span>
+                  <span>Download to Gallery</span>
                 </button>
 
                 <button
@@ -1961,7 +2424,16 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   ) : (
                     <UserCheck className="w-4 h-4" />
                   )}
-                  <span>Set as My Ryuxy Avatar</span>
+                  <span>Set as Profile PFP</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openShareSheet(previewItem)}
+                  className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2"
+                >
+                  <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)]" />
+                  <span>Share</span>
                 </button>
 
                 <button
@@ -1975,8 +2447,26 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   ) : (
                     <Palette className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                   )}
-                  <span>Match App Theme</span>
+                  <span>Match Theme</span>
                 </button>
+
+                {previewItem.source === 'community' &&
+                  Boolean(previewItem.docId) &&
+                  Boolean(user && (isStaff || previewItem.uid === user.uid)) && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteCommunityItem(previewItem)}
+                      disabled={deletingId === previewItem.id}
+                      className="min-h-[44px] px-3.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      {deletingId === previewItem.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-4 h-4" />
+                      )}
+                      <span>Remove</span>
+                    </button>
+                  )}
 
                 {previewItem.externalUrl && (
                   <a
@@ -1988,6 +2478,166 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                     <span>Source</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Share Sheet Modal (Social Share, Copy Deep Link, Recommend to Ryuxy Friends) */}
+      {shareItem &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShareItem(null);
+            }}
+            className="fixed inset-0 z-[118] bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4 overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Share ${shareItem.title}`}
+          >
+            <div className="w-full max-w-md rounded-3xl bg-[#0D101B] border border-white/15 p-5 space-y-4 my-auto rx-keep-white">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={shareItem.imageUrl}
+                    alt={shareItem.title}
+                    className="w-12 h-12 rounded-xl object-cover border border-white/15 shrink-0 bg-black"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="font-display text-base font-bold text-white truncate">
+                      Share Artwork
+                    </h2>
+                    <p className="text-xs text-slate-400 truncate">
+                      {shareItem.title} · {getAspectLabel(shareItem.format)}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShareItem(null)}
+                  aria-label="Close share sheet"
+                  className="min-h-[40px] min-w-[40px] rounded-xl bg-white/8 hover:bg-white/15 text-slate-200 flex items-center justify-center shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleNativeSocialShare(shareItem)}
+                  className="rx-pill-cta min-h-[42px] px-3 rounded-xl text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Share to Social</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyShareLink(shareItem)}
+                  className="min-h-[42px] px-3 rounded-xl bg-white/10 hover:bg-white/16 border border-white/15 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5"
+                >
+                  {copiedShareLink ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                  )}
+                  <span>{copiedShareLink ? 'Link Copied' : 'Copy Link'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2.5 pt-2 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                    <span>Recommend to Ryuxy Friends</span>
+                  </span>
+                  {myFriendsList.length > 0 && (
+                    <span className="text-[11px] font-mono text-slate-400">
+                      {myFriendsList.length} friend{myFriendsList.length === 1 ? '' : 's'}
+                    </span>
+                  )}
+                </div>
+
+                {myFriendsList.length > 0 && (
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={shareNote}
+                    onChange={(e) => setShareNote(e.target.value)}
+                    placeholder="Add a short note (optional)..."
+                    className="w-full min-h-[38px] rounded-xl bg-[#070911] border border-white/12 px-3 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--rx-accent)]"
+                  />
+                )}
+
+                {!user || user.isAnonymous ? (
+                  <p className="text-xs text-slate-400">
+                    Sign in with Google to send artwork directly to your friends.
+                  </p>
+                ) : myFriendsList.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    Add friends in the Friends tab to send wallpaper and PFP recommendations in-app.
+                  </p>
+                ) : (
+                  <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
+                    {myFriendsList.map((friend) => {
+                      const friendName = friend.displayName || friend.username || 'Collector';
+                      const rankLabel = friend.astralRank || friend.rankTitle || 'Collector';
+                      const sent = Boolean(sharedSentFriendUids[friend.uid]);
+                      const sending = sharingFriendUid === friend.uid;
+                      return (
+                        <div
+                          key={friend.uid}
+                          className="rounded-xl bg-[#070911] border border-white/10 px-2.5 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {friend.avatar || friend.photoURL ? (
+                              <img
+                                src={friend.avatar || friend.photoURL}
+                                alt={friendName}
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-8 rounded-full object-cover border border-white/15 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-xs font-bold text-white shrink-0">
+                                {friendName.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-white truncate">
+                                {friendName}
+                              </div>
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {rankLabel}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={sending || sent}
+                            onClick={() => void handleShareWithFriend(shareItem, friend)}
+                            className={`min-h-[32px] px-3 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition-colors ${
+                              sent
+                                ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
+                                : 'bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/45 text-[var(--rx-accent-text)]'
+                            }`}
+                          >
+                            {sending ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : sent ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Send className="w-3 h-3" />
+                            )}
+                            <span>{sent ? 'Sent' : 'Send'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>

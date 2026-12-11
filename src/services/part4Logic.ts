@@ -275,3 +275,162 @@ export function groupConsecutiveChatMessages(
     };
   });
 }
+
+export type StudioUnifiedFilter =
+  | 'all'
+  | 'wallpapers'
+  | 'pfp'
+  | 'phone'
+  | 'desktop'
+  | 'crests';
+
+export interface StudioFilterableItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  sourceLabel: string;
+  source: 'community' | 'auto' | 'studio';
+  collection: 'community' | 'vault' | 'anime' | 'crests';
+  format: 'pfp' | 'phone' | 'desktop';
+  uploaderName?: string;
+}
+
+export function filterStudioGalleryItems<T extends StudioFilterableItem>(
+  items: T[],
+  opts: {
+    communityOnly: boolean;
+    filter: StudioUnifiedFilter;
+    searchQuery: string;
+  }
+): T[] {
+  const q = opts.searchQuery.trim().toLowerCase();
+  return items.filter((item) => {
+    if (opts.communityOnly && item.source !== 'community') return false;
+    if (opts.filter === 'wallpapers') {
+      if (item.format !== 'phone' && item.format !== 'desktop') return false;
+    } else if (opts.filter === 'pfp' || opts.filter === 'phone' || opts.filter === 'desktop') {
+      if (item.format !== opts.filter) return false;
+    } else if (opts.filter === 'crests') {
+      if (item.collection !== 'crests') return false;
+    }
+
+    if (
+      q &&
+      !item.title.toLowerCase().includes(q) &&
+      !item.subtitle.toLowerCase().includes(q) &&
+      !item.sourceLabel.toLowerCase().includes(q) &&
+      !(item.uploaderName || '').toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function buildMediaDeepLinkUrl(origin: string, mediaId: string): string {
+  const cleanOrigin = (origin || 'https://ryuxy.app').replace(/\/+$/, '');
+  const cleanId = mediaId.trim();
+  return `${cleanOrigin}/?media=${encodeURIComponent(cleanId)}`;
+}
+
+export function parseMediaDeepLinkParam(search: string): string | null {
+  if (!search) return null;
+  try {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+    const val = params.get('media')?.trim() || '';
+    if (!val || val.length > 160) return null;
+    if (!/^[a-zA-Z0-9._:-]+$/.test(val)) return null;
+    return val;
+  } catch {
+    return null;
+  }
+}
+
+export function shouldShowEpisodeRangeTabs(
+  epViewMode: 'arcs' | 'quick',
+  storyArcsCount: number,
+  epTotalPages: number
+): boolean {
+  if (epTotalPages <= 1) return false;
+  return epViewMode === 'quick' || storyArcsCount <= 0;
+}
+
+export function shouldShowFlatChecklistBelowArcs(storyArcsCount: number): boolean {
+  return storyArcsCount <= 0;
+}
+
+export interface NormalizedCinemaCreditsResult {
+  backdropUrl: string | null;
+  director: string | null;
+  cast: {id: number; name: string; character: string; profileUrl: string | null}[];
+}
+
+function resolveTmdbImageForHelper(path: string | null | undefined, size: string): string | null {
+  if (!path || typeof path !== 'string') return null;
+  const trimmed = path.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://image.tmdb.org/t/p/${size}${trimmed.startsWith('/') ? trimmed : `/${trimmed}`}`;
+}
+
+export function normalizeCinemaBackdropAndCredits(
+  detail: Record<string, unknown>,
+  kind: 'movie' | 'tv'
+): NormalizedCinemaCreditsResult {
+  const posterPath = typeof detail.poster_path === 'string' ? detail.poster_path.trim() : '';
+  const directBackdrop = typeof detail.backdrop_path === 'string' ? detail.backdrop_path.trim() : '';
+  const imagesObj = detail.images as {backdrops?: {file_path?: string}[]} | undefined;
+  const altBackdrop =
+    Array.isArray(imagesObj?.backdrops) && typeof imagesObj.backdrops[0]?.file_path === 'string'
+      ? imagesObj.backdrops[0].file_path.trim()
+      : '';
+  const chosenBackdrop = directBackdrop || altBackdrop;
+  const backdropUrl =
+    chosenBackdrop && chosenBackdrop !== posterPath
+      ? resolveTmdbImageForHelper(chosenBackdrop, 'w1280')
+      : null;
+
+  let director: string | null = null;
+  const createdBy = Array.isArray(detail.created_by)
+    ? (detail.created_by as {name?: string}[])
+    : [];
+  if (kind === 'tv' && createdBy.length > 0) {
+    director =
+      createdBy
+        .map((c) => (typeof c?.name === 'string' ? c.name.trim() : ''))
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(', ') || null;
+  }
+
+  const credits = detail.credits as
+    | {
+        crew?: {name?: string; job?: string}[];
+        cast?: {id?: number; name?: string; character?: string; profile_path?: string | null}[];
+      }
+    | undefined;
+
+  if (!director && Array.isArray(credits?.crew)) {
+    const dirs = credits.crew
+      .filter((c) => /director|creator|showrunner/i.test(String(c?.job || '')) && Boolean(c?.name?.trim()))
+      .map((c) => c.name!.trim());
+    if (dirs.length > 0) {
+      director = Array.from(new Set(dirs)).slice(0, 2).join(', ');
+    }
+  }
+
+  const cast = Array.isArray(credits?.cast)
+    ? credits.cast
+        .filter((c) => Boolean(c?.name?.trim()))
+        .slice(0, 15)
+        .map((c, idx) => ({
+          id: typeof c.id === 'number' ? c.id : idx + 1,
+          name: c.name!.trim(),
+          character: (typeof c.character === 'string' ? c.character : '').trim(),
+          profileUrl: resolveTmdbImageForHelper(c.profile_path ?? null, 'w185'),
+        }))
+    : [];
+
+  return {backdropUrl, director, cast};
+}
+

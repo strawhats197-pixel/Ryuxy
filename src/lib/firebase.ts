@@ -33,7 +33,9 @@ import {
   UserCredential,
 } from 'firebase/auth';
 import {
+  disableNetwork,
   doc,
+  enableNetwork,
   Firestore,
   getDocFromServer,
   getFirestore,
@@ -55,7 +57,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         experimentalLongPollingOptions: {
           timeoutSeconds: 25,
         },
@@ -335,7 +337,9 @@ async function assertPersistentAuthReady(): Promise<void> {
   }
 }
 
-void ensureAuthPersistenceReady();
+if (typeof window !== 'undefined') {
+  void ensureAuthPersistenceReady();
+}
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({prompt: 'select_account'});
@@ -443,12 +447,8 @@ export function formatFirestoreErrorMessage(
 }
 
 async function testConnection() {
+  if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => {
-        void testConnection();
-      }, {once: true});
-    }
     return;
   }
   try {
@@ -460,7 +460,22 @@ async function testConnection() {
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  const isInitiallyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (isInitiallyOffline) {
+    void disableNetwork(db).catch(() => undefined);
+  } else {
+    void testConnection();
+  }
+  window.addEventListener('offline', () => {
+    void disableNetwork(db).catch(() => undefined);
+  });
+  window.addEventListener('online', () => {
+    void enableNetwork(db)
+      .then(() => testConnection())
+      .catch(() => undefined);
+  });
+}
 
 export function isSyntheticPhoneEmail(email?: string | null): boolean {
   const normalized = (email || '').trim().toLowerCase();

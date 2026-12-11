@@ -925,6 +925,35 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: SharedMedia
+    function isValidSharedMedia(data, shareId) {
+      return data.keys().hasAll(['id', 'senderUid', 'senderName', 'recipientUid', 'recipientName', 'mediaId', 'title', 'format', 'imageUrl', 'createdAt'])
+        && data.keys().hasOnly(['id', 'senderUid', 'senderName', 'senderPhoto', 'recipientUid', 'recipientName', 'mediaId', 'docId', 'title', 'subtitle', 'format', 'imageUrl', 'sourceLabel', 'uploaderName', 'uploaderRole', 'note', 'createdAt'])
+        && data.id is string && data.id == shareId && isValidId(data.id)
+        && data.senderUid is string && isValidId(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && (!('senderPhoto' in data) || (data.senderPhoto is string && data.senderPhoto.size() <= 150000))
+        && data.recipientUid is string && isValidId(data.recipientUid) && data.recipientUid != data.senderUid
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 80
+        && data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 160
+        && (!('docId' in data) || isValidId(data.docId))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 200))
+        && data.format in ['pfp', 'phone', 'desktop']
+        && data.imageUrl is string && data.imageUrl.size() >= 5 && data.imageUrl.size() <= 450000
+        && (
+          data.imageUrl.matches('^https://.*$') ||
+          data.imageUrl.matches('^/crests/[a-z0-9_\\-]+\\.png$') ||
+          data.imageUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$') ||
+          data.imageUrl.matches('^data:image/svg\\+xml;charset=utf-8,.*$')
+        )
+        && (!('sourceLabel' in data) || (data.sourceLabel is string && data.sourceLabel.size() <= 80))
+        && (!('uploaderName' in data) || (data.uploaderName is string && data.uploaderName.size() <= 80))
+        && (!('uploaderRole' in data) || data.uploaderRole in ['monarch', 'sentinel', 'member'])
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && data.createdAt is timestamp;
+    }
+
     // /users/{userId} - Non-PII user profile, live stats, and explicit subcollection access
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
@@ -1587,6 +1616,29 @@ service cloud.firestore {
         && (!('reviewedBy' in incoming()) || incoming().reviewedBy == request.auth.uid)
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']);
       allow delete: if isValidId(wallpaperId) && (isOwner(existing().uid) || isStaff());
+    }
+
+    // /sharedMedia/{shareId} - Friend-to-friend shared wallpapers and PFPs
+    match /sharedMedia/{shareId} {
+      allow get: if isValidId(shareId) && isSignedIn() && (
+        isMonarch() ||
+        resource == null ||
+        existing().senderUid == request.auth.uid ||
+        existing().recipientUid == request.auth.uid
+      );
+      allow list: if isMonarch() || (isSignedIn() && (
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.recipientUid == request.auth.uid
+      ));
+      allow create: if isValidId(shareId) && isVerifiedUser()
+        && isValidSharedMedia(incoming(), shareId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(shareId) && (
+        isMonarch() ||
+        (isVerifiedUser() && (existing().senderUid == request.auth.uid || existing().recipientUid == request.auth.uid))
+      );
     }
   }
 }
