@@ -253,7 +253,7 @@ interface MangaTrackerCardProps {
   ) => Promise<void>;
 }
 
-const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
+const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
   media,
   tracked,
   dataSaver,
@@ -307,6 +307,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
               src={coverUrl}
               alt={title}
               loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() => setImgError(true)}
               className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
@@ -606,7 +607,7 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = ({
       </div>
     </article>
   );
-};
+});
 
 export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
   const {
@@ -1466,6 +1467,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
               src={book.coverUrl!}
               alt={book.title}
               loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               onError={() =>
                 setBrokenBookCovers((prev) => ({...prev, [book.id]: true}))
@@ -1681,7 +1683,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             aria-label="Manga Extensions & Repositories"
             className="fixed inset-0 z-50 bg-[#09090d] text-white flex flex-col"
           >
-            <header className="shrink-0 border-b border-white/10 bg-[#09090d]/95 backdrop-blur-xl pt-[calc(env(safe-area-inset-top)+0.75rem)] px-4 pb-3">
+            <header className="shrink-0 border-b border-white/10 bg-[#09090d] pt-[calc(env(safe-area-inset-top)+0.75rem)] px-4 pb-3">
               <div className="max-w-4xl mx-auto w-full flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
@@ -2163,6 +2165,8 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
                           <img
                             src={group.coverImage}
                             alt={group.mangaTitle}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-12 h-16 rounded-xl object-cover shrink-0 border border-[var(--rx-border)]"
                           />
@@ -2895,7 +2899,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             role="dialog"
             aria-modal="true"
             aria-label={`Book preview: ${activeBookPreview.book.title}`}
-            className="fixed inset-0 z-[105] bg-black/85 backdrop-blur-md flex flex-col"
+            className="fixed inset-0 z-[105] bg-black/85 backdrop-blur-sm flex flex-col"
           >
             <header className="shrink-0 border-b border-white/10 bg-[#090d16]/95 px-4 py-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">

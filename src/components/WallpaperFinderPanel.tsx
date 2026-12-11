@@ -393,7 +393,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
             <div className="space-y-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="font-display text-base sm:text-lg font-bold text-white">
-                  AI Wallpaper &amp; PFP Finder
+                  Wallpapers &amp; PFPs
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-md bg-[var(--rx-bg)] border border-white/10 px-2 py-0.5 text-[11px] font-medium text-[var(--rx-accent-text)]">
                   <Palette className="w-3 h-3" />
@@ -563,6 +563,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
                           src={previewUrl}
                           alt={item.conceptTitle}
                           loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         />
@@ -742,7 +743,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+            className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
             role="dialog"
             aria-modal="true"
             aria-label={modalItem.conceptTitle}
@@ -807,7 +808,7 @@ export const WallpaperFinderPanel: React.FC<WallpaperFinderPanelProps> = ({
                   <Sparkles className="w-8 h-8 text-[var(--rx-accent-bright)] mx-auto" />
                   <p className="text-sm text-white font-semibold">{modalItem.characterOrScene}</p>
                   <p className="text-xs text-slate-400">
-                    Launch Pinterest or Wallhaven below using the AI-tuned query to save matching artwork.
+                    Launch Pinterest or Wallhaven below using the curated search query to save matching artwork.
                   </p>
                 </div>
               )}

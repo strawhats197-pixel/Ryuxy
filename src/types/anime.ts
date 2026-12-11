@@ -34,6 +34,7 @@ export type FontPreset =
 
 export type ThemeId =
   | 'crimson'
+  | 'obsidian-noir'
   | 'shadow_monarch'
   | 'hollow_purple'
   | 'sun_breathing'

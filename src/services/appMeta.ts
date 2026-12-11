@@ -703,6 +703,68 @@ export const THEME_OPTIONS: ThemeOption[] = [
       },
     },
   },
+  {
+    id: 'obsidian-noir',
+    name: 'Obsidian Noir',
+    subtitle: 'Pure OLED black & champagne platinum',
+    bgHex: '#000000',
+    sidebarHex: '#050608',
+    surfaceHex: '#090A0F',
+    surfaceHoverHex: '#0F1118',
+    accentHex: '#E2E8F0',
+    accentHoverHex: '#CBD5E1',
+    secondaryHex: '#94A3B8',
+    glowHex: '#F8FAFC',
+    textHex: '#F8FAFC',
+    swatchHexes: ['#000000', '#090A0F', '#E2E8F0'],
+    modePalettes: {
+      slate: {
+        bgHex: '#000000',
+        sidebarHex: '#050608',
+        surfaceHex: '#090A0F',
+        surfaceHoverHex: '#0F1118',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
+        accentHex: '#E2E8F0',
+        accentHoverHex: '#CBD5E1',
+        secondaryHex: '#94A3B8',
+        glowHex: '#F8FAFC',
+        textHex: '#F8FAFC',
+        mutedTextHex: '#94A3B8',
+        dockBg: 'rgba(9, 10, 15, 0.94)',
+        softBgHex: 'rgba(226, 232, 240, 0.12)',
+      },
+      amoled: {
+        bgHex: '#000000',
+        sidebarHex: '#030406',
+        surfaceHex: '#07080C',
+        surfaceHoverHex: '#0D0F16',
+        borderHex: 'rgba(255, 255, 255, 0.08)',
+        accentHex: '#E2E8F0',
+        accentHoverHex: '#CBD5E1',
+        secondaryHex: '#94A3B8',
+        glowHex: '#F8FAFC',
+        textHex: '#FFFFFF',
+        mutedTextHex: '#94A3B8',
+        dockBg: 'rgba(5, 6, 8, 0.96)',
+        softBgHex: 'rgba(226, 232, 240, 0.12)',
+      },
+      light: {
+        bgHex: '#F8FAFC',
+        sidebarHex: '#FFFFFF',
+        surfaceHex: '#FFFFFF',
+        surfaceHoverHex: '#F1F5F9',
+        borderHex: '#E2E8F0',
+        accentHex: '#0F172A',
+        accentHoverHex: '#1E293B',
+        secondaryHex: '#475569',
+        glowHex: '#334155',
+        textHex: '#0F172A',
+        mutedTextHex: '#475569',
+        dockBg: 'rgba(255, 255, 255, 0.94)',
+        softBgHex: 'rgba(15, 23, 42, 0.08)',
+      },
+    },
+  },
 ];
 
 const LEGACY_THEME_MAP: Record<string, ThemeId> = {
@@ -718,6 +780,8 @@ const LEGACY_THEME_MAP: Record<string, ThemeId> = {
   lavender_fog: 'sukuna_shrine',
   gear_5: 'gear_5_dawn',
   gold: 'sun_breathing',
+  sakura: 'obsidian-noir',
+  obsidian_noir: 'obsidian-noir',
 };
 
 export function normalizeThemeId(id: string | undefined): ThemeId {
@@ -4512,7 +4576,7 @@ export async function fetchAiWallpapers(params: {
     );
 
     if (!data.ok) {
-      throw new Error(data.error || 'AI Wallpaper & PFP Finder failed.');
+      throw new Error(data.error || 'Wallpaper & PFP Studio failed.');
     }
     return data.suggestions ?? [];
   } catch (err) {

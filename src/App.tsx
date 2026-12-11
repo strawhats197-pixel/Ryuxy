@@ -66,6 +66,7 @@ import {
   toggleSpotifyPlayPause,
 } from './services/spotifyAuth';
 import {AnimeMedia, MediaFormat, MediaStatus, MediaType} from './types/anime';
+import {isSwipeTargetBlocked, shouldHandleHorizontalSwipe} from './services/part4Logic';
 import {ExploreView} from './views/ExploreView';
 import {FriendsView} from './views/FriendsView';
 import {HomeView} from './views/HomeView';
@@ -189,6 +190,7 @@ const AppShell: React.FC = () => {
     setSignInPromptOpen,
     toastNotification,
     dismissToast,
+    publicProfileUid,
   } = useVault();
   const [activeTab, setActiveTab] = useState<TabKey>('anime');
   const [exploreStatusFilter, setExploreStatusFilter] = useState<MediaStatus | ''>('');
@@ -1354,14 +1356,81 @@ const AppShell: React.FC = () => {
     setWallpaperModalOpen(true);
   };
 
-  const handleSelectTab = (tab: TabKey) => {
-    switchToTab(tab, () => {
-      if (tab !== 'explore') {
-        setExploreStatusFilter('');
-        setExploreAiPanel(null);
+  const handleSelectTab = useCallback(
+    (tab: TabKey) => {
+      switchToTab(tab, () => {
+        if (tab !== 'explore') {
+          setExploreStatusFilter('');
+          setExploreAiPanel(null);
+        }
+      });
+    },
+    [switchToTab]
+  );
+
+  const mainContainerRef = useRef<HTMLElement | null>(null);
+  const swipeBlockedByModal = Boolean(
+    detailId !== null || raphaelOpen || wallpaperModalOpen || sharedPreview || publicProfileUid
+  );
+  const swipeBlockedRef = useRef(swipeBlockedByModal);
+  swipeBlockedRef.current = swipeBlockedByModal;
+  const handleSelectTabRef = useRef(handleSelectTab);
+  handleSelectTabRef.current = handleSelectTab;
+
+  useEffect(() => {
+    const el = mainContainerRef.current;
+    if (!el) return;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let blockedInput = false;
+    let blockedScroller = false;
+
+    const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length !== 1 || swipeBlockedRef.current) {
+        tracking = false;
+        return;
       }
-    });
-  };
+      const touch = ev.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      const blocked = isSwipeTargetBlocked(ev.target, el);
+      blockedInput = blocked.blockedInput;
+      blockedScroller = blocked.blockedScroller;
+      tracking = !blockedInput && !blockedScroller;
+    };
+
+    const onTouchEnd = (ev: TouchEvent) => {
+      if (!tracking || ev.changedTouches.length !== 1) return;
+      tracking = false;
+      const touch = ev.changedTouches[0];
+      const dir = shouldHandleHorizontalSwipe({
+        dx: touch.clientX - startX,
+        dy: touch.clientY - startY,
+        startedInHorizontalScroller: blockedScroller,
+        startedInInteractiveInput: blockedInput,
+        modalOpen: swipeBlockedRef.current,
+      });
+      if (!dir) return;
+      const currentTab = activeTabRef.current;
+      const currentIdx = PRIMARY_NAV_ITEMS.findIndex((item) => item.key === currentTab);
+      if (currentIdx === -1) return;
+      const nextIdx =
+        dir === 'next'
+          ? Math.min(PRIMARY_NAV_ITEMS.length - 1, currentIdx + 1)
+          : Math.max(0, currentIdx - 1);
+      if (nextIdx !== currentIdx) {
+        handleSelectTabRef.current(PRIMARY_NAV_ITEMS[nextIdx].key);
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, {passive: true});
+    el.addEventListener('touchend', onTouchEnd, {passive: true});
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchend', onTouchEnd);
+    };
+  }, []);
 
   const activeNav = PRIMARY_NAV_ITEMS.find((n) => n.key === activeTab);
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
@@ -1441,17 +1510,6 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="relative min-h-screen bg-[var(--rx-bg)] text-[var(--rx-text)] flex flex-col lg:flex-row overflow-x-clip">
-      {/* Subtle Theme-Reactive Ambient Light Orbs */}
-      <div
-        aria-hidden="true"
-        className="rx-ambient-orb fixed pointer-events-none z-0 -top-24 -left-20 w-72 h-72 opacity-25"
-        style={{backgroundColor: 'var(--rx-accent)'}}
-      />
-      <div
-        aria-hidden="true"
-        className="rx-ambient-orb fixed pointer-events-none z-0 bottom-12 -right-24 w-80 h-80 opacity-20"
-        style={{backgroundColor: 'var(--rx-secondary)'}}
-      />
 
       {/* Desktop Sidebar Navigation */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen bg-[var(--rx-sidebar)] border-r border-[var(--rx-border)] p-5 justify-between relative z-10">
@@ -1661,39 +1719,36 @@ const AppShell: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Workspace (primary tabs stay mounted so state & scroll position survive tab switches) */}
+      {/* Main Workspace (active tab only mounted for 60fps mobile WebView performance) */}
       <main
+        ref={mainContainerRef}
         className={`relative z-10 flex-1 min-w-0 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 lg:pt-7 lg:pb-8 ${
           isKeyboardOpen ? 'pb-4' : 'pb-28'
         }`}
       >
-        <div className={activeTab === 'anime' ? 'block' : 'hidden'}>
+        {activeTab === 'anime' && (
           <HomeView
             onSelectAnime={openMedia}
             onSelectAnimeId={openMediaById}
             onOpenExploreUpcoming={handleOpenExploreUpcoming}
             onOpenWallpapers={handleOpenWallpapers}
           />
-        </div>
-        <div className={activeTab === 'manga' ? 'block' : 'hidden'}>
-          <MangaView onSelectMedia={openMedia} />
-        </div>
-        <div className={activeTab === 'explore' ? 'block' : 'hidden'}>
+        )}
+        {activeTab === 'manga' && <MangaView onSelectMedia={openMedia} />}
+        {activeTab === 'explore' && (
           <ExploreView
             onSelectAnime={openMedia}
             initialStatusFilter={exploreStatusFilter}
             initialPanel={exploreAiPanel}
           />
-        </div>
-        <div className={activeTab === 'lists' ? 'block' : 'hidden'}>
+        )}
+        {activeTab === 'lists' && (
           <MyListsView
             onSelectAnimeId={openMediaById}
             onGoExplore={() => handleSelectTab('explore')}
           />
-        </div>
-        <div className={activeTab === 'friends' ? 'block' : 'hidden'}>
-          <FriendsView onSelectAnimeId={openMediaById} />
-        </div>
+        )}
+        {activeTab === 'friends' && <FriendsView onSelectAnimeId={openMediaById} />}
         {activeTab === 'profile' && <ProfileAdminView onSelectMedia={openMedia} />}
       </main>
 
@@ -1926,12 +1981,12 @@ const AppShell: React.FC = () => {
           key={toastNotification.id}
           role="status"
           onClick={dismissToast}
-          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[130] max-w-[90vw] sm:max-w-md px-4 py-2.5 rounded-2xl border backdrop-blur-xl shadow-2xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-all ${
+          className={`fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[130] max-w-[90vw] sm:max-w-md px-4 py-2.5 rounded-2xl border shadow-2xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-all ${
             toastNotification.tone === 'error'
-              ? 'bg-rose-950/95 border-rose-400/50 text-rose-100'
+              ? 'bg-rose-950 border-rose-400/50 text-rose-100'
               : toastNotification.tone === 'success'
-              ? 'bg-emerald-950/95 border-emerald-400/50 text-emerald-100'
-              : 'bg-slate-900/95 border-white/20 text-white'
+              ? 'bg-emerald-950 border-emerald-400/50 text-emerald-100'
+              : 'bg-[#0D101B] border-white/20 text-white'
           }`}
         >
           <span className="line-clamp-2">{toastNotification.message}</span>

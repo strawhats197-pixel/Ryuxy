@@ -1,19 +1,18 @@
-import React, {Suspense, useEffect, useMemo, useRef, useState} from 'react';
+import React, {memo, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  BarChart3,
   Bell,
   BellRing,
   CalendarDays,
   Captions,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Copy,
   Download,
   ExternalLink,
   Flame,
-  Image as ImageIcon,
   Loader2,
   Megaphone,
   Mic,
@@ -43,15 +42,10 @@ import {
   isMangaMedia,
   stripHtml,
 } from '../services/anilist';
-import {
-  deriveLinkAudioTracks,
-  isDeadOrStaleStreamSite,
-  matchLinksForAnime,
-  sanitizeActiveSearchTemplates,
-} from '../services/sheets';
+import {deriveLinkAudioTracks} from '../services/sheets';
 import {APP_VERSION, fetchServerVersionInfo} from '../services/appMeta';
-import {openExternalReaderUrl} from '../services/mangaReader';
 import {isBookMedia} from '../services/mediaUtils';
+import {dedupeUpcomingMedia} from '../services/part4Logic';
 import {isCinemaMedia} from '../services/tmdb';
 import {isTelegramUrl} from '../services/videoLauncher';
 import {
@@ -66,14 +60,8 @@ import {
 import {
   AiringScheduleItem,
   AnimeMedia,
-  AudioTrackOption,
   ViralMilestoneItem,
-  WatchlistEntry,
 } from '../types/anime';
-
-const PopularityHeatmap = React.lazy(() =>
-  import('../components/PopularityHeatmap').then((m) => ({default: m.PopularityHeatmap}))
-);
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 const DISPLAY_WEEKDAYS = [1, 2, 3, 4, 5, 6, 0]; // Mon..Sun
@@ -112,6 +100,159 @@ function loadHomeSwr(): HomeSwrSnapshot | null {
   }
 }
 
+interface PulseEditorialCardProps {
+  item: ViralMilestoneItem;
+  isBroken: boolean;
+  isSharing: boolean;
+  onMarkBroken: (id: string) => void;
+  onSelectAnimeId: (id: number) => void;
+  onShare: (item: ViralMilestoneItem) => void;
+}
+
+const PulseEditorialCard = memo<PulseEditorialCardProps>(({
+  item,
+  isBroken,
+  isSharing,
+  onMarkBroken,
+  onSelectAnimeId,
+  onShare,
+}) => {
+  const safeSocialUrl =
+    item.instagramUrl && /^https?:\/\//i.test(item.instagramUrl.trim())
+      ? item.instagramUrl.trim()
+      : null;
+  const safeStoryUrl =
+    item.storyUrl && /^https?:\/\//i.test(item.storyUrl.trim())
+      ? item.storyUrl.trim()
+      : safeSocialUrl;
+  const backdropUrl = resolveMilestoneBackdrop(item);
+  const categoryLabel = formatPulseCategoryBadge(item);
+  const upperTag = (item.hypeTag || '').toUpperCase();
+  const badgeTone =
+    upperTag.includes('NEW') || upperTag.includes('ANNOUNC')
+      ? 'text-emerald-300'
+      : upperTag.includes('LIVE')
+      ? 'text-rose-300'
+      : upperTag.includes('MANGA')
+      ? 'text-violet-300'
+      : 'text-amber-300';
+
+  return (
+    <article className="w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-[#0D101B] flex flex-col group transition-transform duration-200 hover:-translate-y-0.5">
+      <div className="relative h-[138px] w-full overflow-hidden bg-[#06080f] shrink-0">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 75% 25%, rgba(245,196,81,0.18), rgba(15,23,42,0.92) 65%, #06080f 100%)',
+          }}
+        />
+        {backdropUrl && !isBroken && (
+          <img
+            src={backdropUrl}
+            alt={item.animeTitle}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => onMarkBroken(item.id)}
+            className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+          />
+        )}
+        <div className="absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[#0D101B] via-[#0D101B]/55 to-transparent z-[2]" />
+        {item.isStaffPinned && (
+          <span className="absolute top-2.5 left-2.5 z-[3] px-2 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[9.5px] font-bold uppercase tracking-wider">
+            Pinned
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={isSharing}
+          onClick={(e) => {
+            e.stopPropagation();
+            onShare(item);
+          }}
+          aria-label={`Share ${item.animeTitle} pulse card`}
+          title="Share story card"
+          className="absolute top-2.5 right-2.5 z-[3] w-8 h-8 rounded-full bg-black/75 hover:bg-black/95 border border-white/15 text-amber-200 flex items-center justify-center disabled:opacity-60 transition-colors cursor-pointer"
+        >
+          {isSharing ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Share2 className="w-3.5 h-3.5" />
+          )}
+        </button>
+      </div>
+
+      <div className="p-3.5 pt-2 flex-1 flex flex-col justify-between gap-2.5">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
+            <span className={`font-bold truncate ${badgeTone}`}>{categoryLabel}</span>
+            {!categoryLabel.includes('IMDb') && item.rating > 0 && (
+              <span className="font-bold text-amber-300 tabular-nums shrink-0">
+                ★ {item.rating.toFixed(1)}
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (item.anilistId) onSelectAnimeId(item.anilistId);
+            }}
+            disabled={!item.anilistId}
+            className="text-left block w-full disabled:cursor-default space-y-0.5"
+          >
+            <h3 className="font-display text-sm font-bold text-white line-clamp-2 leading-snug group-hover:text-amber-200 transition-colors">
+              {item.animeTitle}
+            </h3>
+            <p className="text-[11px] font-mono text-slate-400 truncate">
+              {item.seasonEpisodeLabel}
+            </p>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-1">
+          {item.anilistId ? (
+            <button
+              type="button"
+              onClick={() => onSelectAnimeId(item.anilistId!)}
+              className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white inline-flex items-center gap-1 transition-colors"
+            >
+              <span>Open Details</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          ) : safeStoryUrl ? (
+            <a
+              href={safeStoryUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white inline-flex items-center gap-1 transition-colors"
+            >
+              <span>Read Story</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          ) : (
+            <span />
+          )}
+
+          {item.anilistId && safeSocialUrl && (
+            <a
+              href={safeSocialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Read story for ${item.animeTitle}`}
+              className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-0.5 whitespace-nowrap"
+            >
+              <span>Story ↗</span>
+            </a>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+});
+PulseEditorialCard.displayName = 'PulseEditorialCard';
+
 export const HomeView: React.FC<HomeViewProps> = ({
   onSelectAnime,
   onSelectAnimeId,
@@ -124,10 +265,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     watchlistArray,
     announcement,
     upsertWatchlist,
-    incrementEpisode,
     directLinks,
-    searchTemplates,
-    hiddenStreamSites,
     preferences,
     spotlightOverride,
     viralMilestones,
@@ -153,7 +291,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [dismissedQuoteBanner, setDismissedQuoteBanner] = useState(false);
   const [quoteOffset, setQuoteOffset] = useState(0);
   const [serverVersion, setServerVersion] = useState<string | null>(null);
-  const [heatmapOpen, setHeatmapOpen] = useState(false);
   const [upcoming, setUpcoming] = useState<AnimeMedia[]>(() => initialSwr?.upcoming ?? []);
   const [loading, setLoading] = useState(() => !initialSwr);
   const [error, setError] = useState('');
@@ -226,126 +363,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
       })
       .catch(() => undefined);
   }, []);
-
-  const continueWatchingList = useMemo(
-    () => watchlistArray.filter((entry) => entry.status === 'watching').slice(0, 12),
-    [watchlistArray]
-  );
-
-  const resolveContinueAction = (entry: WatchlistEntry) => {
-    const isBook = isBookMedia({id: entry.anilistId, type: entry.mediaType, format: entry.format});
-    const isManga = !isBook && isMangaMedia({type: entry.mediaType, format: entry.format});
-    const watched = Math.max(0, entry.episodesWatched || 0);
-    const totalEps = entry.totalEpisodes || null;
-    const nextEp = totalEps && watched >= totalEps ? Math.max(1, watched) : watched + 1;
-    const incrementLabel = isBook
-      ? '+1 Pg'
-      : isManga
-      ? '+1 Ch'
-      : entry.format === 'MOVIE'
-      ? 'Watched'
-      : '+1 Ep';
-
-    if (isBook) {
-      return {
-        kind: 'launcher' as const,
-        label: watched > 0 ? `Read Pg ${watched}` : 'Read Book',
-        nextEp,
-        incrementLabel,
-        isBook,
-        isManga,
-      };
-    }
-
-    if (isManga) {
-      return {
-        kind: 'launcher' as const,
-        label: `Read Ch ${nextEp}`,
-        nextEp,
-        incrementLabel,
-        isBook,
-        isManga,
-      };
-    }
-
-    const preferredTrack: AudioTrackOption =
-      preferences.defaultAudio === 'eng_dub' || preferences.defaultAudio === 'hindi_dub'
-        ? preferences.defaultAudio
-        : 'sub';
-
-    const matchedLinks = matchLinksForAnime(
-      directLinks,
-      entry.anilistId,
-      [entry.title],
-      entry.mediaType
-    );
-    const tgDrops = matchedLinks.filter((l) => l.platformType === 'telegram' && Boolean(l.url));
-    const bestTgDrop =
-      tgDrops.find((l) => deriveLinkAudioTracks(l).includes(preferredTrack)) || tgDrops[0];
-    if (bestTgDrop) {
-      return {
-        kind: 'telegram' as const,
-        label: bestTgDrop.buttonLabel || 'Telegram',
-        url: bestTgDrop.url,
-        nextEp,
-        incrementLabel,
-        isBook,
-        isManga,
-      };
-    }
-
-    const webDrops = matchedLinks.filter((l) => l.platformType === 'website' && Boolean(l.url));
-    const bestWebDrop =
-      webDrops.find((l) => deriveLinkAudioTracks(l).includes(preferredTrack)) || webDrops[0];
-    if (bestWebDrop && !isDeadOrStaleStreamSite(bestWebDrop.buttonLabel, bestWebDrop.url)) {
-      return {
-        kind: 'mirror' as const,
-        label: bestWebDrop.buttonLabel || 'Mirror',
-        url: bestWebDrop.url,
-        nextEp,
-        incrementLabel,
-        isBook,
-        isManga,
-      };
-    }
-
-    const hiddenSet = new Set((hiddenStreamSites || []).map((s) => s.toLowerCase()));
-    const activeMirrors = sanitizeActiveSearchTemplates(searchTemplates).filter(
-      (t) => !hiddenSet.has(t.id.toLowerCase()) && !hiddenSet.has(t.name.toLowerCase())
-    );
-    const lastUrl = entry.lastUsedSiteUrl?.trim();
-    const lastName = entry.lastUsedSiteName?.trim();
-    const hasValidLastSite =
-      Boolean(lastUrl && /^https?:\/\//i.test(lastUrl)) &&
-      !isDeadOrStaleStreamSite(lastName, lastUrl) &&
-      !(lastName && hiddenSet.has(lastName.toLowerCase())) &&
-      (activeMirrors.length === 0 ||
-        activeMirrors.some(
-          (m) =>
-            (lastName && m.name.toLowerCase() === lastName.toLowerCase()) ||
-            (lastUrl && lastUrl.toLowerCase().includes(m.id.toLowerCase()))
-        ));
-    if (hasValidLastSite && lastUrl) {
-      return {
-        kind: 'mirror' as const,
-        label: lastName || activeMirrors[0]?.name || 'Mirror',
-        url: lastUrl,
-        nextEp,
-        incrementLabel,
-        isBook,
-        isManga,
-      };
-    }
-
-    return {
-      kind: 'launcher' as const,
-      label: entry.format === 'MOVIE' ? 'Watch Movie' : `Watch Ep ${nextEp}`,
-      nextEp,
-      incrementLabel,
-      isBook,
-      isManga,
-    };
-  };
 
   const displayMilestones = useMemo<ViralMilestoneItem[]>(() => {
     const merged = mergeViralMilestones(
@@ -717,18 +734,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {showQuoteBanner && dailyQuote && (
-        <div className="rx-glass-card rounded-xl px-3.5 py-2.5 my-0.5 flex items-start justify-between gap-2.5 border border-[var(--rx-accent)]/25 bg-[var(--rx-surface)]/80">
-          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-            <Quote className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[var(--rx-accent-bright)]" />
-            <div className="min-w-0 flex-1 space-y-1">
-              <p className="text-[11px] sm:text-xs text-[var(--rx-text)] italic leading-relaxed">
-                “{dailyQuote.quote}”
-              </p>
-              <p className="text-[10px] sm:text-[11px] text-[var(--rx-text-muted)] font-medium">
-                — {dailyQuote.character}
-                {dailyQuote.anime ? ` • ${dailyQuote.anime}` : ''}
-              </p>
-            </div>
+        <div className="rounded-xl px-3 py-2 my-0.5 flex items-center justify-between gap-2 border border-white/10 bg-[#0D101B]">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Quote className="w-3.5 h-3.5 shrink-0 text-[var(--rx-accent-bright)]" />
+            <p className="text-[11px] sm:text-xs text-[var(--rx-text)] truncate">
+              <span className="italic">“{dailyQuote.quote}”</span>
+              <span className="text-[var(--rx-text-muted)] font-medium">
+                {' '}— {dailyQuote.character}
+              </span>
+            </p>
           </div>
           <div className="flex items-center gap-0.5 shrink-0">
             <button
@@ -750,118 +764,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </button>
           </div>
         </div>
-      )}
-
-      {/* Continue Watching Horizontal Swipeable Rail */}
-      {continueWatchingList.length > 0 && (
-        <section
-          aria-label="Continue Watching"
-          className="flex gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-0.5"
-        >
-          {continueWatchingList.map((cw) => {
-            const action = resolveContinueAction(cw);
-            const unitText = action.isBook
-              ? cw.totalEpisodes
-                ? `Pg ${cw.episodesWatched} / ${cw.totalEpisodes}`
-                : `Pg ${cw.episodesWatched}`
-              : action.isManga
-              ? cw.totalEpisodes
-                ? `Ch ${cw.episodesWatched} / ${cw.totalEpisodes}`
-                : `Ch ${cw.episodesWatched}`
-              : cw.format === 'MOVIE'
-              ? cw.episodesWatched >= 1
-                ? 'Watched'
-                : 'Movie'
-              : cw.totalEpisodes
-              ? `Ep ${cw.episodesWatched} / ${cw.totalEpisodes}${
-                  cw.mediaStatus === 'RELEASING' ? '+' : ''
-                }`
-              : `Ep ${cw.episodesWatched} · Ongoing`;
-
-            return (
-              <div
-                key={`cw-${cw.anilistId}`}
-                className={`rx-glass-card rounded-2xl px-2.5 py-2 sm:px-3 sm:py-2.5 flex items-center justify-between gap-2.5 border-[var(--rx-accent)]/40 snap-start shrink-0 ${
-                  continueWatchingList.length === 1
-                    ? 'w-full'
-                    : 'w-[calc(100vw-2.25rem)] sm:w-[440px]'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => onSelectAnimeId(cw.anilistId)}
-                    className="w-10 aspect-[2/3] rounded-lg overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
-                  >
-                    {cw.coverImage ? (
-                      <img
-                        src={cw.coverImage}
-                        alt={cw.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : null}
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--rx-accent-text)] leading-none">
-                      {action.isBook || action.isManga ? 'Continue Reading' : 'Continue Watching'}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnimeId(cw.anilistId)}
-                      className="text-left block w-full mt-0.5"
-                    >
-                      <h2 className="font-display text-xs sm:text-sm font-bold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
-                        {cw.title}
-                      </h2>
-                    </button>
-                    <div className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums truncate">
-                      {unitText}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void incrementEpisode(cw)}
-                    className="rx-pill-cta min-h-[34px] px-2.5 rounded-xl text-white text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <span>{action.incrementLabel}</span>
-                  </button>
-                  {action.kind === 'telegram' ? (
-                    <button
-                      type="button"
-                      onClick={() => void openExternalReaderUrl(action.url)}
-                      className="min-h-[34px] max-w-[116px] px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <Send className="w-3 h-3 text-sky-300 shrink-0" />
-                      <span className="truncate">{action.label}</span>
-                    </button>
-                  ) : action.kind === 'mirror' ? (
-                    <button
-                      type="button"
-                      onClick={() => void openExternalReaderUrl(action.url)}
-                      className="min-h-[34px] max-w-[116px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <ExternalLink className="w-3 h-3 text-[var(--rx-secondary)] shrink-0" />
-                      <span className="truncate">{action.label}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onSelectAnimeId(cw.anilistId, {scrollTo: 'launcher'})}
-                      className="min-h-[34px] max-w-[116px] px-2.5 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[var(--rx-text)] text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <Play className="w-3 h-3 text-[var(--rx-accent-bright)] shrink-0" />
-                      <span className="truncate">{action.label}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </section>
       )}
 
       {/* Hero Banner Carousel (Compact Above-the-Fold) */}
@@ -983,7 +885,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onClick={() =>
                     void upsertWatchlist(currentHero, {status: 'watch_later'})
                   }
-                  className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-md text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[42px] px-3.5 sm:px-4 rounded-xl bg-black/70 hover:bg-black/85 border border-white/15 text-white font-medium text-xs sm:text-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   {watchlist[currentHero.id]?.status === 'watch_later' ? (
                     <BellRing className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
@@ -1024,40 +926,84 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {onOpenWallpapers && (
-        <button
-          type="button"
-          onClick={onOpenWallpapers}
-          className="w-full rx-glass-card rounded-2xl px-4 py-2.5 flex items-center justify-between gap-3 hover:border-[var(--rx-accent)]/50 transition-colors text-left"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-              <ImageIcon className="w-4 h-4" />
+      {onOpenWallpapers && (() => {
+        const previewPrimary =
+          heroSlides[0]?.coverImage?.large ||
+          trending[0]?.coverImage?.large ||
+          FALLBACK_HERO;
+        const previewSecondary =
+          heroSlides[1]?.coverImage?.large ||
+          trending[1]?.coverImage?.large ||
+          previewPrimary;
+        return (
+          <button
+            type="button"
+            onClick={onOpenWallpapers}
+            className="w-full rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-colors text-left group"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              {/* Overlapping 9:16 Wallpaper + 1:1 PFP Thumbnails */}
+              <div className="relative w-14 h-12 shrink-0">
+                <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden border border-slate-300/45 bg-[#121624] -rotate-3">
+                  <img
+                    src={previewPrimary}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="absolute right-0 bottom-0 w-8 h-8 rounded-full overflow-hidden border-2 border-amber-300/75 bg-[#121624] shadow-md">
+                  <img
+                    src={previewSecondary}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0">
+                <div className="font-display text-sm sm:text-base font-bold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
+                  Wallpapers &amp; PFPs
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  4K Wallpapers • Character PFPs • Community Vault
+                </div>
+              </div>
+            </div>
+
+            <span className="rx-pill-cta min-h-[34px] px-3.5 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+              <span>Explore</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </span>
-            <span className="font-display text-xs sm:text-sm font-bold text-[var(--rx-text)] truncate">
-              AI Wallpaper &amp; PFP Finder
-            </span>
-          </div>
-          <span className="rx-pill-cta min-h-[34px] px-3 rounded-xl text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Open</span>
-          </span>
-        </button>
-      )}
+          </button>
+        );
+      })()}
 
       {/* Always-Visible Auto-Updated Ryuxy Pulse & News Board */}
       <section aria-label="Ryuxy Pulse & News Board" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Flame className="w-4 h-4 text-amber-400 shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)] truncate">
+            <h2 className="font-display text-[15px] sm:text-lg font-bold text-[var(--rx-text)] whitespace-nowrap">
               Ryuxy Pulse &amp; News Board
             </h2>
           </div>
           <span className="text-[11px] font-mono text-amber-300/90 shrink-0">
-            {!isOnline && liveMilestones.length === 0
-              ? 'Hall of Fame (Offline)'
-              : 'Live Anime • Cinema • Manga'}
+            <span className="sm:hidden">
+              {!isOnline && liveMilestones.length === 0 ? 'Offline' : 'Live Feed'}
+            </span>
+            <span className="hidden sm:inline">
+              {!isOnline && liveMilestones.length === 0
+                ? 'Hall of Fame (Offline)'
+                : 'Live Anime • Cinema • Manga'}
+            </span>
           </span>
         </div>
 
@@ -1066,163 +1012,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
             Array.from({length: 4}).map((_, idx) => (
               <div
                 key={`pulse-skel-${idx}`}
-                className="w-[272px] shrink-0 snap-start rounded-2xl overflow-hidden border border-white/10 bg-[#0a0e1a] animate-pulse"
+                className="w-[264px] shrink-0 snap-start rounded-2xl overflow-hidden bg-[#0D101B] animate-pulse"
               >
                 <div className="h-[138px] bg-white/[0.05]" />
                 <div className="p-3.5 space-y-2.5">
-                  <div className="h-5 w-36 rounded-md bg-white/[0.06]" />
+                  <div className="h-4 w-28 rounded-md bg-white/[0.06]" />
                   <div className="h-4 w-full rounded bg-white/[0.07]" />
                   <div className="h-3.5 w-3/4 rounded bg-white/[0.05]" />
-                  <div className="flex gap-2 pt-1">
-                    <div className="h-9 flex-1 rounded-xl bg-white/[0.07]" />
-                    <div className="h-9 w-20 rounded-xl bg-white/[0.06]" />
-                  </div>
                 </div>
               </div>
             ))
           ) : (
-            displayMilestones.map((item) => {
-              const safeSocialUrl =
-                item.instagramUrl && /^https?:\/\//i.test(item.instagramUrl.trim())
-                  ? item.instagramUrl.trim()
-                  : null;
-              const safeStoryUrl =
-                item.storyUrl && /^https?:\/\//i.test(item.storyUrl.trim())
-                  ? item.storyUrl.trim()
-                  : safeSocialUrl;
-              const isBroken = Boolean(brokenMilestoneCovers[item.id]);
-              const isSharing = sharingMilestoneId === item.id;
-              const backdropUrl = resolveMilestoneBackdrop(item);
-              const categoryLabel = formatPulseCategoryBadge(item);
-              const upperTag = (item.hypeTag || '').toUpperCase();
-              const badgeTone =
-                upperTag.includes('NEW') || upperTag.includes('ANNOUNC')
-                  ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                  : upperTag.includes('LIVE')
-                  ? 'bg-rose-500/15 border-rose-400/40 text-rose-200'
-                  : upperTag.includes('MANGA')
-                  ? 'bg-violet-500/15 border-violet-400/40 text-violet-200'
-                  : 'bg-amber-500/15 border-amber-400/40 text-amber-200';
-
-              return (
-                <article
-                  key={item.id}
-                  className="w-[272px] shrink-0 snap-start rounded-2xl overflow-hidden border border-white/12 hover:border-amber-400/40 bg-[#0a0e1a]/95 flex flex-col shadow-xl group transition-colors"
-                >
-                  {/* Clean 16:9 Top Media Banner (zero text collision) */}
-                  <div className="relative h-[138px] w-full overflow-hidden bg-[#06080f] shrink-0">
-                    <div
-                      className="absolute inset-0"
-                      style={{
-                        background:
-                          'radial-gradient(circle at 75% 25%, rgba(245,196,81,0.22), rgba(15,23,42,0.92) 65%, #06080f 100%)',
-                      }}
-                    />
-                    {backdropUrl && !isBroken && (
-                      <img
-                        src={backdropUrl}
-                        alt={item.animeTitle}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setBrokenMilestoneCovers((prev) => ({...prev, [item.id]: true}))
-                        }
-                        className="relative z-[1] w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    )}
-                    <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-[#0a0e1a] via-[#0a0e1a]/50 to-transparent z-[2]" />
-                    {item.isStaffPinned && (
-                      <span className="absolute top-2.5 right-2.5 z-[3] px-2 py-0.5 rounded-md bg-[var(--rx-accent)] text-white text-[9.5px] font-bold uppercase tracking-wider shadow-md">
-                        Pinned
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Spacious Editorial Body */}
-                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase tracking-wide truncate ${badgeTone}`}
-                        >
-                          {categoryLabel}
-                        </span>
-                        {!categoryLabel.includes('IMDb') && item.rating > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/12 font-mono text-[10px] font-bold text-amber-300 tabular-nums shrink-0">
-                            {item.rating.toFixed(1)} IMDb
-                          </span>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (item.anilistId) onSelectAnimeId(item.anilistId);
-                        }}
-                        disabled={!item.anilistId}
-                        className="text-left block w-full disabled:cursor-default space-y-1"
-                      >
-                        <h3 className="font-display text-sm font-bold text-white line-clamp-2 leading-snug group-hover:text-amber-200 transition-colors">
-                          {item.animeTitle}
-                        </h3>
-                        <p className="text-[11px] font-mono text-[var(--rx-accent-text)] truncate">
-                          {item.seasonEpisodeLabel}
-                        </p>
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      {item.anilistId ? (
-                        <button
-                          type="button"
-                          onClick={() => onSelectAnimeId(item.anilistId!)}
-                          className="flex-1 min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/18 border border-white/15 text-[11px] font-semibold text-white whitespace-nowrap transition-colors"
-                        >
-                          View Details
-                        </button>
-                      ) : safeStoryUrl ? (
-                        <a
-                          href={safeStoryUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/18 border border-white/15 text-[11px] font-semibold text-white inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors"
-                        >
-                          <span>Read Full Story</span>
-                          <span aria-hidden="true">↗</span>
-                        </a>
-                      ) : null}
-
-                      {item.anilistId && safeSocialUrl && (
-                        <a
-                          href={safeSocialUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Read story for ${item.animeTitle}`}
-                          className="min-h-[38px] px-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-[11px] font-semibold text-rose-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
-                        >
-                          <span>Story ↗</span>
-                        </a>
-                      )}
-
-                      <button
-                        type="button"
-                        disabled={isSharing}
-                        onClick={() => void handleShareMilestone(item)}
-                        aria-label={`Share ${item.animeTitle} pulse card`}
-                        className="min-h-[38px] px-3 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/40 text-[11px] font-semibold text-amber-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60 transition-colors"
-                      >
-                        {isSharing ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Share2 className="w-3.5 h-3.5" />
-                        )}
-                        <span>Story</span>
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              );
-            })
+            displayMilestones.map((item) => (
+              <PulseEditorialCard
+                key={item.id}
+                item={item}
+                isBroken={Boolean(brokenMilestoneCovers[item.id])}
+                isSharing={sharingMilestoneId === item.id}
+                onMarkBroken={(id) =>
+                  setBrokenMilestoneCovers((prev) => ({...prev, [id]: true}))
+                }
+                onSelectAnimeId={(id) => onSelectAnimeId(id)}
+                onShare={(milestone) => void handleShareMilestone(milestone)}
+              />
+            ))
           )}
         </div>
       </section>
@@ -1267,6 +1080,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         src={cover}
                         alt={title}
                         loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -1412,6 +1226,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       src={slot.media.coverImage.large}
                       alt={getPreferredTitle(slot.media.title)}
                       loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-10 h-14 rounded-lg object-cover shrink-0"
                     />
@@ -1432,89 +1247,65 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* Friend Watchlist Popularity Heatmap (D3.js, Collapsible by default) */}
-      <section className="space-y-2.5">
-        <button
-          type="button"
-          onClick={() => setHeatmapOpen((v) => !v)}
-          className="w-full rx-glass-card rounded-2xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--rx-accent)]/45 transition-colors text-left"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BarChart3 className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
-            <span className="font-display text-sm font-bold text-[var(--rx-text)] truncate">
-              Friend Watchlist Popularity Heatmap
-            </span>
-          </div>
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rx-accent-text)] shrink-0">
-            <span>{heatmapOpen ? 'Hide' : 'Show'}</span>
-            {heatmapOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </span>
-        </button>
-        {heatmapOpen && (
-          <Suspense fallback={null}>
-            <PopularityHeatmap
-              knownMedia={[...trending, ...upcoming, ...airingToday.map((a) => a.media)]}
-              onSelectAnimeId={onSelectAnimeId}
-            />
-          </Suspense>
-        )}
-      </section>
-
-      {/* Recently Added Telegram Links */}
-      <section className="space-y-4">
+      {/* Recently Added Telegram Drops (Compact Single-Row Layout) */}
+      <section className="space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Send className="w-4 h-4 text-sky-400" />
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--rx-text)]">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
               Recently Added Telegram Drops
             </h2>
           </div>
-          <span className="text-xs text-[var(--rx-text-muted)]">
-            {user ? 'Live Firestore Sync' : 'Sign in to sync'}
+          <span className="text-[11px] text-[var(--rx-text-muted)] font-mono">
+            {user ? 'Live Sync' : 'Sign in to sync'}
           </span>
         </div>
 
         {telegramLinks.length === 0 ? (
-          <div className="rx-glass-card rounded-2xl p-5 text-xs text-[var(--rx-text-muted)]">
+          <div className="rounded-xl bg-[#0D101B] border border-white/10 p-4 text-xs text-[var(--rx-text-muted)]">
             {user
-              ? 'No Telegram drops have been added yet. Open any anime and tap "+ Add Link" (Staff) or submit a community link in Friends → Requests.'
+              ? 'No Telegram drops have been added yet.'
               : 'Sign in with Google to view your friend group’s shared Telegram anime drops.'}
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
               {visibleTelegramLinks.map((link) => {
                 const isCopied = copiedLinkId === link.id;
                 return (
                   <div
                     key={link.id}
-                    className="rx-glass-card rounded-2xl hover:border-sky-400/45 p-4 flex flex-col justify-between gap-3 transition-colors"
+                    className="rounded-xl bg-[#0D101B] hover:border-sky-400/40 border border-white/10 px-3 py-2 flex items-center justify-between gap-2.5 transition-colors"
                   >
-                    <div className="space-y-1">
-                      <div className="text-xs font-medium text-sky-400 truncate">
-                        {link.qualityTag || 'Telegram Drop'}
-                      </div>
-                      <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] truncate">
+                    <button
+                      type="button"
+                      onClick={() => link.anilistId > 0 && onSelectAnimeId(link.anilistId)}
+                      disabled={link.anilistId <= 0}
+                      className="min-w-0 flex-1 text-left flex items-center gap-2 disabled:cursor-default"
+                    >
+                      <span className="font-display text-xs sm:text-sm font-semibold text-white truncate">
                         {link.animeTitle}
-                      </h3>
-                      <p className="text-xs text-[var(--rx-text-muted)] line-clamp-1">{link.buttonLabel}</p>
-                    </div>
-                    <div className="flex items-center gap-1.5 pt-1">
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 text-[10px] font-mono text-sky-300 shrink-0 whitespace-nowrap">
+                        {link.qualityTag || link.buttonLabel || 'TG'}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <a
                         href={link.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 min-h-[40px] rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-400 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                        className="min-h-[32px] px-2.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                       >
-                        <Send className="w-3.5 h-3.5" />
+                        <Send className="w-3 h-3" />
                         <span>Open</span>
-                        <ExternalLink className="w-3 h-3" />
                       </a>
                       <button
                         type="button"
                         onClick={() => void handleCopyTelegramLink(link.id, link.url)}
                         aria-label={`Copy link for ${link.animeTitle}`}
-                        className="min-h-[40px] min-w-[40px] rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text)] flex items-center justify-center transition-colors"
+                        className="min-h-[32px] min-w-[32px] rounded-lg bg-black/50 hover:bg-white/10 border border-white/10 text-[var(--rx-text)] flex items-center justify-center transition-colors"
                       >
                         {isCopied ? (
                           <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1522,14 +1313,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           <Copy className="w-3.5 h-3.5" />
                         )}
                       </button>
-                      {link.anilistId > 0 && (
-                        <button
-                          onClick={() => onSelectAnimeId(link.anilistId)}
-                          className="min-h-[40px] px-3 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-medium text-[var(--rx-text)] transition-colors"
-                        >
-                          Details
-                        </button>
-                      )}
                     </div>
                   </div>
                 );
@@ -1540,7 +1323,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAllTelegramDrops((prev) => !prev)}
-                  className="min-h-[36px] px-4 rounded-xl bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-xs font-semibold text-sky-400 inline-flex items-center gap-1.5 transition-colors"
+                  className="min-h-[34px] px-3.5 rounded-xl bg-[#0D101B] hover:bg-[#141A2B] border border-white/10 text-xs font-semibold text-sky-400 inline-flex items-center gap-1.5 transition-colors"
                 >
                   {showAllTelegramDrops ? (
                     <>
@@ -1560,12 +1343,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* Upcoming / Coming Soon */}
-      <section className="space-y-4">
+      {/* Upcoming / Coming Soon (Horizontal 2:3 Poster Shelf, Deduplicated) */}
+      <section className="space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[var(--rx-secondary)]" />
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--rx-text)]">
+            <h2 className="font-display text-base sm:text-lg font-bold text-[var(--rx-text)]">
               Upcoming &amp; Coming Soon
             </h2>
           </div>
@@ -1579,60 +1362,70 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {loading ? (
           <PosterGridSkeleton
-            count={3}
-            density="detailed"
-            gridClass="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+            count={5}
+            density="3col"
+            gridClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
           />
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {upcoming.slice(0, 6).map((anime) => {
+          <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+            {dedupeUpcomingMedia(upcoming).slice(0, 12).map((anime) => {
               const title = getPreferredTitle(anime.title);
               const dateStr = formatAniListDate(anime.startDate, anime.season, anime.seasonYear);
               const reminded = watchlist[anime.id]?.status === 'watch_later';
               return (
-                <div
+                <article
                   key={anime.id}
-                  className="rx-glass-card rounded-2xl p-3 flex items-center gap-3.5"
+                  className="w-36 sm:w-44 shrink-0 rounded-2xl overflow-hidden bg-[#0D101B] border border-white/10 flex flex-col justify-between"
                 >
                   <button
+                    type="button"
                     onClick={() => onSelectAnime(anime)}
-                    className="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0"
+                    className="relative aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden group text-left"
                   >
                     {anime.coverImage?.large && (
                       <img
                         src={anime.coverImage.large}
                         alt={title}
                         loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     )}
+                    <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0D101B] via-[#0D101B]/60 to-transparent" />
+                    <span className="absolute bottom-2 left-2 right-2 px-2 py-0.5 rounded-md bg-black/80 border border-white/15 text-[10px] font-mono text-slate-200 truncate">
+                      {dateStr}
+                    </span>
                   </button>
-                  <div className="flex-1 min-w-0 space-y-1.5">
+
+                  <div className="p-2.5 space-y-2">
                     <button
+                      type="button"
                       onClick={() => onSelectAnime(anime)}
                       className="text-left block w-full"
                     >
-                      <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] truncate hover:text-[var(--rx-accent-text)]">
+                      <h3 className="font-display text-xs sm:text-sm font-semibold text-white line-clamp-1 hover:text-[var(--rx-accent-text)]">
                         {title}
                       </h3>
                     </button>
-                    <div className="text-xs text-[var(--rx-text-muted)] truncate tabular-nums">
-                      {anime.format || 'TV'} · Premiere: {dateStr}
-                    </div>
                     <button
+                      type="button"
                       onClick={() => void upsertWatchlist(anime, {status: 'watch_later'})}
-                      className={`min-h-[36px] px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                      className={`w-full min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
                         reminded
                           ? 'bg-[var(--rx-secondary-soft)] text-[var(--rx-secondary)] border border-[var(--rx-secondary)]/40'
                           : 'bg-[var(--rx-accent-soft)] hover:opacity-90 text-[var(--rx-accent-text)] border border-[var(--rx-accent)]/40'
                       }`}
                     >
-                      {reminded ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
-                      <span>{reminded ? 'Watch Later Saved' : 'Remind Me'}</span>
+                      {reminded ? (
+                        <BellRing className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <Bell className="w-3 h-3 shrink-0" />
+                      )}
+                      <span>{reminded ? 'Reminded' : 'Remind Me'}</span>
                     </button>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>

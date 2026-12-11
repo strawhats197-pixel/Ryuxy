@@ -416,7 +416,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       aria-label={`Reading ${mangaTitle}`}
     >
       {showHud && (
-        <header className="fixed top-0 left-0 right-0 z-20 pt-[max(env(safe-area-inset-top),2.25rem)] bg-black/75 backdrop-blur-md border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
+        <header className="fixed top-0 left-0 right-0 z-20 pt-[max(env(safe-area-inset-top),2.25rem)] bg-black/85 backdrop-blur-sm border-b border-white/10 px-3 py-2.5 flex items-center justify-between gap-2 text-white">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -673,7 +673,7 @@ export const MangaReaderOverlay: React.FC<MangaReaderOverlayProps> = ({
       )}
 
       {showHud && (
-        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[env(safe-area-inset-bottom)] bg-black/75 backdrop-blur-md border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-white">
+        <footer className="fixed bottom-0 left-0 right-0 z-20 pb-[env(safe-area-inset-bottom)] bg-black/85 backdrop-blur-sm border-t border-white/10 px-3 py-2 flex items-center justify-between gap-2 text-white">
           <button
             type="button"
             disabled={!hasPrevChapter}

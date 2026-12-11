@@ -101,7 +101,7 @@ function buildGroupedAudioPills(counts: {
   return groups;
 }
 
-export const AnimeCard: React.FC<AnimeCardProps> = ({
+const AnimeCardInner: React.FC<AnimeCardProps> = ({
   anime,
   onSelect,
   subtitleOverride,
@@ -366,7 +366,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   onTouchStart={(e) => e.stopPropagation()}
                   onClick={(e) => handleQuickAdd(e)}
                   onKeyDown={(e) => e.stopPropagation()}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold backdrop-blur-md ${STATUS_PILL_STYLE[tracked.status]}`}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${STATUS_PILL_STYLE[tracked.status]}`}
                 >
                   <BookmarkCheck className="w-3 h-3" />
                   <span>{statusText}</span>
@@ -402,7 +402,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                   onPointerDown={stopBubble}
                   onTouchStart={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute right-0 top-full mt-1.5 w-40 rounded-xl bg-[var(--rx-surface)]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
+                  className="absolute right-0 top-full mt-1.5 w-40 rounded-xl bg-[#0D101B] border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
                 >
                   {STATUS_ORDER.map((st) => {
                     const active = tracked.status === st;
@@ -476,7 +476,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               {groupedAudioPills.map((group) => (
                 <span
                   key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] leading-none font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] leading-none font-semibold tracking-tight bg-black/85 border border-white/15 whitespace-nowrap"
                 >
                   {group.tracks.map((track) =>
                     track === 'sub' ? (
@@ -578,12 +578,12 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 : `Quick add ${title}`
             }
             title={tracked ? `Change shelf (${statusText})` : 'Quick add to Watch Later'}
-            className={`px-2 py-1 rounded-lg backdrop-blur-md border flex items-center gap-1 shadow-md text-[10px] font-bold leading-none transition touch-manipulation ${
+            className={`px-2 py-1 rounded-lg border flex items-center gap-1 shadow-sm text-[10px] font-bold leading-none transition touch-manipulation ${
               tracked
                 ? STATUS_PILL_STYLE[tracked.status]
                 : optimisticAdded
-                ? 'bg-amber-500/85 border-amber-300/60 text-black'
-                : 'bg-black/65 hover:bg-[var(--rx-accent)] border-white/25 text-white'
+                ? 'bg-amber-500/90 border-amber-300/60 text-black'
+                : 'bg-black/85 hover:bg-[var(--rx-accent)] border-white/25 text-white'
             }`}
           >
             {tracked ? (
@@ -609,7 +609,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
               onPointerDown={stopBubble}
               onTouchStart={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-              className="absolute right-0 top-full mt-1.5 w-36 rounded-xl bg-[var(--rx-surface)]/95 backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
+              className="absolute right-0 top-full mt-1.5 w-36 rounded-xl bg-[#0D101B] border border-white/15 shadow-2xl p-1.5 space-y-1 z-30"
             >
               {STATUS_ORDER.map((st) => {
                 const active = tracked.status === st;
@@ -657,7 +657,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
                 {groupedAudioPills.map((group) => (
                   <span
                     key={`${group.tracks.join('-')}-${group.count ?? 'na'}`}
-                    className="inline-flex items-center gap-[2px] px-1 py-[2px] rounded text-[8.5px] leading-none font-semibold tracking-tight bg-black/75 backdrop-blur-md border border-white/15 shadow-sm whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-[2px] px-1 py-[2px] rounded text-[8.5px] leading-none font-semibold tracking-tight bg-black/85 border border-white/15 whitespace-nowrap shrink-0"
                   >
                     {group.tracks.map((track) =>
                       track === 'sub' ? (
@@ -700,7 +700,7 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
 
             {/* Bottom-Right User Progress Badge (strictly only when user watched > 0) */}
             {watchedProgress > 0 && (
-              <div className="shrink-0 px-1 py-[2px] rounded bg-black/80 backdrop-blur-md border border-emerald-400/40 text-[8.5px] leading-none font-mono font-semibold tabular-nums text-emerald-300 shadow-sm whitespace-nowrap">
+              <div className="shrink-0 px-1 py-[2px] rounded bg-black/85 border border-emerald-400/40 text-[8.5px] leading-none font-mono font-semibold tabular-nums text-emerald-300 whitespace-nowrap">
                 {isCinema && anime.format === 'MOVIE'
                   ? 'Watched'
                   : isBook
@@ -743,3 +743,5 @@ export const AnimeCard: React.FC<AnimeCardProps> = ({
     </div>
   );
 };
+
+export const AnimeCard = React.memo(AnimeCardInner);

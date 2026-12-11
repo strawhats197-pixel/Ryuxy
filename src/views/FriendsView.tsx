@@ -1,4 +1,4 @@
-import React, {Suspense, useEffect, useMemo, useRef, useState} from 'react';
+import React, {Suspense, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Capacitor} from '@capacitor/core';
 import {Share} from '@capacitor/share';
@@ -82,11 +82,13 @@ import {
   resolveDisplayedTop5Badges,
   sortAndRankLeaderboard,
 } from '../services/part2Logic';
+import {groupConsecutiveChatMessages} from '../services/part4Logic';
 import {
   AnimeMedia,
   CommunityMessage,
   FriendProfile,
   GroupWatchlistEntry,
+  MediaFormat,
   SeasonalRankName,
   StaffRole,
   WatchlistEntry,
@@ -458,6 +460,8 @@ const ChatRichLinkPreviewCard: React.FC<{url: string}> = ({url}) => {
           <img
             src={preview.image}
             alt={preview.title}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
             className="w-full h-full object-cover group-hover/link:scale-[1.03] transition-transform duration-300"
@@ -540,7 +544,7 @@ const SpoilerAwareMessageText: React.FC<{text: string}> = ({text}) => {
               className={`inline-flex items-center rounded-md px-1.5 py-0.5 mx-0.5 text-left transition-all ${
                 isOpen
                   ? 'bg-amber-500/15 text-amber-100 border border-amber-400/35'
-                  : 'bg-white/10 backdrop-blur-md border border-white/15 hover:border-white/30 text-slate-200'
+                  : 'bg-white/10 border border-white/15 hover:border-white/30 text-slate-200'
               }`}
             >
               <span className={isOpen ? 'blur-0' : 'blur-[4.5px] opacity-60 select-none'}>
@@ -554,6 +558,371 @@ const SpoilerAwareMessageText: React.FC<{text: string}> = ({text}) => {
     </p>
   );
 };
+
+interface ChatMessageRowProps {
+  msg: CommunityMessage;
+  currentUid: string;
+  isOwn: boolean;
+  canDelete: boolean;
+  resolvedRole: StaffRole;
+  resolvedRank: SeasonalRankName;
+  resolvedPhoto?: string;
+  isGroupedWithPrev: boolean;
+  showDateDivider: boolean;
+  spacingClass: 'mt-1' | 'mt-3';
+  dateDividerLabel: string;
+  timeLabel: string;
+  isToolbarOpen: boolean;
+  chatCoatKey: ReturnType<typeof resolveUserWaveCoatKey>;
+  navCoatEnabled: boolean;
+  rankTint: string;
+  isAttachedSaved: boolean;
+  resolvedAttachedType: 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK';
+  resolvedAttachedFormat: string;
+  resolvedAttachedScore: number | null;
+  msgReactions: Record<string, string[]>;
+  onOpenProfile: (uid: string) => void;
+  onToggleToolbar: (msgId: string) => void;
+  onToggleReaction: (msgId: string, emoji: string) => void;
+  onReply: (msg: CommunityMessage) => void;
+  onDelete: (msgId: string) => void;
+  onSelectAnime: (id: number) => void;
+  onAddAttached: (
+    attached: NonNullable<CommunityMessage['attachedMedia']>,
+    resolvedType: 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK',
+    resolvedFormat: string,
+    resolvedScore: number | null
+  ) => void;
+}
+
+const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
+  ({
+    msg,
+    currentUid,
+    isOwn,
+    canDelete,
+    resolvedRole,
+    resolvedRank,
+    resolvedPhoto,
+    isGroupedWithPrev,
+    showDateDivider,
+    spacingClass,
+    dateDividerLabel,
+    timeLabel,
+    isToolbarOpen,
+    chatCoatKey,
+    navCoatEnabled,
+    rankTint,
+    isAttachedSaved,
+    resolvedAttachedType,
+    resolvedAttachedFormat,
+    resolvedAttachedScore,
+    msgReactions,
+    onOpenProfile,
+    onToggleToolbar,
+    onToggleReaction,
+    onReply,
+    onDelete,
+    onSelectAnime,
+    onAddAttached,
+  }) => {
+    const firstUrlInMsg = extractFirstHttpUrl(msg.text || '');
+    const isMonarchMsg = resolvedRole === 'monarch';
+    const isSentinelMsg = resolvedRole === 'sentinel';
+    const isTranscendentMsg =
+      !isMonarchMsg && !isSentinelMsg && resolvedRank === 'Transcendent';
+    const attached = msg.attachedMedia;
+    const reactionEntries = Object.entries(msgReactions).filter(
+      ([, uids]) => Array.isArray(uids) && uids.length > 0
+    );
+
+    return (
+      <>
+        {showDateDivider && (
+          <div className="flex items-center justify-center my-2.5 select-none">
+            <span className="px-3 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-[10px] font-semibold tracking-wider uppercase text-slate-400">
+              {dateDividerLabel}
+            </span>
+          </div>
+        )}
+        <div
+          className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'} ${spacingClass}`}
+        >
+          {!isGroupedWithPrev && (
+            <div
+              className={`flex items-center gap-2 mb-1 max-w-full ${
+                isOwn ? 'flex-row-reverse' : 'flex-row'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenProfile(msg.uid);
+                }}
+                className="shrink-0 leading-none transition-transform hover:scale-105"
+                title={`View ${msg.userName}'s profile`}
+              >
+                <AvatarEnergyWaveFrame coatKey={chatCoatKey} enabled={navCoatEnabled} size="sm">
+                  {resolvedPhoto ? (
+                    <img
+                      src={resolvedPhoto}
+                      alt={msg.userName}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      className="w-[34px] h-[34px] rounded-full object-cover bg-[#080b13]"
+                    />
+                  ) : (
+                    <div className="w-[34px] h-[34px] rounded-full bg-[#0c111d] text-white text-xs font-bold flex items-center justify-center">
+                      {msg.userName.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                </AvatarEnergyWaveFrame>
+              </button>
+
+              <div
+                className={`flex items-center gap-1.5 min-w-0 ${
+                  isOwn ? 'flex-row-reverse' : 'flex-row'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenProfile(msg.uid);
+                  }}
+                  className={`text-[12px] font-semibold truncate hover:underline text-left ${
+                    isTranscendentMsg
+                      ? 'bg-gradient-to-r from-sky-200 via-pink-200 to-amber-200 bg-clip-text text-transparent'
+                      : ''
+                  }`}
+                  style={isTranscendentMsg ? undefined : {color: rankTint}}
+                >
+                  {msg.userName}
+                </button>
+
+                <span
+                  className="inline-flex items-center justify-center shrink-0"
+                  title={
+                    isMonarchMsg
+                      ? 'Monarch'
+                      : isSentinelMsg
+                        ? 'Sentinel'
+                        : `${resolvedRank} Rank`
+                  }
+                >
+                  {isMonarchMsg ? (
+                    <Crown className="w-3 h-3 text-amber-300" />
+                  ) : isSentinelMsg ? (
+                    <Shield className="w-3 h-3 text-sky-300" />
+                  ) : (
+                    <RankGlyph rank={resolvedRank} className="w-3 h-3" />
+                  )}
+                </span>
+
+                <span className="text-[10px] text-slate-500 tabular-nums shrink-0">
+                  {timeLabel}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`group/msg relative max-w-[85%] sm:max-w-[74%] flex flex-col ${
+              isOwn ? 'items-end mr-[42px]' : 'items-start ml-[42px]'
+            }`}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute -top-7 z-20 ${
+                isOwn ? 'right-0' : 'left-0'
+              } rounded-full bg-[#0b0f19] border border-white/15 px-1.5 py-0.5 shadow-lg flex items-center gap-0.5 transition-all duration-150 ${
+                isToolbarOpen
+                  ? 'opacity-100 translate-y-0 pointer-events-auto'
+                  : 'opacity-0 translate-y-1 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto'
+              }`}
+            >
+              {CHAT_REACTION_EMOJIS.map((emoji) => {
+                const reacted = Boolean(msgReactions[emoji]?.includes(currentUid));
+                return (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => onToggleReaction(msg.id, emoji)}
+                    aria-label={`React with ${emoji}`}
+                    className={`w-[24px] h-[24px] rounded-full text-[12px] flex items-center justify-center transition-transform active:scale-125 ${
+                      reacted ? 'bg-rose-500/25 ring-1 ring-rose-400/50' : 'hover:bg-white/10'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                );
+              })}
+              <span className="w-px h-3.5 bg-white/12 mx-0.5" />
+              <button
+                type="button"
+                onClick={() => onReply(msg)}
+                aria-label="Reply to message"
+                title="Reply"
+                className="w-[24px] h-[24px] rounded-full text-slate-300 hover:text-white hover:bg-white/10 flex items-center justify-center"
+              >
+                <Reply className="w-3 h-3" />
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => onDelete(msg.id)}
+                  aria-label="Delete message"
+                  title="Delete"
+                  className="w-[24px] h-[24px] rounded-full text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 flex items-center justify-center"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleToolbar(msg.id);
+              }}
+              className={`cursor-pointer border px-3.5 py-2 space-y-2 transition-colors ${
+                isOwn
+                  ? 'rx-keep-white rounded-2xl rounded-tr-sm bg-gradient-to-br from-[#251018] to-[#160d15] border-rose-500/25 text-white'
+                  : 'rounded-2xl rounded-tl-sm bg-[#121624] border-white/[0.08] text-slate-100'
+              }`}
+            >
+              {msg.replyPreview && (
+                <div className="rounded-lg bg-black/30 border-l-2 border-amber-400/70 px-2.5 py-1 text-[11px] text-slate-300 truncate">
+                  {msg.replyPreview}
+                </div>
+              )}
+
+              <SpoilerAwareMessageText text={msg.text} />
+
+              {firstUrlInMsg && <ChatRichLinkPreviewCard url={firstUrlInMsg} />}
+
+              {attached && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="rx-keep-white rounded-xl bg-[#070a12] border border-white/[0.09] p-2 flex items-center gap-2.5 text-left min-w-[215px] sm:min-w-[255px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnime(attached.anilistId)}
+                    className="shrink-0 rounded-lg overflow-hidden bg-black/50 border border-white/10"
+                  >
+                    {attached.coverImage ? (
+                      <img
+                        src={attached.coverImage}
+                        alt={attached.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-[46px] h-[66px] object-cover"
+                      />
+                    ) : (
+                      <div className="w-[46px] h-[66px] flex items-center justify-center text-slate-400">
+                        <Film className="w-4 h-4" />
+                      </div>
+                    )}
+                  </button>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectAnime(attached.anilistId)}
+                      className="block text-left w-full"
+                    >
+                      <div className="text-xs font-bold text-white truncate hover:text-amber-200 transition-colors">
+                        {attached.title}
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-mono tabular-nums mt-0.5">
+                        <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-slate-200 font-semibold">
+                          {resolvedAttachedFormat}
+                        </span>
+                        {typeof resolvedAttachedScore === 'number' && resolvedAttachedScore > 0 && (
+                          <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold">
+                            ★ {(resolvedAttachedScore / 10).toFixed(1)}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAddAttached(
+                            attached,
+                            resolvedAttachedType,
+                            resolvedAttachedFormat,
+                            resolvedAttachedScore
+                          )
+                        }
+                        className={`min-h-[28px] px-2.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
+                          isAttachedSaved
+                            ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
+                            : 'bg-gradient-to-r from-amber-400/90 to-rose-500 text-white shadow-sm hover:brightness-110'
+                        }`}
+                      >
+                        {isAttachedSaved ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Saved</span>
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-3 h-3" />
+                            <span>+ Add</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectAnime(attached.anilistId)}
+                        className="min-h-[28px] px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.1] text-[10px] font-semibold text-white transition-colors"
+                      >
+                        View
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {reactionEntries.length > 0 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`flex flex-wrap gap-1 mt-1 ${
+                  isOwn ? 'justify-end' : 'justify-start'
+                }`}
+              >
+                {reactionEntries.map(([emoji, uids]) => {
+                  const mine = uids.includes(currentUid);
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => onToggleReaction(msg.id, emoji)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
+                        mine
+                          ? 'bg-rose-500/20 border-rose-400/40 text-rose-100'
+                          : 'bg-[#121622] border-white/10 text-slate-300 hover:border-white/25'
+                      }`}
+                    >
+                      <span>{emoji}</span>
+                      <span className="tabular-nums text-[10px]">{uids.length}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+);
 
 export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const {
@@ -827,6 +1196,78 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
   const orderedChatMessages = useMemo(
     () => [...communityMessages],
     [communityMessages]
+  );
+
+  const chatGroupMeta = useMemo(
+    () => groupConsecutiveChatMessages(orderedChatMessages),
+    [orderedChatMessages]
+  );
+
+  const handleToggleChatToolbar = useCallback((msgId: string) => {
+    setActiveChatMsgId((prev) => (prev === msgId ? null : msgId));
+  }, []);
+
+  const handleReplyChatMsg = useCallback((msg: CommunityMessage) => {
+    setChatReplyTo(msg);
+    setActiveChatMsgId(null);
+    chatInputRef.current?.focus();
+  }, []);
+
+  const handleDeleteChatMsg = useCallback(
+    (msgId: string) => {
+      setActiveChatMsgId(null);
+      void deleteCommunityMessage(msgId);
+    },
+    [deleteCommunityMessage]
+  );
+
+  const handleAddAttachedFromChat = useCallback(
+    (
+      attached: NonNullable<CommunityMessage['attachedMedia']>,
+      resolvedAttachedType: 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK',
+      resolvedAttachedFormat: string,
+      resolvedAttachedScore: number | null
+    ) => {
+      const isManga = resolvedAttachedType === 'MANGA';
+      const stubMedia: AnimeMedia = {
+        id: attached.anilistId,
+        idMal: null,
+        title: {
+          english: attached.title,
+          romaji: attached.title,
+          native: attached.title,
+        },
+        coverImage: {
+          large: attached.coverImage || null,
+          extraLarge: attached.coverImage || null,
+          color: null,
+        },
+        bannerImage: null,
+        description: null,
+        genres: [],
+        type: resolvedAttachedType,
+        format: (resolvedAttachedFormat ||
+          (isManga
+            ? 'MANGA'
+            : resolvedAttachedType === 'CINEMA'
+              ? 'MOVIE'
+              : resolvedAttachedType === 'BOOK'
+                ? 'BOOK'
+                : 'TV')) as MediaFormat,
+        averageScore: resolvedAttachedScore ?? null,
+        popularity: null,
+        episodes: null,
+        duration: null,
+        status: null,
+        startDate: null,
+        endDate: null,
+        season: null,
+        seasonYear: null,
+        nextAiringEpisode: null,
+      };
+      void upsertWatchlist(stubMedia, {status: 'watch_later'}, false);
+    },
+    [upsertWatchlist]
   );
 
   useEffect(() => {
@@ -1607,22 +2048,22 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     <div
       className={
         section === 'chat'
-          ? 'space-y-2 pb-0 -mb-24 lg:mb-0'
+          ? 'space-y-1.5 pb-0 -mb-24 lg:mb-0'
           : 'space-y-6 pb-28 lg:pb-8'
       }
     >
-      {/* Sub-navigation tabs */}
-      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+      {/* Sub-navigation tabs (tap-only) */}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
           onClick={() => setSection('friends')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'friends'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Users className="w-4 h-4 shrink-0" />
+          <Users className="w-3.5 h-3.5 shrink-0" />
           <span>My Friends</span>
           {incomingFriendRequests.length > 0 && (
             <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-secondary)] text-white text-[10px] font-bold tabular-nums">
@@ -1633,73 +2074,73 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         <button
           type="button"
           onClick={() => setSection('chat')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'chat'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <MessageCircle className="w-4 h-4 shrink-0" />
+          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
           <span>Community</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('arena')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'arena'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Swords className="w-4 h-4 shrink-0" />
+          <Swords className="w-3.5 h-3.5 shrink-0" />
           <span>Arena</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('leaderboard')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'leaderboard'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Trophy className="w-4 h-4 shrink-0" />
-          <span>Squad &amp; Match</span>
+          <Trophy className="w-3.5 h-3.5 shrink-0" />
+          <span>Leaderboard</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('shared')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'shared'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <ListPlus className="w-4 h-4 shrink-0" />
+          <ListPlus className="w-3.5 h-3.5 shrink-0" />
           <span>Shared Lists ({sharedWatchlists.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('polls')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'polls'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Vote className="w-4 h-4 shrink-0" />
+          <Vote className="w-3.5 h-3.5 shrink-0" />
           <span>Polls ({polls.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('requests')}
-          className={`min-h-[42px] px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'requests'
               ? 'bg-[var(--rx-secondary)] text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <MessageSquarePlus className="w-4 h-4 shrink-0" />
+          <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
           <span>Requests ({pendingReqCount})</span>
         </button>
       </div>
@@ -2784,7 +3225,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
               {/* Sticky Your Position Summary Bar */}
               {rankedLeaderboard.currentUserEntry && (
-                <div className="rx-keep-white sticky bottom-2 z-20 rounded-2xl bg-[#0b101b]/95 backdrop-blur-md border border-[var(--rx-accent)]/45 px-4 py-2.5 flex items-center justify-between gap-3 shadow-[0_10px_28px_rgba(0,0,0,0.55)]">
+                <div className="rx-keep-white sticky bottom-2 z-20 rounded-2xl bg-[#0b101b]/95 border border-[var(--rx-accent)]/45 px-4 py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="px-2 py-0.5 rounded-lg bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/40 font-mono text-xs font-extrabold text-[var(--rx-accent-text)] shrink-0 tabular-nums">
                       #{rankedLeaderboard.currentUserEntry.rank} / {rankedLeaderboard.totalParticipants}
@@ -3503,25 +3944,23 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         </div>
       )}
 
-      {/* Squad Lounge — Minimalist Luxury Messenger */}
+      {/* Squad Lounge — Edge-to-Edge Borderless Messenger */}
       {section === 'chat' && (
         <div
           onClick={() => setActiveChatMsgId(null)}
-          className="rounded-2xl overflow-hidden flex flex-col max-w-4xl bg-[#080b13]/95 border border-white/[0.06] shadow-2xl h-[calc(100dvh-194px-max(env(safe-area-inset-top,0px),36px)-env(safe-area-inset-bottom,0px))] lg:h-[calc(100dvh-148px)] min-h-[380px]"
+          className="-mx-3 sm:-mx-6 lg:mx-0 flex flex-col max-w-4xl bg-[#080b13] h-[calc(100dvh-172px-max(env(safe-area-inset-top,0px),36px)-env(safe-area-inset-bottom,0px))] lg:h-[calc(100dvh-136px)] min-h-[360px]"
         >
-          {/* Compact Lounge Header */}
-          <div className="px-3.5 py-2.5 sm:px-4 border-b border-white/[0.06] bg-[#0a0e18]/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-rose-500/20 to-amber-500/15 border border-rose-400/25 flex items-center justify-center shrink-0">
-                <MessageCircle className="w-3.5 h-3.5 text-rose-300" />
-              </div>
-              <h2 className="font-display text-sm font-bold text-white tracking-tight truncate">
+          {/* Compact 36px Lounge Header */}
+          <div className="h-9 min-h-[36px] px-3.5 sm:px-4 border-b border-white/[0.06] bg-[#0a0e18] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageCircle className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+              <h2 className="font-display text-xs sm:text-sm font-bold text-white tracking-tight truncate">
                 Squad Lounge
               </h2>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              <div className="flex items-center gap-2 rounded-full bg-white/[0.04] border border-white/[0.08] pl-1.5 pr-2.5 py-1">
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 rounded-full bg-white/[0.04] border border-white/[0.08] pl-1.5 pr-2 py-0.5">
                 {loungeOnlineMembers.length > 0 && (
                   <div className="flex items-center -space-x-1.5">
                     {loungeOnlineMembers.slice(0, 4).map((m) => (
@@ -3533,17 +3972,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           openPublicProfile(m.uid);
                         }}
                         title={m.displayName}
-                        className="w-[20px] h-[20px] rounded-full ring-1 ring-[#0a0e18] overflow-hidden bg-slate-800 shrink-0"
+                        className="w-[18px] h-[18px] rounded-full ring-1 ring-[#0a0e18] overflow-hidden bg-slate-800 shrink-0"
                       >
                         {m.photoURL ? (
                           <img
                             src={m.photoURL}
                             alt={m.displayName}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <span className="w-full h-full flex items-center justify-center text-[9px] font-bold text-white">
+                          <span className="w-full h-full flex items-center justify-center text-[8px] font-bold text-white">
                             {m.displayName.charAt(0).toUpperCase()}
                           </span>
                         )}
@@ -3551,8 +3992,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     ))}
                   </div>
                 )}
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-300 tabular-nums">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   <span>{Math.max(1, loungeOnlineMembers.length)} Online</span>
                 </span>
               </div>
@@ -3564,7 +4005,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     e.stopPropagation();
                     loadOlderChatMessages();
                   }}
-                  className="min-h-[30px] px-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 transition-colors"
+                  className="h-6 px-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[10.5px] font-semibold text-slate-200 inline-flex items-center gap-1 transition-colors"
                 >
                   <ChevronUp className="w-3 h-3" />
                   <span>Older</span>
@@ -3574,7 +4015,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           </div>
 
           {/* Scrollable Message Stream */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-6 pb-3 sm:px-4 sm:pt-7 sm:pb-3.5 space-y-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 pt-4 pb-2.5 sm:px-4">
             {orderedChatMessages.length === 0 ? (
               <div className="text-center py-12 text-xs text-slate-400">
                 No messages yet. Start the conversation or recommend a title below!
@@ -3590,25 +4031,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   sentinelUids,
                   staffSettings,
                 });
-                const resolvedRank = (liveMember?.seasonalRank ?? msg.seasonalRank) || 'Spark';
+                const resolvedRank = ((liveMember?.seasonalRank ?? msg.seasonalRank) ||
+                  'Spark') as SeasonalRankName;
                 const resolvedPhoto = liveMember?.photoURL || msg.userPhoto;
                 const msgMs = toChatTimestampMs(msg.createdAt);
-                const msgDayKey = getChatCalendarDayKey(msgMs);
-                const prevMsg = idx > 0 ? orderedChatMessages[idx - 1] : null;
-                const prevMs = prevMsg ? toChatTimestampMs(prevMsg.createdAt) : 0;
-                const prevDayKey = prevMsg ? getChatCalendarDayKey(prevMs) : '';
-                const showDateDivider = Boolean(msgDayKey && msgDayKey !== prevDayKey) || idx === 0;
-                const isGroupedWithPrev = Boolean(
-                  prevMsg &&
-                    prevMsg.uid === msg.uid &&
-                    (!msgDayKey || !prevDayKey || msgDayKey === prevDayKey)
-                );
-                const firstUrlInMsg = extractFirstHttpUrl(msg.text || '');
-                const isToolbarOpen = activeChatMsgId === msg.id;
+                const meta = chatGroupMeta[idx];
                 const isMonarchMsg = resolvedRole === 'monarch';
                 const isSentinelMsg = resolvedRole === 'sentinel';
-                const isTranscendentMsg =
-                  !isMonarchMsg && !isSentinelMsg && resolvedRank === 'Transcendent';
                 const chatCoatKey = resolveUserWaveCoatKey({
                   rank: resolvedRank,
                   role: resolvedRole,
@@ -3623,8 +4052,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 const attached = msg.attachedMedia;
                 const localAttachedEntry = attached ? watchlist[attached.anilistId] : undefined;
                 const isAttachedSaved = Boolean(localAttachedEntry);
-                const resolvedAttachedType =
-                  attached?.mediaType || localAttachedEntry?.mediaType || 'ANIME';
+                const resolvedAttachedType = (attached?.mediaType ||
+                  localAttachedEntry?.mediaType ||
+                  'ANIME') as 'ANIME' | 'MANGA' | 'CINEMA' | 'BOOK';
                 const resolvedAttachedFormat =
                   attached?.format || localAttachedEntry?.format || resolvedAttachedType;
                 const resolvedAttachedScore =
@@ -3634,362 +4064,53 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                         localAttachedEntry.rating > 0
                       ? Math.round(localAttachedEntry.rating * 10)
                       : null;
-                const msgReactions = chatReactions[msg.id] || {};
-                const reactionEntries = Object.entries(msgReactions).filter(
-                  ([, uids]) => Array.isArray(uids) && uids.length > 0
-                );
 
                 return (
-                  <React.Fragment key={msg.id}>
-                    {showDateDivider && (
-                      <div className="flex items-center justify-center my-3 select-none">
-                        <span className="px-3 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-[10px] font-semibold tracking-wider uppercase text-slate-400">
-                          {formatChatDateDividerLabel(msgMs)}
-                        </span>
-                      </div>
-                    )}
-                    <div
-                      className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'} ${
-                        isGroupedWithPrev ? 'mt-0.5' : 'mt-3'
-                      }`}
-                    >
-                    {!isGroupedWithPrev && (
-                      <div
-                        className={`flex items-center gap-2 mb-1 max-w-full ${
-                          isOwn ? 'flex-row-reverse' : 'flex-row'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openPublicProfile(msg.uid);
-                          }}
-                          className="shrink-0 leading-none transition-transform hover:scale-105"
-                          title={`View ${msg.userName}'s profile`}
-                        >
-                          <AvatarEnergyWaveFrame
-                            coatKey={chatCoatKey}
-                            enabled={preferences?.navCoatEnabled !== false}
-                            size="sm"
-                          >
-                            {resolvedPhoto ? (
-                              <img
-                                src={resolvedPhoto}
-                                alt={msg.userName}
-                                referrerPolicy="no-referrer"
-                                className="w-[34px] h-[34px] rounded-full object-cover bg-[#080b13]"
-                              />
-                            ) : (
-                              <div className="w-[34px] h-[34px] rounded-full bg-[#0c111d] text-white text-xs font-bold flex items-center justify-center">
-                                {msg.userName.charAt(0).toUpperCase()}
-                              </div>
-                            )}
-                          </AvatarEnergyWaveFrame>
-                        </button>
-
-                        <div
-                          className={`flex items-center gap-1.5 min-w-0 ${
-                            isOwn ? 'flex-row-reverse' : 'flex-row'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openPublicProfile(msg.uid);
-                            }}
-                            className={`text-[12px] font-semibold truncate hover:underline text-left ${
-                              isTranscendentMsg
-                                ? 'bg-gradient-to-r from-sky-200 via-pink-200 to-amber-200 bg-clip-text text-transparent'
-                                : ''
-                            }`}
-                            style={isTranscendentMsg ? undefined : {color: rankTint}}
-                          >
-                            {msg.userName}
-                          </button>
-
-                          <span
-                            className="inline-flex items-center justify-center shrink-0"
-                            title={
-                              isMonarchMsg
-                                ? 'Monarch'
-                                : isSentinelMsg
-                                  ? 'Sentinel'
-                                  : `${resolvedRank} Rank`
-                            }
-                          >
-                            {isMonarchMsg ? (
-                              <Crown className="w-3 h-3 text-amber-300" />
-                            ) : isSentinelMsg ? (
-                              <Shield className="w-3 h-3 text-sky-300" />
-                            ) : (
-                              <RankGlyph rank={resolvedRank} className="w-3 h-3" />
-                            )}
-                          </span>
-
-                          <span className="text-[10px] text-slate-500 tabular-nums shrink-0">
-                            {formatCompactChatTime(msg.createdAt)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Message Bubble + Hover/Tap Micro-Toolbar */}
-                    <div
-                      className={`group/msg relative max-w-[85%] sm:max-w-[74%] flex flex-col ${
-                        isOwn ? 'items-end mr-[42px]' : 'items-start ml-[42px]'
-                      }`}
-                    >
-                      {/* Floating Micro-Toolbar */}
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className={`absolute -top-7 z-20 ${
-                          isOwn ? 'right-0' : 'left-0'
-                        } rounded-full bg-[#0b0f19]/95 backdrop-blur-xl border border-white/15 px-1.5 py-0.5 shadow-[0_8px_20px_rgba(0,0,0,0.65)] flex items-center gap-0.5 transition-all duration-150 ${
-                          isToolbarOpen
-                            ? 'opacity-100 translate-y-0 pointer-events-auto'
-                            : 'opacity-0 translate-y-1 pointer-events-none group-hover/msg:opacity-100 group-hover/msg:translate-y-0 group-hover/msg:pointer-events-auto'
-                        }`}
-                      >
-                        {CHAT_REACTION_EMOJIS.map((emoji) => {
-                          const reacted = Boolean(msgReactions[emoji]?.includes(user.uid));
-                          return (
-                            <button
-                              key={emoji}
-                              type="button"
-                              onClick={() => {
-                                toggleChatReaction(msg.id, emoji);
-                                setActiveChatMsgId(null);
-                              }}
-                              aria-label={`React with ${emoji}`}
-                              className={`w-[24px] h-[24px] rounded-full text-[12px] flex items-center justify-center transition-transform active:scale-125 ${
-                                reacted ? 'bg-rose-500/25 ring-1 ring-rose-400/50' : 'hover:bg-white/10'
-                              }`}
-                            >
-                              {emoji}
-                            </button>
-                          );
-                        })}
-                        <span className="w-px h-3.5 bg-white/12 mx-0.5" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChatReplyTo(msg);
-                            setActiveChatMsgId(null);
-                            chatInputRef.current?.focus();
-                          }}
-                          aria-label="Reply to message"
-                          title="Reply"
-                          className="w-[24px] h-[24px] rounded-full text-slate-300 hover:text-white hover:bg-white/10 flex items-center justify-center"
-                        >
-                          <Reply className="w-3 h-3" />
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveChatMsgId(null);
-                              void deleteCommunityMessage(msg.id);
-                            }}
-                            aria-label="Delete message"
-                            title="Delete"
-                            className="w-[24px] h-[24px] rounded-full text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 flex items-center justify-center"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-
-                      <div
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveChatMsgId((prev) => (prev === msg.id ? null : msg.id));
-                        }}
-                        className={`cursor-pointer border px-3.5 py-2 space-y-2 shadow-sm transition-colors ${
-                          isOwn
-                            ? 'rx-keep-white rounded-2xl rounded-tr-sm bg-gradient-to-br from-[#251018] to-[#160d15] border-rose-500/25 text-white'
-                            : 'rounded-2xl rounded-tl-sm bg-[#121622]/95 border-white/[0.07] text-slate-100'
-                        }`}
-                      >
-                        {msg.replyPreview && (
-                          <div className="rounded-lg bg-black/30 border-l-2 border-amber-400/70 px-2.5 py-1 text-[11px] text-slate-300 truncate">
-                            {msg.replyPreview}
-                          </div>
-                        )}
-
-                        <SpoilerAwareMessageText text={msg.text} />
-
-                        {firstUrlInMsg && <ChatRichLinkPreviewCard url={firstUrlInMsg} />}
-
-                        {attached && (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="rx-keep-white rounded-xl bg-[#070a12]/95 border border-white/[0.09] p-2 flex items-center gap-2.5 text-left min-w-[215px] sm:min-w-[255px]"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => onSelectAnimeId(attached.anilistId)}
-                              className="shrink-0 rounded-lg overflow-hidden bg-black/50 border border-white/10"
-                            >
-                              {attached.coverImage ? (
-                                <img
-                                  src={attached.coverImage}
-                                  alt={attached.title}
-                                  referrerPolicy="no-referrer"
-                                  className="w-[46px] h-[66px] object-cover"
-                                />
-                              ) : (
-                                <div className="w-[46px] h-[66px] flex items-center justify-center text-slate-400">
-                                  <Film className="w-4 h-4" />
-                                </div>
-                              )}
-                            </button>
-                            <div className="min-w-0 flex-1 space-y-1.5">
-                              <button
-                                type="button"
-                                onClick={() => onSelectAnimeId(attached.anilistId)}
-                                className="block text-left w-full"
-                              >
-                                <div className="text-xs font-bold text-white truncate hover:text-amber-200 transition-colors">
-                                  {attached.title}
-                                </div>
-                                <div className="flex items-center gap-1.5 text-[10px] text-slate-300 font-mono tabular-nums mt-0.5">
-                                  <span className="px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-slate-200 font-semibold">
-                                    {resolvedAttachedFormat}
-                                  </span>
-                                  {typeof resolvedAttachedScore === 'number' &&
-                                    resolvedAttachedScore > 0 && (
-                                      <span className="inline-flex items-center gap-0.5 text-amber-300 font-semibold">
-                                        ★ {(resolvedAttachedScore / 10).toFixed(1)}
-                                      </span>
-                                    )}
-                                </div>
-                              </button>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const isManga = resolvedAttachedType === 'MANGA';
-                                    const stubMedia: AnimeMedia = {
-                                      id: attached.anilistId,
-                                      idMal: null,
-                                      title: {
-                                        english: attached.title,
-                                        romaji: attached.title,
-                                        native: attached.title,
-                                      },
-                                      coverImage: {
-                                        large: attached.coverImage || null,
-                                        extraLarge: attached.coverImage || null,
-                                        color: null,
-                                      },
-                                      bannerImage: null,
-                                      description: null,
-                                      genres: [],
-                                      type: resolvedAttachedType,
-                                      format:
-                                        attached.format ||
-                                        (isManga
-                                          ? 'MANGA'
-                                          : resolvedAttachedType === 'CINEMA'
-                                            ? 'MOVIE'
-                                            : resolvedAttachedType === 'BOOK'
-                                              ? 'BOOK'
-                                              : 'TV'),
-                                      averageScore: resolvedAttachedScore ?? null,
-                                      popularity: null,
-                                      episodes: null,
-                                      duration: null,
-                                      status: null,
-                                      startDate: null,
-                                      endDate: null,
-                                      season: null,
-                                      seasonYear: null,
-                                      nextAiringEpisode: null,
-                                    };
-                                    void upsertWatchlist(
-                                      stubMedia,
-                                      {status: 'watch_later'},
-                                      false
-                                    );
-                                  }}
-                                  className={`min-h-[28px] px-2.5 rounded-lg text-[10px] font-bold inline-flex items-center gap-1 transition-colors ${
-                                    isAttachedSaved
-                                      ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
-                                      : 'bg-gradient-to-r from-amber-400/90 to-rose-500 text-white shadow-sm hover:brightness-110'
-                                  }`}
-                                >
-                                  {isAttachedSaved ? (
-                                    <>
-                                      <Check className="w-3 h-3" />
-                                      <span>Saved</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Plus className="w-3 h-3" />
-                                      <span>+ Add</span>
-                                    </>
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onSelectAnimeId(attached.anilistId)}
-                                  className="min-h-[28px] px-2.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.1] text-[10px] font-semibold text-white transition-colors"
-                                >
-                                  View
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Compact Emoji Reaction Pills */}
-                      {reactionEntries.length > 0 && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className={`flex flex-wrap gap-1 mt-1 ${
-                            isOwn ? 'justify-end' : 'justify-start'
-                          }`}
-                        >
-                          {reactionEntries.map(([emoji, uids]) => {
-                            const mine = uids.includes(user.uid);
-                            return (
-                              <button
-                                key={emoji}
-                                type="button"
-                                onClick={() => toggleChatReaction(msg.id, emoji)}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors ${
-                                  mine
-                                    ? 'bg-rose-500/20 border-rose-400/40 text-rose-100'
-                                    : 'bg-[#121622]/90 border-white/10 text-slate-300 hover:border-white/25'
-                                }`}
-                              >
-                                <span>{emoji}</span>
-                                <span className="tabular-nums text-[10px]">{uids.length}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  </React.Fragment>
+                  <ChatMessageRow
+                    key={msg.id}
+                    msg={msg}
+                    currentUid={user.uid}
+                    isOwn={isOwn}
+                    canDelete={canDelete}
+                    resolvedRole={resolvedRole}
+                    resolvedRank={resolvedRank}
+                    resolvedPhoto={resolvedPhoto}
+                    isGroupedWithPrev={meta?.isGroupedWithPrev ?? false}
+                    showDateDivider={meta?.showDateDivider ?? idx === 0}
+                    spacingClass={meta?.spacingClass ?? 'mt-3'}
+                    dateDividerLabel={formatChatDateDividerLabel(msgMs)}
+                    timeLabel={formatCompactChatTime(msg.createdAt)}
+                    isToolbarOpen={activeChatMsgId === msg.id}
+                    chatCoatKey={chatCoatKey}
+                    navCoatEnabled={preferences?.navCoatEnabled !== false}
+                    rankTint={rankTint}
+                    isAttachedSaved={isAttachedSaved}
+                    resolvedAttachedType={resolvedAttachedType}
+                    resolvedAttachedFormat={resolvedAttachedFormat}
+                    resolvedAttachedScore={resolvedAttachedScore}
+                    msgReactions={chatReactions[msg.id] || {}}
+                    onOpenProfile={openPublicProfile}
+                    onToggleToolbar={handleToggleChatToolbar}
+                    onToggleReaction={toggleChatReaction}
+                    onReply={handleReplyChatMsg}
+                    onDelete={handleDeleteChatMsg}
+                    onSelectAnime={onSelectAnimeId}
+                    onAddAttached={handleAddAttachedFromChat}
+                  />
                 );
               })
             )}
             <div ref={chatBottomRef} />
           </div>
 
-          {/* Sleek Floating Obsidian-Glass Composer Bar */}
+          {/* Compact 44px Floating Composer Bar */}
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={(e) => void handleSendChat(e)}
-            className="rx-keep-white p-2 sm:p-3 bg-gradient-to-t from-[#06080f] via-[#070a12]/95 to-transparent space-y-2 shrink-0"
+            className="rx-keep-white px-2.5 py-1.5 bg-[#06080f] border-t border-white/[0.06] space-y-1.5 shrink-0"
           >
             {chatReplyTo && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.06] border border-white/10 px-3 py-1.5 text-xs text-slate-300">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.06] border border-white/10 px-3 py-1 text-xs text-slate-300">
                 <span className="truncate">
                   Replying to <strong className="text-white">{chatReplyTo.userName}</strong>:{' '}
                   {chatReplyTo.text}
@@ -4005,12 +4126,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             )}
 
             {chatAttachedMedia && (
-              <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#141826]/95 border border-amber-400/30 px-2.5 py-1.5">
+              <div className="flex items-center justify-between gap-2.5 rounded-xl bg-[#141826] border border-amber-400/30 px-2.5 py-1.5">
                 <div className="flex items-center gap-2 min-w-0">
                   {chatAttachedMedia.coverImage ? (
                     <img
                       src={chatAttachedMedia.coverImage}
                       alt={chatAttachedMedia.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-7 h-9 rounded object-cover shrink-0 border border-white/10"
                     />
@@ -4091,6 +4214,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           <img
                             src={m.coverImage.large}
                             alt={getPreferredTitle(m.title)}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="w-6 h-8 rounded object-cover shrink-0"
                           />
@@ -4135,6 +4260,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                             <img
                               src={item.coverImage}
                               alt={item.title}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               className="w-6 h-8 rounded object-cover shrink-0"
                             />
@@ -4154,7 +4281,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             )}
 
             {spoilerMode && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-amber-500/15 via-rose-500/15 to-amber-500/10 border border-amber-400/35 px-3 py-1.5 text-[11px] text-amber-100">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-amber-500/15 via-rose-500/15 to-amber-500/10 border border-amber-400/35 px-3 py-1 text-[11px] text-amber-100">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <EyeOff className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                   <span>Spoiler Mode ON</span>
@@ -4174,13 +4301,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               </div>
             )}
 
-            <div className="flex items-center gap-1.5 rounded-2xl bg-[#0e1320]/95 backdrop-blur-xl border border-white/10 px-2 py-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.65)]">
+            <div className="h-[44px] min-h-[44px] flex items-center gap-1.5 rounded-2xl bg-[#0e1320] border border-white/10 px-1.5">
               <button
                 type="button"
                 onClick={() => setChatShowMediaPicker((v) => !v)}
                 aria-label="Recommend title"
                 title="Recommend title"
-                className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors ${
+                className={`h-8 min-h-[32px] px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 shrink-0 transition-colors ${
                   chatShowMediaPicker || chatAttachedMedia
                     ? 'bg-rose-500/20 border-rose-400/45 text-amber-200'
                     : 'bg-white/[0.05] border-white/[0.08] text-slate-200 hover:text-white hover:bg-white/[0.1]'
@@ -4195,9 +4322,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 aria-pressed={spoilerMode}
                 aria-label={spoilerMode ? 'Disable Spoiler Mode' : 'Enable Spoiler Mode'}
                 title={spoilerMode ? 'Spoiler Mode ON (auto-blurs sent messages)' : 'Toggle Spoiler Mode or wrap selection'}
-                className={`min-h-[38px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 transition-colors ${
+                className={`h-8 min-h-[32px] px-2 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 transition-colors ${
                   spoilerMode
-                    ? 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 border-amber-400/55 text-amber-100 shadow-[0_0_12px_rgba(245,158,11,0.28)]'
+                    ? 'bg-gradient-to-r from-amber-500/25 to-rose-500/25 border-amber-400/55 text-amber-100'
                     : 'border-white/[0.08] bg-white/[0.05] hover:bg-white/[0.1] text-amber-200'
                 }`}
               >
@@ -4209,15 +4336,15 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 type="text"
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder={spoilerMode ? 'Type spoiler message (auto-blurs on send)...' : 'Message the squad...'}
+                placeholder={spoilerMode ? 'Type spoiler message (auto-blurs)...' : 'Message the squad...'}
                 maxLength={600}
-                className="flex-1 min-w-0 min-h-[38px] bg-transparent px-2.5 text-[13.5px] text-white placeholder:text-slate-500 focus:outline-none"
+                className="flex-1 min-w-0 h-8 bg-transparent px-2 text-[13.5px] text-white placeholder:text-slate-500 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={sendingChat || (!chatText.trim() && !chatAttachedMedia)}
                 aria-label="Send message"
-                className="min-h-[38px] min-w-[38px] px-3 sm:px-3.5 rounded-xl bg-gradient-to-br from-amber-400 via-rose-500 to-rose-600 text-white text-xs font-bold shadow-[0_4px_16px_rgba(244,63,94,0.38)] hover:brightness-110 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-40"
+                className="h-8 min-h-[32px] min-w-[34px] px-2.5 sm:px-3 rounded-xl bg-gradient-to-br from-amber-400 via-rose-500 to-rose-600 text-white text-xs font-bold hover:brightness-110 inline-flex items-center justify-center gap-1.5 shrink-0 transition disabled:opacity-40"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Send</span>

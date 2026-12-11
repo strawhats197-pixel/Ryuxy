@@ -201,6 +201,33 @@
   --rx-glow: rgba(220, 38, 38, 0.46);
 }
 
+[data-theme="obsidian-noir"],
+[data-theme="sakura"] {
+  --bg-primary: #000000;
+  --rx-bg: #000000;
+  --rx-sidebar: #050608;
+  --rx-surface: #090A0F;
+  --rx-surface-hover: #0F1118;
+  --rx-border: rgba(255, 255, 255, 0.08);
+  --rx-text: #F8FAFC;
+  --rx-text-muted: #94A3B8;
+  --rx-dock-bg: rgba(9, 10, 15, 0.94);
+  --accent-color: #E2E8F0;
+  --accent-rgb: 226, 232, 240;
+  --accent-glow: #F8FAFC;
+  --rx-accent: #E2E8F0;
+  --rx-accent-hover: #CBD5E1;
+  --rx-accent-soft: rgba(226, 232, 240, 0.14);
+  --rx-accent-text: #F8FAFC;
+  --rx-accent-bright: #F8FAFC;
+  --rx-accent-glow: rgba(248, 250, 252, 0.28);
+  --rx-secondary: #94A3B8;
+  --rx-secondary-hover: #CBD5E1;
+  --rx-secondary-soft: rgba(148, 163, 184, 0.16);
+  --rx-secondary-text: #CBD5E1;
+  --rx-glow: rgba(248, 250, 252, 0.24);
+}
+
 [data-bg-mode="slate"] {
   --bg-primary: #0B0F19;
   --rx-bg: #0B0F19;
@@ -277,52 +304,35 @@
   }
 }
 
-/* 3D Tactile Glassmorphism Tiles */
+/* Crisp GPU-light Obsidian Tiles */
 .rx-glass-card {
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.014));
   background-color: var(--rx-surface);
   border: 1px solid var(--rx-border);
-  border-top: 1px solid rgba(255, 255, 255, 0.18);
-  border-left: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow:
-    0 14px 32px -12px rgba(0, 0, 0, 0.68),
-    0 4px 10px -4px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 [data-bg-mode="amoled"] .rx-glass-card {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.04), rgba(0, 0, 0, 0.82));
   background-color: var(--rx-surface, #0A0A0C);
-  box-shadow:
-    0 14px 28px -12px rgba(0, 0, 0, 0.95),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--rx-border, rgba(255, 255, 255, 0.08));
 }
 
 [data-bg-mode="light"] .rx-glass-card {
-  background: var(--rx-surface, #FFFFFF);
+  background-color: var(--rx-surface, #FFFFFF);
   border: 1px solid var(--rx-border, #E2E8F0);
-  box-shadow:
-    0 10px 26px -12px rgba(15, 23, 42, 0.12),
-    0 2px 6px -2px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.08);
 }
 
-/* Frosted glass for sticky navigation & modals */
+/* Semi-opaque obsidian panels for modals & sheets (no expensive nested backdrop-blur) */
 .rx-glass-panel {
-  background: var(--rx-dock-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: var(--rx-surface, #0D101B);
   border: 1px solid var(--rx-border);
-  box-shadow:
-    0 18px 40px -12px rgba(0, 0, 0, 0.65),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: 0 18px 36px -14px rgba(0, 0, 0, 0.72);
 }
 
 [data-bg-mode="light"] .rx-glass-panel {
-  background: var(--rx-dock-bg, rgba(255, 255, 255, 0.92));
+  background-color: #FFFFFF;
   border: 1px solid var(--rx-border, #E2E8F0);
-  box-shadow:
-    0 16px 36px -14px rgba(15, 23, 42, 0.18),
-    0 2px 8px -2px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 16px 32px -14px rgba(15, 23, 42, 0.16);
 }
 
 [data-bg-mode="light"] .rx-sticky-topbar {
@@ -391,32 +401,20 @@
   transform: translateY(1px) scale(0.98);
 }
 
-/* High-contrast dark ink on Gear 5 Dawn platinum/white accents */
+/* High-contrast dark ink on Gear 5 Dawn & Obsidian Noir platinum accents */
 [data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .rx-pill-cta,
 [data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .rx-pill-cta .text-white,
 [data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\],
-[data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\] .text-white {
-  color: #080C16;
-}
-
-/* Softly blurred floating ambient light orbs */
-@keyframes rx-orb-float {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(18px, -22px, 0) scale(1.06);
-  }
+[data-theme="gear_5_dawn"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\] .text-white,
+[data-theme="obsidian-noir"]:not([data-bg-mode="light"]) .rx-pill-cta,
+[data-theme="obsidian-noir"]:not([data-bg-mode="light"]) .rx-pill-cta .text-white,
+[data-theme="obsidian-noir"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\],
+[data-theme="obsidian-noir"]:not([data-bg-mode="light"]) .bg-\[var\(--rx-accent\)\] .text-white {
+  color: #050608;
 }
 
 .rx-ambient-orb {
-  position: fixed;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: 9999px;
-  filter: blur(90px);
-  will-change: transform;
-  animation: rx-orb-float 16s ease-in-out infinite;
+  display: none;
 }
 
 @keyframes rx-water-ripple {

@@ -1552,6 +1552,8 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                       <img
                         src={dicePick.coverImage.extraLarge || dicePick.coverImage.large || ''}
                         alt={dicePick.title.english || dicePick.title.romaji || 'Cover'}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -1648,7 +1650,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           type="button"
           onClick={() => window.scrollTo({top: 0, behavior: 'smooth'})}
           aria-label="Scroll back to top"
-          className="fixed bottom-20 lg:bottom-6 right-4 z-30 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/85 backdrop-blur-md border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
+          className="fixed bottom-20 lg:bottom-6 right-4 z-30 min-h-[36px] px-3.5 rounded-full bg-[#0d111a]/95 border border-amber-400/35 text-xs font-semibold text-amber-200 shadow-lg hover:bg-[#141a26] inline-flex items-center gap-1.5 transition"
         >
           <ArrowUp className="w-3.5 h-3.5 text-amber-300" />
           <span>Top</span>

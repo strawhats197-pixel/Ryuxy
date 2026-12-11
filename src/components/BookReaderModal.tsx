@@ -1306,7 +1306,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       {/* Top Reader Chrome */}
       {barsVisible && (
         <header
-          className="shrink-0 px-3 sm:px-5 pt-[max(env(safe-area-inset-top),28px)] pb-2.5 flex items-center justify-between gap-2 border-b backdrop-blur-xl z-20"
+          className="shrink-0 px-3 sm:px-5 pt-[max(env(safe-area-inset-top),28px)] pb-2.5 flex items-center justify-between gap-2 border-b backdrop-blur-sm z-20"
           style={{
             backgroundColor: activeTheme.surface,
             borderColor: activeTheme.border,
@@ -1665,7 +1665,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
               className="absolute inset-y-12 left-0 w-12 sm:w-20 flex items-center justify-start pl-2 opacity-0 hover:opacity-100 transition-opacity focus:outline-none z-20"
             >
               <span
-                className="w-9 h-9 rounded-full border flex items-center justify-center backdrop-blur-md"
+                className="w-9 h-9 rounded-full border flex items-center justify-center"
                 style={{backgroundColor: activeTheme.surface, borderColor: activeTheme.border}}
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -1678,7 +1678,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
               className="absolute inset-y-12 right-0 w-12 sm:w-20 flex items-center justify-end pr-2 opacity-0 hover:opacity-100 transition-opacity focus:outline-none z-20"
             >
               <span
-                className="w-9 h-9 rounded-full border flex items-center justify-center backdrop-blur-md"
+                className="w-9 h-9 rounded-full border flex items-center justify-center"
                 style={{backgroundColor: activeTheme.surface, borderColor: activeTheme.border}}
               >
                 <ChevronRight className="w-4 h-4" />
