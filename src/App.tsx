@@ -1787,7 +1787,7 @@ const AppShell: React.FC = () => {
                   ? `Profile and settings (${seasonalRankInfo.rank} Rank)`
                   : 'Profile and settings'
               }
-              className="relative min-h-[40px] min-w-[40px] mr-2.5 flex items-center justify-center rounded-full overflow-visible focus:outline-none transition-transform active:scale-95"
+              className="relative min-h-[40px] min-w-[40px] mr-3 shrink-0 flex items-center justify-center rounded-full overflow-visible focus:outline-none transition-transform active:scale-95"
             >
               <CollectorAvatarMedallion
                 avatarUrl={user ? activeAvatarUrl : null}

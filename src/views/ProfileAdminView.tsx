@@ -58,6 +58,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Star,
   Sun,
   Tag,
   Trash2,
@@ -2219,34 +2220,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             return (
               <div
                 data-testid="profile-collector-pass"
-                className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0F1A] border border-white/[0.09] shadow-[0_20px_44px_-22px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.09)]"
+                className="space-y-3 w-full max-w-full min-w-0"
               >
-                {hasBanner && currentUserProfile.bannerUrl ? (
-                  <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
-                    <img
-                      src={currentUserProfile.bannerUrl}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover object-center opacity-18"
+                {/* Card 1 — Collector Identity Card */}
+                <div
+                  data-testid="profile-identity-card"
+                  className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0F1A] border border-white/[0.08] p-4 shadow-[0_14px_34px_-18px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.06)]"
+                >
+                  {hasBanner && currentUserProfile.bannerUrl ? (
+                    <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
+                      <img
+                        src={currentUserProfile.bannerUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-center opacity-16"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-b from-[#0B0F1A]/65 via-[#0B0F1A]/88 to-[#0B0F1A]" />
+                      <div
+                        className="absolute inset-0"
+                        style={{
+                          background:
+                            'radial-gradient(ellipse 80% 65% at 50% 0%, rgba(245, 158, 11, 0.08) 0%, transparent 72%)',
+                        }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse 82% 72% at 50% 0%, rgba(245, 158, 11, 0.08) 0%, transparent 70%)',
+                      }}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-b from-[#0B0F1A]/65 via-[#0B0F1A]/90 to-[#0B0F1A]" />
-                  </div>
-                ) : (
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 pointer-events-none"
-                    style={{
-                      background: `radial-gradient(ellipse 75% 70% at 92% 6%, ${heroAccent}18 0%, transparent 60%), radial-gradient(circle at 48px 82%, ${barAccent}14 0%, transparent 56%)`,
-                    }}
-                  />
-                )}
+                  )}
 
-                {/* Collector Pass Upper + Middle Content */}
-                <div className="relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border p-4 sm:p-5 space-y-4">
-                  {/* Top Row: 64px Avatar Medallion | Identity, ID & Streak | Sign In / Compact Edit Pill */}
-                  <div className="w-full max-w-full min-w-0 box-border space-y-2.5">
-                    <div className="flex items-center justify-between gap-2.5 sm:gap-3.5 w-full max-w-full min-w-0 box-border">
-                      <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1 overflow-visible">
+                  <div className="relative z-10 w-full max-w-full min-w-0 box-border">
+                    {/* Upper Row: 64px Avatar | Identity, ID & Streak | Edit / Sign In */}
+                    <div className="flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1 overflow-visible">
                         <div className="p-1 shrink-0 overflow-visible">
                           <CollectorAvatarMedallion
                             avatarUrl={user ? activeAvatarUrl : null}
@@ -2266,11 +2278,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
 
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                            <h2 className="font-display text-base sm:text-lg font-bold text-white truncate max-w-full leading-tight">
+                            <h2 className="font-display text-base font-bold text-white truncate max-w-full leading-tight">
                               {user ? displayName : 'Guest Mode'}
                             </h2>
                             {currentUserProfile.username && (
-                              <span className="text-[11px] font-mono text-[var(--rx-accent-text)] truncate max-w-full">
+                              <span className="text-xs font-mono text-slate-400 truncate max-w-full">
                                 @{currentUserProfile.username}
                               </span>
                             )}
@@ -2280,17 +2292,17 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => void handleCopyFriendId()}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/10 border border-white/10 text-[10px] font-mono font-semibold text-slate-200 transition-colors max-w-full min-w-0 cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/12 border border-white/[0.09] text-[10.5px] font-mono font-semibold text-slate-200 transition-colors max-w-full min-w-0 cursor-pointer"
                               >
                                 <span className="truncate">ID: {friendCode}</span>
                                 {copiedFriendId ? (
-                                  <Check className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                                  <Check className="w-3 h-3 text-emerald-400 shrink-0" />
                                 ) : (
-                                  <Copy className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                                  <Copy className="w-3 h-3 text-slate-400 shrink-0" />
                                 )}
                               </button>
                             )}
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200 tabular-nums shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/30 text-[10.5px] font-semibold text-orange-200 tabular-nums shrink-0">
                               <Flame className="w-3 h-3 text-orange-400 shrink-0" />
                               <span>{xpStats.dailyStreak}d streak</span>
                             </span>
@@ -2314,7 +2326,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           type="button"
                           onClick={() => setEditingProfile(true)}
                           aria-label="Edit Profile"
-                          className="shrink-0 min-h-[34px] px-3 rounded-full bg-white/[0.07] hover:bg-white/14 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="shrink-0 self-start min-h-[34px] px-3.5 rounded-full bg-white/[0.07] hover:bg-white/14 border border-white/[0.14] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" />
                           <span>Edit</span>
@@ -2322,49 +2334,59 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       )}
                     </div>
 
-                    {(currentUserProfile.mood || !user || myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3) && (
-                      <div className="space-y-2">
-                        {(currentUserProfile.mood || !user) && (
-                          <p className="text-xs text-slate-300/85 leading-relaxed line-clamp-2">
-                            {user
-                              ? currentUserProfile.mood
-                              : 'Sign in with Google, Email, or Phone + PIN to sync watchlists & progress.'}
-                          </p>
-                        )}
+                    {(currentUserProfile.mood || !user) && (
+                      <p className="mt-2.5 text-xs text-slate-300/85 leading-relaxed line-clamp-2">
+                        {user
+                          ? currentUserProfile.mood
+                          : 'Sign in with Google, Email, or Phone + PIN to sync watchlists & progress.'}
+                      </p>
+                    )}
 
-                        {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3) && (
-                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
-                            {myDisplayedTop5Badges.map((badge) => (
-                              <Top5GlobalBadgePill
-                                key={badge.category}
-                                rank={badge.rank}
-                                label={badge.label}
-                                size="xs"
-                              />
-                            ))}
-                            {myGlobalTop5Badges.length >= 3 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditProfileFocus('badges');
-                                  setEditingProfile(true);
-                                }}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
-                              >
-                                <SlidersHorizontal className="w-3 h-3" />
-                                <span>Badges</span>
-                              </button>
-                            )}
-                          </div>
+                    {/* Lower Hairline Strip: Top Global / Category Badges + Badges › */}
+                    {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3) && (
+                      <div className="border-t border-white/[0.06] pt-3 mt-3 flex items-center justify-between gap-2 w-full max-w-full min-w-0">
+                        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-nowrap min-w-0 flex-1 pb-0.5">
+                          {myDisplayedTop5Badges.map((badge) => (
+                            <Top5GlobalBadgePill
+                              key={badge.category}
+                              rank={badge.rank}
+                              label={badge.label}
+                              size="xs"
+                            />
+                          ))}
+                        </div>
+                        {myGlobalTop5Badges.length >= 3 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditProfileFocus('badges');
+                              setEditingProfile(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/14 border border-white/[0.11] text-[11px] font-semibold text-slate-200 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+                          >
+                            <span>Badges</span>
+                            <ChevronRight className="w-3 h-3 text-slate-400 shrink-0" />
+                          </button>
                         )}
                       </div>
                     )}
                   </div>
+                </div>
 
-                  {/* Subtle Specular Hairline */}
-                  <div className="h-px w-full bg-white/[0.07]" />
+                {/* Card 2 — Dedicated Sovereign & Astral Rank Card */}
+                <div
+                  data-testid="profile-rank-card"
+                  className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#121522] via-[#0B0F1A] to-[#140E18] border border-amber-500/20 shadow-[0_8px_32px_rgba(0,0,0,0.45)]"
+                >
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none"
+                    style={{
+                      background: `radial-gradient(ellipse 68% 62% at 14% 22%, ${barAccent}16 0%, transparent 64%), radial-gradient(ellipse 60% 55% at 92% 14%, ${barSecondary}10 0%, transparent 62%)`,
+                    }}
+                  />
 
-                  {/* Middle Strip: Sovereign/Seasonal Rank (Left) | Lifetime Level (Right) + Luminous Progress Bar */}
+                  {/* Main Body */}
                   <button
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
@@ -2375,36 +2397,36 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           : 'Sentinel'
                         : seasonalInfo.rank
                     } rank — Level ${lifetimeInfo.level}. Open Ranks & XP Archive`}
-                    className="group w-full max-w-full min-w-0 overflow-x-hidden box-border text-left pt-1 pb-0.5 space-y-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
+                    className="group relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border text-left p-4 space-y-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/40"
                   >
-                    <div className="flex items-center justify-between gap-2.5 sm:gap-3 w-full max-w-full min-w-0 box-border">
-                      {/* Left: Rank Crest + Title + Active Seasonal Rank & XP */}
-                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                        <div className="relative shrink-0 w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center">
+                    <div className="flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
+                      {/* Left: Prominent 44px Crest + Sovereign/Rank Title + Seasonal XP */}
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="relative shrink-0 w-11 h-11 flex items-center justify-center">
                           <div
                             aria-hidden="true"
                             className="pointer-events-none absolute -inset-2 rounded-full"
                             style={{
-                              background: `radial-gradient(circle, ${barAccent}34 0%, ${barSecondary}14 48%, transparent 72%)`,
+                              background: `radial-gradient(circle, ${barAccent}38 0%, ${barSecondary}16 50%, transparent 74%)`,
                             }}
                           />
                           <RankCrest
                             rank={xpCrestKey}
                             animated
                             showRadialGlow
-                            className="relative z-10 w-11 h-11 sm:w-12 sm:h-12"
+                            className="relative z-10 w-11 h-11"
                           />
                         </div>
 
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-                            <span className="font-display text-sm sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent uppercase leading-tight truncate max-w-full">
+                            <span className="font-display text-base sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-amber-50 to-slate-200 bg-clip-text text-transparent uppercase leading-tight truncate max-w-full">
                               {displayRankTitle}
                             </span>
                             <span
-                              className="px-1.5 py-0.5 rounded-md border text-[8.5px] sm:text-[9px] font-mono font-bold uppercase tracking-[0.06em] text-slate-100 shrink-0 max-w-full truncate"
+                              className="px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold uppercase tracking-[0.06em] text-amber-100 shrink-0 max-w-full truncate"
                               style={{
-                                background: `linear-gradient(135deg, ${barAccent}24, ${barSecondary}16)`,
+                                background: `linear-gradient(135deg, ${barAccent}28, ${barSecondary}18)`,
                                 borderColor: `${barAccent}55`,
                               }}
                             >
@@ -2425,8 +2447,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 />
                                 <span>{seasonalInfo.rank.toUpperCase()}</span>
                               </span>
-                              <span className="text-white/25 shrink-0">•</span>
-                              <span className="truncate min-w-0">{effectiveSeasonalXp.toLocaleString()} XP</span>
+                              <span className="text-white/30 shrink-0">•</span>
+                              <span className="truncate min-w-0">
+                                {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                              </span>
                             </div>
                           ) : (
                             <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
@@ -2436,9 +2460,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Right: Lifetime Level + XP Progress */}
-                      <div className="text-right shrink-0 min-w-0 max-w-[48%] sm:max-w-none space-y-1">
-                        <div className="inline-flex items-center justify-end gap-1 font-display text-sm sm:text-base font-extrabold text-white tabular-nums max-w-full">
+                      {/* Right: Clean LV. X › + Lifetime XP Progress */}
+                      <div className="text-right shrink-0 min-w-0 max-w-[46%] sm:max-w-none space-y-0.5">
+                        <div className="inline-flex items-center justify-end gap-0.5 text-sm font-bold text-white tabular-nums max-w-full">
                           <span className="truncate">LV. {lifetimeInfo.level}</span>
                           <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
@@ -2448,21 +2472,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Luminous Gradient Progress Track */}
-                    <div className="relative h-1.5 w-full rounded-full bg-white/10 flex items-center overflow-visible">
+                    {/* Sleek Luminous Gradient Progress Bar */}
+                    <div className="relative h-2 w-full rounded-full bg-white/[0.07] flex items-center overflow-visible">
                       <div
                         className="relative h-full rounded-full transition-all duration-300"
                         style={{
                           width: `${progressPct}%`,
                           background: barColors.gradient,
-                          boxShadow: `0 0 10px ${barAccent}88`,
+                          boxShadow: `0 0 12px ${barAccent}88`,
                         }}
                       />
                       <span
                         aria-hidden="true"
-                        className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full z-20 pointer-events-none transition-all duration-300"
+                        className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full z-20 pointer-events-none transition-all duration-300"
                         style={{
-                          left: `calc(${tipLeftPct}% - 4px)`,
+                          left: `calc(${tipLeftPct}% - 5px)`,
                           background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
                           boxShadow: `0 0 6px #FFFFFF, 0 0 10px ${barAccent}`,
                         }}
@@ -2470,7 +2494,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     </div>
 
                     {/* Season & Next Threshold Caption */}
-                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full max-w-full min-w-0 box-border text-[10px] sm:text-[10.5px] font-mono text-slate-400 tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full max-w-full min-w-0 box-border text-[11px] font-mono text-slate-400 tabular-nums">
                       <span className="min-w-0 truncate">{formatSeasonLabel(resolvedSeasonKey)}</span>
                       <span className="font-semibold text-slate-200 min-w-0 break-words text-right">
                         {seasonalInfo.nextRank && seasonalInfo.nextThreshold
@@ -2479,36 +2503,36 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </span>
                     </div>
                   </button>
-                </div>
 
-                {/* Integrated 2-Column Segmented Footer Bar (Docked to Collector Pass) */}
-                <div
-                  data-testid="collector-pass-footer"
-                  className="relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border grid grid-cols-2 divide-x divide-white/10 border-t border-white/[0.08] bg-white/[0.02]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setRanksGuideOpen(true)}
-                    className="min-h-[44px] w-full max-w-full min-w-0 overflow-hidden box-border px-2 sm:px-3 py-2.5 hover:bg-white/[0.06] text-[11px] sm:text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer"
+                  {/* Docked 2-Column Segmented Action Footer */}
+                  <div
+                    data-testid="collector-pass-footer"
+                    className="relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border grid grid-cols-2 divide-x divide-white/[0.08] border-t border-white/[0.08] bg-white/[0.02]"
                   >
-                    <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-                    <span className="truncate min-w-0">Ranks &amp; XP Archive</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={sharingRankCard}
-                    onClick={() => void handleShareRankCard()}
-                    className="min-h-[44px] w-full max-w-full min-w-0 overflow-hidden box-border px-2 sm:px-3 py-2.5 hover:bg-white/[0.06] text-[11px] sm:text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 sm:gap-2 disabled:opacity-60 transition-colors cursor-pointer"
-                  >
-                    {sharingRankCard ? (
-                      <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-                    ) : (
-                      <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[var(--rx-accent-bright)] shrink-0" />
-                    )}
-                    <span className="truncate min-w-0">
-                      {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setRanksGuideOpen(true)}
+                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-3 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate min-w-0">Ranks &amp; XP Archive</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sharingRankCard}
+                      onClick={() => void handleShareRankCard()}
+                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-3 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {sharingRankCard ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
+                      )}
+                      <span className="truncate min-w-0">
+                        {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -2525,67 +2549,43 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </p>
           )}
 
-          {/* Sleek 2-Column Bento Grid (Ryu Companion + Top 5 Hall of Fame) + Slim Public Watchlist Shelf Bar */}
-          <div className="space-y-2.5 w-full max-w-full min-w-0">
-            <div
-              data-testid="profile-bento-row"
-              className="grid grid-cols-2 gap-2.5 w-full max-w-full min-w-0"
-            >
-              {/* Bento Card 1: Ryu Companion */}
-              {(() => {
-                const ryuEnabled = preferences.ryuCompanionEnabled !== false;
-                const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
-                const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
-                const commitInlineRyuName = () => {
-                  const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
-                  setRyuNameDraft(cleaned);
-                  updatePreferences({ryuCompanionName: cleaned});
-                  setEditingRyuName(false);
-                };
-                return (
-                  <div
-                    data-testid="quick-row-ryu"
-                    className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-3 flex flex-col justify-between gap-2.5 w-full max-w-full min-w-0 box-border"
-                  >
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden">
-                        <RyuSpiritAvatar
-                          pose="idle_happy"
-                          stage={ryuEvo.stage}
-                          size={34}
-                          showParticles={false}
-                          disableMotion
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-label="Toggle Ryu Companion"
-                        aria-checked={ryuEnabled}
-                        onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
-                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus:outline-none cursor-pointer ${
-                          ryuEnabled
-                            ? 'bg-gradient-to-r from-amber-400 to-amber-500 border-amber-300/60'
-                            : 'bg-white/10 border-white/15'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
-                            ryuEnabled ? 'translate-x-4.5' : 'translate-x-0.5'
-                          }`}
-                        />
-                      </button>
+          {/* Unified Full-Width Horizontal Glass Rows: Ryu Companion, Top 5 Hall of Fame, Public Watchlist Shelf */}
+          <div className="space-y-3 w-full max-w-full min-w-0">
+            {/* Row 1 — Ryu Companion */}
+            {(() => {
+              const ryuEnabled = preferences.ryuCompanionEnabled !== false;
+              const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
+              const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
+              const commitInlineRyuName = () => {
+                const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
+                setRyuNameDraft(cleaned);
+                updatePreferences({ryuCompanionName: cleaned});
+                setEditingRyuName(false);
+              };
+              return (
+                <div
+                  data-testid="quick-row-ryu"
+                  className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border"
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-[42px] h-[42px] rounded-xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden">
+                      <RyuSpiritAvatar
+                        pose="idle_happy"
+                        stage={ryuEvo.stage}
+                        size={36}
+                        showParticles={false}
+                        disableMotion
+                      />
                     </div>
-
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-1 min-w-0">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         {editingRyuName ? (
                           <form
                             onSubmit={(e) => {
                               e.preventDefault();
                               commitInlineRyuName();
                             }}
-                            className="flex items-center gap-1 min-w-0 w-full"
+                            className="flex items-center gap-1 min-w-0 w-full max-w-[180px]"
                           >
                             <input
                               autoFocus
@@ -2595,7 +2595,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               onChange={(e) => setRyuNameDraft(e.target.value)}
                               onBlur={commitInlineRyuName}
                               aria-label="Edit Ryu Spirit Name"
-                              className="h-6 px-1.5 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white min-w-0 flex-1 focus:outline-none focus:border-amber-300"
+                              className="h-6 px-2 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white min-w-0 flex-1 focus:outline-none focus:border-amber-300"
                             />
                             <button
                               type="submit"
@@ -2607,7 +2607,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           </form>
                         ) : (
                           <>
-                            <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                            <span className="text-sm font-semibold text-white truncate">
                               {ryuNameValue.trim() || 'Ryu'}
                             </span>
                             <button
@@ -2617,18 +2617,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 setEditingRyuName(true);
                               }}
                               aria-label="Edit Ryu Spirit Name"
-                              className="w-5 h-5 rounded-md bg-white/[0.06] hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                              className="w-5 h-5 rounded-md bg-white/[0.06] hover:bg-white/14 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                             >
                               <Pencil className="w-2.5 h-2.5" />
                             </button>
                           </>
                         )}
                       </div>
-                      <p className="text-[10.5px] text-slate-400 truncate">
-                        Stage {ryuEvo.stage} · {ryuEvo.title}
+                      <p className="text-[11px] text-slate-400 truncate">
+                        Stage {ryuEvo.stage} • {ryuEvo.title} • Companion
                       </p>
                     </div>
+                  </div>
 
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => {
@@ -2638,67 +2640,71 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           // ignore
                         }
                       }}
-                      className="w-full min-h-[30px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center justify-between gap-1 transition-colors cursor-pointer"
+                      className="min-h-[32px] px-2.5 rounded-full bg-white/[0.06] hover:bg-white/14 border border-white/[0.11] text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                     >
-                      <span className="truncate">Sanctuary</span>
+                      <span>Sanctuary</span>
                       <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     </button>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="Toggle Ryu Companion"
+                      aria-checked={ryuEnabled}
+                      onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
+                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none cursor-pointer ${
+                        ryuEnabled
+                          ? 'bg-gradient-to-r from-amber-400 to-amber-500 border-amber-300/60'
+                          : 'bg-white/10 border-white/15'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                          ryuEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                        }`}
+                      />
+                    </button>
                   </div>
-                );
-              })()}
-
-              {/* Bento Card 2: Top 5 Hall of Fame */}
-              <div
-                data-testid="quick-row-hall-of-fame"
-                className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-3 flex flex-col justify-between gap-2.5 w-full max-w-full min-w-0 box-border"
-              >
-                <div className="flex items-start justify-between gap-2 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500/12 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 font-mono text-[10px] font-bold text-amber-200 tabular-nums shrink-0">
-                    {myHallOfFameSlots.length}/5
-                  </span>
                 </div>
+              );
+            })()}
 
-                <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                    Top 5 Hall of Fame
+            {/* Row 2 — Top 5 Hall of Fame */}
+            <div
+              data-testid="quick-row-hall-of-fame"
+              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.08] overflow-hidden w-full max-w-full min-w-0 box-border"
+            >
+              <div className="px-4 py-3.5 flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-[42px] h-[42px] rounded-xl bg-amber-500/12 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                    <Star className="w-5 h-5 fill-amber-300/20" />
                   </div>
-                  {myHallOfFameSlots.length === 0 ? (
-                    <p className="text-[10.5px] text-slate-400 truncate">
-                      {myHallOfFameSlots.length}/5 • Pin favorites
-                    </p>
-                  ) : (
-                    <div className="flex items-center gap-1 pt-0.5 overflow-hidden">
-                      {myHallOfFameSlots.slice(0, 4).map((slot) => (
-                        <div
-                          key={slot.anilistId}
-                          className="w-5 h-7 rounded bg-[#0a0e18] border border-white/15 overflow-hidden shrink-0"
-                          title={slot.title}
-                        >
-                          {slot.coverImage && (
-                            <img
-                              src={slot.coverImage}
-                              alt={slot.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
-                          )}
-                        </div>
-                      ))}
-                      {myHallOfFameSlots.length > 4 && (
-                        <span className="text-[9.5px] font-mono text-slate-400 pl-0.5">
-                          +{myHallOfFameSlots.length - 4}
-                        </span>
-                      )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-sm font-semibold text-white truncate">
+                      Top 5 Hall of Fame ({myHallOfFameSlots.length}/5)
                     </div>
-                  )}
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Pin your all-time favorites
+                    </p>
+                  </div>
                 </div>
 
-                {myHallOfFameSlots.length === 0 ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  {myHallOfFameSlots.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setHallOfFameExpanded((prev) => !prev)}
+                      aria-expanded={hallOfFameExpanded}
+                      aria-label={hallOfFameExpanded ? 'Hide Hall of Fame slots' : 'View Hall of Fame slots'}
+                      className="min-h-[32px] px-2.5 rounded-full bg-white/[0.06] hover:bg-white/14 border border-white/[0.11] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <span>{hallOfFameExpanded ? 'Hide' : 'View'}</span>
+                      {hallOfFameExpanded ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      )}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -2709,142 +2715,114 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       setEditProfileFocus('hallOfFame');
                       setEditingProfile(true);
                     }}
-                    className="w-full min-h-[30px] px-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-[11px] font-bold text-amber-200 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    className="min-h-[32px] px-3 rounded-full bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-xs font-semibold text-amber-200 inline-flex items-center gap-1 transition-colors shrink-0 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Curate</span>
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setHallOfFameExpanded((prev) => !prev)}
-                    className="w-full min-h-[30px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-slate-100 inline-flex items-center justify-between gap-1 transition-colors cursor-pointer"
-                  >
-                    <span className="truncate">{hallOfFameExpanded ? 'Hide Slots' : 'View & Curate'}</span>
-                    <span aria-hidden="true" className="text-amber-300 shrink-0">
-                      {hallOfFameExpanded ? '▴' : '▾'}
-                    </span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Expandable Full-Width Top 5 Hall of Fame Poster Tray */}
-            {hallOfFameExpanded && myHallOfFameSlots.length > 0 && (
-              <div className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-3 space-y-2.5 w-full max-w-full min-w-0 box-border">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-200">
-                    Pinned All-Time Favorites ({myHallOfFameSlots.length}/5)
-                  </span>
-                  {user && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditProfileFocus('hallOfFame');
-                        setEditingProfile(true);
-                      }}
-                      className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
-                    >
-                      + Pin / Reorder
-                    </button>
-                  )}
                 </div>
-                <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                  {Array.from({length: 5}).map((_, idx) => {
-                    const slot = myHallOfFameSlots[idx];
-                    if (slot) {
+              </div>
+
+              {/* Expandable Full-Width Top 5 Hall of Fame Poster Tray */}
+              {hallOfFameExpanded && myHallOfFameSlots.length > 0 && (
+                <div className="border-t border-white/[0.06] px-4 pb-3.5 pt-3 space-y-2.5 w-full max-w-full min-w-0 box-border">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+                    {Array.from({length: 5}).map((_, idx) => {
+                      const slot = myHallOfFameSlots[idx];
+                      if (slot) {
+                        return (
+                          <button
+                            key={slot.anilistId}
+                            type="button"
+                            onClick={() =>
+                              onSelectMedia?.({
+                                id: slot.anilistId,
+                                type: slot.mediaType || 'ANIME',
+                                title: {english: slot.title, romaji: slot.title},
+                                coverImage: {
+                                  large: slot.coverImage,
+                                  extraLarge: slot.coverImage,
+                                },
+                              } as AnimeMedia)
+                            }
+                            className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
+                          >
+                            {slot.coverImage ? (
+                              <img
+                                src={slot.coverImage}
+                                alt={slot.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
+                                {slot.title}
+                              </div>
+                            )}
+                            <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                              #{idx + 1}
+                            </span>
+                            <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
+                              <div className="text-[9px] font-semibold text-white line-clamp-1">
+                                {slot.title}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      }
+
+                      const isFirstEmpty = idx === myHallOfFameSlots.length;
                       return (
                         <button
-                          key={slot.anilistId}
+                          key={`empty-hof-${idx}`}
                           type="button"
-                          onClick={() =>
-                            onSelectMedia?.({
-                              id: slot.anilistId,
-                              type: slot.mediaType || 'ANIME',
-                              title: {english: slot.title, romaji: slot.title},
-                              coverImage: {
-                                large: slot.coverImage,
-                                extraLarge: slot.coverImage,
-                              },
-                            } as AnimeMedia)
-                          }
-                          className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
+                          onClick={() => {
+                            if (!user) {
+                              requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
+                              return;
+                            }
+                            setEditProfileFocus('hallOfFame');
+                            setEditingProfile(true);
+                          }}
+                          className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition cursor-pointer ${
+                            isFirstEmpty
+                              ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
+                              : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
+                          }`}
+                          title="Pin Favorite to Top 5 Hall of Fame"
                         >
-                          {slot.coverImage ? (
-                            <img
-                              src={slot.coverImage}
-                              alt={slot.title}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
-                              {slot.title}
-                            </div>
-                          )}
-                          <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
-                            #{idx + 1}
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span className="text-[8.5px] font-semibold leading-tight">
+                            {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
                           </span>
-                          <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-                            <div className="text-[9px] font-semibold text-white line-clamp-1">
-                              {slot.title}
-                            </div>
-                          </div>
                         </button>
                       );
-                    }
-
-                    const isFirstEmpty = idx === myHallOfFameSlots.length;
-                    return (
-                      <button
-                        key={`empty-hof-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          if (!user) {
-                            requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
-                            return;
-                          }
-                          setEditProfileFocus('hallOfFame');
-                          setEditingProfile(true);
-                        }}
-                        className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition cursor-pointer ${
-                          isFirstEmpty
-                            ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
-                            : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
-                        }`}
-                        title="Pin Favorite to Top 5 Hall of Fame"
-                      >
-                        <Plus className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-[8.5px] font-semibold leading-tight">
-                          {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
-                        </span>
-                      </button>
-                    );
-                  })}
+                    })}
+                  </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
 
-            {/* Slim Unified Glass Bar: Public Watchlist Shelf (Warm Amber-Gold Toggle Accent) */}
+            {/* Row 3 — Public Watchlist Shelf */}
             <div
               data-testid="quick-row-watchlist-shelf"
-              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] py-2.5 px-3.5 flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border"
+              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.08] px-4 py-3.5 flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border"
             >
-              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
+                  className={`w-[42px] h-[42px] rounded-xl flex items-center justify-center shrink-0 border ${
                     isListPublic
                       ? 'bg-amber-400/14 border-amber-300/35 text-amber-300'
                       : 'bg-white/[0.05] border-white/12 text-slate-400'
                   }`}
                 >
-                  {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                  {isListPublic ? <Globe className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-xs font-semibold text-white truncate">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-sm font-semibold text-white truncate">
                       Public Watchlist Shelf
                     </span>
                     <span
@@ -2857,10 +2835,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       {isListPublic ? 'Public' : 'Private'}
                     </span>
                   </div>
-                  <p className="text-[10.5px] text-slate-400 truncate">
+                  <p className="text-[11px] text-slate-400 truncate">
                     {isListPublic
-                      ? 'Friends can view your tracked anime, manga & cinema list.'
-                      : 'Tracked list hidden; rank, streak & mix stay visible.'}
+                      ? 'Friends can view your tracked anime, manga & cinema list'
+                      : 'Tracked list hidden; rank, streak & mix stay visible'}
                   </p>
                 </div>
               </div>
@@ -2906,14 +2884,21 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <span>Past 6 Seasons</span>
                 </div>
                 <div className="flex flex-wrap gap-2 w-full max-w-full min-w-0">
-                  {safeTrophies.slice(-6).map((t) => (
-                    <span
-                      key={t.seasonKey}
-                      className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs font-semibold text-amber-200 max-w-full truncate"
-                    >
-                      🏆 {t.seasonKey} · {t.rankName} ({t.xp} XP)
-                    </span>
-                  ))}
+                  {safeTrophies.slice(-6).map((t) => {
+                    const formattedSeasonTitle = formatSeasonLabel(t.seasonKey)
+                      .replace(/\s+Season$/i, '')
+                      .replace(/[_-]+/g, ' ')
+                      .trim();
+                    const formattedXp = Number(t.xp || 0).toLocaleString();
+                    return (
+                      <span
+                        key={t.seasonKey}
+                        className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs font-semibold text-amber-200 max-w-full truncate"
+                      >
+                        🏆 {formattedSeasonTitle} • {t.rankName} ({formattedXp} XP)
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             )}
