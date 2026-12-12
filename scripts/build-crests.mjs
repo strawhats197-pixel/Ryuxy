@@ -153,16 +153,16 @@ async function normalizeEmblemAsset({inputRelPath, outputRelPath}) {
 }
 
 const JOBS = [
-  {name: 'monarch', inputRelPath: 'public/assets/aistudio/monarch_46433f49.png', outputRelPath: 'public/crests/monarch.png'},
-  {name: 'sentinel', inputRelPath: 'public/assets/aistudio/Sentinel_4fec90d5.png', outputRelPath: 'public/crests/sentinel.png'},
-  {name: 'transcendent', inputRelPath: 'public/assets/aistudio/transcended_ff7824ef.png', outputRelPath: 'public/crests/transcendent.png'},
-  {name: 'celestial', inputRelPath: 'public/assets/aistudio/celestial_6d7def91.png', outputRelPath: 'public/crests/celestial.png'},
-  {name: 'eclipse', inputRelPath: 'public/assets/aistudio/eclipse_3a21a526.png', outputRelPath: 'public/crests/eclipse.png'},
-  {name: 'nova', inputRelPath: 'public/assets/aistudio/nova_947f2d9e.png', outputRelPath: 'public/crests/nova.png'},
-  {name: 'flame', inputRelPath: 'public/assets/aistudio/flame_05d977f0.png', outputRelPath: 'public/crests/flame.png'},
-  {name: 'ember', inputRelPath: 'public/assets/aistudio/ember_86e76377.png', outputRelPath: 'public/crests/ember.png'},
-  {name: 'spark', inputRelPath: 'public/assets/aistudio/spark_9b197ad3.png', outputRelPath: 'public/crests/spark.png'},
-  {name: 'raphael', inputRelPath: 'public/assets/aistudio/Raphael_3f7a012b.png', outputRelPath: 'public/assets/raphael-sigil.png'},
+  {name: 'monarch', inputRelPath: 'public/assets/aistudio/monarch_4fc55ba1.png', outputRelPath: 'public/crests/monarch.png'},
+  {name: 'sentinel', inputRelPath: 'public/assets/aistudio/sentinel_f3f82a64.png', outputRelPath: 'public/crests/sentinel.png'},
+  {name: 'transcendent', inputRelPath: 'public/assets/aistudio/transcendent_78088871.png', outputRelPath: 'public/crests/transcendent.png'},
+  {name: 'celestial', inputRelPath: 'public/assets/aistudio/celestial_d9284591.png', outputRelPath: 'public/crests/celestial.png'},
+  {name: 'eclipse', inputRelPath: 'public/assets/aistudio/eclipse_0e9fa677.png', outputRelPath: 'public/crests/eclipse.png'},
+  {name: 'nova', inputRelPath: 'public/assets/aistudio/nova_65973b1f.png', outputRelPath: 'public/crests/nova.png'},
+  {name: 'flame', inputRelPath: 'public/assets/aistudio/flame_c0a62026.png', outputRelPath: 'public/crests/flame.png'},
+  {name: 'ember', inputRelPath: 'public/assets/aistudio/ember_ba337be0.png', outputRelPath: 'public/crests/ember.png'},
+  {name: 'spark', inputRelPath: 'public/assets/aistudio/spark_6de5665b.png', outputRelPath: 'public/crests/spark.png'},
+  {name: 'raphael', inputRelPath: 'public/assets/aistudio/1797004240573_1b5e9162.png', outputRelPath: 'public/assets/raphael-sigil.png'},
 ];
 
 const targetNames = process.argv.slice(2).map((s) => s.toLowerCase());

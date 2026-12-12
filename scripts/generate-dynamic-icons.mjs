@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 
 const VARIANTS = [
   {
@@ -511,7 +512,7 @@ export function patchAndroidManifestForDynamicIcons(xmlText) {
   // Strip android.intent.action.MAIN + android.intent.category.LAUNCHER intent-filter from MainActivity
   // while preserving VIEW/deep-link intent-filters and MainActivity android:exported="true".
   xml = xml.replace(
-    /<intent-filter\b[^>]*>[\s\S]*?<action\s+android:name="android\.intent\.action\.MAIN"\s*\/>[\s\S]*?<\/intent-filter>\s*/g,
+    /<intent-filter\b[^>]*>(?:(?!<\/intent-filter>)[\s\S])*?<action\s+android:name="android\.intent\.action\.MAIN"\s*\/>(?:(?!<\/intent-filter>)[\s\S])*?<\/intent-filter>\s*/g,
     ''
   );
 
@@ -620,7 +621,10 @@ export async function runDynamicIconGeneration(options) {
     writeAdaptiveResources(resDir, variant);
   }
 
-  if (manifest && fs.existsSync(manifest)) {
+  if (manifest) {
+    if (!fs.existsSync(manifest)) {
+      throw new Error(`AndroidManifest.xml missing: ${manifest}`);
+    }
     const rawManifest = fs.readFileSync(manifest, 'utf8');
     const patchedManifest = patchAndroidManifestForDynamicIcons(rawManifest);
     fs.writeFileSync(manifest, patchedManifest, 'utf8');
@@ -632,8 +636,8 @@ export async function runDynamicIconGeneration(options) {
 const isDirectCli =
   typeof process !== 'undefined' &&
   Array.isArray(process.argv) &&
-  process.argv[1] &&
-  import.meta.url.endsWith(path.basename(process.argv[1]));
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
 
 if (isDirectCli) {
   const opts = parseCliArgs(process.argv.slice(2));

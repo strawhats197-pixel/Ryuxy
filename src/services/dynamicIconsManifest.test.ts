@@ -114,3 +114,44 @@ test('runDynamicIconGeneration generates 14 distinct launcher variants using bes
     fs.rmSync(tmpRoot, {recursive: true, force: true});
   }
 });
+
+test('patchAndroidManifestForDynamicIcons preserves VIEW filter that precedes MAIN filter', () => {
+  const viewFirstManifest = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="ryuxy" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>`;
+  const patched = patchAndroidManifestForDynamicIcons(viewFirstManifest);
+  assert.match(patched, /android:name="android\.intent\.action\.VIEW"/);
+  assert.match(patched, /android:scheme="ryuxy"/);
+  assert.doesNotMatch(patched, /<activity\s[^>]*MainActivity(?:(?!<\/activity>)[\s\S])*?<action android:name="android\.intent\.action\.MAIN"/);
+});
+
+test('runDynamicIconGeneration throws if explicit manifest path is missing', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rx-dynamic-icons-missing-'));
+  try {
+    await assert.rejects(
+      () =>
+        runDynamicIconGeneration({
+          source: path.resolve('public/pwa-512x512.png'),
+          crestsDir: path.resolve('public/crests'),
+          resDir: path.join(tmpRoot, 'res'),
+          manifest: path.join(tmpRoot, 'MissingAndroidManifest.xml'),
+        }),
+      /AndroidManifest\.xml missing/
+    );
+  } finally {
+    fs.rmSync(tmpRoot, {recursive: true, force: true});
+  }
+});

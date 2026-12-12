@@ -4,6 +4,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -11,6 +12,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 @CapacitorPlugin(name = "DynamicAppIcon")
@@ -38,6 +40,31 @@ public class DynamicAppIconPlugin extends Plugin {
         ALIAS_MAP = Collections.unmodifiableMap(map);
     }
 
+    @SuppressWarnings("deprecation")
+    private int getDisabledComponentLookupFlags() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                ? PackageManager.MATCH_DISABLED_COMPONENTS
+                : PackageManager.GET_DISABLED_COMPONENTS;
+    }
+
+    private boolean isAliasRegistered(PackageManager pm, Context ctx, String aliasName) {
+        try {
+            pm.getActivityInfo(new ComponentName(ctx, aliasName), getDisabledComponentLookupFlags());
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean areAliasesRegistered(PackageManager pm, Context ctx) {
+        for (String aliasName : ALIAS_MAP.values()) {
+            if (!isAliasRegistered(pm, ctx, aliasName)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean isAliasEffectivelyEnabled(PackageManager pm, Context ctx, String key, String aliasName) {
         try {
             int state = pm.getComponentEnabledSetting(new ComponentName(ctx, aliasName));
@@ -54,7 +81,7 @@ public class DynamicAppIconPlugin extends Plugin {
     }
 
     private String resolveCurrentlyEnabledKey() {
-        Context ctx = getContext();
+        Context ctx = getContext().getApplicationContext();
         PackageManager pm = ctx.getPackageManager();
         for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
             try {
@@ -77,24 +104,34 @@ public class DynamicAppIconPlugin extends Plugin {
 
     @PluginMethod
     public void getActiveIcon(PluginCall call) {
+        Context ctx = getContext().getApplicationContext();
+        PackageManager pm = ctx.getPackageManager();
+        boolean supported = areAliasesRegistered(pm, ctx);
         JSObject ret = new JSObject();
-        ret.put("activeIcon", resolveCurrentlyEnabledKey());
-        ret.put("supported", true);
+        ret.put("activeIcon", supported ? resolveCurrentlyEnabledKey() : "default");
+        ret.put("supported", supported);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void setIcon(PluginCall call) {
         String requested = call.getString("icon", "default");
-        String normalized = requested == null ? "default" : requested.trim().toLowerCase();
+        String normalized = requested == null ? "default" : requested.trim().toLowerCase(Locale.US);
         String targetAlias = ALIAS_MAP.get(normalized);
         if (targetAlias == null) {
             call.reject("Unsupported icon variant: " + requested);
             return;
         }
 
-        Context ctx = getContext();
+        Context ctx = getContext().getApplicationContext();
         PackageManager pm = ctx.getPackageManager();
+        if (!isAliasRegistered(pm, ctx, targetAlias)) {
+            call.reject("Dynamic app icon alias is not registered in this build.");
+            return;
+        }
+
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String previousSaved = prefs.getString(KEY_ACTIVE_ICON, "default");
         try {
             String currentActiveKey = resolveCurrentlyEnabledKey();
             String currentActiveAlias = ALIAS_MAP.get(currentActiveKey);
@@ -108,10 +145,9 @@ public class DynamicAppIconPlugin extends Plugin {
                 }
             }
 
-            SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             if (targetAlias.equals(currentActiveAlias) && targetAlreadyEnabled && othersAlreadyDisabled) {
                 if (!normalized.equals(prefs.getString(KEY_ACTIVE_ICON, ""))) {
-                    prefs.edit().putString(KEY_ACTIVE_ICON, normalized).apply();
+                    prefs.edit().putString(KEY_ACTIVE_ICON, normalized).commit();
                 }
                 JSObject ret = new JSObject();
                 ret.put("applied", true);
@@ -120,6 +156,9 @@ public class DynamicAppIconPlugin extends Plugin {
                 call.resolve(ret);
                 return;
             }
+
+            // Persist selection synchronously before mutating launcher component state
+            prefs.edit().putString(KEY_ACTIVE_ICON, normalized).commit();
 
             // Enable the target alias first only if not already explicitly enabled
             if (!targetAlreadyEnabled) {
@@ -145,14 +184,13 @@ public class DynamicAppIconPlugin extends Plugin {
                 }
             }
 
-            prefs.edit().putString(KEY_ACTIVE_ICON, normalized).apply();
-
             JSObject ret = new JSObject();
             ret.put("applied", true);
             ret.put("skipped", false);
             ret.put("activeIcon", normalized);
             call.resolve(ret);
         } catch (Exception ex) {
+            prefs.edit().putString(KEY_ACTIVE_ICON, previousSaved).commit();
             call.reject("Unable to switch Android app icon: " + ex.getMessage(), ex);
         }
     }

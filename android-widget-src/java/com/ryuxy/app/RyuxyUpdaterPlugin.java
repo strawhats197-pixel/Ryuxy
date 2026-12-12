@@ -3,6 +3,10 @@ package com.ryuxy.app;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -19,11 +23,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -43,16 +50,28 @@ public class RyuxyUpdaterPlugin extends Plugin {
     }
 
     private boolean isAllowedDownloadUrl(String rawUrl, boolean isRedirectFromOfficialRepo) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        if (rawUrl == null) return false;
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty()) return false;
+        String lowerRaw = trimmed.toLowerCase(Locale.US);
+        if (lowerRaw.contains("%2e") || lowerRaw.contains("\\")) {
+            return false;
+        }
         try {
-            Uri uri = Uri.parse(rawUrl.trim());
-            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
-            if (uri.getUserInfo() != null && !uri.getUserInfo().isEmpty()) return false;
-            String host = uri.getHost();
+            URI parsed = URI.create(trimmed);
+            if (!"https".equalsIgnoreCase(parsed.getScheme())) return false;
+            if (parsed.getRawUserInfo() != null && !parsed.getRawUserInfo().isEmpty()) return false;
+            String rawPath = parsed.getRawPath();
+            if (rawPath != null && (rawPath.toLowerCase(Locale.US).contains("%2e") || rawPath.contains(".."))) {
+                return false;
+            }
+            URI normalized = parsed.normalize();
+            String host = normalized.getHost();
             if (host == null) return false;
             String lowerHost = host.toLowerCase(Locale.US);
-            String path = uri.getPath();
-            String lowerPath = path != null ? path.toLowerCase(Locale.US) : "";
+            String path = normalized.getPath();
+            if (path == null || path.contains("..")) return false;
+            String lowerPath = path.toLowerCase(Locale.US);
 
             if (RENDER_PROXY_HOST.equals(lowerHost)) {
                 return RENDER_PROXY_PATH.equals(lowerPath);
@@ -80,8 +99,8 @@ public class RyuxyUpdaterPlugin extends Plugin {
         return sb.toString();
     }
 
-    private File getUpdatesDir() {
-        File dir = new File(getContext().getCacheDir(), "apk_updates");
+    private File getUpdatesDir(Context ctx) {
+        File dir = new File(ctx.getCacheDir(), "apk_updates");
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
@@ -92,7 +111,7 @@ public class RyuxyUpdaterPlugin extends Plugin {
     private String sanitizeApkName(String rawName) {
         String clean = rawName == null ? "" : rawName.replaceAll("[^a-zA-Z0-9._-]", "_");
         if (clean.isEmpty()) clean = "Ryuxy-update.apk";
-        if (!clean.toLowerCase().endsWith(".apk")) clean = clean + ".apk";
+        if (!clean.toLowerCase(Locale.US).endsWith(".apk")) clean = clean + ".apk";
         return clean;
     }
 
@@ -289,10 +308,17 @@ public class RyuxyUpdaterPlugin extends Plugin {
         final String expectedSha256 = rawExpectedSha256 != null
                 ? rawExpectedSha256.trim().toLowerCase(Locale.US)
                 : "";
-        if (!expectedSha256.isEmpty() && !expectedSha256.matches("^[0-9a-f]{64}$")) {
-            call.reject("Invalid APK checksum configuration.");
+        if (!expectedSha256.matches("^[0-9a-f]{64}$")) {
+            call.reject("Missing or invalid APK SHA-256 checksum configuration.");
             return;
         }
+
+        final Context rawContext = getContext();
+        if (rawContext == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
+        final Context appContext = rawContext.getApplicationContext();
 
         if (!DOWNLOAD_IN_PROGRESS.compareAndSet(false, true)) {
             call.reject("An update download is already in progress.");
@@ -306,21 +332,22 @@ public class RyuxyUpdaterPlugin extends Plugin {
 
         try {
             DOWNLOAD_EXECUTOR.execute(() -> {
-                File updatesDir = getUpdatesDir();
-                File[] existing = updatesDir.listFiles();
-                if (existing != null) {
-                    for (File f : existing) {
-                        if (f.isFile()) {
-                            //noinspection ResultOfMethodCallIgnored
-                            f.delete();
+                File partFile = null;
+                try {
+                    File updatesDir = getUpdatesDir(appContext);
+                    File[] existing = updatesDir.listFiles();
+                    if (existing != null) {
+                        for (File f : existing) {
+                            if (f.isFile()) {
+                                //noinspection ResultOfMethodCallIgnored
+                                f.delete();
+                            }
                         }
                     }
-                }
 
-                File partFile = new File(updatesDir, fileName + ".part");
-                File targetFile = new File(updatesDir, fileName);
+                    partFile = new File(updatesDir, fileName + ".part");
+                    File targetFile = new File(updatesDir, fileName);
 
-                try {
                     long downloaded = 0;
                     Exception primaryError = null;
                     if (primaryAllowed) {
@@ -381,7 +408,7 @@ public class RyuxyUpdaterPlugin extends Plugin {
                     result.put("bytesDownloaded", downloaded);
                     call.resolve(result);
                 } catch (Exception e) {
-                    if (partFile.exists()) {
+                    if (partFile != null && partFile.exists()) {
                         //noinspection ResultOfMethodCallIgnored
                         partFile.delete();
                     }
@@ -396,6 +423,37 @@ public class RyuxyUpdaterPlugin extends Plugin {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private int getSigningFlags() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+    }
+
+    @SuppressWarnings("deprecation")
+    private Set<String> extractSigningCertDigests(PackageInfo info) throws Exception {
+        Set<String> digests = new HashSet<>();
+        if (info == null) return digests;
+        Signature[] signatures;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            SigningInfo signingInfo = info.signingInfo;
+            if (signingInfo == null) return digests;
+            signatures = signingInfo.getApkContentsSigners();
+            if (signatures == null || signatures.length == 0) {
+                signatures = signingInfo.getSigningCertificateHistory();
+            }
+        } else {
+            signatures = info.signatures;
+        }
+        if (signatures == null) return digests;
+        for (Signature sig : signatures) {
+            if (sig == null) continue;
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(sig.toByteArray());
+            digests.add(toHexString(hash));
+        }
+        return digests;
+    }
+
     @PluginMethod
     public void installApk(PluginCall call) {
         String rawPath = call.getString("filePath", "");
@@ -403,16 +461,37 @@ public class RyuxyUpdaterPlugin extends Plugin {
             call.reject("Missing APK file path.");
             return;
         }
+        Context rawContext = getContext();
+        if (rawContext == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
+        Context appContext = rawContext.getApplicationContext();
         try {
-            File updatesDir = getUpdatesDir().getCanonicalFile();
+            File updatesDir = getUpdatesDir(appContext).getCanonicalFile();
             File apkFile = new File(rawPath).getCanonicalFile();
             if (!apkFile.getPath().startsWith(updatesDir.getPath() + File.separator) || !apkFile.exists()) {
                 call.reject("Downloaded APK file was not found. Please download the update again.");
                 return;
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                    && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            PackageManager pm = appContext.getPackageManager();
+            String expectedPkg = appContext.getPackageName();
+            int signingFlags = getSigningFlags();
+            PackageInfo archiveInfo = pm.getPackageArchiveInfo(apkFile.getAbsolutePath(), signingFlags);
+            if (archiveInfo == null || !expectedPkg.equals(archiveInfo.packageName)) {
+                call.reject("Downloaded APK package identifier does not match Ryuxy.");
+                return;
+            }
+            PackageInfo installedInfo = pm.getPackageInfo(expectedPkg, signingFlags);
+            Set<String> archiveCerts = extractSigningCertDigests(archiveInfo);
+            Set<String> installedCerts = extractSigningCertDigests(installedInfo);
+            if (archiveCerts.isEmpty() || installedCerts.isEmpty() || !archiveCerts.equals(installedCerts)) {
+                call.reject("Downloaded APK signing certificate does not match the installed app.");
+                return;
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !pm.canRequestPackageInstalls()) {
                 JSObject ret = new JSObject();
                 ret.put("started", false);
                 ret.put("needsPermission", true);
@@ -421,8 +500,8 @@ public class RyuxyUpdaterPlugin extends Plugin {
             }
 
             Uri apkUri = FileProvider.getUriForFile(
-                    getContext(),
-                    getContext().getPackageName() + ".fileprovider",
+                    appContext,
+                    expectedPkg + ".fileprovider",
                     apkFile
             );
 
@@ -430,7 +509,7 @@ public class RyuxyUpdaterPlugin extends Plugin {
             installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
             installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(installIntent);
+            appContext.startActivity(installIntent);
 
             JSObject ret = new JSObject();
             ret.put("started", true);
@@ -549,23 +628,23 @@ public class RyuxyUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void refreshWidgets(PluginCall call) {
-        Context ctx = getContext();
-        String pkg = ctx.getPackageName();
+        Context appContext = getContext().getApplicationContext();
+        String pkg = appContext.getPackageName();
 
-        Intent mainIntent = new Intent(ctx, RyuxyWidgetProvider.class);
+        Intent mainIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);
         mainIntent.setAction(RyuxyWidgetProvider.ACTION_REFRESH);
         mainIntent.setPackage(pkg);
-        ctx.sendBroadcast(mainIntent);
+        appContext.sendBroadcast(mainIntent);
 
-        Intent radarIntent = new Intent(ctx, RyuxyRadarWidgetProvider.class);
+        Intent radarIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);
         radarIntent.setAction(RyuxyRadarWidgetProvider.ACTION_REFRESH);
         radarIntent.setPackage(pkg);
-        ctx.sendBroadcast(radarIntent);
+        appContext.sendBroadcast(radarIntent);
 
-        Intent rankIntent = new Intent(ctx, RyuxyRankRaphaelWidgetProvider.class);
+        Intent rankIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);
         rankIntent.setAction(RyuxyRankRaphaelWidgetProvider.ACTION_REFRESH);
         rankIntent.setPackage(pkg);
-        ctx.sendBroadcast(rankIntent);
+        appContext.sendBroadcast(rankIntent);
 
         JSObject ret = new JSObject();
         ret.put("refreshed", true);

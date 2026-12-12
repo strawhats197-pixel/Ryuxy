@@ -350,6 +350,10 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
     }
   }
 
+  if (maxX < minX || maxY < minY) {
+    throw new Error(`No foreground pixels found in ${inputRelPath}`);
+  }
+
   const {cx, cy} = computeAstrolabeRingCenter(rgba, width, height, minX, maxX, minY, maxY);
 
   // Pad symmetrically around (cx, cy) into a clean square crop so outer ring sits dead-center
@@ -428,15 +432,15 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
 }
 
 const JOBS = [
-  {inputRelPath: 'public/assets/aistudio/monarch_a2d6687e.png', outputRelPath: 'public/crests/monarch.png', mode: 'green'},
+  {inputRelPath: 'public/assets/aistudio/monarch_4baef7f0.png', outputRelPath: 'public/crests/monarch.png', mode: 'blue'},
   {inputRelPath: 'public/assets/aistudio/sentinel_f84c98e1.png', outputRelPath: 'public/crests/sentinel.png', mode: 'red'},
   {inputRelPath: 'public/assets/aistudio/transcendent_2af9498b.png', outputRelPath: 'public/crests/transcendent.png', mode: 'green'},
-  {inputRelPath: 'public/assets/aistudio/celestial_ade7fb8a.png', outputRelPath: 'public/crests/celestial.png', mode: 'red'},
-  {inputRelPath: 'public/assets/aistudio/eclipse_83a9f031.png', outputRelPath: 'public/crests/eclipse.png', mode: 'green'},
-  {inputRelPath: 'public/assets/aistudio/nova_1da0441b.png', outputRelPath: 'public/crests/nova.png', mode: 'blue'},
-  {inputRelPath: 'public/assets/aistudio/flame_1049b844.png', outputRelPath: 'public/crests/flame.png', mode: 'blue'},
-  {inputRelPath: 'public/assets/aistudio/ember_aa032431.png', outputRelPath: 'public/crests/ember.png', mode: 'blue'},
-  {inputRelPath: 'public/assets/aistudio/spark_3ab6bfbf.png', outputRelPath: 'public/crests/spark.png', mode: 'blue'},
+  {inputRelPath: 'public/assets/aistudio/celestial_d9284591.png', outputRelPath: 'public/crests/celestial.png', mode: 'red'},
+  {inputRelPath: 'public/assets/aistudio/eclipse_0e9fa677.png', outputRelPath: 'public/crests/eclipse.png', mode: 'green'},
+  {inputRelPath: 'public/assets/aistudio/nova_65973b1f.png', outputRelPath: 'public/crests/nova.png', mode: 'blue'},
+  {inputRelPath: 'public/assets/aistudio/flame_c0a62026.png', outputRelPath: 'public/crests/flame.png', mode: 'blue'},
+  {inputRelPath: 'public/assets/aistudio/ember_ba337be0.png', outputRelPath: 'public/crests/ember.png', mode: 'blue'},
+  {inputRelPath: 'public/assets/aistudio/spark_6de5665b.png', outputRelPath: 'public/crests/spark.png', mode: 'blue'},
 ];
 
 for (const job of JOBS) {

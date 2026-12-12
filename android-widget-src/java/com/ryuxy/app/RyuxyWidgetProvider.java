@@ -3,6 +3,7 @@ package com.ryuxy.app;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -18,8 +19,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class RyuxyWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "com.ryuxy.app.ACTION_REFRESH_WIDGET";
@@ -33,6 +36,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
     private static final int MAX_POSTER_WIDTH = 300;
     private static final int MAX_POSTER_HEIGHT = 450;
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final AtomicLong REFRESH_GENERATION = new AtomicLong(0L);
 
     private static final class WidgetState {
         int anilistId = 0;
@@ -46,41 +50,56 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         boolean canCycle = false;
     }
 
+    private static boolean isBookMediaType(String mediaType) {
+        if (mediaType == null) return false;
+        String upper = mediaType.trim().toUpperCase(Locale.US);
+        return "BOOK".equals(upper) || "EPUB".equals(upper) || "PDF".equals(upper);
+    }
+
+    private static boolean isChapterMediaType(String mediaType) {
+        if (mediaType == null) return false;
+        String upper = mediaType.trim().toUpperCase(Locale.US);
+        return "MANGA".equals(upper)
+                || "MANHWA".equals(upper)
+                || "MANHUA".equals(upper)
+                || "NOVEL".equals(upper)
+                || "LIGHT_NOVEL".equals(upper)
+                || "ONE_SHOT".equals(upper);
+    }
+
+    private static String unitPrefixForMedia(String mediaType) {
+        if (isBookMediaType(mediaType)) return "Pg ";
+        if (isChapterMediaType(mediaType)) return "Ch ";
+        return "Ep ";
+    }
+
+    private static String plusButtonLabelForMedia(String mediaType) {
+        if (isBookMediaType(mediaType)) return "+1 Pg";
+        if (isChapterMediaType(mediaType)) return "+1 Ch";
+        return "+1 Ep";
+    }
+
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
-        updateAllWidgets(context, appWidgetManager, appWidgetIds, null);
+        Context appContext = context.getApplicationContext();
+        updateAllWidgets(appContext, appWidgetManager, appWidgetIds, null);
     }
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        String action = intent != null ? intent.getAction() : null;
-        if (ACTION_INCREMENT_EPISODE.equals(action)
-                || ACTION_PREV_ITEM.equals(action)
-                || ACTION_NEXT_ITEM.equals(action)
-                || ACTION_REFRESH.equals(action)
-                || AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)) {
+        if (context == null || intent == null) return;
+        String action = intent.getAction();
+        Context appContext = context.getApplicationContext();
+        if (AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(action)) {
             final PendingResult pending = goAsync();
             boolean scheduledAsync = false;
             try {
-                if (ACTION_INCREMENT_EPISODE.equals(action)) {
-                    handleIncrementEpisode(context);
-                    scheduledAsync = refreshNow(context, pending);
-                } else if (ACTION_PREV_ITEM.equals(action)) {
-                    handleCycleItem(context, -1);
-                    scheduledAsync = refreshNow(context, pending);
-                } else if (ACTION_NEXT_ITEM.equals(action)) {
-                    handleCycleItem(context, 1);
-                    scheduledAsync = refreshNow(context, pending);
-                } else if (ACTION_REFRESH.equals(action)) {
-                    scheduledAsync = refreshNow(context, pending);
-                } else {
-                    AppWidgetManager manager = AppWidgetManager.getInstance(context);
-                    int[] ids = intent != null ? intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS) : null;
-                    if (ids == null || ids.length == 0) {
-                        ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
-                    }
-                    scheduledAsync = updateAllWidgets(context, manager, ids, pending);
+                AppWidgetManager manager = AppWidgetManager.getInstance(appContext);
+                int[] ids = intent.getIntArrayExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS);
+                if (ids == null || ids.length == 0) {
+                    ids = manager.getAppWidgetIds(new ComponentName(appContext, RyuxyWidgetProvider.class));
                 }
+                scheduledAsync = updateAllWidgets(appContext, manager, ids, pending);
             } finally {
                 if (!scheduledAsync && pending != null) {
                     pending.finish();
@@ -91,14 +110,39 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         super.onReceive(context, intent);
     }
 
-    private static boolean refreshNow(Context context, PendingResult pending) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
-        int[] ids = manager.getAppWidgetIds(new ComponentName(context, RyuxyWidgetProvider.class));
-        return updateAllWidgets(context, manager, ids, pending);
+    static void handleInternalAction(Context context, String action, BroadcastReceiver receiver) {
+        if (context == null || action == null) return;
+        Context appContext = context.getApplicationContext();
+        final PendingResult pending = receiver != null ? receiver.goAsync() : null;
+        boolean scheduledAsync = false;
+        try {
+            if (ACTION_INCREMENT_EPISODE.equals(action)) {
+                handleIncrementEpisode(appContext);
+                scheduledAsync = refreshNow(appContext, pending);
+            } else if (ACTION_PREV_ITEM.equals(action)) {
+                handleCycleItem(appContext, -1);
+                scheduledAsync = refreshNow(appContext, pending);
+            } else if (ACTION_NEXT_ITEM.equals(action)) {
+                handleCycleItem(appContext, 1);
+                scheduledAsync = refreshNow(appContext, pending);
+            } else if (ACTION_REFRESH.equals(action)) {
+                scheduledAsync = refreshNow(appContext, pending);
+            }
+        } finally {
+            if (!scheduledAsync && pending != null) {
+                pending.finish();
+            }
+        }
     }
 
-    private static void handleCycleItem(Context context, int delta) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    private static boolean refreshNow(Context appContext, PendingResult pending) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(appContext);
+        int[] ids = manager.getAppWidgetIds(new ComponentName(appContext, RyuxyWidgetProvider.class));
+        return updateAllWidgets(appContext, manager, ids, pending);
+    }
+
+    private static void handleCycleItem(Context appContext, int delta) {
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String rawJson = prefs.getString(WIDGET_KEY, null);
         if (rawJson == null || rawJson.isEmpty()) return;
 
@@ -134,8 +178,8 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static void handleIncrementEpisode(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    private static void handleIncrementEpisode(Context appContext) {
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String rawJson = prefs.getString(WIDGET_KEY, null);
         if (rawJson == null || rawJson.isEmpty()) return;
 
@@ -150,7 +194,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             if (nextEp == current) return;
 
             String mediaType = data.optString("mediaType", "ANIME");
-            String unit = "MANGA".equalsIgnoreCase(mediaType) ? "Ch " : "Ep ";
+            String unit = unitPrefixForMedia(mediaType);
             String totalStr = total > 0 ? " / " + total : "";
             String nextLabel = unit + nextEp + totalStr;
 
@@ -182,9 +226,9 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static WidgetState readWidgetState(Context context) {
+    private static WidgetState readWidgetState(Context appContext) {
         WidgetState state = new WidgetState();
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String rawJson = prefs.getString(WIDGET_KEY, null);
         if (rawJson != null && !rawJson.isEmpty()) {
             try {
@@ -195,13 +239,19 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                 state.mediaType = data.optString("mediaType", "ANIME");
                 int watched = data.optInt("episodesWatched", 0);
                 int total = data.isNull("totalEpisodes") ? 0 : data.optInt("totalEpisodes", 0);
-                String fallbackUnit = "MANGA".equalsIgnoreCase(state.mediaType) ? "Ch " : "Ep ";
+                String fallbackUnit = unitPrefixForMedia(state.mediaType);
                 String fallbackTotal = total > 0 ? " / " + total : "";
                 state.progressText = data.optString("progressLabel", fallbackUnit + watched + fallbackTotal);
                 if (state.progressText.trim().isEmpty()) {
                     state.progressText = fallbackUnit + watched + fallbackTotal;
                 }
-                state.statusAlert = data.optString("seasonStatus", data.optString("nextEpisodeAlert", state.statusAlert));
+                String seasonStatus = data.optString("seasonStatus", "").trim();
+                String nextEpAlert = data.optString("nextEpisodeAlert", "").trim();
+                if (!seasonStatus.isEmpty()) {
+                    state.statusAlert = seasonStatus;
+                } else if (!nextEpAlert.isEmpty()) {
+                    state.statusAlert = nextEpAlert;
+                }
                 state.coverImage = data.optString("coverImage", "");
                 JSONArray items = data.optJSONArray("items");
                 state.canCycle = items != null && items.length() > 1;
@@ -216,6 +266,13 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         return state;
     }
 
+    private static void safeUpdateWidget(AppWidgetManager manager, int widgetId, RemoteViews views) {
+        try {
+            manager.updateAppWidget(widgetId, views);
+        } catch (Exception ignored) {
+        }
+    }
+
     private static boolean updateAllWidgets(
             Context context,
             AppWidgetManager manager,
@@ -223,11 +280,12 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             PendingResult pending
     ) {
         if (appWidgetIds == null || appWidgetIds.length == 0) return false;
+        final Context appContext = context.getApplicationContext();
 
-        WidgetState initialState = readWidgetState(context);
+        WidgetState initialState = readWidgetState(appContext);
         for (int widgetId : appWidgetIds) {
             RemoteViews views = buildBaseViews(
-                    context,
+                    appContext,
                     initialState.anilistId,
                     initialState.title,
                     initialState.progressText,
@@ -237,22 +295,30 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                     initialState.canCycle,
                     initialState.mediaType
             );
-            manager.updateAppWidget(widgetId, views);
+            safeUpdateWidget(manager, widgetId, views);
         }
 
         final String finalCover = initialState.coverImage != null ? initialState.coverImage.trim() : "";
-        if (!finalCover.isEmpty() && (finalCover.startsWith("https://") || finalCover.startsWith("http://"))) {
+        if (!finalCover.isEmpty() && finalCover.startsWith("https://")) {
+            final long generation = REFRESH_GENERATION.incrementAndGet();
+            final int[] idsCopy = appWidgetIds.clone();
             try {
                 EXECUTOR.execute(() -> {
                     try {
+                        if (generation != REFRESH_GENERATION.get()) {
+                            return;
+                        }
                         Bitmap bitmap = downloadPoster(finalCover);
-                        if (bitmap == null) return;
-                        WidgetState latest = readWidgetState(context);
+                        if (bitmap == null || generation != REFRESH_GENERATION.get()) {
+                            return;
+                        }
+                        WidgetState latest = readWidgetState(appContext);
                         String latestCover = latest.coverImage != null ? latest.coverImage.trim() : "";
                         if (!finalCover.equals(latestCover)) return;
-                        for (int widgetId : appWidgetIds) {
+                        AppWidgetManager latestManager = AppWidgetManager.getInstance(appContext);
+                        for (int widgetId : idsCopy) {
                             RemoteViews views = buildBaseViews(
-                                    context,
+                                    appContext,
                                     latest.anilistId,
                                     latest.title,
                                     latest.progressText,
@@ -264,7 +330,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                             );
                             views.setImageViewBitmap(R.id.widget_poster, bitmap);
                             views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
-                            manager.updateAppWidget(widgetId, views);
+                            safeUpdateWidget(latestManager, widgetId, views);
                         }
                     } finally {
                         if (pending != null) {
@@ -281,7 +347,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
     }
 
     private static RemoteViews buildBaseViews(
-            Context context,
+            Context appContext,
             int anilistId,
             String title,
             String progress,
@@ -291,13 +357,13 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             boolean canCycle,
             String mediaType
     ) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.ryuxy_widget);
+        String pkg = appContext.getPackageName();
+        RemoteViews views = new RemoteViews(pkg, R.layout.ryuxy_widget);
         views.setTextViewText(R.id.widget_title, title);
         views.setTextViewText(R.id.widget_progress, progress);
         views.setProgressBar(R.id.widget_progressbar, 100, progressPct, false);
 
-        String plusLabel = "MANGA".equalsIgnoreCase(mediaType) ? "+1 Ch" : "+1 Ep";
-        views.setTextViewText(R.id.widget_plus_btn, plusLabel);
+        views.setTextViewText(R.id.widget_plus_btn, plusButtonLabelForMedia(mediaType));
 
         if (alertText != null && !alertText.trim().isEmpty()) {
             views.setTextViewText(R.id.widget_alert, alertText.trim());
@@ -310,30 +376,33 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         views.setViewVisibility(R.id.widget_prev_btn, canCycle ? View.VISIBLE : View.GONE);
         views.setViewVisibility(R.id.widget_next_btn, canCycle ? View.VISIBLE : View.GONE);
 
-        Intent incIntent = new Intent(context, RyuxyWidgetProvider.class);
+        Intent incIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);
         incIntent.setAction(ACTION_INCREMENT_EPISODE);
+        incIntent.setPackage(pkg);
         PendingIntent incPending = PendingIntent.getBroadcast(
-                context,
+                appContext,
                 101,
                 incIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         views.setOnClickPendingIntent(R.id.widget_plus_btn, incPending);
 
-        Intent prevIntent = new Intent(context, RyuxyWidgetProvider.class);
+        Intent prevIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);
         prevIntent.setAction(ACTION_PREV_ITEM);
+        prevIntent.setPackage(pkg);
         PendingIntent prevPending = PendingIntent.getBroadcast(
-                context,
+                appContext,
                 102,
                 prevIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
         views.setOnClickPendingIntent(R.id.widget_prev_btn, prevPending);
 
-        Intent nextIntent = new Intent(context, RyuxyWidgetProvider.class);
+        Intent nextIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);
         nextIntent.setAction(ACTION_NEXT_ITEM);
+        nextIntent.setPackage(pkg);
         PendingIntent nextPending = PendingIntent.getBroadcast(
-                context,
+                appContext,
                 103,
                 nextIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -343,16 +412,17 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         Intent launchIntent;
         if (anilistId > 0) {
             launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://media/" + anilistId));
-            launchIntent.setPackage(context.getPackageName());
+            launchIntent.setPackage(pkg);
         } else {
-            launchIntent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            launchIntent = appContext.getPackageManager().getLaunchIntentForPackage(pkg);
             if (launchIntent == null) {
                 launchIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("ryuxy://home"));
+                launchIntent.setPackage(pkg);
             }
         }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pendingIntent = PendingIntent.getActivity(
-                context,
+                appContext,
                 100,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
@@ -362,13 +432,16 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
     }
 
     private static Bitmap downloadPoster(String imageUrl) {
+        if (imageUrl == null || !imageUrl.startsWith("https://")) {
+            return null;
+        }
         HttpURLConnection conn = null;
         try {
             URL url = new URL(imageUrl);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(4500);
-            conn.setReadTimeout(4500);
-            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", "RyuxyWidget/1.0");
             if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
 
