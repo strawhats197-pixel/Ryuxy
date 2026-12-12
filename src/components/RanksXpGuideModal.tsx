@@ -8,6 +8,7 @@ import {
   Crown,
   Flame,
   Play,
+  RotateCcw,
   Shield,
   Sparkles,
   Star,
@@ -320,6 +321,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
     staffSettings,
     triggerRankCeremonyPreview,
     triggerLevelMilestonePreview,
+    triggerSeasonResetPreview,
   } = useVault();
 
   // Merge live VaultContext XP stats with optional prop so signed-in users ALWAYS see their real stats
@@ -830,10 +832,24 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
               </span>
             </div>
 
-            <p className="text-[11.5px] sm:text-xs text-slate-400 leading-relaxed max-w-2xl">
-              Swipe or tap adjacent collector cards to inspect all 7 seasonal Astral Ranks. Seasonal
-              XP resets each quarter while banking your peak rank trophy.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <p className="text-[11.5px] sm:text-xs text-slate-400 leading-relaxed max-w-2xl">
+                Swipe or tap adjacent collector cards to inspect all 7 seasonal Astral Ranks. Seasonal
+                XP resets each quarter while banking your peak rank trophy.
+              </p>
+              <button
+                type="button"
+                data-testid="preview-season-reset-btn"
+                onClick={() => {
+                  onClose();
+                  triggerSeasonResetPreview();
+                }}
+                className="min-h-[34px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3 shrink-0" />
+                <span>Preview Season Reset</span>
+              </button>
+            </div>
           </div>
 
           {/* Tall Portrait 3-Card Coverflow Stage with Floating Circular Edge Arrows */}

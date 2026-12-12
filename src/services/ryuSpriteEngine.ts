@@ -6,7 +6,13 @@ import {
   type RyuSpritePose,
 } from './ryuLogic';
 
-export type RyuSheetId = 'stage1' | 'stage23' | 'dj_monarch';
+export type RyuSheetId =
+  | 'stage1'
+  | 'stage23'
+  | 'dj_monarch'
+  | 'stage2_exp'
+  | 'stage3_exp_a'
+  | 'stage3_exp_b';
 
 export interface RyuSpriteCellSpec {
   sheet: RyuSheetId;
@@ -19,10 +25,13 @@ export const RYU_SHEET_URLS: Record<RyuSheetId, string> = {
   stage1: '/assets/aistudio/first_stage_expressions_transparent_83578450.png',
   stage23: '/assets/aistudio/two_dragon_expressions_transparent_085c212d.png',
   dj_monarch: '/assets/aistudio/1796998721219_71e2d3b2.png',
+  stage2_exp: '/assets/aistudio/file_00000000d2b082109acc0fd7b41211d1_1c77828d.png',
+  stage3_exp_a: '/assets/aistudio/file_000000000d9c82468ad802528c3d729f_5eedcac0.png',
+  stage3_exp_b: '/assets/aistudio/file_00000000e87082119b361bab7fa0c18b_ecceb632.png',
 };
 
 /**
- * Exact normalized valley-split boundaries measured from the 3 attached PNG sheets
+ * Exact normalized valley-split boundaries measured from all 6 PNG sheets
  * so every sliced sprite preserves 100% of horns, wings, tails, and aura sparkles
  * with zero neighbor bleed.
  */
@@ -36,6 +45,18 @@ const SHEET2_COLS = [0, 0.1714, 0.3343, 0.4989, 0.6652, 0.8365, 1.0] as const;
 const SHEET3_LEFT_ROWS = [0, 0.2813, 0.5421, 0.771, 1.0] as const;
 const SHEET3_RIGHT_ROWS = [0, 0.2999, 0.5499, 0.7819, 1.0] as const;
 const SHEET3_COLS = [0, 0.2504, 0.4984, 0.754, 1.0] as const;
+
+// Stage 2 Drake Expansion (1024x1536, 4 rows x 2 cols)
+const STAGE2_EXP_ROWS = [0, 0.2474, 0.4987, 0.7598, 1.0] as const;
+const STAGE2_EXP_COLS = [0, 0.4873, 1.0] as const;
+
+// Stage 3 Armored Dragon Expansion Part A (1230x1278, 4 rows x 3 cols)
+const STAGE3_EXP_A_ROWS = [0, 0.2496, 0.4937, 0.7496, 1.0] as const;
+const STAGE3_EXP_A_COLS = [0, 0.3374, 0.6569, 1.0] as const;
+
+// Stage 3 Armored Dragon Expansion Part B (1230x1278, 4 rows x 3 cols)
+const STAGE3_EXP_B_ROWS = [0, 0.2402, 0.482, 0.7324, 1.0] as const;
+const STAGE3_EXP_B_COLS = [0, 0.339, 0.6488, 1.0] as const;
 
 export interface PixelRect {
   sx: number;
@@ -71,7 +92,7 @@ export function getSpriteCellRect(
     y1 = rows[r + 1];
     x0 = SHEET2_COLS[c];
     x1 = SHEET2_COLS[c + 1];
-  } else {
+  } else if (sheet === 'dj_monarch') {
     const r = Math.max(0, Math.min(3, row));
     const c = Math.max(0, Math.min(3, col));
     const rows = c < 2 ? SHEET3_LEFT_ROWS : SHEET3_RIGHT_ROWS;
@@ -79,6 +100,27 @@ export function getSpriteCellRect(
     y1 = rows[r + 1];
     x0 = SHEET3_COLS[c];
     x1 = SHEET3_COLS[c + 1];
+  } else if (sheet === 'stage2_exp') {
+    const r = Math.max(0, Math.min(3, row));
+    const c = Math.max(0, Math.min(1, col));
+    y0 = STAGE2_EXP_ROWS[r];
+    y1 = STAGE2_EXP_ROWS[r + 1];
+    x0 = STAGE2_EXP_COLS[c];
+    x1 = STAGE2_EXP_COLS[c + 1];
+  } else if (sheet === 'stage3_exp_a') {
+    const r = Math.max(0, Math.min(3, row));
+    const c = Math.max(0, Math.min(2, col));
+    y0 = STAGE3_EXP_A_ROWS[r];
+    y1 = STAGE3_EXP_A_ROWS[r + 1];
+    x0 = STAGE3_EXP_A_COLS[c];
+    x1 = STAGE3_EXP_A_COLS[c + 1];
+  } else {
+    const r = Math.max(0, Math.min(3, row));
+    const c = Math.max(0, Math.min(2, col));
+    y0 = STAGE3_EXP_B_ROWS[r];
+    y1 = STAGE3_EXP_B_ROWS[r + 1];
+    x0 = STAGE3_EXP_B_COLS[c];
+    x1 = STAGE3_EXP_B_COLS[c + 1];
   }
 
   const sx = Math.floor(x0 * imgWidth);
@@ -91,6 +133,12 @@ export function getSpriteCellRect(
     sw: Math.max(1, ex - sx),
     sh: Math.max(1, ey - sy),
   };
+}
+
+interface SheetCellEntry {
+  sheet: RyuSheetId;
+  row: number;
+  col: number;
 }
 
 // Stage 1: Hatchling (Sheet 1, 4x4 = 16 sprites)
@@ -113,37 +161,83 @@ const STAGE1_GRID: Partial<Record<RyuSpritePose, readonly [number, number]>> = {
   fast_flight: [3, 3],
 };
 
-// Stage 2: Drake (Sheet 2 cols 0–2 ONLY, 3x3 = 9 sprites)
-const STAGE2_GRID: Partial<Record<RyuSpritePose, readonly [number, number]>> = {
-  idle_happy: [0, 0],
-  excited_sparkle: [0, 1],
-  curious_tilt: [0, 2],
-  manga_book: [1, 0],
-  love_heart_eyes: [1, 1],
-  cozy_sleep: [1, 2],
-  sad_teary: [2, 0],
-  blue_aura_surge: [2, 1],
-  music_headphones: [2, 2],
+// Stage 2: Celestial Drake (9 Sheet 2 cols 0–2 + 8 DJ Drake Sheet 3 cols 0–1 + 8 Expansion = 25 sprites)
+const STAGE2_GRID: Partial<Record<RyuSpritePose, SheetCellEntry>> = {
+  // 9 existing Drake poses (stage23 cols 0–2)
+  idle_happy: {sheet: 'stage23', row: 0, col: 0},
+  excited_sparkle: {sheet: 'stage23', row: 0, col: 1},
+  curious_tilt: {sheet: 'stage23', row: 0, col: 2},
+  manga_book: {sheet: 'stage23', row: 1, col: 0},
+  love_heart_eyes: {sheet: 'stage23', row: 1, col: 1},
+  cozy_sleep: {sheet: 'stage23', row: 1, col: 2},
+  sad_teary: {sheet: 'stage23', row: 2, col: 0},
+  blue_aura_surge: {sheet: 'stage23', row: 2, col: 1},
+  music_headphones: {sheet: 'stage23', row: 2, col: 2},
+  // 8 existing DJ Drake poses (dj_monarch cols 0–1)
+  dj_singing: {sheet: 'dj_monarch', row: 0, col: 0},
+  dj_note_orb: {sheet: 'dj_monarch', row: 0, col: 1},
+  dj_grumpy: {sheet: 'dj_monarch', row: 1, col: 0},
+  dj_crying: {sheet: 'dj_monarch', row: 1, col: 1},
+  dj_curious: {sheet: 'dj_monarch', row: 2, col: 0},
+  dj_sleep: {sheet: 'dj_monarch', row: 2, col: 1},
+  dj_heart_eyes: {sheet: 'dj_monarch', row: 3, col: 0},
+  dj_flight: {sheet: 'dj_monarch', row: 3, col: 1},
+  // 8 new Drake Expansion poses (stage2_exp 4x2)
+  anime_popcorn: {sheet: 'stage2_exp', row: 0, col: 0},
+  fast_flight: {sheet: 'stage2_exp', row: 0, col: 1},
+  shocked_exclaim: {sheet: 'stage2_exp', row: 1, col: 0},
+  cheeky_wink: {sheet: 'stage2_exp', row: 1, col: 1},
+  smug_proud: {sheet: 'stage2_exp', row: 2, col: 0},
+  shy_blush: {sheet: 'stage2_exp', row: 2, col: 1},
+  dreaming_food: {sheet: 'stage2_exp', row: 3, col: 0},
+  ledge_peek: {sheet: 'stage2_exp', row: 3, col: 1},
 };
 
-// Stage 3: Dragon (Sheet 3 cols 2–3 ONLY, 4x2 = 8 crimson-gold armored dragon sprites)
-const STAGE3_GRID: Partial<Record<RyuSpritePose, readonly [number, number]>> = {
-  idle_happy: [0, 2],
-  alert_gaze: [0, 3],
-  monarch_rage: [1, 2],
-  heartbreak_sad: [1, 3],
-  curious_tilt: [2, 2],
-  cozy_sleep: [2, 3],
-  love_heart_eyes: [3, 2],
-  overdrive_flame: [3, 3],
+// Stage 3: Armored Dragon (8 Sheet 3 cols 2–3 + 12 Part A + 12 Part B = 32 sprites)
+const STAGE3_GRID: Partial<Record<RyuSpritePose, SheetCellEntry>> = {
+  // 8 existing Armored Dragon poses (dj_monarch cols 2–3)
+  idle_happy: {sheet: 'dj_monarch', row: 0, col: 2},
+  alert_gaze: {sheet: 'dj_monarch', row: 0, col: 3},
+  monarch_rage: {sheet: 'dj_monarch', row: 1, col: 2},
+  heartbreak_sad: {sheet: 'dj_monarch', row: 1, col: 3},
+  curious_tilt: {sheet: 'dj_monarch', row: 2, col: 2},
+  cozy_sleep: {sheet: 'dj_monarch', row: 2, col: 3},
+  love_heart_eyes: {sheet: 'dj_monarch', row: 3, col: 2},
+  overdrive_flame: {sheet: 'dj_monarch', row: 3, col: 3},
+  // 12 new Armored Dragon Part A poses (stage3_exp_a 4x3)
+  anime_popcorn: {sheet: 'stage3_exp_a', row: 0, col: 0},
+  manga_book: {sheet: 'stage3_exp_a', row: 0, col: 1},
+  music_headphones: {sheet: 'stage3_exp_a', row: 0, col: 2},
+  fast_flight: {sheet: 'stage3_exp_a', row: 1, col: 0},
+  smug_proud: {sheet: 'stage3_exp_a', row: 1, col: 1},
+  cheeky_wink: {sheet: 'stage3_exp_a', row: 1, col: 2},
+  excited_sparkle: {sheet: 'stage3_exp_a', row: 2, col: 0},
+  shocked_exclaim: {sheet: 'stage3_exp_a', row: 2, col: 1},
+  shy_blush: {sheet: 'stage3_exp_a', row: 2, col: 2},
+  flame_breath: {sheet: 'stage3_exp_a', row: 3, col: 0},
+  dreaming_food: {sheet: 'stage3_exp_a', row: 3, col: 1},
+  ledge_peek: {sheet: 'stage3_exp_a', row: 3, col: 2},
+  // 12 new Armored Dragon Part B poses (stage3_exp_b 4x3)
+  dj_singing: {sheet: 'stage3_exp_b', row: 0, col: 0},
+  dj_note_orb: {sheet: 'stage3_exp_b', row: 0, col: 1},
+  search_magnifier: {sheet: 'stage3_exp_b', row: 0, col: 2},
+  victory_peace: {sheet: 'stage3_exp_b', row: 1, col: 0},
+  meditation_rune: {sheet: 'stage3_exp_b', row: 1, col: 1},
+  barrel_roll: {sheet: 'stage3_exp_b', row: 1, col: 2},
+  laughing_joy: {sheet: 'stage3_exp_b', row: 2, col: 0},
+  salute_claw: {sheet: 'stage3_exp_b', row: 2, col: 1},
+  yawn_stretch: {sheet: 'stage3_exp_b', row: 2, col: 2},
+  sneaky_stalk: {sheet: 'stage3_exp_b', row: 3, col: 0},
+  dizzy_spin: {sheet: 'stage3_exp_b', row: 3, col: 1},
+  royal_bow: {sheet: 'stage3_exp_b', row: 3, col: 2},
 };
 
 /**
  * Strictly stage-isolated sprite resolver:
- * - Stage 1 (Hatchling) resolves EXCLUSIVELY to Sheet 1 (`stage1`, cols 0–3).
- * - Stage 2 (Drake) resolves EXCLUSIVELY to Sheet 2 (`stage23`, cols 0–2).
- * - Stage 3 (Dragon) resolves EXCLUSIVELY to Sheet 3 (`dj_monarch`, cols 2–3).
- * Never mixes Hatchling, Drake, or DJ sprites across stages.
+ * - Stage 1 (Hatchling) resolves EXCLUSIVELY to Sheet 1 (`stage1`, 16 sprites).
+ * - Stage 2 (Drake) resolves EXCLUSIVELY to Drake sheets (`stage23` cols 0–2, `dj_monarch` cols 0–1, `stage2_exp`, 25 sprites).
+ * - Stage 3 (Dragon) resolves EXCLUSIVELY to Crimson-Gold Armored Dragon sheets (`dj_monarch` cols 2–3, `stage3_exp_a`, `stage3_exp_b`, 32 sprites).
+ * Zero cross-stage mixing across Hatchling, Drake, and Armored Dragon.
  */
 export function resolveRyuSpriteSpec(
   stage: RyuEvolutionStage,
@@ -163,6 +257,26 @@ export function resolveRyuSpriteSpec(
       monarch_rage: 'fierce_crouch',
       alert_gaze: 'curious_tilt',
       heartbreak_sad: 'sad_teary',
+      dj_singing: 'music_headphones',
+      dj_note_orb: 'music_headphones',
+      dj_grumpy: 'fierce_crouch',
+      dj_crying: 'sad_teary',
+      dj_curious: 'curious_tilt',
+      dj_sleep: 'cozy_sleep',
+      dj_heart_eyes: 'love_heart_eyes',
+      dj_flight: 'fast_flight',
+      ledge_peek: 'curious_tilt',
+      flame_breath: 'fierce_crouch',
+      search_magnifier: 'curious_tilt',
+      victory_peace: 'excited_sparkle',
+      meditation_rune: 'cozy_sleep',
+      barrel_roll: 'fast_flight',
+      laughing_joy: 'idle_happy',
+      salute_claw: 'smug_proud',
+      yawn_stretch: 'cozy_sleep',
+      sneaky_stalk: 'fierce_crouch',
+      dizzy_spin: 'shocked_exclaim',
+      royal_bow: 'smug_proud',
     };
     const fb = fallbackMap[pose] ?? 'idle_happy';
     const fbCell = STAGE1_GRID[fb] ?? [0, 0];
@@ -172,52 +286,52 @@ export function resolveRyuSpriteSpec(
   if (stage === 2) {
     const direct = STAGE2_GRID[pose];
     if (direct) {
-      return {sheet: 'stage23', row: direct[0], col: direct[1], resolvedPose: pose};
+      return {sheet: direct.sheet, row: direct.row, col: direct.col, resolvedPose: pose};
     }
     const fallbackMap: Partial<Record<RyuSpritePose, RyuSpritePose>> = {
-      fierce_crouch: 'blue_aura_surge',
+      fierce_crouch: 'dj_grumpy',
       overdrive_flame: 'blue_aura_surge',
       monarch_overdrive: 'blue_aura_surge',
-      monarch_rage: 'blue_aura_surge',
-      anime_popcorn: 'idle_happy',
-      shocked_exclaim: 'curious_tilt',
-      shy_blush: 'love_heart_eyes',
-      cheeky_wink: 'excited_sparkle',
-      smug_proud: 'excited_sparkle',
-      dreaming_food: 'cozy_sleep',
-      alert_gaze: 'curious_tilt',
-      heartbreak_sad: 'sad_teary',
-      fast_flight: 'blue_aura_surge',
+      monarch_rage: 'dj_grumpy',
+      alert_gaze: 'dj_curious',
+      heartbreak_sad: 'dj_crying',
+      flame_breath: 'blue_aura_surge',
+      search_magnifier: 'dj_curious',
+      victory_peace: 'excited_sparkle',
+      meditation_rune: 'cozy_sleep',
+      barrel_roll: 'dj_flight',
+      laughing_joy: 'idle_happy',
+      salute_claw: 'smug_proud',
+      yawn_stretch: 'dj_sleep',
+      sneaky_stalk: 'ledge_peek',
+      dizzy_spin: 'shocked_exclaim',
+      royal_bow: 'smug_proud',
     };
     const fb = fallbackMap[pose] ?? 'idle_happy';
-    const fbCell = STAGE2_GRID[fb] ?? [0, 0];
-    return {sheet: 'stage23', row: fbCell[0], col: fbCell[1], resolvedPose: fb};
+    const fbCell = STAGE2_GRID[fb] ?? {sheet: 'stage23', row: 0, col: 0};
+    return {sheet: fbCell.sheet, row: fbCell.row, col: fbCell.col, resolvedPose: fb};
   }
 
-  // Stage 3: Dragon — exclusively Sheet 3 cols 2–3 crimson-gold armored dragon
+  // Stage 3: Crimson-Gold Armored Dragon ONLY (`dj_monarch` cols 2–3 + `stage3_exp_a` + `stage3_exp_b`)
   const direct = STAGE3_GRID[pose];
   if (direct) {
-    return {sheet: 'dj_monarch', row: direct[0], col: direct[1], resolvedPose: pose};
+    return {sheet: direct.sheet, row: direct.row, col: direct.col, resolvedPose: pose};
   }
   const fallbackMap: Partial<Record<RyuSpritePose, RyuSpritePose>> = {
-    excited_sparkle: 'overdrive_flame',
     monarch_overdrive: 'overdrive_flame',
     blue_aura_surge: 'overdrive_flame',
     fierce_crouch: 'monarch_rage',
     sad_teary: 'heartbreak_sad',
-    shocked_exclaim: 'alert_gaze',
-    manga_book: 'alert_gaze',
-    music_headphones: 'idle_happy',
-    anime_popcorn: 'idle_happy',
-    shy_blush: 'love_heart_eyes',
-    cheeky_wink: 'idle_happy',
-    smug_proud: 'overdrive_flame',
-    dreaming_food: 'cozy_sleep',
-    fast_flight: 'overdrive_flame',
+    dj_grumpy: 'monarch_rage',
+    dj_crying: 'heartbreak_sad',
+    dj_curious: 'curious_tilt',
+    dj_sleep: 'cozy_sleep',
+    dj_heart_eyes: 'love_heart_eyes',
+    dj_flight: 'fast_flight',
   };
   const fb = fallbackMap[pose] ?? 'idle_happy';
-  const fbCell = STAGE3_GRID[fb] ?? [0, 2];
-  return {sheet: 'dj_monarch', row: fbCell[0], col: fbCell[1], resolvedPose: fb};
+  const fbCell = STAGE3_GRID[fb] ?? {sheet: 'dj_monarch', row: 0, col: 2};
+  return {sheet: fbCell.sheet, row: fbCell.row, col: fbCell.col, resolvedPose: fb};
 }
 
 /**

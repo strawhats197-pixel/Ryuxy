@@ -53,10 +53,10 @@ test('RYU_STAGES defines strictly 3 level-based stages (Hatchling, Drake, Dragon
   assert.equal(isRyuStageUnlocked(3, 50), true);
 });
 
-test('STAGE_EXPRESSIONS are strictly isolated per stage with consistent character designs (16 / 9 / 8)', () => {
+test('STAGE_EXPRESSIONS are strictly isolated per stage with consistent character designs (16 / 25 / 32)', () => {
   assert.equal(STAGE_EXPRESSIONS[1].length, 16);
-  assert.equal(STAGE_EXPRESSIONS[2].length, 9);
-  assert.equal(STAGE_EXPRESSIONS[3].length, 8);
+  assert.equal(STAGE_EXPRESSIONS[2].length, 25);
+  assert.equal(STAGE_EXPRESSIONS[3].length, 32);
 
   // Stage 1 resolves ONLY to Sheet 1 (Hatchling)
   for (const pose of ALL_RYU_POSES) {
@@ -64,25 +64,47 @@ test('STAGE_EXPRESSIONS are strictly isolated per stage with consistent characte
     assert.equal(spec.sheet, 'stage1', `Stage 1 pose ${pose} must use stage1 sheet`);
   }
 
-  // Stage 2 resolves ONLY to Sheet 2 cols 0–2 (Drake)
+  // Stage 2 resolves ONLY to Drake sheets (`stage23` cols 0–2, `dj_monarch` cols 0–1, or `stage2_exp` cols 0–1)
   for (const pose of ALL_RYU_POSES) {
     const spec = resolveRyuSpriteSpec(2, pose);
-    assert.equal(spec.sheet, 'stage23', `Stage 2 pose ${pose} must use stage23 sheet`);
-    assert.ok(spec.col >= 0 && spec.col <= 2, `Stage 2 pose ${pose} col ${spec.col} must stay in 0..2`);
+    assert.ok(
+      spec.sheet === 'stage23' || spec.sheet === 'dj_monarch' || spec.sheet === 'stage2_exp',
+      `Stage 2 pose ${pose} must use Drake sheets (got ${spec.sheet})`
+    );
+    if (spec.sheet === 'stage23') {
+      assert.ok(spec.col >= 0 && spec.col <= 2, `Stage 2 stage23 col ${spec.col} must stay in 0..2`);
+    } else if (spec.sheet === 'dj_monarch') {
+      assert.ok(spec.col >= 0 && spec.col <= 1, `Stage 2 dj_monarch col ${spec.col} must stay in 0..1`);
+    } else {
+      assert.ok(spec.col >= 0 && spec.col <= 1, `Stage 2 stage2_exp col ${spec.col} must stay in 0..1`);
+    }
   }
 
-  // Stage 3 resolves ONLY to Sheet 3 cols 2–3 (Crimson-Gold Armored Dragon)
+  // Stage 3 resolves ONLY to Armored Dragon sheets (`dj_monarch` cols 2–3, `stage3_exp_a`, `stage3_exp_b`)
   for (const pose of ALL_RYU_POSES) {
     const spec = resolveRyuSpriteSpec(3, pose);
-    assert.equal(spec.sheet, 'dj_monarch', `Stage 3 pose ${pose} must use Sheet 3`);
-    assert.ok(spec.col >= 2 && spec.col <= 3, `Stage 3 pose ${pose} col ${spec.col} must stay in 2..3 (no Hatchling DJ mix!)`);
+    assert.ok(
+      spec.sheet === 'dj_monarch' || spec.sheet === 'stage3_exp_a' || spec.sheet === 'stage3_exp_b',
+      `Stage 3 pose ${pose} must use Armored Dragon sheets (got ${spec.sheet})`
+    );
+    if (spec.sheet === 'dj_monarch') {
+      assert.ok(spec.col >= 2 && spec.col <= 3, `Stage 3 dj_monarch col ${spec.col} must stay in 2..3`);
+    }
   }
 
-  // Exact Stage 3 Dragon labels
-  assert.deepEqual(
-    STAGE_EXPRESSIONS[3].map((p) => getRyuPoseLabel(p)),
-    ['Beaming', 'Alert', 'Overdrive', 'Curious', 'Cozy Nap', 'Adore', 'Heartbreak', 'Rage / Fierce']
-  );
+  // Exact Stage 2 & Stage 3 label spot-checks
+  const stage2Labels = STAGE_EXPRESSIONS[2].map((p) => getRyuPoseLabel(p));
+  assert.ok(stage2Labels.includes('DJ Singing'));
+  assert.ok(stage2Labels.includes('Note Orb'));
+  assert.ok(stage2Labels.includes('DJ Chill Nap'));
+  assert.ok(stage2Labels.includes('Popcorn'));
+  assert.ok(stage2Labels.includes('Ledge Peek'));
+
+  const stage3Labels = STAGE_EXPRESSIONS[3].map((p) => getRyuPoseLabel(p));
+  assert.ok(stage3Labels.includes('Overdrive'));
+  assert.ok(stage3Labels.includes('Flame Breath'));
+  assert.ok(stage3Labels.includes('Searching'));
+  assert.ok(stage3Labels.includes('Royal Bow'));
 });
 
 test('getRyuEvolutionProgress computes remaining levels accurately across Stages 1-3', () => {
@@ -162,11 +184,29 @@ test('getSpriteCellRect returns strictly in-bounds positive pixel rectangles for
     }
   }
   for (let r = 0; r < 4; r++) {
-    for (let c = 2; c < 4; c++) {
+    for (let c = 0; c < 4; c++) {
       const rect = getSpriteCellRect('dj_monarch', r, c, 2496, 1664);
       assert.ok(rect.sw > 400 && rect.sh > 300);
       assert.ok(rect.sx >= 0 && rect.sx + rect.sw <= 2496);
       assert.ok(rect.sy >= 0 && rect.sy + rect.sh <= 1664);
+    }
+  }
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 2; c++) {
+      const rect = getSpriteCellRect('stage2_exp', r, c, 1024, 1536);
+      assert.ok(rect.sw > 300 && rect.sh > 300);
+      assert.ok(rect.sx >= 0 && rect.sx + rect.sw <= 1024);
+      assert.ok(rect.sy >= 0 && rect.sy + rect.sh <= 1536);
+    }
+  }
+  for (const sheet of ['stage3_exp_a', 'stage3_exp_b'] as const) {
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 3; c++) {
+        const rect = getSpriteCellRect(sheet, r, c, 1230, 1278);
+        assert.ok(rect.sw > 300 && rect.sh > 250);
+        assert.ok(rect.sx >= 0 && rect.sx + rect.sw <= 1230);
+        assert.ok(rect.sy >= 0 && rect.sy + rect.sh <= 1278);
+      }
     }
   }
 });
@@ -209,13 +249,19 @@ test('throw reactions, contextual poses, app events, and autonomous starlight te
   assert.equal(resolveThrowReaction(300).pose, 'cheeky_wink');
 
   assert.equal(getContextualBaselinePose('anime', false, 1), 'anime_popcorn');
-  assert.equal(getContextualBaselinePose('anime', false, 3), 'idle_happy');
+  assert.equal(getContextualBaselinePose('anime', false, 2), 'anime_popcorn');
+  assert.equal(getContextualBaselinePose('anime', false, 3), 'anime_popcorn');
   assert.equal(getContextualBaselinePose('manga', false, 2), 'manga_book');
-  assert.equal(getContextualBaselinePose('manga', false, 3), 'alert_gaze');
+  assert.equal(getContextualBaselinePose('manga', false, 3), 'manga_book');
+  assert.equal(getContextualBaselinePose('explore', false, 3), 'search_magnifier');
   assert.equal(getContextualBaselinePose('anime', true, 1), 'music_headphones');
-  assert.equal(getContextualBaselinePose('anime', true, 3), 'idle_happy');
+  assert.equal(getContextualBaselinePose('anime', true, 3), 'music_headphones');
 
   assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 10}, 1)?.pose, 'love_heart_eyes');
+  assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 10}, 3)?.pose, 'love_heart_eyes');
+  assert.equal(mapAppEventToRyuPose('ryuxy:music-state', {isPlaying: true}, 2)?.pose, 'dj_singing');
+  assert.equal(mapAppEventToRyuPose('ryuxy:music-state', {isPlaying: true}, 3)?.pose, 'dj_singing');
+  assert.equal(mapAppEventToRyuPose('ryuxy:raphael-summon', {}, 3)?.pose, 'search_magnifier');
   assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 4, status: 'dropped'}, 1)?.pose, 'sad_teary');
   assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 4, status: 'dropped'}, 3)?.pose, 'heartbreak_sad');
 

@@ -90,15 +90,8 @@ export type RyuSpritePose =
   | 'dreaming_food'
   | 'smug_proud'
   | 'fast_flight'
-  // Stage 2: Drake exclusive
+  // Stage 2: Drake exclusives & DJ Drake poses
   | 'blue_aura_surge'
-  // Stage 3: Dragon exclusives (Sheet 3 cols 2-3 crimson-gold armored dragon)
-  | 'alert_gaze'
-  | 'overdrive_flame'
-  | 'monarch_rage'
-  | 'heartbreak_sad'
-  | 'monarch_overdrive'
-  // Legacy DJ aliases (mapped cleanly inside each stage's own sheet)
   | 'dj_singing'
   | 'dj_note_orb'
   | 'dj_grumpy'
@@ -106,21 +99,32 @@ export type RyuSpritePose =
   | 'dj_curious'
   | 'dj_sleep'
   | 'dj_heart_eyes'
-  | 'dj_flight';
+  | 'dj_flight'
+  | 'ledge_peek'
+  // Stage 3: Dragon exclusives (Sheet 3 cols 2-3 + Part A + Part B = 32 expressions)
+  | 'alert_gaze'
+  | 'overdrive_flame'
+  | 'monarch_rage'
+  | 'heartbreak_sad'
+  | 'monarch_overdrive'
+  | 'flame_breath'
+  | 'search_magnifier'
+  | 'victory_peace'
+  | 'meditation_rune'
+  | 'barrel_roll'
+  | 'laughing_joy'
+  | 'salute_claw'
+  | 'yawn_stretch'
+  | 'sneaky_stalk'
+  | 'dizzy_spin'
+  | 'royal_bow';
 
 /** Backward-compatible union supporting legacy pose keys alongside the sprite poses */
 export type RyuPose =
   | RyuSpritePose
   | 'celebrate_stars'
-  | 'search_magnifier'
-  | 'ledge_peek'
   | 'level_up_flex'
-  | 'flame_breath'
-  | 'barrel_roll'
-  | 'dizzy_spin'
   | 'overdrive_aura'
-  | 'sneaky_stalk'
-  | 'yawn_stretch'
   | 'chasing_tail'
   | 'wink_finger_guns'
   | 'panic_flail'
@@ -139,9 +143,9 @@ export interface RyuStageMeta {
 
 /**
  * Strictly 3 Level-Based Evolution Stages for all collectors (zero role locks):
- * - Stage 1: Hatchling (Lv. 1–24) — Sheet 1 Hatchling sprites
- * - Stage 2: Drake (Lv. 25–49) — Sheet 2 cols 0–2 Drake sprites
- * - Stage 3: Dragon (Lv. 50+) — Sheet 3 cols 2–3 Crimson-Gold Armored Dragon sprites
+ * - Stage 1: Hatchling (Lv. 1–24) — 16 expressions (Sheet 1 Hatchling)
+ * - Stage 2: Drake (Lv. 25–49) — 25 expressions (9 Sheet 2 Drake + 8 DJ Drake + 8 Drake Expansion)
+ * - Stage 3: Dragon (Lv. 50+) — 32 expressions (8 Sheet 3 Armored Dragon + 12 Part A + 12 Part B)
  */
 export const RYU_STAGES: readonly RyuStageMeta[] = [
   {
@@ -199,19 +203,31 @@ export const RYU_POSE_LABELS: Record<RyuSpritePose, string> = {
   monarch_rage: 'Rage / Fierce',
   heartbreak_sad: 'Heartbreak',
   monarch_overdrive: 'Overdrive',
-  dj_singing: 'Vibing',
-  dj_note_orb: 'Vibing',
-  dj_grumpy: 'Fierce',
-  dj_crying: 'Teary',
-  dj_curious: 'Curious',
-  dj_sleep: 'Cozy Nap',
-  dj_heart_eyes: 'Adore',
-  dj_flight: 'Dash',
+  dj_singing: 'DJ Singing',
+  dj_note_orb: 'Note Orb',
+  dj_grumpy: 'DJ Grumpy',
+  dj_crying: 'DJ Crying',
+  dj_curious: 'DJ Curious',
+  dj_sleep: 'DJ Chill Nap',
+  dj_heart_eyes: 'DJ Heart Eyes',
+  dj_flight: 'DJ Flight',
+  ledge_peek: 'Ledge Peek',
+  flame_breath: 'Flame Breath',
+  search_magnifier: 'Searching',
+  victory_peace: 'Victory',
+  meditation_rune: 'Meditation',
+  barrel_roll: 'Barrel Roll',
+  laughing_joy: 'Laughing',
+  salute_claw: 'Salute',
+  yawn_stretch: 'Yawn Stretch',
+  sneaky_stalk: 'Sneaky',
+  dizzy_spin: 'Dizzy',
+  royal_bow: 'Royal Bow',
 };
 
 /**
- * Strictly stage-consistent expression sets — each stage contains ONLY its own
- * character artwork and never mixes Hatchling, Drake, or DJ sprites across stages.
+ * Strictly stage-consistent expression sets (`Stage 1: 16` -> `Stage 2: 25` -> `Stage 3: 32`)
+ * — each stage contains ONLY its own character artwork with zero cross-stage mixing.
  */
 const STAGE_1_EXPRESSIONS: readonly RyuSpritePose[] = [
   'idle_happy',
@@ -233,6 +249,7 @@ const STAGE_1_EXPRESSIONS: readonly RyuSpritePose[] = [
 ] as const;
 
 const STAGE_2_EXPRESSIONS: readonly RyuSpritePose[] = [
+  // 9 existing Drake poses (Sheet 2 cols 0–2)
   'idle_happy',
   'excited_sparkle',
   'curious_tilt',
@@ -242,17 +259,62 @@ const STAGE_2_EXPRESSIONS: readonly RyuSpritePose[] = [
   'sad_teary',
   'blue_aura_surge',
   'music_headphones',
+  // 8 existing DJ Drake poses (Sheet 3 cols 0–1)
+  'dj_singing',
+  'dj_note_orb',
+  'dj_grumpy',
+  'dj_crying',
+  'dj_curious',
+  'dj_sleep',
+  'dj_heart_eyes',
+  'dj_flight',
+  // 8 new Drake Expansion poses
+  'anime_popcorn',
+  'fast_flight',
+  'shocked_exclaim',
+  'cheeky_wink',
+  'smug_proud',
+  'shy_blush',
+  'dreaming_food',
+  'ledge_peek',
 ] as const;
 
 const STAGE_3_EXPRESSIONS: readonly RyuSpritePose[] = [
+  // 8 existing Armored Dragon poses (Sheet 3 cols 2–3)
   'idle_happy',
   'alert_gaze',
-  'overdrive_flame',
+  'monarch_rage',
+  'heartbreak_sad',
   'curious_tilt',
   'cozy_sleep',
   'love_heart_eyes',
-  'heartbreak_sad',
-  'monarch_rage',
+  'overdrive_flame',
+  // 12 new Armored Dragon Part A poses
+  'anime_popcorn',
+  'manga_book',
+  'music_headphones',
+  'fast_flight',
+  'smug_proud',
+  'cheeky_wink',
+  'excited_sparkle',
+  'shocked_exclaim',
+  'shy_blush',
+  'flame_breath',
+  'dreaming_food',
+  'ledge_peek',
+  // 12 new Armored Dragon Part B poses
+  'dj_singing',
+  'dj_note_orb',
+  'search_magnifier',
+  'victory_peace',
+  'meditation_rune',
+  'barrel_roll',
+  'laughing_joy',
+  'salute_claw',
+  'yawn_stretch',
+  'sneaky_stalk',
+  'dizzy_spin',
+  'royal_bow',
 ] as const;
 
 export const STAGE_EXPRESSIONS: Record<RyuEvolutionStage, readonly RyuSpritePose[]> = {
@@ -267,28 +329,13 @@ export const ALL_RYU_POSES: readonly RyuSpritePose[] = Array.from(
 
 const LEGACY_POSE_ALIAS: Record<string, RyuSpritePose> = {
   celebrate_stars: 'excited_sparkle',
-  search_magnifier: 'curious_tilt',
-  ledge_peek: 'curious_tilt',
   level_up_flex: 'overdrive_flame',
-  flame_breath: 'fierce_crouch',
-  barrel_roll: 'fast_flight',
-  dizzy_spin: 'shocked_exclaim',
   overdrive_aura: 'overdrive_flame',
   monarch_overdrive: 'overdrive_flame',
-  sneaky_stalk: 'fierce_crouch',
-  yawn_stretch: 'cozy_sleep',
   chasing_tail: 'cheeky_wink',
   wink_finger_guns: 'cheeky_wink',
   panic_flail: 'shocked_exclaim',
   hyped_bouncing: 'excited_sparkle',
-  dj_singing: 'music_headphones',
-  dj_note_orb: 'music_headphones',
-  dj_grumpy: 'fierce_crouch',
-  dj_crying: 'sad_teary',
-  dj_curious: 'curious_tilt',
-  dj_sleep: 'cozy_sleep',
-  dj_heart_eyes: 'love_heart_eyes',
-  dj_flight: 'fast_flight',
 };
 
 export function normalizeRyuPose(pose: RyuPose): RyuSpritePose {
@@ -474,16 +521,16 @@ export function getContextualBaselinePose(
   stage: RyuEvolutionStage = 1
 ): RyuSpritePose {
   if (isMusicPlaying) {
-    return stage === 3 ? 'idle_happy' : 'music_headphones';
+    return 'music_headphones';
   }
   if (activeTab === 'manga') {
-    return stage === 3 ? 'alert_gaze' : 'manga_book';
+    return 'manga_book';
   }
   if (activeTab === 'anime') {
-    return stage === 1 ? 'anime_popcorn' : 'idle_happy';
+    return 'anime_popcorn';
   }
   if (activeTab === 'explore') {
-    return 'curious_tilt';
+    return stage === 3 ? 'search_magnifier' : stage === 2 ? 'dj_curious' : 'curious_tilt';
   }
   return 'idle_happy';
 }
@@ -511,7 +558,7 @@ export function mapAppEventToRyuPose(
         };
       }
       return {
-        pose: stage === 3 ? 'overdrive_flame' : 'excited_sparkle',
+        pose: stage === 3 ? 'victory_peace' : 'excited_sparkle',
         quip: amount > 0 ? `+${Math.round(amount)} XP!` : '+XP!',
         durationMs: 2600,
         priority: 3,
@@ -533,7 +580,7 @@ export function mapAppEventToRyuPose(
       };
     case 'ryuxy:raphael-summon':
       return {
-        pose: stage === 3 ? 'alert_gaze' : stage === 2 ? 'curious_tilt' : 'shocked_exclaim',
+        pose: stage === 3 ? 'search_magnifier' : stage === 2 ? 'dj_curious' : 'curious_tilt',
         quip: 'Wisdom King!',
         durationMs: 2800,
         priority: 4,
@@ -560,7 +607,7 @@ export function mapAppEventToRyuPose(
       }
       if (status === 'completed') {
         return {
-          pose: stage === 3 ? 'overdrive_flame' : 'excited_sparkle',
+          pose: stage === 3 ? 'victory_peace' : 'excited_sparkle',
           quip: 'Cleared!',
           durationMs: 2800,
           priority: 3,
@@ -568,7 +615,7 @@ export function mapAppEventToRyuPose(
         };
       }
       return {
-        pose: stage === 3 ? 'idle_happy' : stage === 2 ? 'excited_sparkle' : 'cheeky_wink',
+        pose: stage === 3 ? 'salute_claw' : stage === 2 ? 'cheeky_wink' : 'cheeky_wink',
         quip: 'Saved!',
         durationMs: 2200,
         priority: 2,
@@ -578,7 +625,7 @@ export function mapAppEventToRyuPose(
       const playing = Boolean(detail?.isPlaying);
       return playing
         ? {
-            pose: stage === 3 ? 'idle_happy' : 'music_headphones',
+            pose: stage === 1 ? 'music_headphones' : 'dj_singing',
             quip: 'Vibing!',
             durationMs: 4200,
             priority: 2,
@@ -588,7 +635,7 @@ export function mapAppEventToRyuPose(
     case 'ryuxy:manga-reading':
       return detail?.active
         ? {
-            pose: stage === 3 ? 'alert_gaze' : 'manga_book',
+            pose: 'manga_book',
             quip: 'Reading time!',
             durationMs: 3200,
             priority: 2,
@@ -597,7 +644,7 @@ export function mapAppEventToRyuPose(
     case 'ryuxy:search-active':
       return detail?.active
         ? {
-            pose: 'curious_tilt',
+            pose: stage === 3 ? 'search_magnifier' : stage === 2 ? 'dj_curious' : 'curious_tilt',
             quip: 'Searching...',
             durationMs: 2800,
             priority: 2,
@@ -622,8 +669,12 @@ export function pickAutonomousRyuAntic(opts: {
   const stage = opts.stage ?? 1;
 
   if (opts.isMusicPlaying) {
+    const musicPool: RyuSpritePose[] =
+      stage === 1
+        ? ['music_headphones']
+        : ['music_headphones', 'dj_singing', 'dj_note_orb'];
     return {
-      pose: stage === 3 ? 'idle_happy' : 'music_headphones',
+      pose: musicPool[Math.floor(r * musicPool.length) % musicPool.length] ?? 'music_headphones',
       shouldTeleport: false,
       shouldRoam: false,
     };
@@ -631,14 +682,14 @@ export function pickAutonomousRyuAntic(opts: {
 
   if (opts.activeTab === 'manga' && r < 0.28) {
     return {
-      pose: stage === 3 ? 'alert_gaze' : 'manga_book',
+      pose: 'manga_book',
       shouldTeleport: false,
       shouldRoam: false,
     };
   }
   if (opts.activeTab === 'anime' && r < 0.24) {
     return {
-      pose: stage === 1 ? 'anime_popcorn' : 'idle_happy',
+      pose: 'anime_popcorn',
       shouldTeleport: false,
       shouldRoam: false,
     };
@@ -646,9 +697,30 @@ export function pickAutonomousRyuAntic(opts: {
 
   const idlePool: RyuSpritePose[] =
     stage === 3
-      ? ['idle_happy', 'alert_gaze', 'curious_tilt', 'love_heart_eyes', 'overdrive_flame']
+      ? [
+          'idle_happy',
+          'cheeky_wink',
+          'smug_proud',
+          'victory_peace',
+          'meditation_rune',
+          'laughing_joy',
+          'salute_claw',
+          'royal_bow',
+          'ledge_peek',
+          'flame_breath',
+        ]
       : stage === 2
-      ? ['idle_happy', 'excited_sparkle', 'curious_tilt', 'love_heart_eyes', 'blue_aura_surge']
+      ? [
+          'idle_happy',
+          'excited_sparkle',
+          'cheeky_wink',
+          'smug_proud',
+          'shy_blush',
+          'ledge_peek',
+          'dj_curious',
+          'dj_heart_eyes',
+          'blue_aura_surge',
+        ]
       : ['cheeky_wink', 'shy_blush', 'smug_proud', 'curious_tilt', 'excited_sparkle', 'fierce_crouch'];
 
   // Occasional Astral Starlight Teleport between safe corner perches during idle

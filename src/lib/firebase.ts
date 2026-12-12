@@ -57,10 +57,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
-        experimentalLongPollingOptions: {
-          timeoutSeconds: 15,
-        },
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
@@ -457,12 +454,26 @@ async function testConnection() {
 
   activeConnectionTest = (async () => {
     const probeRef = doc(db, 'test', 'connection');
+    const isTransientConnectFailure = (err: unknown): boolean => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as {code?: unknown}).code || '').toLowerCase()
+          : '';
+      const msg = err instanceof Error ? err.message.toLowerCase() : String(err || '').toLowerCase();
+      return (
+        code.includes('unavailable') ||
+        msg.includes('the client is offline') ||
+        msg.includes('unavailable')
+      );
+    };
+
     try {
+      if (typeof auth.authStateReady === 'function') {
+        await auth.authStateReady().catch(() => undefined);
+      }
       await getDocFromServer(probeRef);
     } catch (error) {
-      const isOfflineError =
-        error instanceof Error && error.message.includes('the client is offline');
-      if (!isOfflineError) return;
+      if (!isTransientConnectFailure(error)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
       // One transient recovery attempt (handles proxy / WebView cold-start stalls)

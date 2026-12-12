@@ -270,10 +270,11 @@
   #root {
     width: 100%;
     max-width: 100vw;
-    overflow-x: hidden;
+    overflow-x: hidden !important;
     overscroll-behavior-x: none;
     margin: 0;
     padding: 0;
+    position: relative;
     box-sizing: border-box;
   }
 
@@ -2337,6 +2338,47 @@
   }
 }
 
+@keyframes rx-electric-spin-cw {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rx-electric-spin-ccw {
+  0% {
+    transform: rotate(360deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes rx-electric-arc-flow {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -120;
+  }
+}
+
+.rx-electric-spin-cw {
+  animation: rx-electric-spin-cw 7.5s linear infinite;
+  will-change: transform;
+}
+
+.rx-electric-spin-ccw {
+  animation: rx-electric-spin-ccw 5.2s linear infinite;
+  will-change: transform;
+}
+
+.rx-electric-arc-flow {
+  animation: rx-electric-arc-flow 2.8s linear infinite;
+}
+
 @keyframes rx-milestone-crest-snap-kf {
   0% {
     transform: scale(0.35) rotate(-24deg);
@@ -2660,6 +2702,9 @@
 [data-data-saver="true"] .rx-wave-ring-slow,
 [data-data-saver="true"] .rx-wave-flow-a,
 [data-data-saver="true"] .rx-wave-flow-b,
+[data-data-saver="true"] .rx-electric-spin-cw,
+[data-data-saver="true"] .rx-electric-spin-ccw,
+[data-data-saver="true"] .rx-electric-arc-flow,
 [data-data-saver="true"] .rx-milestone-crest-snap,
 [data-data-saver="true"] .rx-milestone-flare,
 [data-data-saver="true"] .rx-milestone-particle,
@@ -3528,6 +3573,9 @@
   .rx-pentagon-tab-pop,
   .rx-nav-orb-ripple,
   .rx-orb-glint-spin,
+  .rx-electric-spin-cw,
+  .rx-electric-spin-ccw,
+  .rx-electric-arc-flow,
   .rx-wave-ring-cw,
   .rx-wave-ring-ccw,
   .rx-wave-ring-slow,

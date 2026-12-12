@@ -4,7 +4,7 @@ import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-if (Capacitor.isNativePlatform()) {
+if (Capacitor.isNativePlatform() || !import.meta.env.PROD) {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     void navigator.serviceWorker
       .getRegistrations()

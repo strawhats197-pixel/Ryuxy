@@ -1,7 +1,7 @@
+import {getCurrentAndNextSeason} from './anilist';
 import {
   computeLifetimeLevel,
   computeSeasonalRank,
-  getCurrentAndNextSeason,
   SEASONAL_RANK_TIERS,
 } from './appMeta';
 import type {SeasonalRankName, SeasonTrophy, StaffRole, XpStats} from '../types/anime';

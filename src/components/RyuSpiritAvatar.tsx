@@ -46,20 +46,32 @@ function usePrefersReducedMotion(): boolean {
 function getParticleKind(pose: RyuSpritePose): ParticleKind {
   switch (pose) {
     case 'music_headphones':
+    case 'dj_singing':
+    case 'dj_note_orb':
       return 'music';
     case 'love_heart_eyes':
+    case 'dj_heart_eyes':
+    case 'shy_blush':
       return 'hearts';
     case 'cozy_sleep':
     case 'dreaming_food':
+    case 'dj_sleep':
+    case 'yawn_stretch':
       return 'sleep';
     case 'excited_sparkle':
     case 'smug_proud':
     case 'cheeky_wink':
+    case 'victory_peace':
+    case 'meditation_rune':
+    case 'laughing_joy':
+    case 'royal_bow':
       return 'stars';
     case 'fierce_crouch':
     case 'overdrive_flame':
     case 'monarch_rage':
     case 'blue_aura_surge':
+    case 'flame_breath':
+    case 'barrel_roll':
       return 'blaze';
     default:
       return 'embers';
@@ -68,19 +80,27 @@ function getParticleKind(pose: RyuSpritePose): ParticleKind {
 
 function getBreatheClass(pose: RyuSpritePose, motionEnabled: boolean): string {
   if (!motionEnabled) return '';
-  if (pose === 'cozy_sleep' || pose === 'dreaming_food') {
+  if (
+    pose === 'cozy_sleep' ||
+    pose === 'dreaming_food' ||
+    pose === 'dj_sleep' ||
+    pose === 'yawn_stretch'
+  ) {
     return 'rx-ryu-breathe-sleep';
   }
-  if (pose === 'music_headphones') {
+  if (pose === 'music_headphones' || pose === 'dj_singing' || pose === 'dj_note_orb') {
     return 'rx-ryu-breathe-music';
   }
-  if (pose === 'fast_flight') {
+  if (pose === 'fast_flight' || pose === 'dj_flight' || pose === 'barrel_roll') {
     return 'rx-ryu-breathe-flight';
   }
   if (
     pose === 'excited_sparkle' ||
     pose === 'overdrive_flame' ||
-    pose === 'blue_aura_surge'
+    pose === 'blue_aura_surge' ||
+    pose === 'flame_breath' ||
+    pose === 'victory_peace' ||
+    pose === 'laughing_joy'
   ) {
     return 'rx-ryu-breathe-hyped';
   }

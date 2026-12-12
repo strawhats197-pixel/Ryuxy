@@ -135,18 +135,18 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
       className="fixed inset-0 z-[10000] w-full max-w-full min-w-0 box-border bg-[#060912] text-white flex flex-col overflow-hidden"
     >
       {/* Sticky Full-Screen Page Top Bar */}
-      <header className="sticky top-0 z-20 w-full max-w-full min-w-0 box-border bg-[#070B15]/95 backdrop-blur-sm border-b border-white/[0.08] px-3.5 sm:px-6 py-3 pt-safe">
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 min-w-0">
+      <header className="sticky top-0 z-30 shrink-0 w-full max-w-full min-w-0 box-border bg-[#070B15]/95 backdrop-blur-sm border-b border-white/[0.08] px-3.5 sm:px-6 pb-3 pt-[max(env(safe-area-inset-top,0px),2.25rem)] lg:pt-[max(env(safe-area-inset-top,0px),0.9rem)]">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back to Profile"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-xs font-semibold text-slate-200 transition-colors shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Back to Profile</span>
           </button>
-          <span className="text-xs sm:text-sm font-display font-bold tracking-tight text-white truncate text-right">
+          <span className="text-xs sm:text-sm font-display font-bold tracking-tight text-white truncate text-right min-w-0">
             Ryu Companion Sanctuary
           </span>
         </div>
@@ -316,7 +316,7 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
                       {st.title}
                     </span>
                     <span className="text-[9.5px] font-mono text-slate-400 leading-tight truncate max-w-full">
-                      {st.unlockHint}
+                      {st.unlockHint} · {STAGE_EXPRESSIONS[st.stage].length} poses
                     </span>
                   </button>
                 );

@@ -259,11 +259,11 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             onOpenMenu(entry);
           }
         }}
-        className={`rx-glass-card rounded-2xl p-3.5 transition-colors hover:border-[var(--rx-accent)]/40 ${
+        className={`rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-3 sm:p-3.5 transition-colors hover:border-[var(--rx-accent)]/40 ${
           isFlashed ? 'ring-2 ring-emerald-400/75 bg-emerald-500/10' : ''
         }`}
       >
-        <div className="flex items-start gap-3.5">
+        <div className="flex items-start gap-3 sm:gap-3.5 w-full max-w-full min-w-0">
           <button
             type="button"
             onClick={() => onSelectAnime(entry.anilistId)}
@@ -278,8 +278,8 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             />
           </button>
 
-          <div className="flex-1 min-w-0 min-h-[84px] sm:min-h-24 flex flex-col justify-between gap-1.5">
-            <div className="flex items-start justify-between gap-2">
+          <div className="flex-1 min-w-0 max-w-full min-h-[84px] sm:min-h-24 flex flex-col justify-between gap-1.5">
+            <div className="flex items-start justify-between gap-2 w-full max-w-full min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectAnime(entry.anilistId)}
@@ -399,8 +399,8 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                 </span>
               </div>
             ) : (
-              <div className="flex items-center gap-2.5">
-                <div className="h-1.5 flex-1 rounded-full bg-[var(--rx-bg)] overflow-hidden">
+              <div className="flex items-center gap-2.5 w-full max-w-full min-w-0">
+                <div className="h-1.5 flex-1 min-w-0 rounded-full bg-[var(--rx-bg)] overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-200"
                     style={{
@@ -418,7 +418,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
           </div>
         </div>
 
-        <div className="pt-2.5 mt-2.5 border-t border-[var(--rx-border)] flex items-center justify-between gap-2">
+        <div className="pt-2.5 mt-2.5 border-t border-[var(--rx-border)] flex items-center justify-between gap-2 w-full max-w-full min-w-0 box-border">
           <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
             {selectedCustomList && (
               <button
@@ -944,9 +944,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
   };
 
   return (
-    <div className="w-full max-w-full min-w-0 box-border space-y-2.5 pb-28 lg:pb-8">
+    <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-2.5 pb-28 lg:pb-8">
       {authReady && !user && (
-        <div className="rx-glass-card rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl border-[var(--rx-accent)]/40 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-base font-semibold text-[var(--rx-text)]">
               Sign in to back up your watchlist across devices
@@ -1248,7 +1248,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </div>
         ) : (
           <>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {visibleFranchiseGroups.map((group) => {
               const expanded = Boolean(expandedFranchises[group.key]);
               const primary = group.primaryEntry;
@@ -1263,9 +1263,9 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               return (
                 <div
                   key={group.key}
-                  className="rx-glass-card rounded-2xl p-3 space-y-2.5 border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/40 transition-colors"
+                  className="rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-3 space-y-2.5 border border-[var(--rx-border)] hover:border-[var(--rx-accent)]/40 transition-colors"
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3 w-full max-w-full min-w-0">
                     <button
                       type="button"
                       onClick={() => onSelectAnimeId(primary.anilistId)}
@@ -1452,7 +1452,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {visibleFiltered.map((entry) => (
               <WatchlistEntryCard
                 key={entry.anilistId}

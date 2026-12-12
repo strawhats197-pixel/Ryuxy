@@ -53,16 +53,21 @@ const STAGE_TAP_CYCLE: Record<RyuEvolutionStage, readonly {pose: RyuSpritePose; 
     {pose: 'excited_sparkle', quip: 'Starlight! ✦'},
   ],
   2: [
+    {pose: 'cheeky_wink', quip: 'Hehe! ;)'},
+    {pose: 'smug_proud', quip: 'Nebula pride!'},
     {pose: 'excited_sparkle', quip: 'Starlight! ✦'},
-    {pose: 'curious_tilt', quip: 'Ooh?'},
+    {pose: 'dj_singing', quip: 'Encore! ♪'},
     {pose: 'love_heart_eyes', quip: 'Peak!'},
     {pose: 'blue_aura_surge', quip: 'Azure Surge!'},
   ],
   3: [
-    {pose: 'alert_gaze', quip: 'Locked in.'},
+    {pose: 'victory_peace', quip: 'Victory! ✦'},
+    {pose: 'smug_proud', quip: 'Sovereign!'},
+    {pose: 'salute_claw', quip: 'Ready!'},
+    {pose: 'laughing_joy', quip: 'Haha!'},
+    {pose: 'flame_breath', quip: 'Starfire!'},
+    {pose: 'royal_bow', quip: 'At your service.'},
     {pose: 'overdrive_flame', quip: 'Dragon Flame!'},
-    {pose: 'love_heart_eyes', quip: 'Magnificent!'},
-    {pose: 'curious_tilt', quip: 'Hmm?'},
   ],
 };
 
@@ -481,13 +486,11 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       if (isInteractingRef.current || reactionPriorityRef.current > 0) return;
       if (Date.now() - lastInteractionRef.current < IDLE_SLEEP_MS - 400) return;
       const nextSleep: RyuSpritePose =
-        stageMeta.stage === 1 && sleepToggleRef.current % 2 === 1
-          ? 'dreaming_food'
-          : 'cozy_sleep';
+        sleepToggleRef.current % 2 === 1 ? 'dreaming_food' : 'cozy_sleep';
       sleepToggleRef.current += 1;
       setPose(nextSleep);
     }, IDLE_SLEEP_MS);
-  }, [anticsEnabled, enabled, hidden, stageMeta.stage]);
+  }, [anticsEnabled, enabled, hidden]);
 
   // Listen for live size updates from RyuSanctuaryView or localStorage
   useEffect(() => {
@@ -593,7 +596,9 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       lastInteractionRef.current = Date.now();
       scheduleSleepCheck();
       setPose((curr) =>
-        curr === 'cozy_sleep' || curr === 'dreaming_food' ? baselineRef.current : curr
+        curr === 'cozy_sleep' || curr === 'dreaming_food' || curr === 'dj_sleep'
+          ? baselineRef.current
+          : curr
       );
     };
     window.addEventListener('scroll', onWake, {passive: true});
@@ -613,7 +618,11 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       const reaction = mapAppEventToRyuPose(eventName, detail, stageMeta.stage);
       if (!reaction) {
         if (eventName === 'ryuxy:music-state' && detail && !detail.isPlaying) {
-          setPose((curr) => (curr === 'music_headphones' ? baselineRef.current : curr));
+          setPose((curr) =>
+            curr === 'music_headphones' || curr === 'dj_singing' || curr === 'dj_note_orb'
+              ? baselineRef.current
+              : curr
+          );
         }
         return;
       }

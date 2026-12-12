@@ -24,7 +24,7 @@ test('firebase-applet-config.json has valid project and database configuration',
 test('src/lib/firebase.ts initializes Firestore with explicit databaseId and reliable long-polling transport', () => {
   const firebaseTs = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/firebase.ts'), 'utf8');
   assert.match(firebaseTs, /initializeFirestore\(/);
-  assert.match(firebaseTs, /experimentalForceLongPolling:\s*true/);
+  assert.match(firebaseTs, /experimentalAutoDetectLongPolling:\s*true/);
   assert.match(firebaseTs, /firebaseConfig\.firestoreDatabaseId/);
   assert.match(firebaseTs, /getDocFromServer\(doc\(db,\s*'test',\s*'connection'\)\)/);
   assert.match(firebaseTs, /disableNetwork\(db\)/);

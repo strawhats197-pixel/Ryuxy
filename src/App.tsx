@@ -43,6 +43,7 @@ import {RyuSanctuaryView} from './views/RyuSanctuaryView';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
+import {SeasonResetCeremonyModal} from './components/SeasonResetCeremonyModal';
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
@@ -1738,7 +1739,7 @@ const AppShell: React.FC = () => {
         className="lg:hidden sticky top-0 z-30 w-full max-w-full min-w-0 box-border overflow-x-clip bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
       >
-        <div className="h-12 w-full max-w-full min-w-0 box-border px-3 sm:px-4 flex items-center justify-between gap-2">
+        <div className="h-12 w-full max-w-full min-w-0 box-border px-3 sm:px-4 flex items-center justify-between gap-2 overflow-visible">
           <button
             onClick={() => handleSelectTab('explore')}
             className="flex items-center gap-2 min-h-[44px] min-w-0 flex-1 overflow-hidden"
@@ -1786,7 +1787,7 @@ const AppShell: React.FC = () => {
                   ? `Profile and settings (${seasonalRankInfo.rank} Rank)`
                   : 'Profile and settings'
               }
-              className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full overflow-visible focus:outline-none transition-transform active:scale-95"
+              className="relative min-h-[40px] min-w-[40px] mr-2 flex items-center justify-center rounded-full overflow-visible focus:outline-none transition-transform active:scale-95"
             >
               <CollectorAvatarMedallion
                 avatarUrl={user ? activeAvatarUrl : null}
@@ -1800,6 +1801,7 @@ const AppShell: React.FC = () => {
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
+                className="overflow-visible"
               />
               {hasUpdate && (
                 <span className="absolute top-0.5 right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-[var(--rx-secondary)] ring-2 ring-[#090d16]" />
@@ -1851,7 +1853,7 @@ const AppShell: React.FC = () => {
       <nav
         aria-label="Mobile Navigation"
         aria-hidden={isKeyboardOpen || activeTab === 'profile' || undefined}
-        className={`lg:hidden fixed inset-x-0 bottom-0 z-40 w-full max-w-[calc(100vw-24px)] sm:max-w-md mx-auto pt-[30px] box-border pointer-events-none transition-[transform,opacity] duration-200 ease-out ${
+        className={`lg:hidden fixed inset-x-0 bottom-0 z-40 w-full max-w-[calc(100vw-24px)] sm:max-w-md min-w-0 mx-auto pt-[30px] box-border pointer-events-none transition-[transform,opacity] duration-200 ease-out ${
           isKeyboardOpen || activeTab === 'profile'
             ? 'translate-y-full opacity-0 pointer-events-none'
             : 'translate-y-0 opacity-100'
@@ -1859,7 +1861,7 @@ const AppShell: React.FC = () => {
         style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}
       >
         <div
-          className="pointer-events-auto relative w-full max-w-full h-[54px] px-1.5 box-border rx-keep-white transition-all duration-300 ease-out"
+          className="pointer-events-auto relative w-full max-w-full min-w-0 h-[54px] px-1.5 box-border rx-keep-white transition-all duration-300 ease-out"
           style={{
             filter: energyWaveEnabled
               ? 'drop-shadow(0 16px 28px rgba(0, 0, 0, 0.88))'
@@ -1895,7 +1897,7 @@ const AppShell: React.FC = () => {
           )}
 
           {/* Strict 5-column layout locking all 5 labels to a single baseline and 4 inactive icons to one straight row */}
-          <div className="relative z-20 grid grid-cols-5 w-full h-full">
+          <div className="relative z-20 grid grid-cols-5 w-full max-w-full min-w-0 h-full">
             {PRIMARY_NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.key;
               return (
@@ -1979,13 +1981,13 @@ const AppShell: React.FC = () => {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+            <div className="flex-1 overflow-y-auto overflow-x-hidden w-full max-w-full min-w-0 box-border p-4 space-y-2.5">
               {sharedPreview.items.map((item) => {
                 const isSaved = Boolean(watchlist[item.id]);
                 return (
                   <div
                     key={item.id}
-                    className="rx-glass-card rounded-2xl p-2.5 flex items-center gap-3"
+                    className="rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-2.5 flex items-center gap-3"
                   >
                     <button
                       type="button"
@@ -2245,6 +2247,7 @@ const AppShell: React.FC = () => {
           })
         }
       />
+      <SeasonResetCeremonyModal />
       <OnboardingModal />
       <SignInModal />
       <UpdateAvailableModal />

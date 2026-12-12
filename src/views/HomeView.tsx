@@ -902,9 +902,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={onOpenWallpapers}
-            className="w-full rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-colors text-left group"
+            className="w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0E18] hover:bg-[#101524] border border-white/12 hover:border-[var(--rx-accent)]/50 px-3.5 py-3 flex items-center justify-between gap-3 transition-colors text-left group"
           >
-            <div className="flex items-center gap-3.5 min-w-0">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
               {/* Overlapping 9:16 Wallpaper + 1:1 PFP Thumbnails */}
               <div className="relative w-14 h-12 shrink-0">
                 <div className="absolute left-0 top-0 w-8 h-12 rounded-lg overflow-hidden border border-slate-300/45 bg-[#121624] -rotate-3">
@@ -947,7 +947,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
               </div>
 
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="font-display text-sm sm:text-base font-bold text-white truncate group-hover:text-[var(--rx-accent-text)] transition-colors">
                   Wallpapers &amp; PFPs
                 </div>

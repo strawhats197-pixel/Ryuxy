@@ -295,8 +295,8 @@ const MangaTrackerCard: React.FC<MangaTrackerCardProps> = React.memo(({
   const isCompletedCta = isMangaCtaReRead(chaptersRead, totalChapters, tracked?.status);
 
   return (
-    <article className="rx-glass-card rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition-colors hover:border-[var(--rx-accent)]/45 relative">
-      <div className="flex gap-3">
+    <article className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3 flex flex-col justify-between gap-2.5 transition-colors hover:border-[var(--rx-accent)]/45 relative">
+      <div className="flex gap-3 w-full max-w-full min-w-0 overflow-x-hidden">
         <button
           type="button"
           onClick={() => onSelect(media)}
@@ -2288,7 +2288,7 @@ export const MangaView: React.FC<MangaViewProps> = ({onSelectMedia}) => {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="w-full max-w-full min-w-0 box-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {trackedShelfItems.map(({entry, media}) => (
               <MangaTrackerCard
                 key={entry.anilistId}
