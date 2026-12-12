@@ -4,22 +4,47 @@ export interface AppLockConfig {
   updatedAt?: number;
 }
 
-const APP_LOCK_STORAGE_PREFIX = 'ryuxy_app_lock_v1_';
-
-function storageKeyForUid(uid?: string): string {
-  const safeUid = (uid || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
-  return `${APP_LOCK_STORAGE_PREFIX}${safeUid}`;
+export interface AppLockAttemptState {
+  failedAttempts: number;
+  lockedUntil: number;
 }
 
-async function sha256Hex(input: string): Promise<string> {
+export interface AppLockLockoutStatus {
+  locked: boolean;
+  retryAfterSeconds: number;
+  failedAttempts: number;
+}
+
+const APP_LOCK_STORAGE_PREFIX = 'ryuxy_app_lock_v1_';
+const APP_LOCK_ATTEMPTS_PREFIX = 'ryuxy_app_lock_attempts_v1_';
+const PBKDF2_ITERATIONS = 120_000;
+const PBKDF2_PREFIX = `pbkdf2$${PBKDF2_ITERATIONS}$`;
+const MAX_ATTEMPTS_BEFORE_BACKOFF = 5;
+
+function sanitizeUidPart(uid?: string): string {
+  return (uid || 'guest').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
+function storageKeyForUid(uid?: string): string {
+  return `${APP_LOCK_STORAGE_PREFIX}${sanitizeUidPart(uid)}`;
+}
+
+function attemptStorageKeyForUid(uid?: string): string {
+  return `${APP_LOCK_ATTEMPTS_PREFIX}${sanitizeUidPart(uid)}`;
+}
+
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function legacySha256Hex(input: string): Promise<string> {
   if (typeof globalThis.crypto?.subtle !== 'undefined') {
     const encoded = new TextEncoder().encode(input);
     const digest = await globalThis.crypto.subtle.digest('SHA-256', encoded);
-    return Array.from(new Uint8Array(digest))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
+    return bytesToHex(new Uint8Array(digest));
   }
-  // Fallback deterministic mixing if SubtleCrypto is unavailable in non-secure test contexts
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
   for (let i = 0; i < input.length; i += 1) {
@@ -32,6 +57,50 @@ async function sha256Hex(input: string): Promise<string> {
   return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+async function pbkdf2Sha256Hex(
+  pin: string,
+  salt: string,
+  iterations = PBKDF2_ITERATIONS
+): Promise<string> {
+  const safeIterations = Math.max(100_000, Math.floor(iterations));
+  if (typeof globalThis.crypto?.subtle !== 'undefined') {
+    const encoder = new TextEncoder();
+    const keyMaterial = await globalThis.crypto.subtle.importKey(
+      'raw',
+      encoder.encode(pin),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const bits = await globalThis.crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: encoder.encode(salt),
+        iterations: safeIterations,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      256
+    );
+    return bytesToHex(new Uint8Array(bits));
+  }
+  // Fallback stretched mixing when SubtleCrypto is unavailable
+  let acc = `${salt}:${pin}`;
+  for (let i = 0; i < 1000; i += 1) {
+    acc = await legacySha256Hex(`${acc}:${i}`);
+  }
+  return acc;
+}
+
+function generateRandomSalt(): string {
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    const buf = new Uint8Array(16);
+    globalThis.crypto.getRandomValues(buf);
+    return bytesToHex(buf);
+  }
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function timingSafeEqualString(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -41,12 +110,74 @@ function timingSafeEqualString(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function readAttemptState(uid?: string): AppLockAttemptState {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return {failedAttempts: 0, lockedUntil: 0};
+    }
+    const raw = localStorage.getItem(attemptStorageKeyForUid(uid));
+    if (!raw) return {failedAttempts: 0, lockedUntil: 0};
+    const parsed = JSON.parse(raw) as Partial<AppLockAttemptState>;
+    const failedAttempts =
+      typeof parsed.failedAttempts === 'number' && Number.isFinite(parsed.failedAttempts)
+        ? Math.max(0, Math.floor(parsed.failedAttempts))
+        : 0;
+    const lockedUntil =
+      typeof parsed.lockedUntil === 'number' && Number.isFinite(parsed.lockedUntil)
+        ? Math.max(0, Math.floor(parsed.lockedUntil))
+        : 0;
+    return {failedAttempts, lockedUntil};
+  } catch {
+    return {failedAttempts: 0, lockedUntil: 0};
+  }
+}
+
+function writeAttemptState(uid: string | undefined, state: AppLockAttemptState): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (state.failedAttempts <= 0 && state.lockedUntil <= 0) {
+      localStorage.removeItem(attemptStorageKeyForUid(uid));
+    } else {
+      localStorage.setItem(attemptStorageKeyForUid(uid), JSON.stringify(state));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function computeLockoutMs(failedAttempts: number): number {
+  if (failedAttempts < MAX_ATTEMPTS_BEFORE_BACKOFF) return 0;
+  const exponent = Math.min(5, failedAttempts - MAX_ATTEMPTS_BEFORE_BACKOFF);
+  return Math.min(15 * 60 * 1000, 30 * 1000 * Math.pow(2, exponent));
+}
+
+export function getAppLockLockoutStatus(uid?: string): AppLockLockoutStatus {
+  const state = readAttemptState(uid);
+  const now = Date.now();
+  const remainingMs = Math.max(0, state.lockedUntil - now);
+  return {
+    locked: remainingMs > 0,
+    retryAfterSeconds: remainingMs > 0 ? Math.ceil(remainingMs / 1000) : 0,
+    failedAttempts: state.failedAttempts,
+  };
+}
+
+export function clearAppLockStorage(uid?: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(storageKeyForUid(uid));
+    localStorage.removeItem(attemptStorageKeyForUid(uid));
+  } catch {
+    // ignore
+  }
+}
+
 export async function hashAppLockPin(pin: string, salt = 'ryuxy_vault_pin_v1'): Promise<string> {
   const clean = pin.trim();
   if (!/^\d{6}$/.test(clean)) {
     throw new Error('App Lock PIN must be exactly 6 digits.');
   }
-  return sha256Hex(`${salt}:${clean}`);
+  return pbkdf2Sha256Hex(clean, salt, PBKDF2_ITERATIONS);
 }
 
 export function getAppLockConfig(uid?: string): AppLockConfig {
@@ -80,9 +211,10 @@ export async function setAppLockConfig(
     if (!/^\d{6}$/.test(clean)) {
       throw new Error('Enter a valid 6-digit PIN.');
     }
-    const salt = `${(uid || 'guest').slice(0, 16)}:${Date.now().toString(36)}`;
-    const digest = await hashAppLockPin(clean, salt);
-    nextPinHash = `${salt}:${digest}`;
+    const salt = `${(uid || 'guest').slice(0, 16)}_${generateRandomSalt()}`;
+    const digest = await pbkdf2Sha256Hex(clean, salt, PBKDF2_ITERATIONS);
+    nextPinHash = `${salt}:${PBKDF2_PREFIX}${digest}`;
+    writeAttemptState(uid, {failedAttempts: 0, lockedUntil: 0});
   }
 
   if (enabled && !nextPinHash) {
@@ -108,19 +240,72 @@ export async function setAppLockConfig(
 
 export async function verifyAppLockPin(uid: string | undefined, pin: string): Promise<boolean> {
   const clean = pin.trim();
-  if (!/^\d{6}$/.test(clean)) return false;
+  const lockout = getAppLockLockoutStatus(uid);
+  if (lockout.locked) {
+    return false;
+  }
+
+  if (!/^\d{6}$/.test(clean)) {
+    return false;
+  }
+
   const cfg = getAppLockConfig(uid);
   if (!cfg.pinHash) return false;
 
   const stored = cfg.pinHash;
-  const lastColon = stored.lastIndexOf(':');
-  if (lastColon > 0) {
-    const salt = stored.slice(0, lastColon);
-    const expectedHex = stored.slice(lastColon + 1);
-    const candidateHex = await hashAppLockPin(clean, salt);
-    return timingSafeEqualString(candidateHex, expectedHex);
+  let matched = false;
+  let needsMigration = false;
+
+  const firstColon = stored.indexOf(':');
+  if (firstColon > 0 && stored.slice(firstColon + 1).startsWith('pbkdf2$')) {
+    const salt = stored.slice(0, firstColon);
+    const rest = stored.slice(firstColon + 1);
+    const parts = rest.split('$');
+    const iterations = parseInt(parts[1] || '', 10);
+    const expectedHex = parts[2] || '';
+    if (expectedHex && Number.isFinite(iterations) && iterations >= 100_000) {
+      const candidateHex = await pbkdf2Sha256Hex(clean, salt, iterations);
+      matched = timingSafeEqualString(candidateHex, expectedHex);
+    }
+  } else {
+    const lastColon = stored.lastIndexOf(':');
+    if (lastColon > 0) {
+      const salt = stored.slice(0, lastColon);
+      const expectedHex = stored.slice(lastColon + 1);
+      const candidatePbkdf2 = await pbkdf2Sha256Hex(clean, salt, PBKDF2_ITERATIONS);
+      if (timingSafeEqualString(candidatePbkdf2, expectedHex)) {
+        matched = true;
+        needsMigration = true;
+      } else {
+        const candidateLegacy = await legacySha256Hex(`${salt}:${clean}`);
+        if (timingSafeEqualString(candidateLegacy, expectedHex)) {
+          matched = true;
+          needsMigration = true;
+        }
+      }
+    } else {
+      const candidateLegacy = await legacySha256Hex(`ryuxy_vault_pin_v1:${clean}`);
+      if (timingSafeEqualString(candidateLegacy, stored)) {
+        matched = true;
+        needsMigration = true;
+      }
+    }
   }
 
-  const candidateLegacy = await hashAppLockPin(clean);
-  return timingSafeEqualString(candidateLegacy, stored);
+  if (matched) {
+    writeAttemptState(uid, {failedAttempts: 0, lockedUntil: 0});
+    if (needsMigration && cfg.enabled) {
+      await setAppLockConfig(uid, cfg.enabled, clean).catch(() => undefined);
+    }
+    return true;
+  }
+
+  const prevAttempts = readAttemptState(uid);
+  const nextFailed = prevAttempts.failedAttempts + 1;
+  const lockoutMs = computeLockoutMs(nextFailed);
+  writeAttemptState(uid, {
+    failedAttempts: nextFailed,
+    lockedUntil: lockoutMs > 0 ? Date.now() + lockoutMs : 0,
+  });
+  return false;
 }

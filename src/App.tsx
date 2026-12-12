@@ -49,7 +49,13 @@ import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
 import {AppUpdateProvider, useAppUpdater} from './context/AppUpdateContext';
 import {VaultProvider, useVault} from './context/VaultContext';
-import {db, getAppLockConfig, isOwnerAuthUser, verifyAppLockPin} from './lib/firebase';
+import {
+  db,
+  getAppLockConfig,
+  getAppLockLockoutStatus,
+  isOwnerAuthUser,
+  verifyAppLockPin,
+} from './lib/firebase';
 import {computeEffectiveSeasonalRank, computeLifetimeLevel} from './services/appMeta';
 import {
   ResolvedMusicTrack,
@@ -222,6 +228,12 @@ const AppShell: React.FC = () => {
   const [verifyingAppLock, setVerifyingAppLock] = useState(false);
   const appLockUnlockedSessionRef = useRef(false);
   const prevAuthUidRef = useRef<string | null | undefined>(undefined);
+  const userUidRef = useRef<string | undefined>(user?.uid);
+  userUidRef.current = user?.uid;
+  const watchlistRef = useRef(watchlist);
+  watchlistRef.current = watchlist;
+  const handledShareParamRef = useRef<string | null>(null);
+  const exitToastTimerRef = useRef<number | null>(null);
 
   const [activeMusicTrack, setActiveMusicTrack] = useState<ResolvedMusicTrack | null>(null);
   const [musicQueue, setMusicQueue] = useState<ResolvedMusicTrack[]>([]);
@@ -233,6 +245,7 @@ const AppShell: React.FC = () => {
   const [isMusicMuted, setIsMusicMuted] = useState(false);
   const musicAudioRef = useRef<HTMLAudioElement | null>(null);
   const audioFallbackTimerRef = useRef<number | null>(null);
+  const spotifyToggleInFlightRef = useRef(false);
   const playReqIdRef = useRef(0);
   const activeTrackRef = useRef<ResolvedMusicTrack | null>(null);
   activeTrackRef.current = activeMusicTrack;
@@ -481,11 +494,17 @@ const AppShell: React.FC = () => {
       setActiveMusicTrack((prev) => (prev?.id === track.id ? prev : track));
 
       if (isSameTrack && isSpotifyBackgroundTrack(activeTrackRef.current)) {
-        const nextPlaying = !isMusicPlaying;
-        setIsMusicPlaying(nextPlaying);
-        void toggleSpotifyPlayPause(isMusicPlaying).then((ok) => {
-          if (!ok) setIsMusicPlaying(isMusicPlaying);
-        });
+        if (spotifyToggleInFlightRef.current) return;
+        spotifyToggleInFlightRef.current = true;
+        const wasPlaying = isMusicPlaying;
+        setIsMusicPlaying(!wasPlaying);
+        void toggleSpotifyPlayPause(wasPlaying)
+          .then((ok) => {
+            if (!ok) setIsMusicPlaying(wasPlaying);
+          })
+          .finally(() => {
+            spotifyToggleInFlightRef.current = false;
+          });
         return;
       }
 
@@ -531,11 +550,17 @@ const AppShell: React.FC = () => {
     const track = activeTrackRef.current;
     if (!track) return;
     if (isSpotifyBackgroundTrack(track)) {
-      const nextState = !isMusicPlaying;
-      setIsMusicPlaying(nextState);
-      void toggleSpotifyPlayPause(isMusicPlaying).then((ok) => {
-        if (!ok) setIsMusicPlaying(isMusicPlaying);
-      });
+      if (spotifyToggleInFlightRef.current) return;
+      spotifyToggleInFlightRef.current = true;
+      const wasPlaying = isMusicPlaying;
+      setIsMusicPlaying(!wasPlaying);
+      void toggleSpotifyPlayPause(wasPlaying)
+        .then((ok) => {
+          if (!ok) setIsMusicPlaying(wasPlaying);
+        })
+        .finally(() => {
+          spotifyToggleInFlightRef.current = false;
+        });
       return;
     }
     const audio = musicAudioRef.current;
@@ -670,7 +695,13 @@ const AppShell: React.FC = () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeMusicTrack?.id, activeMusicTrack?.source, activeMusicTrack?.spotifyNoActiveDevice, isMusicPlaying]);
+  }, [
+    activeMusicTrack?.id,
+    activeMusicTrack?.source,
+    activeMusicTrack?.spotifyUri,
+    activeMusicTrack?.spotifyNoActiveDevice,
+    isMusicPlaying,
+  ]);
 
   useEffect(() => () => handleCloseMusicPlayer(), [handleCloseMusicPlayer]);
 
@@ -781,6 +812,9 @@ const AppShell: React.FC = () => {
     }
     if (prevAuthUidRef.current !== nextUid) {
       prevAuthUidRef.current = nextUid;
+      appLockUnlockedSessionRef.current = false;
+      setAppLockPinInput('');
+      setAppLockError('');
       setDetailId(null);
       setDetailInitial(null);
       setRaphaelOpen(false);
@@ -798,6 +832,11 @@ const AppShell: React.FC = () => {
     e.preventDefault();
     const cleaned = appLockPinInput.trim();
     if (cleaned.length < 6 || verifyingAppLock) return;
+    const preLockout = getAppLockLockoutStatus(user?.uid);
+    if (preLockout.locked) {
+      setAppLockError(`Too many failed attempts. Try again in ${preLockout.retryAfterSeconds}s.`);
+      return;
+    }
     setVerifyingAppLock(true);
     setAppLockError('');
     try {
@@ -807,7 +846,14 @@ const AppShell: React.FC = () => {
         setAppLocked(false);
         setAppLockPinInput('');
       } else {
-        setAppLockError('Incorrect PIN. Please try again.');
+        const postLockout = getAppLockLockoutStatus(user?.uid);
+        if (postLockout.locked) {
+          setAppLockError(
+            `Too many incorrect PINs. Try again in ${postLockout.retryAfterSeconds}s.`
+          );
+        } else {
+          setAppLockError('Incorrect PIN. Please try again.');
+        }
       }
     } finally {
       setVerifyingAppLock(false);
@@ -1023,13 +1069,17 @@ const AppShell: React.FC = () => {
     const shareParam = params.get('share');
     if (!shareParam) return;
 
+    let cancelled = false;
+
     if (shareParam.startsWith('list:')) {
       const listId = shareParam.slice(5).trim();
       if (!listId) return;
       const localFound = customLists.find((l) => l.id === listId);
       if (localFound) {
+        if (handledShareParamRef.current === `${shareParam}:local`) return;
+        handledShareParamRef.current = `${shareParam}:local`;
         const items: SharedListItemPreview[] = localFound.anilistIds
-          .map((id) => watchlist[id])
+          .map((id) => watchlistRef.current[id])
           .filter(Boolean)
           .map((entry) => ({
             id: entry.anilistId,
@@ -1047,9 +1097,12 @@ const AppShell: React.FC = () => {
         return;
       }
       if (user) {
+        const remoteKey = `${shareParam}:remote:${user.uid}`;
+        if (handledShareParamRef.current === remoteKey) return;
         void getDoc(doc(db, 'custom_lists', listId))
           .then((snap) => {
-            if (!snap.exists()) return;
+            if (cancelled || !snap.exists()) return;
+            handledShareParamRef.current = remoteKey;
             const data = snap.data() as {
               name?: string;
               emoji?: string;
@@ -1063,23 +1116,31 @@ const AppShell: React.FC = () => {
               ownerName: data.userName,
               items: ids.map((id) => ({
                 id,
-                title: watchlist[id]?.title || `Title #${id}`,
-                cover: watchlist[id]?.coverImage,
-                mediaType: watchlist[id]?.mediaType,
-                format: watchlist[id]?.format,
+                title: watchlistRef.current[id]?.title || `Title #${id}`,
+                cover: watchlistRef.current[id]?.coverImage,
+                mediaType: watchlistRef.current[id]?.mediaType,
+                format: watchlistRef.current[id]?.format,
               })),
             });
           })
           .catch(() => undefined);
       }
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
+    if (handledShareParamRef.current === shareParam) return;
     const decoded = decodeShareParam(shareParam);
     if (decoded && decoded.items.length > 0) {
+      handledShareParamRef.current = shareParam;
       setSharedPreview(decoded);
     }
-  }, [customLists, user, watchlist]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [customLists, user]);
 
   // Parse ?media= deep link on mount to open Wallpaper Studio detail lightbox
   useEffect(() => {
@@ -1102,7 +1163,8 @@ const AppShell: React.FC = () => {
     }
   }, []);
 
-  const closeSharedPreview = () => {
+  const closeSharedPreview = useCallback(() => {
+    handledShareParamRef.current = null;
     setSharedPreview(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -1111,7 +1173,7 @@ const AppShell: React.FC = () => {
         window.history.replaceState({}, '', url.toString());
       }
     }
-  };
+  }, []);
 
   const handleAddAllShared = async () => {
     if (!sharedPreview) return;
@@ -1162,9 +1224,18 @@ const AppShell: React.FC = () => {
         if (typeof window !== 'undefined') {
           savedBackgroundScrollYRef.current = window.scrollY;
         }
+        appLockUnlockedSessionRef.current = false;
+        if (getAppLockConfig(userUidRef.current).enabled) {
+          setAppLocked(true);
+          setAppLockPinInput('');
+          setAppLockError('');
+        }
         return;
       }
       if (document.visibilityState === 'visible') {
+        if (!appLockUnlockedSessionRef.current && getAppLockConfig(userUidRef.current).enabled) {
+          setAppLocked(true);
+        }
         if (typeof window !== 'undefined' && savedBackgroundScrollYRef.current !== null) {
           const prevY = savedBackgroundScrollYRef.current;
           savedBackgroundScrollYRef.current = null;
@@ -1228,7 +1299,16 @@ const AppShell: React.FC = () => {
         if (typeof window !== 'undefined') {
           savedBackgroundScrollYRef.current = window.scrollY;
         }
+        appLockUnlockedSessionRef.current = false;
+        if (getAppLockConfig(userUidRef.current).enabled) {
+          setAppLocked(true);
+          setAppLockPinInput('');
+          setAppLockError('');
+        }
         return;
+      }
+      if (!appLockUnlockedSessionRef.current && getAppLockConfig(userUidRef.current).enabled) {
+        setAppLocked(true);
       }
       if (typeof window !== 'undefined' && savedBackgroundScrollYRef.current !== null) {
         const prevY = savedBackgroundScrollYRef.current;
@@ -1284,7 +1364,13 @@ const AppShell: React.FC = () => {
       } else {
         lastBackPressRef.current = now;
         setExitToastVisible(true);
-        setTimeout(() => setExitToastVisible(false), 2000);
+        if (exitToastTimerRef.current !== null) {
+          window.clearTimeout(exitToastTimerRef.current);
+        }
+        exitToastTimerRef.current = window.setTimeout(() => {
+          exitToastTimerRef.current = null;
+          setExitToastVisible(false);
+        }, 2000);
       }
     })
       .then((listener) => {
@@ -1298,6 +1384,10 @@ const AppShell: React.FC = () => {
 
     return () => {
       active = false;
+      if (exitToastTimerRef.current !== null) {
+        window.clearTimeout(exitToastTimerRef.current);
+        exitToastTimerRef.current = null;
+      }
       handles.forEach((h) => void h.remove().catch(() => undefined));
     };
   }, []);
@@ -1420,7 +1510,15 @@ const AppShell: React.FC = () => {
         });
       }
     },
-    [activeTab, detailId, raphaelOpen, wallpaperStudioOpen, sharedPreview, closeWallpaperStudio]
+    [
+      activeTab,
+      detailId,
+      raphaelOpen,
+      wallpaperStudioOpen,
+      sharedPreview,
+      closeWallpaperStudio,
+      closeSharedPreview,
+    ]
   );
 
   const handleOpenExploreUpcoming = () => {

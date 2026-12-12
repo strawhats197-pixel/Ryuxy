@@ -84,23 +84,42 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
   const startupRanRef = useRef(false);
   const checkingRef = useRef(false);
   const downloadingRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const downloadListenerRef = useRef<PluginListenerHandle | null>(null);
+  const downloadedTagRef = useRef('');
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      const listener = downloadListenerRef.current;
+      downloadListenerRef.current = null;
+      if (listener) {
+        void listener.remove().catch(() => undefined);
+      }
+    };
+  }, []);
 
   const checkForUpdates = useCallback(async (options?: {manual?: boolean}) => {
     const manual = Boolean(options?.manual);
     if (checkingRef.current) return;
     checkingRef.current = true;
-    setChecking(true);
-    setCheckError('');
+    if (isMountedRef.current) {
+      setChecking(true);
+      setCheckError('');
+    }
 
     try {
       prewarmRenderBackend();
       const appInfo = await getInstalledAppInfo();
+      if (!isMountedRef.current) return;
       setInstalledVersion(appInfo.version);
       setIsNativeAndroid(appInfo.isNativeAndroid);
 
       let swHasUpdate = false;
       if (!appInfo.isNativeAndroid && 'serviceWorker' in navigator) {
         const swRes = await checkForSwUpdate();
+        if (!isMountedRef.current) return;
         swHasUpdate = swRes.status === 'update_available';
         setSwUpdateAvailable(swHasUpdate);
         setSwStatusMessage(swRes.message);
@@ -110,6 +129,17 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       }
 
       const ghRelease = await fetchLatestGithubRelease(GITHUB_RELEASE_REPO, appInfo.version);
+      if (!isMountedRef.current) return;
+      if (
+        downloadedTagRef.current &&
+        normalizeVersionLabel(downloadedTagRef.current) !== normalizeVersionLabel(ghRelease.tagName)
+      ) {
+        downloadedTagRef.current = '';
+        setDownloadedFilePath('');
+        setDownloadPhase((prev) =>
+          prev === 'downloaded' || prev === 'needs_permission' ? 'idle' : prev
+        );
+      }
       setRelease(ghRelease);
       setLastCheckedAt(Date.now());
 
@@ -134,6 +164,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         setModalOpen(true);
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
       const message = sanitizeUpdateErrorMessage(
         err instanceof Error ? err.message : undefined,
         'Unable to check for updates right now.'
@@ -141,7 +172,9 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
       setCheckError(message);
     } finally {
       checkingRef.current = false;
-      setChecking(false);
+      if (isMountedRef.current) {
+        setChecking(false);
+      }
     }
   }, []);
 
@@ -193,8 +226,25 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
     async (overridePath?: string) => {
       const targetPath = overridePath || downloadedFilePath;
       if (!targetPath) {
-        setDownloadPhase('error');
-        setDownloadError('Downloaded APK file is missing. Please download the update again.');
+        if (isMountedRef.current) {
+          setDownloadPhase('error');
+          setDownloadError('Downloaded APK file is missing. Please download the update again.');
+        }
+        return;
+      }
+
+      if (
+        !overridePath &&
+        release?.tagName &&
+        downloadedTagRef.current &&
+        normalizeVersionLabel(downloadedTagRef.current) !== normalizeVersionLabel(release.tagName)
+      ) {
+        downloadedTagRef.current = '';
+        if (isMountedRef.current) {
+          setDownloadedFilePath('');
+          setDownloadPhase('error');
+          setDownloadError('A newer release is available. Please download the latest APK first.');
+        }
         return;
       }
 
@@ -205,10 +255,13 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         return;
       }
 
-      setDownloadError('');
-      setDownloadPhase('installing');
+      if (isMountedRef.current) {
+        setDownloadError('');
+        setDownloadPhase('installing');
+      }
       try {
         const res = await RyuxyUpdater.installApk({filePath: targetPath});
+        if (!isMountedRef.current) return;
         if (res.needsPermission) {
           setDownloadPhase('needs_permission');
           return;
@@ -217,6 +270,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           setDownloadPhase('downloaded');
         }
       } catch (err) {
+        if (!isMountedRef.current) return;
         setDownloadPhase('error');
         setDownloadError(
           sanitizeUpdateErrorMessage(
@@ -231,9 +285,12 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
 
   const grantInstallPermissionAndInstall = useCallback(async () => {
     if (!isNativeAndroidUpdaterAvailable()) return;
-    setDownloadError('');
+    if (isMountedRef.current) {
+      setDownloadError('');
+    }
     try {
       const perm = await RyuxyUpdater.openInstallPermissionSettings();
+      if (!isMountedRef.current) return;
       if (perm.granted) {
         await installDownloadedApk();
       } else {
@@ -243,6 +300,7 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         );
       }
     } catch (err) {
+      if (!isMountedRef.current) return;
       setDownloadPhase('needs_permission');
       setDownloadError(
         sanitizeUpdateErrorMessage(
@@ -275,22 +333,34 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
 
     // Native Android direct in-app APK downloader + FileProvider installer
     if (isNativeAndroidUpdaterAvailable()) {
+      const targetTag = release?.tagName || '';
       downloadingRef.current = true;
-      setDownloadError('');
-      setDownloadPhase('downloading');
-      setDownloadPercent(0);
-      setBytesDownloaded(0);
-      setTotalBytes(apk.sizeBytes || 0);
+      downloadedTagRef.current = '';
+      if (isMountedRef.current) {
+        setDownloadedFilePath('');
+        setDownloadError('');
+        setDownloadPhase('downloading');
+        setDownloadPercent(0);
+        setBytesDownloaded(0);
+        setTotalBytes(apk.sizeBytes || 0);
+      }
 
       let listener: PluginListenerHandle | null = null;
       try {
         listener = await RyuxyUpdater.addListener('apkDownloadProgress', (evt) => {
+          if (!isMountedRef.current) return;
           setDownloadPercent(Math.min(100, Math.max(0, evt.percent)));
           setBytesDownloaded(Math.max(0, evt.bytesDownloaded));
           if (evt.totalBytes > 0) {
             setTotalBytes(evt.totalBytes);
           }
         });
+        if (!isMountedRef.current) {
+          await listener.remove().catch(() => undefined);
+          listener = null;
+          return;
+        }
+        downloadListenerRef.current = listener;
 
         const result = await RyuxyUpdater.downloadApk({
           url: getRenderApkProxyUrl(),
@@ -300,11 +370,14 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
           ...(apk.sha256 ? {expectedSha256: apk.sha256} : {}),
         });
 
+        if (!isMountedRef.current) return;
+        downloadedTagRef.current = targetTag;
         setDownloadedFilePath(result.filePath);
         setDownloadPercent(100);
         setBytesDownloaded(result.bytesDownloaded);
         setDownloadPhase('downloaded');
       } catch (err) {
+        if (!isMountedRef.current) return;
         setDownloadPhase('error');
         setDownloadError(
           sanitizeUpdateErrorMessage(
@@ -314,8 +387,10 @@ export const AppUpdateProvider: React.FC<{children: React.ReactNode}> = ({childr
         );
       } finally {
         downloadingRef.current = false;
-        if (listener) {
-          await listener.remove().catch(() => undefined);
+        const activeListener = downloadListenerRef.current ?? listener;
+        downloadListenerRef.current = null;
+        if (activeListener) {
+          await activeListener.remove().catch(() => undefined);
         }
       }
       return;

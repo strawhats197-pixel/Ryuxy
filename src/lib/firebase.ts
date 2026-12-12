@@ -1,6 +1,7 @@
 import {Capacitor} from '@capacitor/core';
 import {FirebaseAuthentication} from '@capacitor-firebase/authentication';
 import {initializeApp} from 'firebase/app';
+import {clearAppLockStorage} from './appLock';
 import {
   Auth,
   browserLocalPersistence,
@@ -776,10 +777,14 @@ export function getUserAvatarStorageKey(uid: string): string {
   return `ryuxy_avatar_${uid}`;
 }
 
-export function clearUserLocalCaches(options?: {deleteAvatarUid?: string}): void {
+export function clearUserLocalCaches(options?: {deleteAvatarUid?: string; deleteAppLockUid?: string}): void {
   try {
+    const uidToClear = options?.deleteAppLockUid ?? options?.deleteAvatarUid;
     if (options?.deleteAvatarUid) {
       localStorage.removeItem(getUserAvatarStorageKey(options.deleteAvatarUid));
+    }
+    if (uidToClear) {
+      clearAppLockStorage(uidToClear);
     }
     const exactKeys = new Set([
       'ryuxy_suwayomi_prefs_v1',
@@ -815,13 +820,21 @@ export function clearUserLocalCaches(options?: {deleteAvatarUid?: string}): void
       }
     }
     keysToRemove.forEach((k) => localStorage.removeItem(k));
-    // Strip legacy shared customAvatarUrl from preferences so it never leaks across accounts
+    // Strip legacy shared customAvatarUrl and sensitive aiApiKey from preferences so neither leaks across accounts
     try {
       const rawPrefs = localStorage.getItem('ryuxy_preferences_v1');
       if (rawPrefs) {
         const parsed = JSON.parse(rawPrefs) as Record<string, unknown>;
+        let changed = false;
         if ('customAvatarUrl' in parsed && parsed.customAvatarUrl) {
           parsed.customAvatarUrl = '';
+          changed = true;
+        }
+        if ('aiApiKey' in parsed && parsed.aiApiKey) {
+          parsed.aiApiKey = '';
+          changed = true;
+        }
+        if (changed) {
           localStorage.setItem('ryuxy_preferences_v1', JSON.stringify(parsed));
         }
       }
@@ -1034,7 +1047,7 @@ export async function unlinkPhonePinFromCurrentUser(): Promise<void> {
   const providers = Array.isArray(current.providerData) ? current.providerData : [];
   const hasPhoneProvider = providers.some((p) => p.providerId === 'phone');
   const hasPasswordPhonePin = providers.some(
-    (p) => p.providerId === 'password' && (isSyntheticPhoneEmail(p.email) || isSyntheticPhoneEmail(current.email))
+    (p) => p.providerId === 'password' && isSyntheticPhoneEmail(p.email)
   );
 
   if (hasPhoneProvider) {
@@ -1132,10 +1145,12 @@ export async function changeAccountPhonePin(
   await updatePassword(current, `RYUXY_PIN_${cleanNewPin}`);
 }
 
-export type {AppLockConfig} from './appLock';
+export type {AppLockConfig, AppLockLockoutStatus} from './appLock';
 export {
-  hashAppLockPin,
+  clearAppLockStorage,
   getAppLockConfig,
+  getAppLockLockoutStatus,
+  hashAppLockPin,
   setAppLockConfig,
   verifyAppLockPin,
 } from './appLock';
@@ -1198,6 +1213,14 @@ export async function sendPhoneOtp(
         }
       }, 30000);
 
+      const registerHandle = (handle: {remove: () => Promise<void>}) => {
+        if (settled) {
+          void handle.remove().catch(() => {});
+        } else {
+          cleanupHandles.push(handle);
+        }
+      };
+
       void (async () => {
         try {
           const hSent = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => {
@@ -1207,6 +1230,9 @@ export async function sendPhoneOtp(
             cleanup();
             resolve({mode: 'native', verificationId: event.verificationId});
           });
+          registerHandle(hSent);
+          if (settled) return;
+
           const hFailed = await FirebaseAuthentication.addListener(
             'phoneVerificationFailed',
             (event) => {
@@ -1217,6 +1243,9 @@ export async function sendPhoneOtp(
               reject(new Error(event.message || 'Phone verification failed.'));
             }
           );
+          registerHandle(hFailed);
+          if (settled) return;
+
           const hCompleted = await FirebaseAuthentication.addListener(
             'phoneVerificationCompleted',
             (event) => {
@@ -1235,7 +1264,8 @@ export async function sendPhoneOtp(
               }
             }
           );
-          cleanupHandles.push(hSent, hFailed, hCompleted);
+          registerHandle(hCompleted);
+          if (settled) return;
 
           if (isLinking) {
             await FirebaseAuthentication.linkWithPhoneNumber({phoneNumber: cleanPhone});
@@ -1259,18 +1289,23 @@ export async function sendPhoneOtp(
     size: 'invisible',
   });
 
-  if (isLinking) {
-    if (!auth.currentUser) throw new Error('Sign in first to link a phone number.');
-    const confirmationResult = await linkWithPhoneNumber(
-      auth.currentUser,
-      cleanPhone,
-      activeRecaptcha
-    );
-    return {mode: 'web', confirmationResult};
-  }
+  try {
+    if (isLinking) {
+      if (!auth.currentUser) throw new Error('Sign in first to link a phone number.');
+      const confirmationResult = await linkWithPhoneNumber(
+        auth.currentUser,
+        cleanPhone,
+        activeRecaptcha
+      );
+      return {mode: 'web', confirmationResult};
+    }
 
-  const confirmationResult = await signInWithPhoneNumber(auth, cleanPhone, activeRecaptcha);
-  return {mode: 'web', confirmationResult};
+    const confirmationResult = await signInWithPhoneNumber(auth, cleanPhone, activeRecaptcha);
+    return {mode: 'web', confirmationResult};
+  } catch (err) {
+    clearRecaptchaVerifier();
+    throw err;
+  }
 }
 
 export async function confirmPhoneOtp(

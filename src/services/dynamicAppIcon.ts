@@ -168,7 +168,7 @@ export const ANDROID_APP_ICON_VARIANTS: readonly AppIconVariantMeta[] = [
     secondary: '#8B5CF6',
     bgStart: '#081C20',
     bgEnd: '#0D0820',
-    unlockHint: 'Sentinel / Monarch',
+    unlockHint: 'Sentinel Role',
   },
 ];
 
@@ -267,11 +267,8 @@ export function evaluateAppIconAvailability(
       0,
       RANK_TIER_ORDER.indexOf(variant.id as (typeof RANK_TIER_ORDER)[number])
     );
-    const highestIdx = getHighestAchievedRankIndex(
-      ctx.currentSeasonalRank,
-      ctx.pastSeasonTrophies
-    );
-    const unlocked = highestIdx >= requiredIdx;
+    const currentIdx = normalizeRankTierIndex(ctx.currentSeasonalRank);
+    const unlocked = currentIdx >= requiredIdx;
     return {
       visible: true,
       unlocked,
@@ -286,7 +283,7 @@ export function evaluateAppIconAvailability(
         : {visible: false, unlocked: false, lockLabel: 'Monarch Exclusive'};
     }
     if (variant.id === 'sentinel') {
-      const eligible = ctx.isMonarch || ctx.isSentinel;
+      const eligible = ctx.isSentinel && !ctx.isMonarch;
       return eligible
         ? {visible: true, unlocked: true, lockLabel: null}
         : {visible: false, unlocked: false, lockLabel: 'Sentinel Exclusive'};

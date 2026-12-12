@@ -934,7 +934,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       tapIndexRef.current += 1;
       triggerPoseReaction(item.pose, {
         quip: item.quip,
-        durationMs: 2400,
+        durationMs: 5000,
         priority: 3,
       });
       return;

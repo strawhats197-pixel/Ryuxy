@@ -4015,6 +4015,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 ANDROID_APP_ICON_VARIANTS.find((v) => v.id === activeAppIcon) ||
                 officialVariant;
               const applyIconSelection = (variantId: AndroidAppIconVariant) => {
+                const availability = visibleVariants.find((v) => v.id === variantId)?.availability;
+                if (!availability?.unlocked) return;
                 setSwitchingAppIcon(variantId);
                 setIconStudioMsg(null);
                 updatePreferences({androidAppIcon: variantId});
