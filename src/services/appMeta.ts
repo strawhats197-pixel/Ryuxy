@@ -1159,8 +1159,8 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
   const storedSeasonal = hasExplicitSeasonal ? Math.floor(input!.seasonalXP as number) : 0;
 
   const lifetimeXp = storedLifetime > 0 ? storedLifetime : fallbackXp;
-  const seasonalXp = hasExplicitSeasonal ? storedSeasonal : lifetimeXp;
-  const usedFallback = !hasExplicitSeasonal && storedLifetime <= 0 && fallbackXp > 0;
+  const seasonalXp = storedSeasonal;
+  const usedFallback = storedLifetime <= 0 && fallbackXp > 0;
 
   return {
     seasonalXp,

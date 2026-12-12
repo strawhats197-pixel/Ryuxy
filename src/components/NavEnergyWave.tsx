@@ -1157,15 +1157,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
   return (
     <div
       className={`relative inline-flex items-center justify-center rounded-full shrink-0 overflow-visible ${className}`}
-      style={
-        enabled
-          ? {
-              boxShadow: isSmall
-                ? `0 0 8px -1px ${palette.glow}`
-                : `0 0 14px -2px ${palette.glow}`,
-            }
-          : undefined
-      }
     >
       <div
         aria-hidden="true"
@@ -1179,7 +1170,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           fill="none"
           className="w-full h-full overflow-visible"
           style={{
-            filter: enabled ? `drop-shadow(0 0 6px ${palette.glow})` : undefined,
+            filter: enabled ? `drop-shadow(0 0 4px ${palette.glow})` : undefined,
           }}
         >
           <defs>

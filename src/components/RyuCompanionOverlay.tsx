@@ -106,21 +106,69 @@ function getViewportBounds(sizePx: number): {
   return {minX, maxX, minY, maxY};
 }
 
+function detectBottomComposerOpen(): boolean {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return false;
+  const vh = window.innerHeight || 0;
+  if (vh <= 0) return false;
+
+  // 1. Explicit chat composer marker (e.g. Community Squad Chat)
+  const markedComposers = document.querySelectorAll<HTMLElement>('[data-ryu-composer="true"]');
+  for (const el of markedComposers) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && rect.bottom > vh * 0.5) {
+      return true;
+    }
+  }
+
+  // 2. Raphael AI Assistant full-page/modal chat composer
+  const raphaelDialog = document.querySelector<HTMLElement>(
+    '[role="dialog"][aria-label="Raphael Page"]'
+  );
+  if (raphaelDialog) {
+    const rect = raphaelDialog.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      return true;
+    }
+  }
+
+  // 3. Any visible bottom-docked form composer containing a text input/textarea and submit button
+  const forms = document.querySelectorAll<HTMLFormElement>('form');
+  for (const form of forms) {
+    const rect = form.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0 || rect.height > 200) continue;
+    if (rect.bottom < vh - 190 || rect.top > vh) continue;
+    const hasTextInput = Boolean(
+      form.querySelector('input[type="text"], input:not([type]), textarea')
+    );
+    const hasSubmitBtn = Boolean(
+      form.querySelector('button[type="submit"], button[aria-label*="Send" i]')
+    );
+    if (hasTextInput && hasSubmitBtn) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function computeCornerPositionPx(
   corner: RyuPerchCorner,
   sizePx: number,
   navVisible: boolean,
-  perchBottomOffsetPx?: number
+  perchBottomOffsetPx?: number,
+  hasBottomComposer = false
 ): {x: number; y: number} {
   if (typeof window === 'undefined') return {x: 240, y: 520};
   const isDesktop = window.innerWidth >= 1024;
   const marginX = 14;
-  const bottomOffset =
+  const composerRaisedPx = readNavHeightPx() + 64;
+  const baseOffset =
     typeof perchBottomOffsetPx === 'number'
       ? perchBottomOffsetPx
       : !isDesktop && navVisible
       ? readNavHeightPx() + 10
       : 18;
+  const bottomOffset = hasBottomComposer ? Math.max(baseOffset, composerRaisedPx) : baseOffset;
   const bounds = getViewportBounds(sizePx);
 
   if (corner === 'bottom-left') {
@@ -181,6 +229,9 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   const [perchCorner, setPerchCorner] = useState<RyuPerchCorner>('bottom-right');
   const [warpPhase, setWarpPhase] = useState<WarpPhase>('idle');
   const [riftKey, setRiftKey] = useState(0);
+  const [hasBottomComposer, setHasBottomComposer] = useState<boolean>(() =>
+    detectBottomComposerOpen()
+  );
 
   const sizePxRef = useRef(sizePx);
   sizePxRef.current = sizePx;
@@ -188,6 +239,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
   navVisibleRef.current = navVisible;
   const perchOffsetRef = useRef(perchBottomOffsetPx);
   perchOffsetRef.current = perchBottomOffsetPx;
+  const hasBottomComposerRef = useRef(hasBottomComposer);
+  hasBottomComposerRef.current = hasBottomComposer;
   const baselineRef = useRef(baselinePose);
   baselineRef.current = baselinePose;
   const roamingEnabledRef = useRef(roamingEnabled);
@@ -201,7 +254,13 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const springRef = useRef<RyuSpringState2D>({
-    ...computeCornerPositionPx('bottom-right', sizePx, navVisible, perchBottomOffsetPx),
+    ...computeCornerPositionPx(
+      'bottom-right',
+      sizePx,
+      navVisible,
+      perchBottomOffsetPx,
+      hasBottomComposer
+    ),
     vx: 0,
     vy: 0,
   });
@@ -344,7 +403,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
           nextCorner,
           sizePxRef.current,
           navVisibleRef.current,
-          perchOffsetRef.current
+          perchOffsetRef.current,
+          hasBottomComposerRef.current
         );
         springRef.current = {x: nextCoords.x, y: nextCoords.y, vx: 0, vy: 0};
         targetRef.current = nextCoords;
@@ -455,7 +515,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       cornerRef.current,
       sizePxRef.current,
       navVisibleRef.current,
-      perchOffsetRef.current
+      perchOffsetRef.current,
+      hasBottomComposerRef.current
     );
     const dist = Math.hypot(target.x - springRef.current.x, target.y - springRef.current.y);
     if (dist < 10) {
@@ -516,6 +577,42 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     };
   }, []);
 
+  // Automatically detect when a bottom chat composer bar (Squad Chat, Raphael AI) is mounted
+  useEffect(() => {
+    if (!enabled || hidden || typeof document === 'undefined' || typeof window === 'undefined') {
+      setHasBottomComposer(false);
+      return;
+    }
+    let rafId: number | null = null;
+    const scheduleScan = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const next = detectBottomComposerOpen();
+        setHasBottomComposer((prev) => (prev === next ? prev : next));
+      });
+    };
+
+    scheduleScan();
+
+    const observer = new MutationObserver(scheduleScan);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-ryu-composer', 'role', 'aria-label', 'class', 'style'],
+    });
+    window.addEventListener('resize', scheduleScan, {passive: true});
+    window.addEventListener('focusin', scheduleScan, {passive: true});
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', scheduleScan);
+      window.removeEventListener('focusin', scheduleScan);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [activeTab, enabled, hidden]);
+
   // Sync roaming vs anchored Corner Perch mode cleanly
   useEffect(() => {
     if (!enabled || hidden) return;
@@ -523,7 +620,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       cornerRef.current,
       sizePx,
       navVisible,
-      perchBottomOffsetPx
+      perchBottomOffsetPx,
+      hasBottomComposer
     );
     if (!roamingEnabled) {
       stopPhysics();
@@ -544,6 +642,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     applyTransformDom,
     enabled,
     flySpringTo,
+    hasBottomComposer,
     hidden,
     navVisible,
     perchBottomOffsetPx,
@@ -577,7 +676,8 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
         cornerRef.current,
         sizePxRef.current,
         navVisibleRef.current,
-        perchOffsetRef.current
+        perchOffsetRef.current,
+        hasBottomComposerRef.current
       );
       springRef.current = {x: target.x, y: target.y, vx: 0, vy: 0};
       targetRef.current = target;
@@ -911,12 +1011,13 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
 
   if (!enabled || hidden || typeof document === 'undefined') return null;
 
-  const anchoredBottomCss =
-    typeof perchBottomOffsetPx === 'number'
-      ? `${perchBottomOffsetPx}px`
-      : !isDesktop && navVisible
-      ? 'calc(var(--nav-height, 72px) + 10px)'
-      : '18px';
+  const anchoredBottomCss = hasBottomComposer
+    ? 'calc(var(--nav-height, 72px) + 64px)'
+    : typeof perchBottomOffsetPx === 'number'
+    ? `${perchBottomOffsetPx}px`
+    : !isDesktop && navVisible
+    ? 'calc(var(--nav-height, 72px) + 10px)'
+    : '18px';
 
   const cornerAnchorStyle: React.CSSProperties =
     perchCorner === 'bottom-left'
@@ -970,6 +1071,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
       data-ryu-size={sizePx}
       data-ryu-stage={stageMeta.stage}
       data-ryu-nav-visible={String(navVisible)}
+      data-ryu-composer-raised={String(hasBottomComposer)}
       className="fixed inset-0 pointer-events-none z-[9999] overflow-hidden"
     >
       <div

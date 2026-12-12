@@ -315,7 +315,7 @@ export function normalizeSeasonalRankName(rank: string | null | undefined): Seas
 }
 
 export function computeRankFromSeasonalXpPure(seasonalXP: number): SeasonalRankName {
-  const xp = Math.max(0, Math.floor(seasonalXP || 0));
+  const xp = Math.max(0, Math.floor(seasonalXP ?? 0));
   if (xp >= 15000) return 'Transcendent';
   if (xp >= 11200) return 'Celestial';
   if (xp >= 7800) return 'Eclipse';
@@ -558,7 +558,7 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
     entry.seasonalXP >= 0;
   const storedSeasonal = hasExplicitSeasonal ? Math.floor(entry.seasonalXP as number) : 0;
   const lifetimeXP = storedLifetime > 0 ? storedLifetime : combinedCategories;
-  const seasonalXP = hasExplicitSeasonal ? storedSeasonal : lifetimeXP;
+  const seasonalXP = storedSeasonal;
 
   return {
     animeXp,

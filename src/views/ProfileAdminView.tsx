@@ -191,6 +191,7 @@ import {TMDB_MOVIE_OFFSET} from '../services/tmdb';
 import {
   ANDROID_APP_ICON_VARIANTS,
   applyAndroidAppIcon,
+  getVisibleAppIconVariants,
 } from '../services/dynamicAppIcon';
 import {
   AIProviderId,
@@ -484,14 +485,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [reauthPhone, setReauthPhone] = useState('');
   const [reauthPin, setReauthPin] = useState('');
 
-  // Custom theme hex state
-  const [customHexDraft, setCustomHexDraft] = useState(
-    preferences.customHex ?? {
-      bgPrimary: '#0F1115',
-      accentColor: '#E11D48',
-      accentGlow: '#FB7185',
-    }
-  );
   const [switchingAppIcon, setSwitchingAppIcon] = useState<AndroidAppIconVariant | null>(null);
   const [iconStudioMsg, setIconStudioMsg] = useState<{ok: boolean; text: string} | null>(null);
   const [appIconStudioTab, setAppIconStudioTab] = useState<'official' | 'custom'>(() =>
@@ -575,7 +568,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [vmInstagramUrl, setVmInstagramUrl] = useState('');
   const [vmSaving, setVmSaving] = useState(false);
   const [vmMsg, setVmMsg] = useState<{ok: boolean; text: string} | null>(null);
-  const [accountMetaOpen, setAccountMetaOpen] = useState(false);
   const [sentinelSearch, setSentinelSearch] = useState<[string, string]>(['', '']);
 
   // Unified app & APK update state
@@ -660,7 +652,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState('');
   const [settingsErr, setSettingsErr] = useState('');
-  const [copiedUid, setCopiedUid] = useState(false);
   const [swActive, setSwActive] = useState(false);
 
   useEffect(() => {
@@ -774,12 +765,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   useEffect(() => {
     setLinksGroupBatchSize(20);
   }, [linkFilter, linkLangFilter, linkMediaTab]);
-
-  useEffect(() => {
-    if (preferences.customHex) {
-      setCustomHexDraft(preferences.customHex);
-    }
-  }, [preferences.customHex]);
 
   useEffect(() => {
     if (!adminToast) return;
@@ -901,13 +886,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     ]
   );
   const isLaunchCrestEnabled = preferences.launchCrestEnabled !== false;
-
-  const handleCopyUid = async () => {
-    if (!user) return;
-    await navigator.clipboard.writeText(user.uid);
-    setCopiedUid(true);
-    setTimeout(() => setCopiedUid(false), 1800);
-  };
 
   const handleCopyFriendId = async () => {
     if (!friendCode) return;
@@ -2226,15 +2204,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               lifetimeInfo.nextLevelXp - xpStats.lifetimeXP
             );
             const liveSeason = getCurrentAndNextSeason().current;
-            const isStaleFallForDec2026 =
-              liveSeason.key === 'WINTER_2026' &&
-              (xpStats.activeSeasonKey === 'FALL_2026' || xpStats.activeSeasonKey === '2026-FALL');
-            const resolvedSeasonKey =
-              xpStats.activeSeasonKey &&
-              !isStaleFallForDec2026 &&
-              (effectiveSeasonalXp > 0 || xpStats.activeSeasonKey === liveSeason.key)
-                ? xpStats.activeSeasonKey
-                : liveSeason.key;
+            const resolvedSeasonKey = xpStats.activeSeasonKey || liveSeason.key;
             const displayRankTitle = isSovereignHolder
               ? isMonarchAccount
                 ? 'MONARCH'
@@ -2272,26 +2242,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 )}
 
                 {/* Collector Pass Upper + Middle Content */}
-                <div className="relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border p-3.5 sm:p-5 space-y-4">
-                  {/* Top Row: 52px Avatar Medallion | Identity & Streak | Sign In / Edit Profile Pill */}
+                <div className="relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border p-4 sm:p-5 space-y-4">
+                  {/* Top Row: 64px Avatar Medallion | Identity, ID & Streak | Sign In / Compact Edit Pill */}
                   <div className="w-full max-w-full min-w-0 box-border space-y-2.5">
-                    <div className="flex items-center justify-between gap-2.5 sm:gap-3 w-full max-w-full min-w-0 box-border">
-                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 overflow-visible">
-                        <CollectorAvatarMedallion
-                          avatarUrl={user ? activeAvatarUrl : null}
-                          displayName={displayName}
-                          sizeClass="w-[52px] h-[52px]"
-                          rank={seasonalInfo.rank}
-                          role={userRole}
-                          isOwner={user ? isMonarchAccount : false}
-                          isAdmin={user ? isAdmin : false}
-                          isSignedIn={Boolean(user)}
-                          coatKey={profileWaveCoatKey}
-                          energyWaveEnabled={Boolean(user) && energyWaveEnabled}
-                          waveSize="lg"
-                        />
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3.5 w-full max-w-full min-w-0 box-border">
+                      <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1 overflow-visible">
+                        <div className="p-1 shrink-0 overflow-visible">
+                          <CollectorAvatarMedallion
+                            avatarUrl={user ? activeAvatarUrl : null}
+                            displayName={displayName}
+                            sizeClass="w-16 h-16"
+                            rank={seasonalInfo.rank}
+                            role={userRole}
+                            isOwner={user ? isMonarchAccount : false}
+                            isAdmin={user ? isAdmin : false}
+                            isSignedIn={Boolean(user)}
+                            coatKey={profileWaveCoatKey}
+                            energyWaveEnabled={Boolean(user) && energyWaveEnabled}
+                            waveSize="sm"
+                            className="overflow-visible"
+                          />
+                        </div>
 
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
                             <h2 className="font-display text-base sm:text-lg font-bold text-white truncate max-w-full leading-tight">
                               {user ? displayName : 'Guest Mode'}
@@ -2303,10 +2276,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             )}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200 tabular-nums shrink-0">
-                              <Flame className="w-3 h-3 text-orange-400 shrink-0" />
-                              <span>{xpStats.dailyStreak}d streak</span>
-                            </span>
                             {user && friendCode && (
                               <button
                                 type="button"
@@ -2321,6 +2290,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 )}
                               </button>
                             )}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200 tabular-nums shrink-0">
+                              <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                              <span>{xpStats.dailyStreak}d streak</span>
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -2332,7 +2305,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           onClick={() =>
                             requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
                           }
-                          className="rx-pill-cta shrink-0 min-h-[36px] px-4 rounded-full text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60 cursor-pointer"
+                          className="rx-pill-cta shrink-0 min-h-[34px] px-3.5 rounded-full text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60 cursor-pointer"
                         >
                           Sign In
                         </button>
@@ -2341,15 +2314,15 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           type="button"
                           onClick={() => setEditingProfile(true)}
                           aria-label="Edit Profile"
-                          className="shrink-0 min-h-[36px] px-3.5 rounded-full bg-white/[0.07] hover:bg-white/14 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="shrink-0 min-h-[34px] px-3 rounded-full bg-white/[0.07] hover:bg-white/14 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Edit Profile</span>
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit</span>
                         </button>
                       )}
                     </div>
 
-                    {(currentUserProfile.mood || !user || myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                    {(currentUserProfile.mood || !user || myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3) && (
                       <div className="space-y-2">
                         {(currentUserProfile.mood || !user) && (
                           <p className="text-xs text-slate-300/85 leading-relaxed line-clamp-2">
@@ -2359,7 +2332,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           </p>
                         )}
 
-                        {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                        {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3) && (
                           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
                             {myDisplayedTop5Badges.map((badge) => (
                               <Top5GlobalBadgePill
@@ -2382,43 +2355,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 <span>Badges</span>
                               </button>
                             )}
-                            {user && (
-                              <button
-                                type="button"
-                                aria-expanded={accountMetaOpen}
-                                onClick={() => setAccountMetaOpen((prev) => !prev)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
-                              >
-                                <span>Account</span>
-                                {accountMetaOpen ? (
-                                  <ChevronUp className="w-3 h-3" />
-                                ) : (
-                                  <ChevronDown className="w-3 h-3" />
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        {user && accountMetaOpen && (
-                          <div className="rounded-xl bg-[#070A12]/90 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                            {primaryEmail && (
-                              <span className="text-slate-300 truncate">
-                                Email: <strong className="text-white font-medium">{primaryEmail}</strong>
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyUid()}
-                              className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white cursor-pointer"
-                            >
-                              <span>UID: {user.uid.slice(0, 14)}...</span>
-                              {copiedUid ? (
-                                <Check className="w-3 h-3 text-emerald-400" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
                           </div>
                         )}
                       </div>
@@ -2428,7 +2364,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   {/* Subtle Specular Hairline */}
                   <div className="h-px w-full bg-white/[0.07]" />
 
-                  {/* Middle Strip: Seasonal Rank (Left) | Lifetime Level (Right) + Luminous Progress Bar */}
+                  {/* Middle Strip: Sovereign/Seasonal Rank (Left) | Lifetime Level (Right) + Luminous Progress Bar */}
                   <button
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
@@ -2439,12 +2375,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                           : 'Sentinel'
                         : seasonalInfo.rank
                     } rank — Level ${lifetimeInfo.level}. Open Ranks & XP Archive`}
-                    className="group w-full max-w-full min-w-0 overflow-x-hidden box-border text-left space-y-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
+                    className="group w-full max-w-full min-w-0 overflow-x-hidden box-border text-left pt-1 pb-0.5 space-y-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
                   >
-                    <div className="flex items-center justify-between gap-2 sm:gap-3 w-full max-w-full min-w-0 box-border">
-                      {/* Left: Seasonal Rank Crest + Name + Seasonal XP */}
-                      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                        <div className="relative shrink-0 w-10 h-10 sm:w-12 sm:h-12 flex items-center justify-center">
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-3 w-full max-w-full min-w-0 box-border">
+                      {/* Left: Rank Crest + Title + Active Seasonal Rank & XP */}
+                      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                        <div className="relative shrink-0 w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center">
                           <div
                             aria-hidden="true"
                             className="pointer-events-none absolute -inset-2 rounded-full"
@@ -2456,11 +2392,11 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             rank={xpCrestKey}
                             animated
                             showRadialGlow
-                            className="relative z-10 w-10 h-10 sm:w-12 sm:h-12"
+                            className="relative z-10 w-11 h-11 sm:w-12 sm:h-12"
                           />
                         </div>
 
-                        <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                             <span className="font-display text-sm sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent uppercase leading-tight truncate max-w-full">
                               {displayRankTitle}
@@ -2476,7 +2412,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             </span>
                           </div>
                           {isSovereignHolder ? (
-                            <div className="flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-mono text-slate-300/90 tabular-nums min-w-0 max-w-full">
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300/90 tabular-nums min-w-0 max-w-full">
                               <span
                                 className="inline-flex items-center gap-1 font-semibold shrink-0"
                                 style={{color: seasonalInfo.color}}
@@ -2493,7 +2429,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               <span className="truncate min-w-0">{effectiveSeasonalXp.toLocaleString()} XP</span>
                             </div>
                           ) : (
-                            <div className="text-[10.5px] sm:text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
+                            <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
                               {effectiveSeasonalXp.toLocaleString()} Seasonal XP
                             </div>
                           )}
@@ -2501,12 +2437,12 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       </div>
 
                       {/* Right: Lifetime Level + XP Progress */}
-                      <div className="text-right shrink-0 min-w-0 max-w-[48%] sm:max-w-none space-y-0.5">
-                        <div className="inline-flex items-center justify-end gap-1 font-display text-xs sm:text-base font-extrabold text-white tabular-nums max-w-full">
+                      <div className="text-right shrink-0 min-w-0 max-w-[48%] sm:max-w-none space-y-1">
+                        <div className="inline-flex items-center justify-end gap-1 font-display text-sm sm:text-base font-extrabold text-white tabular-nums max-w-full">
                           <span className="truncate">LV. {lifetimeInfo.level}</span>
                           <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
-                        <div className="text-[10px] sm:text-[10.5px] font-mono text-slate-400 tabular-nums truncate max-w-full">
+                        <div className="text-[10.5px] font-mono text-slate-400 tabular-nums truncate max-w-full">
                           {xpStats.lifetimeXP.toLocaleString()} / {lifetimeInfo.nextLevelXp.toLocaleString()} XP
                         </div>
                       </div>
@@ -2589,150 +2525,180 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </p>
           )}
 
-          {/* Unified Quick-Access Rows (Consistent 14px Padding & 40px Icon Containers) */}
+          {/* Sleek 2-Column Bento Grid (Ryu Companion + Top 5 Hall of Fame) + Slim Public Watchlist Shelf Bar */}
           <div className="space-y-2.5 w-full max-w-full min-w-0">
-            {/* Row 1: Ryu Companion */}
-            {(() => {
-              const ryuEnabled = preferences.ryuCompanionEnabled !== false;
-              const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
-              const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
-              const commitInlineRyuName = () => {
-                const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
-                setRyuNameDraft(cleaned);
-                updatePreferences({ryuCompanionName: cleaned});
-                setEditingRyuName(false);
-              };
-              return (
-                <div
-                  data-testid="quick-row-ryu"
-                  className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-[14px] w-full max-w-full min-w-0 box-border"
-                >
-                  <div className="flex items-center justify-between gap-3 min-w-0">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="w-10 h-10 rounded-xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden">
+            <div
+              data-testid="profile-bento-row"
+              className="grid grid-cols-2 gap-2.5 w-full max-w-full min-w-0"
+            >
+              {/* Bento Card 1: Ryu Companion */}
+              {(() => {
+                const ryuEnabled = preferences.ryuCompanionEnabled !== false;
+                const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
+                const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
+                const commitInlineRyuName = () => {
+                  const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
+                  setRyuNameDraft(cleaned);
+                  updatePreferences({ryuCompanionName: cleaned});
+                  setEditingRyuName(false);
+                };
+                return (
+                  <div
+                    data-testid="quick-row-ryu"
+                    className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-3 flex flex-col justify-between gap-2.5 w-full max-w-full min-w-0 box-border"
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden">
                         <RyuSpiritAvatar
                           pose="idle_happy"
                           stage={ryuEvo.stage}
-                          size={38}
+                          size={34}
                           showParticles={false}
                           disableMotion
                         />
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {editingRyuName ? (
-                            <form
-                              onSubmit={(e) => {
-                                e.preventDefault();
-                                commitInlineRyuName();
-                              }}
-                              className="flex items-center gap-1 min-w-0"
-                            >
-                              <input
-                                autoFocus
-                                type="text"
-                                maxLength={18}
-                                value={ryuNameDraft}
-                                onChange={(e) => setRyuNameDraft(e.target.value)}
-                                onBlur={commitInlineRyuName}
-                                aria-label="Edit Ryu Spirit Name"
-                                className="h-6 px-2 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white w-24 focus:outline-none focus:border-amber-300"
-                              />
-                              <button
-                                type="submit"
-                                aria-label="Save name"
-                                className="w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0 cursor-pointer"
-                              >
-                                <Check className="w-3 h-3" />
-                              </button>
-                            </form>
-                          ) : (
-                            <>
-                              <span className="text-xs sm:text-sm font-semibold text-white truncate">
-                                {ryuNameValue.trim() || 'Ryu'}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRyuNameDraft(ryuNameValue.trim() || 'Ryu');
-                                  setEditingRyuName(true);
-                                }}
-                                aria-label="Edit Ryu Spirit Name"
-                                className="w-5 h-5 rounded-md bg-white/[0.06] hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-                              >
-                                <Pencil className="w-2.5 h-2.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate">
-                          Stage {ryuEvo.stage} · {ryuEvo.title} • Companion
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
-                          } catch {
-                            // ignore
-                          }
-                        }}
-                        className="min-h-[32px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-                      >
-                        <span>Sanctuary</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                      </button>
                       <button
                         type="button"
                         role="switch"
                         aria-label="Toggle Ryu Companion"
                         aria-checked={ryuEnabled}
                         onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
-                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none cursor-pointer ${
+                        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors focus:outline-none cursor-pointer ${
                           ryuEnabled
-                            ? 'bg-[var(--rx-accent)] border-white/20'
+                            ? 'bg-gradient-to-r from-amber-400 to-amber-500 border-amber-300/60'
                             : 'bg-white/10 border-white/15'
                         }`}
                       >
                         <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                            ryuEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                          className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                            ryuEnabled ? 'translate-x-4.5' : 'translate-x-0.5'
                           }`}
                         />
                       </button>
                     </div>
-                  </div>
-                </div>
-              );
-            })()}
 
-            {/* Row 2: Top 5 Hall of Fame */}
-            <div
-              data-testid="quick-row-hall-of-fame"
-              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-[14px] space-y-3 w-full max-w-full min-w-0 box-border"
-            >
-              {myHallOfFameSlots.length === 0 && !hallOfFameExpanded ? (
-                <div className="flex items-center justify-between gap-3 min-w-0">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="w-10 h-10 rounded-xl bg-amber-500/12 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0">
-                      <Sparkles className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white min-w-0">
-                        <span className="truncate">Top 5 Hall of Fame</span>
-                        <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                          (0/5)
-                        </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1 min-w-0">
+                        {editingRyuName ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitInlineRyuName();
+                            }}
+                            className="flex items-center gap-1 min-w-0 w-full"
+                          >
+                            <input
+                              autoFocus
+                              type="text"
+                              maxLength={18}
+                              value={ryuNameDraft}
+                              onChange={(e) => setRyuNameDraft(e.target.value)}
+                              onBlur={commitInlineRyuName}
+                              aria-label="Edit Ryu Spirit Name"
+                              className="h-6 px-1.5 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white min-w-0 flex-1 focus:outline-none focus:border-amber-300"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Save name"
+                              className="w-5 h-5 rounded-md bg-amber-400/20 text-amber-200 flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <Check className="w-3 h-3" />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                              {ryuNameValue.trim() || 'Ryu'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRyuNameDraft(ryuNameValue.trim() || 'Ryu');
+                                setEditingRyuName(true);
+                              }}
+                              aria-label="Edit Ryu Spirit Name"
+                              className="w-5 h-5 rounded-md bg-white/[0.06] hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                            >
+                              <Pencil className="w-2.5 h-2.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        Pin your all-time favorites
+                      <p className="text-[10.5px] text-slate-400 truncate">
+                        Stage {ryuEvo.stage} · {ryuEvo.title}
                       </p>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        try {
+                          window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className="w-full min-h-[30px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center justify-between gap-1 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate">Sanctuary</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    </button>
                   </div>
+                );
+              })()}
+
+              {/* Bento Card 2: Top 5 Hall of Fame */}
+              <div
+                data-testid="quick-row-hall-of-fame"
+                className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-3 flex flex-col justify-between gap-2.5 w-full max-w-full min-w-0 box-border"
+              >
+                <div className="flex items-start justify-between gap-2 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-amber-500/12 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 font-mono text-[10px] font-bold text-amber-200 tabular-nums shrink-0">
+                    {myHallOfFameSlots.length}/5
+                  </span>
+                </div>
+
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                    Top 5 Hall of Fame
+                  </div>
+                  {myHallOfFameSlots.length === 0 ? (
+                    <p className="text-[10.5px] text-slate-400 truncate">
+                      {myHallOfFameSlots.length}/5 • Pin favorites
+                    </p>
+                  ) : (
+                    <div className="flex items-center gap-1 pt-0.5 overflow-hidden">
+                      {myHallOfFameSlots.slice(0, 4).map((slot) => (
+                        <div
+                          key={slot.anilistId}
+                          className="w-5 h-7 rounded bg-[#0a0e18] border border-white/15 overflow-hidden shrink-0"
+                          title={slot.title}
+                        >
+                          {slot.coverImage && (
+                            <img
+                              src={slot.coverImage}
+                              alt={slot.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+                      ))}
+                      {myHallOfFameSlots.length > 4 && (
+                        <span className="text-[9.5px] font-mono text-slate-400 pl-0.5">
+                          +{myHallOfFameSlots.length - 4}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {myHallOfFameSlots.length === 0 ? (
                   <button
                     type="button"
                     onClick={() => {
@@ -2743,64 +2709,51 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                       setEditProfileFocus('hallOfFame');
                       setEditingProfile(true);
                     }}
-                    className="min-h-[32px] px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-[11px] font-bold text-amber-200 inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                    className="w-full min-h-[30px] px-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-[11px] font-bold text-amber-200 inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     <span>Curate</span>
                   </button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between gap-3 min-w-0">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/12 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0">
-                        <Sparkles className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white min-w-0">
-                          <span className="truncate">Top 5 Hall of Fame</span>
-                          <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                            ({myHallOfFameSlots.length}/5)
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400 truncate">
-                          Pinned all-time favorites
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {hallOfFameExpanded && user && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditProfileFocus('hallOfFame');
-                            setEditingProfile(true);
-                          }}
-                          className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap cursor-pointer"
-                        >
-                          + Pin
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!user && myHallOfFameSlots.length === 0) {
-                            requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
-                            return;
-                          }
-                          setHallOfFameExpanded((prev) => !prev);
-                        }}
-                        className="min-h-[32px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-slate-200 hover:text-white transition-colors inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                      >
-                        <span>{hallOfFameExpanded ? 'Done' : 'Edit'}</span>
-                        <span aria-hidden="true">{hallOfFameExpanded ? '▴' : '▾'}</span>
-                      </button>
-                    </div>
-                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setHallOfFameExpanded((prev) => !prev)}
+                    className="w-full min-h-[30px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-slate-100 inline-flex items-center justify-between gap-1 transition-colors cursor-pointer"
+                  >
+                    <span className="truncate">{hallOfFameExpanded ? 'Hide Slots' : 'View & Curate'}</span>
+                    <span aria-hidden="true" className="text-amber-300 shrink-0">
+                      {hallOfFameExpanded ? '▴' : '▾'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-                  {!hallOfFameExpanded ? (
-                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                      {myHallOfFameSlots.map((slot, idx) => (
+            {/* Expandable Full-Width Top 5 Hall of Fame Poster Tray */}
+            {hallOfFameExpanded && myHallOfFameSlots.length > 0 && (
+              <div className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-3 space-y-2.5 w-full max-w-full min-w-0 box-border">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Pinned All-Time Favorites ({myHallOfFameSlots.length}/5)
+                  </span>
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditProfileFocus('hallOfFame');
+                        setEditingProfile(true);
+                      }}
+                      className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+                    >
+                      + Pin / Reorder
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+                  {Array.from({length: 5}).map((_, idx) => {
+                    const slot = myHallOfFameSlots[idx];
+                    if (slot) {
+                      return (
                         <button
                           key={slot.anilistId}
                           type="button"
@@ -2815,8 +2768,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               },
                             } as AnimeMedia)
                           }
-                          title={slot.title}
-                          className="group relative w-12 sm:w-14 shrink-0 aspect-[2/3] rounded-lg overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
+                          className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
                         >
                           {slot.coverImage ? (
                             <img
@@ -2828,128 +2780,84 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                           ) : (
-                            <div className="w-full h-full flex items-center justify-center p-1 text-[8px] text-slate-400 text-center">
+                            <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
                               {slot.title}
                             </div>
                           )}
-                          <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded bg-black/80 border border-white/15 font-mono text-[8px] font-bold text-amber-200 leading-none">
+                          <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
                             #{idx + 1}
                           </span>
+                          <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
+                            <div className="text-[9px] font-semibold text-white line-clamp-1">
+                              {slot.title}
+                            </div>
+                          </div>
                         </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                      {Array.from({length: 5}).map((_, idx) => {
-                        const slot = myHallOfFameSlots[idx];
-                        if (slot) {
-                          return (
-                            <button
-                              key={slot.anilistId}
-                              type="button"
-                              onClick={() =>
-                                onSelectMedia?.({
-                                  id: slot.anilistId,
-                                  type: slot.mediaType || 'ANIME',
-                                  title: {english: slot.title, romaji: slot.title},
-                                  coverImage: {
-                                    large: slot.coverImage,
-                                    extraLarge: slot.coverImage,
-                                  },
-                                } as AnimeMedia)
-                              }
-                              className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
-                            >
-                              {slot.coverImage ? (
-                                <img
-                                  src={slot.coverImage}
-                                  alt={slot.title}
-                                  loading="lazy"
-                                  decoding="async"
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
-                              ) : (
-                                <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
-                                  {slot.title}
-                                </div>
-                              )}
-                              <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
-                                #{idx + 1}
-                              </span>
-                              <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-                                <div className="text-[9px] font-semibold text-white line-clamp-1">
-                                  {slot.title}
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        }
+                      );
+                    }
 
-                        const isFirstEmpty = idx === myHallOfFameSlots.length;
-                        return (
-                          <button
-                            key={`empty-hof-${idx}`}
-                            type="button"
-                            onClick={() => {
-                              if (!user) {
-                                requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
-                                return;
-                              }
-                              setEditProfileFocus('hallOfFame');
-                              setEditingProfile(true);
-                            }}
-                            className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition cursor-pointer ${
-                              isFirstEmpty
-                                ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
-                                : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
-                            }`}
-                            title="Pin Favorite to Top 5 Hall of Fame"
-                          >
-                            <Plus className="w-3.5 h-3.5 shrink-0" />
-                            <span className="text-[8.5px] font-semibold leading-tight">
-                              {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+                    const isFirstEmpty = idx === myHallOfFameSlots.length;
+                    return (
+                      <button
+                        key={`empty-hof-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          if (!user) {
+                            requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
+                            return;
+                          }
+                          setEditProfileFocus('hallOfFame');
+                          setEditingProfile(true);
+                        }}
+                        className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition cursor-pointer ${
+                          isFirstEmpty
+                            ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
+                            : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
+                        }`}
+                        title="Pin Favorite to Top 5 Hall of Fame"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        <span className="text-[8.5px] font-semibold leading-tight">
+                          {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
-            {/* Row 3: Public Watchlist Shelf */}
+            {/* Slim Unified Glass Bar: Public Watchlist Shelf (Warm Amber-Gold Toggle Accent) */}
             <div
               data-testid="quick-row-watchlist-shelf"
-              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-[14px] flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border"
+              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] py-2.5 px-3.5 flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border"
             >
-              <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <div
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border ${
                     isListPublic
-                      ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
-                      : 'bg-amber-500/12 border-amber-400/30 text-amber-300'
+                      ? 'bg-amber-400/14 border-amber-300/35 text-amber-300'
+                      : 'bg-white/[0.05] border-white/12 text-slate-400'
                   }`}
                 >
                   {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                    <span className="text-xs font-semibold text-white truncate">
                       Public Watchlist Shelf
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold uppercase tracking-wider border shrink-0 ${
+                      className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wider border shrink-0 ${
                         isListPublic
-                          ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                          : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                          ? 'bg-amber-400/15 border-amber-300/35 text-amber-200'
+                          : 'bg-white/[0.06] border-white/12 text-slate-300'
                       }`}
                     >
                       {isListPublic ? 'Public' : 'Private'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 truncate">
+                  <p className="text-[10.5px] text-slate-400 truncate">
                     {isListPublic
                       ? 'Friends can view your tracked anime, manga & cinema list.'
                       : 'Tracked list hidden; rank, streak & mix stay visible.'}
@@ -2969,7 +2877,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 }}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none disabled:opacity-60 cursor-pointer ${
                   isListPublic
-                    ? 'bg-emerald-500/80 border-emerald-400/60'
+                    ? 'bg-gradient-to-r from-amber-400 to-amber-500 border-amber-300/60'
                     : 'bg-white/10 border-white/15'
                 }`}
               >
@@ -3986,70 +3894,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {/* Custom Hex Theme Pickers */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-white">
-                  Custom Hex Accent &amp; Glow
-                </div>
-                {preferences.theme === 'custom' && (
-                  <span className="px-2 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] text-[11px] font-semibold">
-                    Custom Theme Active
-                  </span>
-                )}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <label className="flex items-center justify-between gap-2 rounded-xl bg-[var(--rx-surface)] border border-white/10 px-3 py-2 text-xs text-slate-200">
-                  <span>Base BG</span>
-                  <span className="flex items-center gap-2 font-mono">
-                    {customHexDraft.bgPrimary}
-                    <input
-                      type="color"
-                      value={customHexDraft.bgPrimary}
-                      onChange={(e) => {
-                        const next = {...customHexDraft, bgPrimary: e.target.value};
-                        setCustomHexDraft(next);
-                        updatePreferences({theme: 'custom', customHex: next});
-                      }}
-                      className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-                    />
-                  </span>
-                </label>
-                <label className="flex items-center justify-between gap-2 rounded-xl bg-[var(--rx-surface)] border border-white/10 px-3 py-2 text-xs text-slate-200">
-                  <span>Accent</span>
-                  <span className="flex items-center gap-2 font-mono">
-                    {customHexDraft.accentColor}
-                    <input
-                      type="color"
-                      value={customHexDraft.accentColor}
-                      onChange={(e) => {
-                        const next = {...customHexDraft, accentColor: e.target.value};
-                        setCustomHexDraft(next);
-                        updatePreferences({theme: 'custom', customHex: next});
-                      }}
-                      className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-                    />
-                  </span>
-                </label>
-                <label className="flex items-center justify-between gap-2 rounded-xl bg-[var(--rx-surface)] border border-white/10 px-3 py-2 text-xs text-slate-200">
-                  <span>Glow</span>
-                  <span className="flex items-center gap-2 font-mono">
-                    {customHexDraft.accentGlow}
-                    <input
-                      type="color"
-                      value={customHexDraft.accentGlow}
-                      onChange={(e) => {
-                        const next = {...customHexDraft, accentGlow: e.target.value};
-                        setCustomHexDraft(next);
-                        updatePreferences({theme: 'custom', customHex: next});
-                      }}
-                      className="w-7 h-7 rounded cursor-pointer bg-transparent border-0"
-                    />
-                  </span>
-                </label>
-              </div>
-            </div>
-
             {/* Launch Crest Stinger, Nav Bar Coat & Wallpaper Studio */}
             <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3.5">
               <div className="flex items-center justify-between gap-4">
@@ -4160,10 +4004,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             {/* App Icon Studio (Single-Row Trigger + Modal Picker) */}
             {(() => {
               const activeAppIcon = preferences.androidAppIcon || 'default';
+              const activeSeasonCode = getCurrentAndNextSeason().current.season;
+              const visibleVariants = getVisibleAppIconVariants({
+                activeSeason: activeSeasonCode,
+                currentSeasonalRank: seasonalInfo.rank,
+                pastSeasonTrophies: safeTrophies,
+                isMonarch: staffAuraEligibility.isMonarch,
+                isSentinel: staffAuraEligibility.isSentinel,
+              });
               const officialVariant =
-                ANDROID_APP_ICON_VARIANTS.find((v) => v.category === 'base') ||
+                visibleVariants.find((v) => v.category === 'base') ||
                 ANDROID_APP_ICON_VARIANTS[0];
-              const customVariants = ANDROID_APP_ICON_VARIANTS.filter(
+              const customVariants = visibleVariants.filter(
                 (v) => v.category !== 'base'
               );
               const activeVariant =
@@ -4348,9 +4200,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                               <div className="space-y-4">
                                 {(
                                   [
-                                    {key: 'season', title: 'Seasonal Editions', badge: '4 Seasons'},
+                                    {
+                                      key: 'season',
+                                      title: 'Seasonal Editions',
+                                      badge: `Active: ${
+                                        activeSeasonCode.charAt(0) +
+                                        activeSeasonCode.slice(1).toLowerCase()
+                                      }`,
+                                    },
                                     {key: 'rank', title: 'Rank Editions', badge: '7 Tiers'},
-                                    {key: 'role', title: 'Sovereign Roles', badge: 'Staff'},
+                                    {key: 'role', title: 'Sovereign Roles', badge: 'Role Exclusive'},
                                   ] as const
                                 ).map((group) => {
                                   const groupVariants = customVariants.filter(
@@ -4364,7 +4223,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                         <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
                                           {group.title}
                                         </span>
-                                        <span className="text-[10px] font-mono text-slate-500">
+                                        <span className="text-[10px] font-mono text-slate-400">
                                           {group.badge}
                                         </span>
                                       </div>
@@ -4379,57 +4238,45 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                       >
                                         {groupVariants.map((variant) => {
                                           const activeIcon = activeAppIcon === variant.id;
-                                          const rankOrder = [
-                                            'Spark',
-                                            'Ember',
-                                            'Flame',
-                                            'Nova',
-                                            'Eclipse',
-                                            'Celestial',
-                                            'Transcendent',
-                                          ];
-                                          const currRankIdx = Math.max(
-                                            0,
-                                            rankOrder.indexOf(seasonalInfo.rank)
-                                          );
-                                          const isStaffUnlocked =
-                                            staffAuraEligibility.isMonarch ||
-                                            staffAuraEligibility.isSentinel;
-                                          const unlocked =
-                                            variant.category === 'season' ||
-                                            (variant.id === 'monarch' &&
-                                              staffAuraEligibility.isMonarch) ||
-                                            (variant.id === 'sentinel' && isStaffUnlocked) ||
-                                            (variant.category === 'rank' &&
-                                              (isStaffUnlocked ||
-                                                variant.id === 'spark' ||
-                                                (variant.id === 'ember' && currRankIdx >= 1) ||
-                                                (variant.id === 'flame' && currRankIdx >= 2) ||
-                                                (variant.id === 'nova' && currRankIdx >= 3) ||
-                                                (variant.id === 'eclipse' && currRankIdx >= 4) ||
-                                                (variant.id === 'celestial' && currRankIdx >= 5) ||
-                                                (variant.id === 'transcendent' && currRankIdx >= 6)));
+                                          const {unlocked, lockLabel} = variant.availability;
 
                                           return (
                                             <button
                                               key={variant.id}
                                               type="button"
                                               disabled={!unlocked || switchingAppIcon !== null}
-                                              onClick={() => applyIconSelection(variant.id)}
+                                              aria-disabled={!unlocked}
+                                              onClick={() => {
+                                                if (!unlocked) return;
+                                                applyIconSelection(variant.id);
+                                              }}
                                               className={`group relative rounded-2xl p-3 border text-left transition flex flex-col items-center gap-2 ${
                                                 activeIcon
                                                   ? 'border-[var(--rx-accent)] bg-[#141826]'
                                                   : unlocked
                                                   ? 'border-white/10 bg-[#0D101B] hover:border-white/25 cursor-pointer'
-                                                  : 'border-white/5 bg-black/40 opacity-60 cursor-not-allowed'
+                                                  : 'border-white/5 bg-[#080a11]/90 opacity-65 cursor-not-allowed'
                                               }`}
                                             >
                                               <div className="relative shrink-0">
-                                                <LauncherMonogramIcon
-                                                  variantId={variant.id}
-                                                  sizePx={76}
-                                                  roundedClass="rounded-[22%]"
-                                                />
+                                                <div className={!unlocked ? 'grayscale-[35%] brightness-75' : ''}>
+                                                  <LauncherMonogramIcon
+                                                    variantId={variant.id}
+                                                    sizePx={76}
+                                                    roundedClass="rounded-[22%]"
+                                                  />
+                                                </div>
+
+                                                {!unlocked && (
+                                                  <span
+                                                    aria-hidden="true"
+                                                    className="absolute inset-0 z-10 rounded-[22%] bg-black/35 flex items-center justify-center"
+                                                  >
+                                                    <span className="w-7 h-7 rounded-full bg-black/75 border border-white/20 flex items-center justify-center shadow-lg">
+                                                      <Lock className="w-3.5 h-3.5 text-slate-200" />
+                                                    </span>
+                                                  </span>
+                                                )}
 
                                                 {switchingAppIcon === variant.id && (
                                                   <span className="absolute inset-0 z-20 rounded-[22%] bg-black/60 flex items-center justify-center">
@@ -4438,15 +4285,20 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                                 )}
                                               </div>
 
-                                              <div className="w-full text-center">
+                                              <div className="w-full text-center space-y-1">
                                                 <div className="text-[11px] font-bold text-white truncate">
                                                   {variant.label}
                                                 </div>
-                                                <div className="text-[9.5px] text-slate-400 truncate">
-                                                  {!unlocked && variant.unlockHint
-                                                    ? `Unlock: ${variant.unlockHint}`
-                                                    : variant.subtitle}
-                                                </div>
+                                                {!unlocked && lockLabel ? (
+                                                  <div className="inline-flex items-center justify-center gap-1 max-w-full px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-semibold text-slate-300">
+                                                    <Lock className="w-2.5 h-2.5 text-amber-300/90 shrink-0" />
+                                                    <span className="truncate">{lockLabel}</span>
+                                                  </div>
+                                                ) : (
+                                                  <div className="text-[9.5px] text-slate-400 truncate">
+                                                    {variant.subtitle}
+                                                  </div>
+                                                )}
                                               </div>
                                               {activeIcon && (
                                                 <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[var(--rx-accent)] text-white flex items-center justify-center">

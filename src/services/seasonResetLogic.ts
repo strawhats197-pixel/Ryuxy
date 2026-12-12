@@ -107,20 +107,6 @@ export function applySafeSeasonRollover(
     };
   }
 
-  if (isLegacyDec2026FallbackTransition(prevSeasonKey, currentSeasonKey)) {
-    return {
-      nextStats: {
-        ...stats,
-        lifetimeXP: safeLifetimeXp,
-        seasonalXP: safeSeasonalXp,
-        activeSeasonKey: currentSeasonKey,
-        pastSeasonTrophies: existingTrophies.slice(0, 6),
-      },
-      didRollover: false,
-      ceremonyPayload: null,
-    };
-  }
-
   const prevRank = computeSeasonalRank(safeSeasonalXp).rank;
   const nextTrophies: SeasonTrophy[] = [...existingTrophies];
   if (safeSeasonalXp > 0 && !nextTrophies.some((t) => t.seasonKey === prevSeasonKey)) {
@@ -178,8 +164,8 @@ export function buildSeasonResetPreviewPayload(input: {
   const liveSeasonKey = (input.activeSeasonKey || current.key).trim() || current.key;
   const prevKey = getPreviousSeasonKey(liveSeasonKey);
 
-  const safeLifetimeXp = Math.max(0, Math.floor(input.lifetimeXP || 0));
-  const safeSeasonalXp = Math.max(0, Math.floor(input.seasonalXP || 0));
+  const safeLifetimeXp = Math.max(0, Math.floor(input.lifetimeXP ?? 0));
+  const safeSeasonalXp = Math.max(0, Math.floor(input.seasonalXP ?? 0));
   const showcaseSeasonalXp = safeSeasonalXp > 0 ? safeSeasonalXp : 11450;
   const showcaseRank = computeSeasonalRank(showcaseSeasonalXp).rank;
   const preservedLevel = computeLifetimeLevel(safeLifetimeXp).level;
@@ -211,7 +197,7 @@ export function resolveSeasonResetStage(elapsedMs: number): SeasonResetStage {
  * Smooth ease-out cubic countdown from `startXp` down to `0` across Stage 2 (1.6s → 3.0s).
  */
 export function computeCountdownSeasonalXp(startXp: number, elapsedMs: number): number {
-  const safeStart = Math.max(0, Math.floor(startXp || 0));
+  const safeStart = Math.max(0, Math.floor(startXp ?? 0));
   if (elapsedMs <= SEASON_RESET_TIMINGS.stage1EndMs) return safeStart;
   if (elapsedMs >= SEASON_RESET_TIMINGS.stage2EndMs) return 0;
 

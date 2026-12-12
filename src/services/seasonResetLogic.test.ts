@@ -8,7 +8,12 @@ import {
   resolveSeasonResetStage,
   SEASON_RESET_TIMINGS,
 } from './seasonResetLogic';
-import {computeLifetimeLevel, computeSeasonalRank} from './appMeta';
+import {
+  computeEffectiveSeasonalRank,
+  computeEffectiveXp,
+  computeLifetimeLevel,
+  computeSeasonalRank,
+} from './appMeta';
 import {deriveParticipantCategoryStats} from './part2Logic';
 
 test('applySafeSeasonRollover resets ONLY seasonalXP to 0 and strictly preserves lifetimeXP and level', () => {
@@ -115,9 +120,58 @@ test('deriveParticipantCategoryStats preserves explicit seasonalXP = 0 after sea
     uid: 'u-reset',
     displayName: 'Reset Collector',
     seasonalXP: 0,
-    lifetimeXP: 14800,
+    lifetimeXP: 71885,
   });
 
   assert.equal(derived.seasonalXP, 0);
-  assert.equal(derived.lifetimeXP, 14800);
+  assert.equal(derived.lifetimeXP, 71885);
+});
+
+test('computeEffectiveXp strictly respects 0 seasonalXP as Spark instead of falling back to 71,885 lifetimeXP', () => {
+  const effective = computeEffectiveXp({
+    seasonalXP: 0,
+    lifetimeXP: 71885,
+    episodesWatched: 2400,
+    completedCount: 120,
+  });
+  assert.equal(effective.seasonalXp, 0);
+  assert.equal(effective.lifetimeXp, 71885);
+
+  const seasonalRank = computeEffectiveSeasonalRank({
+    seasonalXP: 0,
+    lifetimeXP: 71885,
+    episodesWatched: 2400,
+    completedCount: 120,
+  });
+  assert.equal(seasonalRank.rank, 'Spark');
+});
+
+test('applySafeSeasonRollover rolls over FALL_2026 to WINTER_2026 cleanly with 0 seasonalXP and archived trophy', () => {
+  const {nextStats, didRollover, ceremonyPayload} = applySafeSeasonRollover(
+    {
+      lifetimeXP: 71885,
+      seasonalXP: 71885,
+      activeSeasonKey: 'FALL_2026',
+      dailyStreak: 9,
+      lastActiveDate: '2026-11-30',
+      pastSeasonTrophies: [],
+    },
+    'WINTER_2026',
+    {watchlistCount: 140, sovereignRole: 'monarch'}
+  );
+
+  assert.equal(didRollover, true);
+  assert.equal(nextStats.seasonalXP, 0);
+  assert.equal(nextStats.activeSeasonKey, 'WINTER_2026');
+  assert.equal(nextStats.lifetimeXP, 71885);
+  assert.equal(computeSeasonalRank(nextStats.seasonalXP).rank, 'Spark');
+  assert.deepEqual(nextStats.pastSeasonTrophies[0], {
+    seasonKey: 'FALL_2026',
+    rankName: 'Transcendent',
+    xp: 71885,
+  });
+  assert.ok(ceremonyPayload);
+  assert.equal(ceremonyPayload.previousRank, 'Transcendent');
+  assert.equal(ceremonyPayload.previousSeasonalXp, 71885);
+  assert.equal(ceremonyPayload.preservedLifetimeXp, 71885);
 });

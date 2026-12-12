@@ -324,14 +324,20 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
     triggerSeasonResetPreview,
   } = useVault();
 
-  // Merge live VaultContext XP stats with optional prop so signed-in users ALWAYS see their real stats
+  // Merge live VaultContext XP stats with optional prop while strictly preserving 0 seasonalXP
   const syncedXpStats: XpStats = useMemo(() => {
     const live = liveXpStats;
     const prop = propXpStats;
     if (!prop) return live;
+    const sameSeason =
+      Boolean(live?.activeSeasonKey) &&
+      Boolean(prop?.activeSeasonKey) &&
+      live.activeSeasonKey === prop.activeSeasonKey;
     return {
       lifetimeXP: Math.max(live?.lifetimeXP ?? 0, prop?.lifetimeXP ?? 0),
-      seasonalXP: Math.max(live?.seasonalXP ?? 0, prop?.seasonalXP ?? 0),
+      seasonalXP: sameSeason
+        ? Math.max(live?.seasonalXP ?? 0, prop?.seasonalXP ?? 0)
+        : live?.seasonalXP ?? prop?.seasonalXP ?? 0,
       activeSeasonKey: live?.activeSeasonKey || prop?.activeSeasonKey || '',
       dailyStreak: Math.max(live?.dailyStreak ?? 0, prop?.dailyStreak ?? 0),
       lastActiveDate: live?.lastActiveDate || prop?.lastActiveDate || '',
@@ -391,9 +397,9 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           onClose();
         }
       } else if (e.key === 'ArrowLeft') {
-        setCarouselIndex((i) => (i - 1 + ASTRAL_TIERS.length) % ASTRAL_TIERS.length);
+        setCarouselIndex((i) => Math.max(0, i - 1));
       } else if (e.key === 'ArrowRight') {
-        setCarouselIndex((i) => (i + 1) % ASTRAL_TIERS.length);
+        setCarouselIndex((i) => Math.min(ASTRAL_TIERS.length - 1, i + 1));
       }
     };
     const onShareCard = () => onClose();
@@ -422,14 +428,14 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
     ? currentUserProfile.displayName || user.displayName || 'Collector'
     : 'Guest Collector';
 
-  const prevCarouselIdx = (carouselIndex - 1 + ASTRAL_TIERS.length) % ASTRAL_TIERS.length;
-  const nextCarouselIdx = (carouselIndex + 1) % ASTRAL_TIERS.length;
+  const canGoPrev = carouselIndex > 0;
+  const canGoNext = carouselIndex < ASTRAL_TIERS.length - 1;
   const currentCarouselTier = ASTRAL_TIERS[carouselIndex] ?? ASTRAL_TIERS[0];
-  const leftCarouselTier = ASTRAL_TIERS[prevCarouselIdx] ?? ASTRAL_TIERS[0];
-  const rightCarouselTier = ASTRAL_TIERS[nextCarouselIdx] ?? ASTRAL_TIERS[1];
+  const leftCarouselTier = canGoPrev ? ASTRAL_TIERS[carouselIndex - 1] ?? null : null;
+  const rightCarouselTier = canGoNext ? ASTRAL_TIERS[carouselIndex + 1] ?? null : null;
 
   const stepCarousel = (delta: -1 | 1) => {
-    setCarouselIndex((i) => (i + delta + ASTRAL_TIERS.length) % ASTRAL_TIERS.length);
+    setCarouselIndex((i) => Math.max(0, Math.min(ASTRAL_TIERS.length - 1, i + delta)));
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -741,34 +747,19 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                       />
                     </div>
 
-                    {/* 2. Two Side-by-Side Status Pills Underneath */}
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+                    {/* 2. Single Assigned Sovereign Role Badge Centered Beneath Crest */}
+                    <div className="flex items-center justify-center">
                       <span
-                        className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-[0.16em] border"
-                        style={{
-                          backgroundColor: `${tier.accentHex}18`,
-                          borderColor: `${tier.accentHex}55`,
-                          color: tier.accentHex,
-                        }}
-                      >
-                        TIER {tier.numeral}
-                      </span>
-                      <span
-                        className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-[0.16em] border"
+                        data-testid={`sovereign-role-badge-${tier.crestKey}`}
+                        className="px-3 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-[0.16em] border"
                         style={{
                           backgroundColor: `${tier.secondaryHex}20`,
-                          borderColor: `${tier.secondaryHex}60`,
+                          borderColor: `${tier.accentHex}60`,
                           color: tier.accentHex,
                         }}
                       >
                         {tier.sovereignSubtitle || tier.requirementLabel.toUpperCase()}
                       </span>
-                      {held && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-[9.5px] font-mono font-bold uppercase tracking-wider text-emerald-200">
-                          <CheckCircle2 className="w-2.5 h-2.5" />
-                          <span>Active</span>
-                        </span>
-                      )}
                     </div>
 
                     {/* 3. Bold Colored Uppercase Title */}
@@ -858,48 +849,55 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             onTouchEnd={handleTouchEnd}
             className="relative w-full max-w-full min-w-0 py-2 overflow-hidden select-none"
           >
-            {/* Floating Circular Dark-Glass Left/Right Navigation Arrows */}
-            <button
-              type="button"
-              onClick={() => stepCarousel(-1)}
-              aria-label="Previous Seasonal Rank"
-              className="absolute left-1.5 sm:left-3 top-[170px] -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-[#070B14]/88 hover:bg-[#11182A] border border-white/20 text-white shadow-lg flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => stepCarousel(1)}
-              aria-label="Next Seasonal Rank"
-              className="absolute right-1.5 sm:right-3 top-[170px] -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-[#070B14]/88 hover:bg-[#11182A] border border-white/20 text-white shadow-lg flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-
-            <div className="relative flex items-center justify-center w-full max-w-full min-w-0 min-h-[348px] sm:min-h-[364px]">
-              {/* Left Flanking Adjacent Portrait Card (35–40% clearly visible) */}
+            {/* Floating Circular Dark-Glass Left/Right Navigation Arrows (Hidden at Boundary Ends) */}
+            {canGoPrev && (
               <button
                 type="button"
                 onClick={() => stepCarousel(-1)}
-                aria-label={`Select ${leftCarouselTier.name} Rank`}
-                className="absolute left-1/2 -translate-x-[112%] sm:-translate-x-[120%] z-10 w-[195px] sm:w-[215px] min-h-[310px] overflow-hidden rounded-2xl bg-[#080B14]/92 border border-white/12 p-4 text-center flex flex-col items-center justify-center gap-2.5 opacity-55 hover:opacity-80 scale-[0.88] transition-all duration-300 cursor-pointer"
+                aria-label="Previous Seasonal Rank"
+                className="absolute left-1.5 sm:left-3 top-[170px] -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-[#070B14]/88 hover:bg-[#11182A] border border-white/20 text-white shadow-lg flex items-center justify-center transition-colors cursor-pointer"
               >
-                <RankCrest
-                  rank={leftCarouselTier.crestKey}
-                  animated={false}
-                  crisp
-                  className="w-[74px] h-[74px]"
-                />
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-mono font-bold text-slate-300 uppercase tracking-wider tabular-nums">
-                  Tier {leftCarouselTier.numeral} • {leftCarouselTier.requirementLabel}
-                </span>
-                <div className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-200 truncate max-w-full">
-                  {leftCarouselTier.name}
-                </div>
-                <div className="text-[10px] font-mono text-slate-400 truncate max-w-full">
-                  {leftCarouselTier.materialTitle}
-                </div>
+                <ChevronLeft className="w-4 h-4" />
               </button>
+            )}
+            {canGoNext && (
+              <button
+                type="button"
+                onClick={() => stepCarousel(1)}
+                aria-label="Next Seasonal Rank"
+                className="absolute right-1.5 sm:right-3 top-[170px] -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-[#070B14]/88 hover:bg-[#11182A] border border-white/20 text-white shadow-lg flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
+
+            <div className="relative flex items-center justify-center w-full max-w-full min-w-0 min-h-[348px] sm:min-h-[364px]">
+              {/* Left Flanking Adjacent Portrait Card (Only rendered when not at Tier I) */}
+              {leftCarouselTier && (
+                <button
+                  type="button"
+                  data-testid="seasonal-left-card"
+                  onClick={() => stepCarousel(-1)}
+                  aria-label={`Select ${leftCarouselTier.name} Rank`}
+                  className="absolute left-1/2 -translate-x-[112%] sm:-translate-x-[120%] z-10 w-[195px] sm:w-[215px] min-h-[310px] overflow-hidden rounded-2xl bg-[#080B14]/92 border border-white/12 p-4 text-center flex flex-col items-center justify-center gap-2.5 opacity-55 hover:opacity-80 scale-[0.88] transition-all duration-300 cursor-pointer"
+                >
+                  <RankCrest
+                    rank={leftCarouselTier.crestKey}
+                    animated={false}
+                    crisp
+                    className="w-[74px] h-[74px]"
+                  />
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-mono font-bold text-slate-300 uppercase tracking-wider tabular-nums">
+                    Tier {leftCarouselTier.numeral} • {leftCarouselTier.requirementLabel}
+                  </span>
+                  <div className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-200 truncate max-w-full">
+                    {leftCarouselTier.name}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400 truncate max-w-full">
+                    {leftCarouselTier.materialTitle}
+                  </div>
+                </button>
+              )}
 
               {/* Center Active Tall Portrait Card */}
               <article
@@ -992,29 +990,32 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 </div>
               </article>
 
-              {/* Right Flanking Adjacent Portrait Card (35–40% clearly visible) */}
-              <button
-                type="button"
-                onClick={() => stepCarousel(1)}
-                aria-label={`Select ${rightCarouselTier.name} Rank`}
-                className="absolute left-1/2 translate-x-[12%] sm:translate-x-[20%] z-10 w-[195px] sm:w-[215px] min-h-[310px] overflow-hidden rounded-2xl bg-[#080B14]/92 border border-white/12 p-4 text-center flex flex-col items-center justify-center gap-2.5 opacity-55 hover:opacity-80 scale-[0.88] transition-all duration-300 cursor-pointer"
-              >
-                <RankCrest
-                  rank={rightCarouselTier.crestKey}
-                  animated={false}
-                  crisp
-                  className="w-[74px] h-[74px]"
-                />
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-mono font-bold text-slate-300 uppercase tracking-wider tabular-nums">
-                  Tier {rightCarouselTier.numeral} • {rightCarouselTier.requirementLabel}
-                </span>
-                <div className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-200 truncate max-w-full">
-                  {rightCarouselTier.name}
-                </div>
-                <div className="text-[10px] font-mono text-slate-400 truncate max-w-full">
-                  {rightCarouselTier.materialTitle}
-                </div>
-              </button>
+              {/* Right Flanking Adjacent Portrait Card (Only rendered when not at Tier VII) */}
+              {rightCarouselTier && (
+                <button
+                  type="button"
+                  data-testid="seasonal-right-card"
+                  onClick={() => stepCarousel(1)}
+                  aria-label={`Select ${rightCarouselTier.name} Rank`}
+                  className="absolute left-1/2 translate-x-[12%] sm:translate-x-[20%] z-10 w-[195px] sm:w-[215px] min-h-[310px] overflow-hidden rounded-2xl bg-[#080B14]/92 border border-white/12 p-4 text-center flex flex-col items-center justify-center gap-2.5 opacity-55 hover:opacity-80 scale-[0.88] transition-all duration-300 cursor-pointer"
+                >
+                  <RankCrest
+                    rank={rightCarouselTier.crestKey}
+                    animated={false}
+                    crisp
+                    className="w-[74px] h-[74px]"
+                  />
+                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-mono font-bold text-slate-300 uppercase tracking-wider tabular-nums">
+                    Tier {rightCarouselTier.numeral} • {rightCarouselTier.requirementLabel}
+                  </span>
+                  <div className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-200 truncate max-w-full">
+                    {rightCarouselTier.name}
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400 truncate max-w-full">
+                    {rightCarouselTier.materialTitle}
+                  </div>
+                </button>
+              )}
             </div>
 
             {/* Dot Pagination Bar */}

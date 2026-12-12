@@ -50,6 +50,7 @@ export function resolveRankColor(rank: string, color?: string): string {
 
 export function RankGlyph({
   rank,
+  color,
   className,
   animated = false,
 }: {
@@ -58,7 +59,18 @@ export function RankGlyph({
   className: string;
   animated?: boolean;
 }) {
-  return <RankCrest rank={rank} className={className} animated={animated} sizeVariant="micro" />;
+  const glowColor = resolveRankColor(rank, color);
+  return (
+    <RankCrest
+      rank={rank}
+      className={`shrink-0 ${className}`}
+      style={{
+        filter: `drop-shadow(0 0 4px ${glowColor}55) drop-shadow(0 1px 2px rgba(0,0,0,0.7))`,
+      }}
+      animated={animated}
+      sizeVariant="micro"
+    />
+  );
 }
 
 export function getAstralRankTierKey(rank: string): AstralTierKey {
@@ -96,14 +108,14 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
   if (variant === 'icon') {
     const iconSize =
       size === 'xs'
-        ? 'w-3.5 h-3.5'
-        : size === 'header'
         ? 'w-4 h-4'
+        : size === 'header'
+        ? 'w-[18px] h-[18px]'
         : size === 'md'
         ? 'w-5 h-5'
         : size === 'lg'
         ? 'w-6 h-6'
-        : 'w-4 h-4';
+        : 'w-[18px] h-[18px]';
     return (
       <span
         title={`${rank} Rank`}
@@ -117,24 +129,24 @@ export const AstralRankBadge: React.FC<AstralRankBadgeProps> = ({
 
   const containerSize =
     size === 'xs'
-      ? 'w-[18px] h-[18px]'
+      ? 'w-5 h-5'
       : size === 'header'
       ? 'w-[22px] h-[22px]'
       : size === 'md'
       ? 'w-7 h-7'
       : size === 'lg'
       ? 'w-10 h-10'
-      : 'w-5 h-5';
+      : 'w-6 h-6';
   const glyphSize =
     size === 'xs'
-      ? 'w-3 h-3'
-      : size === 'header'
-      ? 'w-[15px] h-[15px]'
-      : size === 'md'
       ? 'w-4 h-4'
+      : size === 'header'
+      ? 'w-[17px] h-[17px]'
+      : size === 'md'
+      ? 'w-[18px] h-[18px]'
       : size === 'lg'
-      ? 'w-5.5 h-5.5'
-      : 'w-3.5 h-3.5';
+      ? 'w-6 h-6'
+      : 'w-[18px] h-[18px]';
 
   const isHeader = size === 'header';
 
@@ -185,16 +197,16 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
       : '';
   const sizeClass =
     size === 'xs'
-      ? 'px-2 py-0.5 text-[10px] gap-1 rounded-lg'
+      ? 'px-2 py-0.5 text-[10.5px] gap-1.5 rounded-lg'
       : 'px-2.5 py-1 text-xs gap-1.5 rounded-xl';
 
   const content = (
     <>
-      <span className="relative z-10 inline-flex items-center">
+      <span className="relative z-10 inline-flex items-center shrink-0">
         <AstralRankBadge
           rank={rank}
           color={tierKey === 'transcendent' ? '#FBBF24' : resolvedColor}
-          size="xs"
+          size={size === 'sm' ? 'sm' : 'xs'}
           variant="icon"
         />
       </span>
@@ -216,7 +228,7 @@ export const AstralRankPill: React.FC<AstralRankPillProps> = ({
     </>
   );
 
-  const baseClass = `rx-luxury-pill rx-pill-${tierKey} ${hasSheen} inline-flex items-center font-bold ${sizeClass} ${className}`;
+  const baseClass = `rx-luxury-pill rx-pill-${tierKey} ${hasSheen} inline-flex items-center font-bold shrink-0 ${sizeClass} ${className}`;
 
   if (onClick) {
     return (
@@ -246,36 +258,36 @@ export const StaffRoleBadge: React.FC<{
   const sizeClass =
     size === 'sm'
       ? 'px-2.5 py-1 text-xs gap-1.5 rounded-xl'
-      : 'px-2 py-0.5 text-[10px] gap-1 rounded-lg';
+      : 'px-2 py-0.5 text-[10.5px] gap-1.5 rounded-lg';
 
   if (isMonarch) {
     return (
       <span
         className={`rx-luxury-pill rx-pill-monarch rx-foil-gold inline-flex items-center font-black uppercase tracking-[0.08em] shrink-0 ${sizeClass} ${className}`}
       >
-      <span className="relative z-10 inline-flex items-center">
-        <RankGlyph
-          rank="monarch"
-          color="#FBBF24"
-          className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
-        />
+        <span className="relative z-10 inline-flex items-center shrink-0">
+          <RankGlyph
+            rank="monarch"
+            color="#FBBF24"
+            className={size === 'sm' ? 'w-[18px] h-[18px]' : 'w-4 h-4'}
+          />
+        </span>
+        <span className="relative z-10 bg-gradient-to-r from-amber-200 via-yellow-200 to-rose-400 bg-clip-text text-transparent">
+          MONARCH
+        </span>
       </span>
-      <span className="relative z-10 bg-gradient-to-r from-amber-200 via-yellow-200 to-rose-400 bg-clip-text text-transparent">
-        MONARCH
-      </span>
-    </span>
-  );
+    );
   }
 
   return (
     <span
       className={`rx-luxury-pill rx-pill-sentinel rx-foil-titanium inline-flex items-center font-black uppercase tracking-[0.08em] shrink-0 ${sizeClass} ${className}`}
     >
-      <span className="relative z-10 inline-flex items-center">
+      <span className="relative z-10 inline-flex items-center shrink-0">
         <RankGlyph
           rank="sentinel"
           color="#2DD4BF"
-          className={size === 'sm' ? 'w-3.5 h-3.5' : 'w-3 h-3'}
+          className={size === 'sm' ? 'w-[18px] h-[18px]' : 'w-4 h-4'}
         />
       </span>
       <span className="relative z-10 bg-gradient-to-r from-teal-200 via-emerald-200 to-violet-300 bg-clip-text text-transparent">

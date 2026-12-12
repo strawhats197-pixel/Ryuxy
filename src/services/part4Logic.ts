@@ -254,6 +254,7 @@ export interface GroupedChatRowMeta {
 export function groupConsecutiveChatMessages(
   messages: Array<{id: string; uid: string; createdAt?: unknown}>
 ): GroupedChatRowMeta[] {
+  const TWO_MINUTES_MS = 2 * 60 * 1000;
   return messages.map((msg, idx) => {
     const prev = idx > 0 ? messages[idx - 1] : null;
     const msgMs = resolveChatMs(msg.createdAt);
@@ -261,10 +262,13 @@ export function groupConsecutiveChatMessages(
     const msgDayKey = getLocalDayKey(msgMs);
     const prevDayKey = prev ? getLocalDayKey(prevMs) : '';
     const showDateDivider = idx === 0 || Boolean(msgDayKey && msgDayKey !== prevDayKey);
+    const withinTwoMinutes =
+      !msgMs || !prevMs || Math.abs(msgMs - prevMs) <= TWO_MINUTES_MS;
     const isGroupedWithPrev = Boolean(
       prev &&
         prev.uid === msg.uid &&
         !showDateDivider &&
+        withinTwoMinutes &&
         (!msgDayKey || !prevDayKey || msgDayKey === prevDayKey)
     );
     return {

@@ -172,6 +172,143 @@ export const ANDROID_APP_ICON_VARIANTS: readonly AppIconVariantMeta[] = [
   },
 ];
 
+export type AnimeSeasonCode = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
+
+export interface AppIconUnlockContext {
+  activeSeason: AnimeSeasonCode;
+  currentSeasonalRank: string;
+  pastSeasonTrophies?: ReadonlyArray<{
+    rankName?: string | null;
+    peakRank?: string | null;
+    rank?: string | null;
+  }>;
+  isMonarch: boolean;
+  isSentinel: boolean;
+}
+
+export interface AppIconAvailability {
+  visible: boolean;
+  unlocked: boolean;
+  lockLabel: string | null;
+}
+
+const SEASON_ID_TO_CODE: Record<string, {code: AnimeSeasonCode; label: string}> = {
+  sakura: {code: 'SPRING', label: 'Spring'},
+  summer: {code: 'SUMMER', label: 'Summer'},
+  fall: {code: 'FALL', label: 'Fall'},
+  winter: {code: 'WINTER', label: 'Winter'},
+};
+
+const RANK_TIER_ORDER = [
+  'spark',
+  'ember',
+  'flame',
+  'nova',
+  'eclipse',
+  'celestial',
+  'transcendent',
+] as const;
+
+export function normalizeRankTierIndex(rank?: string | null): number {
+  if (!rank) return 0;
+  const key = rank.trim().toLowerCase();
+  if (key === 'transcendent') return 6;
+  if (key === 'celestial' || key === 'sovereign') return 5;
+  if (key === 'eclipse') return 4;
+  if (key === 'nova') return 3;
+  if (key === 'flame' || key === 'vanguard') return 2;
+  if (key === 'ember' || key === 'awakened') return 1;
+  return 0;
+}
+
+export function getHighestAchievedRankIndex(
+  currentSeasonalRank: string,
+  pastSeasonTrophies?: ReadonlyArray<{
+    rankName?: string | null;
+    peakRank?: string | null;
+    rank?: string | null;
+  }>
+): number {
+  let highest = normalizeRankTierIndex(currentSeasonalRank);
+  if (Array.isArray(pastSeasonTrophies)) {
+    for (const trophy of pastSeasonTrophies) {
+      const idx = normalizeRankTierIndex(
+        trophy?.rankName ?? trophy?.peakRank ?? trophy?.rank
+      );
+      if (idx > highest) highest = idx;
+    }
+  }
+  return highest;
+}
+
+export function evaluateAppIconAvailability(
+  variant: AppIconVariantMeta,
+  ctx: AppIconUnlockContext
+): AppIconAvailability {
+  if (variant.category === 'base') {
+    return {visible: true, unlocked: true, lockLabel: null};
+  }
+
+  if (variant.category === 'season') {
+    const seasonInfo = SEASON_ID_TO_CODE[variant.id];
+    if (!seasonInfo) {
+      return {visible: true, unlocked: true, lockLabel: null};
+    }
+    const isActiveSeason = seasonInfo.code === ctx.activeSeason;
+    return {
+      visible: true,
+      unlocked: isActiveSeason,
+      lockLabel: isActiveSeason ? null : `Available in ${seasonInfo.label}`,
+    };
+  }
+
+  if (variant.category === 'rank') {
+    const requiredIdx = Math.max(
+      0,
+      RANK_TIER_ORDER.indexOf(variant.id as (typeof RANK_TIER_ORDER)[number])
+    );
+    const highestIdx = getHighestAchievedRankIndex(
+      ctx.currentSeasonalRank,
+      ctx.pastSeasonTrophies
+    );
+    const unlocked = highestIdx >= requiredIdx;
+    return {
+      visible: true,
+      unlocked,
+      lockLabel: unlocked ? null : `Reach ${variant.label}`,
+    };
+  }
+
+  if (variant.category === 'role') {
+    if (variant.id === 'monarch') {
+      return ctx.isMonarch
+        ? {visible: true, unlocked: true, lockLabel: null}
+        : {visible: false, unlocked: false, lockLabel: 'Monarch Exclusive'};
+    }
+    if (variant.id === 'sentinel') {
+      const eligible = ctx.isMonarch || ctx.isSentinel;
+      return eligible
+        ? {visible: true, unlocked: true, lockLabel: null}
+        : {visible: false, unlocked: false, lockLabel: 'Sentinel Exclusive'};
+    }
+  }
+
+  return {visible: true, unlocked: true, lockLabel: null};
+}
+
+export function getVisibleAppIconVariants(
+  ctx: AppIconUnlockContext
+): Array<AppIconVariantMeta & {availability: AppIconAvailability}> {
+  const result: Array<AppIconVariantMeta & {availability: AppIconAvailability}> = [];
+  for (const variant of ANDROID_APP_ICON_VARIANTS) {
+    const availability = evaluateAppIconAvailability(variant, ctx);
+    if (availability.visible) {
+      result.push({...variant, availability});
+    }
+  }
+  return result;
+}
+
 export async function applyAndroidAppIcon(
   icon: AndroidAppIconVariant
 ): Promise<{ok: boolean; nativeApplied: boolean; message: string}> {

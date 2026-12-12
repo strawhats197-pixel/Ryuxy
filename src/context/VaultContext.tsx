@@ -1973,19 +1973,27 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const currentKey = getCurrentAndNextSeason().current.key;
     const friendSeasonKey = myFriendDoc?.activeSeasonKey || '';
     const localSeasonKey = localXpStats.activeSeasonKey || currentKey;
+    const friendIsCurrent = friendSeasonKey === currentKey;
+    const localIsCurrent = localSeasonKey === currentKey;
+
     const mergedSeasonalXp =
-      friendSeasonKey === currentKey && localSeasonKey === currentKey
+      friendIsCurrent && localIsCurrent
         ? Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0)
-        : !friendSeasonKey || friendSeasonKey === localSeasonKey
-        ? Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0)
-        : friendSeasonKey === currentKey
-        ? myFriendDoc?.seasonalXP ?? localXpStats.seasonalXP ?? 0
-        : localXpStats.seasonalXP ?? 0;
+        : localIsCurrent
+        ? localXpStats.seasonalXP ?? 0
+        : friendIsCurrent
+        ? myFriendDoc?.seasonalXP ?? 0
+        : Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0);
+
+    const resolvedSeasonKey =
+      localIsCurrent || friendIsCurrent
+        ? currentKey
+        : friendSeasonKey || localSeasonKey || currentKey;
 
     const base: XpStats = {
       lifetimeXP: Math.max(myFriendDoc?.lifetimeXP ?? 0, localXpStats.lifetimeXP ?? 0),
       seasonalXP: mergedSeasonalXp,
-      activeSeasonKey: friendSeasonKey || localSeasonKey || currentKey,
+      activeSeasonKey: resolvedSeasonKey,
       dailyStreak: myFriendDoc?.dailyStreak ?? localXpStats.dailyStreak ?? 0,
       lastActiveDate: myFriendDoc?.lastActiveDate || localXpStats.lastActiveDate || '',
       pastSeasonTrophies: toSafeArray<SeasonTrophy>(
@@ -3818,18 +3826,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         !overrideXp && minEarnedXp > 0
           ? Math.max(rawSafeLifetime, minEarnedXp)
           : rawSafeLifetime;
-      const rawSafeSeasonal = finiteClampInt(activeXp.seasonalXP, 0, 100000000);
-      const safeSeasonalXp =
-        !overrideXp && minEarnedXp > 0
-          ? Math.max(rawSafeSeasonal, Math.max(0, safeLifetimeXp - pastTrophiesXp))
-          : rawSafeSeasonal;
+      const rawSafeSeasonal = finiteClampInt(activeXp.seasonalXP ?? 0, 0, 100000000);
+      const safeSeasonalXp = rawSafeSeasonal;
       const liveSeasonKey = getCurrentAndNextSeason().current.key;
       const rawSeasonKey = String(activeXp.activeSeasonKey || liveSeasonKey).slice(0, 24);
-      const safeSeasonKey =
-        liveSeasonKey === 'WINTER_2026' &&
-        (rawSeasonKey === 'FALL_2026' || rawSeasonKey === '2026-FALL')
-          ? liveSeasonKey
-          : rawSeasonKey || liveSeasonKey;
+      const safeSeasonKey = rawSeasonKey || liveSeasonKey;
       const safeStreak = finiteClampInt(activeXp.dailyStreak, 0, 10000);
       const safeLastDate = activeXp.lastActiveDate ? String(activeXp.lastActiveDate).slice(0, 16) : '';
       const computedMix = computeContentMix(entries);
@@ -5531,12 +5532,17 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const currentKey = getCurrentAndNextSeason().current.key;
       const nextLifetime = Math.max(prev.lifetimeXP, myFriendDoc.lifetimeXP ?? 0);
       const docSeason = myFriendDoc.activeSeasonKey || currentKey;
+      const prevIsCurrent = prev.activeSeasonKey === currentKey;
+      const docIsCurrent = docSeason === currentKey;
+      const resolvedSeason = prevIsCurrent || docIsCurrent ? currentKey : docSeason;
       const nextSeasonal =
         prev.activeSeasonKey === docSeason
-          ? Math.max(prev.seasonalXP, myFriendDoc.seasonalXP ?? 0)
-          : docSeason === currentKey
+          ? Math.max(prev.seasonalXP ?? 0, myFriendDoc.seasonalXP ?? 0)
+          : docIsCurrent
           ? myFriendDoc.seasonalXP ?? 0
-          : prev.seasonalXP;
+          : prevIsCurrent
+          ? prev.seasonalXP ?? 0
+          : myFriendDoc.seasonalXP ?? prev.seasonalXP ?? 0;
       const nextLastDate = myFriendDoc.lastActiveDate || prev.lastActiveDate;
       const nextStreak =
         myFriendDoc.lastActiveDate && myFriendDoc.lastActiveDate === prev.lastActiveDate
@@ -5549,7 +5555,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       if (
         prev.lifetimeXP === nextLifetime &&
         prev.seasonalXP === nextSeasonal &&
-        prev.activeSeasonKey === docSeason &&
+        prev.activeSeasonKey === resolvedSeason &&
         prev.dailyStreak === nextStreak &&
         prev.lastActiveDate === nextLastDate &&
         prevTrophies.length === nextTrophies.length
@@ -5560,7 +5566,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       return {
         lifetimeXP: nextLifetime,
         seasonalXP: nextSeasonal,
-        activeSeasonKey: docSeason,
+        activeSeasonKey: resolvedSeason,
         dailyStreak: nextStreak,
         lastActiveDate: nextLastDate,
         pastSeasonTrophies: nextTrophies,
@@ -5579,30 +5585,24 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (minEarnedXp <= 0) return;
 
     const trophies = toSafeArray<SeasonTrophy>(xpStats.pastSeasonTrophies).slice(0, 6);
-    const pastTrophiesXp = trophies.reduce((sum, t) => sum + Math.max(0, t.xp || 0), 0);
-    const minExpectedSeasonal = Math.max(0, minEarnedXp - pastTrophiesXp);
-
     const bestLifetime = Math.max(xpStats.lifetimeXP, myFriendDoc?.lifetimeXP ?? myFriendDoc?.xp ?? 0);
-    const bestSeasonal = Math.max(xpStats.seasonalXP, myFriendDoc?.seasonalXP ?? 0);
 
-    const needsLocalBump = bestLifetime < minEarnedXp || bestSeasonal < minExpectedSeasonal;
+    const needsLocalBump = bestLifetime < minEarnedXp;
     const needsDocBump = Boolean(
-      myFriendDoc &&
-        ((myFriendDoc.lifetimeXP ?? myFriendDoc.xp ?? 0) < minEarnedXp ||
-          (myFriendDoc.seasonalXP ?? 0) < minExpectedSeasonal)
+      myFriendDoc && (myFriendDoc.lifetimeXP ?? myFriendDoc.xp ?? 0) < minEarnedXp
     );
     if (!needsLocalBump && !needsDocBump) return;
 
     const nextLifetime = Math.min(100_000_000, Math.max(bestLifetime, minEarnedXp));
-    const nextSeasonal = Math.min(100_000_000, Math.max(bestSeasonal, minExpectedSeasonal));
-    const reconcileKey = `${activeUid}:${minEarnedXp}:${nextLifetime}:${nextSeasonal}`;
+    const preservedSeasonal = Math.max(0, Math.min(100_000_000, xpStats.seasonalXP ?? 0));
+    const reconcileKey = `${activeUid}:${minEarnedXp}:${nextLifetime}:${preservedSeasonal}`;
     if (autoXpReconcileKeyRef.current === reconcileKey) return;
     autoXpReconcileKeyRef.current = reconcileKey;
 
     const reconciled: XpStats = {
       lifetimeXP: nextLifetime,
-      seasonalXP: nextSeasonal,
-      activeSeasonKey: getCurrentAndNextSeason().current.key,
+      seasonalXP: preservedSeasonal,
+      activeSeasonKey: xpStats.activeSeasonKey || getCurrentAndNextSeason().current.key,
       dailyStreak: xpStats.dailyStreak,
       lastActiveDate: xpStats.lastActiveDate || '',
       pastSeasonTrophies: trophies,
@@ -5616,6 +5616,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     watchlist,
     xpStats.lifetimeXP,
     xpStats.seasonalXP,
+    xpStats.activeSeasonKey,
     xpStats.dailyStreak,
     xpStats.lastActiveDate,
     xpStats.pastSeasonTrophies,
@@ -5639,13 +5640,22 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         const currentKey = getCurrentAndNextSeason().current.key;
         const serverData = snap.exists() ? (snap.data() as Partial<FriendProfile>) : null;
         const xpNow = syncProfileContextRef.current.xpStats;
+        const serverSeasonKey = serverData?.activeSeasonKey || '';
+        const localSeasonKey = xpNow.activeSeasonKey || '';
         const base: XpStats = {
           lifetimeXP: Math.max(xpNow.lifetimeXP, serverData?.lifetimeXP ?? 0),
           seasonalXP:
-            (serverData?.activeSeasonKey || currentKey) === xpNow.activeSeasonKey
-              ? Math.max(xpNow.seasonalXP, serverData?.seasonalXP ?? 0)
-              : serverData?.seasonalXP ?? xpNow.seasonalXP,
-          activeSeasonKey: serverData?.activeSeasonKey || xpNow.activeSeasonKey || currentKey,
+            serverSeasonKey === currentKey && localSeasonKey === currentKey
+              ? Math.max(xpNow.seasonalXP ?? 0, serverData?.seasonalXP ?? 0)
+              : localSeasonKey === currentKey
+              ? xpNow.seasonalXP ?? 0
+              : serverSeasonKey === currentKey
+              ? serverData?.seasonalXP ?? 0
+              : serverData?.seasonalXP ?? xpNow.seasonalXP ?? 0,
+          activeSeasonKey:
+            localSeasonKey === currentKey || serverSeasonKey === currentKey
+              ? currentKey
+              : serverSeasonKey || localSeasonKey || currentKey,
           dailyStreak: serverData?.dailyStreak ?? xpNow.dailyStreak ?? 0,
           lastActiveDate: serverData?.lastActiveDate || xpNow.lastActiveDate || '',
           pastSeasonTrophies: toSafeArray<SeasonTrophy>(
@@ -10523,12 +10533,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       100000000,
       Math.max(0, Math.round(progressTotal + completionTotal + linksXp + streakXp + triviaXp + referralEarned))
     );
-    const pastTrophiesXp = toSafeArray<SeasonTrophy>(xpStats.pastSeasonTrophies).reduce(
-      (sum, t) => sum + Math.max(0, t.xp || 0),
-      0
-    );
     const currentKey = getCurrentAndNextSeason().current.key;
-    const totalSeasonal = Math.min(totalLifetime, Math.max(0, totalLifetime - pastTrophiesXp));
+    const totalSeasonal =
+      xpStats.activeSeasonKey === currentKey
+        ? Math.min(totalLifetime, Math.max(0, Math.round(xpStats.seasonalXP ?? 0)))
+        : 0;
 
     const recalculatedStats: XpStats = {
       lifetimeXP: totalLifetime,
@@ -11183,19 +11192,42 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (activeUid && isOnline && !myFriendDoc) return;
 
     const currentKey = getCurrentAndNextSeason().current.key;
+    const uidScope = activeUid || 'guest';
+    const lastSeenSeasonStorageKey = `ryuxy_last_seen_season_${uidScope}`;
+    let storedLastSeenSeason = '';
+    try {
+      storedLastSeenSeason = localStorage.getItem(lastSeenSeasonStorageKey) || '';
+    } catch {
+      // Ignore storage read errors
+    }
+
     const latestLocal = localXpStatsRef.current;
+    const friendSeasonKey = myFriendDoc?.activeSeasonKey || '';
+    const localSeasonKey = latestLocal.activeSeasonKey || '';
+    const detectedPrevSeasonKey =
+      (friendSeasonKey && friendSeasonKey !== currentKey ? friendSeasonKey : '') ||
+      (localSeasonKey && localSeasonKey !== currentKey ? localSeasonKey : '') ||
+      (storedLastSeenSeason && storedLastSeenSeason !== currentKey ? storedLastSeenSeason : '');
+
+    if (!detectedPrevSeasonKey) {
+      if (storedLastSeenSeason !== currentKey) {
+        try {
+          localStorage.setItem(lastSeenSeasonStorageKey, currentKey);
+        } catch {
+          // Ignore storage write errors
+        }
+      }
+      return;
+    }
+
     const rawSource: XpStats = myFriendDoc
       ? {
           lifetimeXP: Math.max(myFriendDoc.lifetimeXP ?? 0, latestLocal.lifetimeXP ?? 0),
           seasonalXP:
-            myFriendDoc.activeSeasonKey === currentKey
-              ? Math.max(
-                  myFriendDoc.seasonalXP ?? 0,
-                  latestLocal.activeSeasonKey === currentKey ? latestLocal.seasonalXP : 0
-                )
-              : myFriendDoc.seasonalXP ?? latestLocal.seasonalXP ?? 0,
-          activeSeasonKey:
-            myFriendDoc.activeSeasonKey || latestLocal.activeSeasonKey || currentKey,
+            friendSeasonKey === detectedPrevSeasonKey
+              ? myFriendDoc.seasonalXP ?? latestLocal.seasonalXP ?? 0
+              : latestLocal.seasonalXP ?? myFriendDoc.seasonalXP ?? 0,
+          activeSeasonKey: detectedPrevSeasonKey,
           dailyStreak: myFriendDoc.dailyStreak ?? latestLocal.dailyStreak ?? 0,
           lastActiveDate: myFriendDoc.lastActiveDate || latestLocal.lastActiveDate || '',
           pastSeasonTrophies: toSafeArray<SeasonTrophy>(
@@ -11205,11 +11237,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               : latestLocal.pastSeasonTrophies
           ),
         }
-      : latestLocal;
+      : {
+          ...latestLocal,
+          activeSeasonKey: detectedPrevSeasonKey,
+        };
 
-    if (!rawSource.activeSeasonKey || rawSource.activeSeasonKey === currentKey) return;
-
-    const uidScope = activeUid || 'guest';
     const transitionKey = `${uidScope}:${rawSource.activeSeasonKey}->${currentKey}`;
     if (seasonRolloverSyncedRef.current === transitionKey) return;
     seasonRolloverSyncedRef.current = transitionKey;
@@ -11223,6 +11255,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       watchlistCount: Object.keys(watchlistRef.current).length,
       sovereignRole,
     });
+
+    try {
+      localStorage.setItem(lastSeenSeasonStorageKey, currentKey);
+    } catch {
+      // Ignore storage write errors
+    }
 
     setLocalXpStats((prev) => {
       const next = rollover.nextStats;
@@ -11316,11 +11354,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       list.push(gw);
       groupByUid.set(gw.uid, list);
     }
+    const currentKey = getCurrentAndNextSeason().current.key;
     const participants = friendProfiles.map((fp) => {
       if (fp.uid === activeUid) {
+        const sameSeason = (fp.activeSeasonKey || '') === currentKey;
         return {
           ...fp,
-          seasonalXP: Math.max(xpStats.seasonalXP, fp.seasonalXP ?? 0),
+          seasonalXP: sameSeason
+            ? Math.max(xpStats.seasonalXP ?? 0, fp.seasonalXP ?? 0)
+            : xpStats.seasonalXP ?? 0,
           lifetimeXP: Math.max(xpStats.lifetimeXP, fp.lifetimeXP ?? 0, fp.xp ?? 0),
           watchlistItems: watchlistArray.length > 0 ? watchlistArray : fp.watchlistItems,
         };
