@@ -195,6 +195,7 @@ interface AuthedRequest extends express.Request {
 const AI_RATE_LIMIT_MAX = 20;
 const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 const aiRateBuckets = new BoundedLruCache<string, number[]>(2000, AI_RATE_LIMIT_WINDOW_MS);
+const publicIpRateBuckets = new BoundedLruCache<string, number[]>(4000, 60_000);
 
 function checkAiRateLimit(uid: string): boolean {
   const now = Date.now();
@@ -208,6 +209,109 @@ function checkAiRateLimit(uid: string): boolean {
   timestamps.push(now);
   aiRateBuckets.set(uid, timestamps);
   return true;
+}
+
+function createIpRateLimiter(
+  bucketName: string,
+  maxRequests: number,
+  windowMs = 60_000
+): express.RequestHandler {
+  return (req, res, next) => {
+    const ip = (req.ip || req.socket?.remoteAddress || 'unknown').trim();
+    const key = `${bucketName}:${ip}`;
+    const now = Date.now();
+    const timestamps = (publicIpRateBuckets.get(key) ?? []).filter((ts) => now - ts < windowMs);
+    if (timestamps.length >= maxRequests) {
+      publicIpRateBuckets.set(key, timestamps);
+      res.status(429).json({
+        ok: false,
+        error: 'Too many requests. Please wait a moment and try again.',
+      });
+      return;
+    }
+    timestamps.push(now);
+    publicIpRateBuckets.set(key, timestamps);
+    next();
+  };
+}
+
+let bannedUidsCache: {fetchedAt: number; uids: Set<string>} | null = null;
+const BANNED_UIDS_CACHE_TTL_MS = 30_000;
+
+async function isBannedUser(uid: string, idToken: string): Promise<boolean> {
+  if (!FIREBASE_PROJECT_ID || !uid || !idToken) return false;
+  if (bannedUidsCache && Date.now() - bannedUidsCache.fetchedAt < BANNED_UIDS_CACHE_TTL_MS) {
+    return bannedUidsCache.uids.has(uid);
+  }
+  try {
+    const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIREBASE_PROJECT_ID
+    )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID || '(default)')}/documents`;
+    const resp = await fetch(`${baseUrl}/settings/staff`, {
+      headers: {Authorization: `Bearer ${idToken}`},
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!resp.ok) {
+      await resp.body?.cancel().catch(() => {});
+      return bannedUidsCache ? bannedUidsCache.uids.has(uid) : false;
+    }
+    const staffDoc = (await resp.json()) as FirestoreRestDoc;
+    const uids = new Set(readStringArrayField(staffDoc, 'bannedUids'));
+    bannedUidsCache = {fetchedAt: Date.now(), uids};
+    return uids.has(uid);
+  } catch {
+    return bannedUidsCache ? bannedUidsCache.uids.has(uid) : false;
+  }
+}
+
+async function waitForStreamDrain(
+  stream: NodeJS.WritableStream & {destroyed?: boolean; writableEnded?: boolean},
+  options: {rejectOnClose?: boolean} = {}
+): Promise<void> {
+  if (stream.destroyed || stream.writableEnded) {
+    if (options.rejectOnClose) {
+      throw new Error('Stream closed before drain.');
+    }
+    return;
+  }
+  let onDrain: (() => void) | null = null;
+  let onClose: (() => void) | null = null;
+  let onError: ((err: Error) => void) | null = null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      onDrain = () => resolve();
+      onClose = () => {
+        if (options.rejectOnClose) {
+          reject(new Error('Stream closed during backpressure wait.'));
+        } else {
+          resolve();
+        }
+      };
+      onError = (err: Error) => reject(err);
+      stream.once('drain', onDrain);
+      stream.once('close', onClose);
+      stream.once('error', onError);
+    });
+  } finally {
+    if (onDrain) stream.off('drain', onDrain);
+    if (onClose) stream.off('close', onClose);
+    if (onError) stream.off('error', onError);
+  }
+}
+
+async function writeDiskChunkWithBackpressure(
+  stream: fs.WriteStream,
+  chunk: Buffer
+): Promise<void> {
+  let writeErr: Error | null = null;
+  const ok = stream.write(chunk, (err) => {
+    if (err) writeErr = err;
+  });
+  if (writeErr) throw writeErr;
+  if (!ok) {
+    await waitForStreamDrain(stream, {rejectOnClose: true});
+    if (writeErr) throw writeErr;
+  }
 }
 
 async function requireFirebaseAuth(
@@ -228,6 +332,13 @@ async function requireFirebaseAuth(
   }
   try {
     const decoded = await getAuth(adminApp).verifyIdToken(token);
+    if (decoded.firebase?.sign_in_provider === 'anonymous') {
+      res.status(403).json({
+        ok: false,
+        error: 'Anonymous sessions cannot access this feature. Please sign in with a full account.',
+      });
+      return;
+    }
     req.uid = decoded.uid;
     req.idToken = token;
     const isVerifiedProvider =
@@ -235,7 +346,17 @@ async function requireFirebaseAuth(
     const primaryEmail =
       typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
     req.isMonarch = isVerifiedProvider && primaryEmail === 'strawhats197@gmail.com';
-    if (req.originalUrl.startsWith('/api/ai') && !checkAiRateLimit(decoded.uid)) {
+    if (!req.isMonarch) {
+      const claimBanned = decoded.banned === true;
+      if (claimBanned || (await isBannedUser(decoded.uid, token))) {
+        res.status(403).json({
+          ok: false,
+          error: 'Account access has been suspended.',
+        });
+        return;
+      }
+    }
+    if (req.originalUrl.toLowerCase().startsWith('/api/ai') && !checkAiRateLimit(decoded.uid)) {
       res.status(429).json({
         ok: false,
         error: 'Rate limit reached (20 AI requests/min). Please wait a moment.',
@@ -584,22 +705,33 @@ async function runOpenAICompatibleChat(
     body.response_format = {type: 'json_object'};
   }
 
-  const resp = await fetch(endpoint, {
+  const hit = await safeExternalFetch(endpoint, {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(options?.timeoutMs ?? 20000),
+    timeoutMs: options?.timeoutMs ?? 20000,
+    maxRedirects: 0,
+    maxBytes: 4 * 1024 * 1024,
   });
+  if (!hit) {
+    throw new Error('Blocked or invalid AI provider endpoint URL.');
+  }
 
-  const data = (await resp.json().catch(() => ({}))) as {
+  const rawText = await hit.readText(4 * 1024 * 1024).catch(() => '');
+  let data: {
     error?: {message?: string} | string;
     choices?: {message?: {content?: string | Array<{text?: string}>}}[];
-  };
-  if (!resp.ok) {
+  } = {};
+  try {
+    data = JSON.parse(rawText || '{}') as typeof data;
+  } catch {
+    data = {};
+  }
+  if (!hit.ok) {
     const errMsg =
       typeof data.error === 'string'
         ? data.error
-        : data.error?.message || `AI provider returned HTTP ${resp.status}`;
+        : data.error?.message || `AI provider returned HTTP ${hit.status}`;
     throw new Error(errMsg);
   }
   const msgContent = data.choices?.[0]?.message?.content;
@@ -703,6 +835,7 @@ async function runUnifiedAiJson<T = Record<string, unknown>>(
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -1075,16 +1208,7 @@ async function startServer() {
             if (hasher) {
               hasher.update(chunk);
             }
-            await new Promise<void>((resolve, reject) => {
-              const ok = writeStream.write(chunk, (err) => {
-                if (err) reject(err);
-              });
-              if (ok) {
-                resolve();
-              } else {
-                writeStream.once('drain', resolve);
-              }
-            });
+            await writeDiskChunkWithBackpressure(writeStream, chunk);
           }
 
           await new Promise<void>((resolve, reject) => {
@@ -1282,18 +1406,12 @@ async function startServer() {
             hasher.update(chunk);
           }
 
-          await new Promise<void>((resolve, reject) => {
-            const diskOk = writeStream.write(chunk, (err) => {
-              if (err) reject(err);
-            });
-            if (diskOk) resolve();
-            else writeStream.once('drain', resolve);
-          });
+          await writeDiskChunkWithBackpressure(writeStream, chunk);
 
           if (!res.destroyed && !res.writableEnded) {
             const resOk = res.write(chunk);
             if (!resOk) {
-              await new Promise<void>((resolve) => res.once('drain', resolve));
+              await waitForStreamDrain(res, {rejectOnClose: false});
             }
           }
         }
@@ -2272,7 +2390,7 @@ async function startServer() {
           })),
           {role: 'user', content: userContent},
         ];
-        const upstream = await fetch(endpoint, {
+        const upstreamHit = await safeExternalFetch(endpoint, {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -2281,35 +2399,50 @@ async function startServer() {
             temperature: 0.5,
             stream: true,
           }),
-          signal: AbortSignal.timeout(25000),
+          timeoutMs: 25000,
+          maxRedirects: 0,
+          maxBytes: 10 * 1024 * 1024,
         });
+        if (!upstreamHit) {
+          throw new Error('Blocked or invalid AI provider endpoint URL.');
+        }
+        const upstream = upstreamHit.response;
         if (!upstream.ok || !upstream.body) {
-          const errBody = await upstream.text().catch(() => '');
+          const errBody = await upstreamHit.readText(64 * 1024).catch(() => '');
           throw new Error(errBody || `AI provider returned HTTP ${upstream.status}`);
         }
         const reader = upstream.body.getReader();
         const decoder = new TextDecoder();
         let sseBuf = '';
-        while (!clientAborted) {
-          const {value, done} = await reader.read();
-          if (done) break;
-          sseBuf += decoder.decode(value, {stream: true});
-          const lines = sseBuf.split('\n');
-          sseBuf = lines.pop() ?? '';
-          for (const rawLine of lines) {
-            const line = rawLine.trim();
-            if (!line.startsWith('data:')) continue;
-            const dataStr = line.slice(5).trim();
-            if (!dataStr || dataStr === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(dataStr) as {
-                choices?: {delta?: {content?: string}}[];
-              };
-              const deltaText = parsed.choices?.[0]?.delta?.content || '';
-              if (deltaText) pushChunkText(deltaText);
-            } catch {
-              // ignore keepalive/partial SSE comments
+        try {
+          while (!clientAborted) {
+            const {value, done} = await reader.read();
+            if (done) break;
+            sseBuf += decoder.decode(value, {stream: true});
+            const lines = sseBuf.split('\n');
+            sseBuf = lines.pop() ?? '';
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith('data:')) continue;
+              const dataStr = line.slice(5).trim();
+              if (!dataStr || dataStr === '[DONE]') continue;
+              try {
+                const parsed = JSON.parse(dataStr) as {
+                  choices?: {delta?: {content?: string}}[];
+                };
+                const deltaText = parsed.choices?.[0]?.delta?.content || '';
+                if (deltaText) pushChunkText(deltaText);
+              } catch {
+                // ignore keepalive/partial SSE comments
+              }
             }
+          }
+        } finally {
+          await reader.cancel().catch(() => {});
+          try {
+            reader.releaseLock();
+          } catch {
+            // ignore
           }
         }
       }
@@ -3529,10 +3662,20 @@ async function startServer() {
     let tmdbError = '';
     if (tmdbKey) {
       try {
-        const r = await fetch(`https://api.themoviedb.org/3/configuration?api_key=${encodeURIComponent(tmdbKey)}`, {
-          headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+        const isJwtToken = tmdbKey.startsWith('eyJ');
+        const tmdbUrl = isJwtToken
+          ? 'https://api.themoviedb.org/3/configuration'
+          : `https://api.themoviedb.org/3/configuration?api_key=${encodeURIComponent(tmdbKey)}`;
+        const tmdbHeaders: Record<string, string> = {
+          Accept: 'application/json',
+          'User-Agent': 'Ryuxy/1.0',
+          ...(isJwtToken ? {Authorization: `Bearer ${tmdbKey}`} : {}),
+        };
+        const r = await fetch(tmdbUrl, {
+          headers: tmdbHeaders,
           signal: AbortSignal.timeout(6000),
         });
+        await r.body?.cancel().catch(() => {});
         tmdbValid = r.ok;
         if (!r.ok) tmdbError = `TMDB returned ${r.status}`;
       } catch {
@@ -7044,7 +7187,7 @@ async function startServer() {
     return null;
   }
 
-  app.post('/api/manga/chapters', async (req, res) => {
+  app.post('/api/manga/chapters', createIpRateLimiter('manga-chapters', 40), async (req, res) => {
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
     const searchUrl = typeof req.body?.searchUrl === 'string' ? req.body.searchUrl.trim() : '';
     const extensionName =
@@ -7258,17 +7401,23 @@ async function startServer() {
     }
 
     try {
-      const resp = await fetch(parsedSearchUrl.toString(), {
+      const respHit = await safeExternalFetch(parsedSearchUrl.toString(), {
         headers: {
           'User-Agent': BROWSER_UA,
           Accept: 'text/html,application/xhtml+xml',
           Referer: parsedSearchUrl.origin,
         },
-        signal: AbortSignal.timeout(7000),
+        timeoutMs: 7000,
+        maxRedirects: 3,
+        maxBytes: 4 * 1024 * 1024,
       });
 
-      if (resp.ok) {
-        const html = await resp.text();
+      if (respHit && !respHit.ok) {
+        await respHit.response.body?.cancel().catch(() => {});
+      }
+
+      if (respHit && respHit.ok) {
+        const html = await respHit.readText(4 * 1024 * 1024);
         const anchorRegex = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         const seriesCandidates: {url: string; score: number}[] = [];
 
@@ -7297,16 +7446,22 @@ async function startServer() {
         seriesCandidates.sort((a, b) => b.score - a.score);
 
         for (const cand of seriesCandidates.slice(0, 2)) {
-          const seriesResp = await fetch(cand.url, {
+          const seriesHit = await safeExternalFetch(cand.url, {
             headers: {
               'User-Agent': BROWSER_UA,
               Accept: 'text/html,application/xhtml+xml',
               Referer: parsedSearchUrl.origin,
             },
-            signal: AbortSignal.timeout(7000),
+            timeoutMs: 7000,
+            maxRedirects: 3,
+            maxBytes: 4 * 1024 * 1024,
           });
-          if (!seriesResp.ok) continue;
-          const seriesHtml = await seriesResp.text();
+          if (!seriesHit) continue;
+          if (!seriesHit.ok) {
+            await seriesHit.response.body?.cancel().catch(() => {});
+            continue;
+          }
+          const seriesHtml = await seriesHit.readText(4 * 1024 * 1024);
 
           const h1Match = seriesHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
           const titleTagMatch = seriesHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
@@ -7403,7 +7558,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/manga/sources-check', async (req, res) => {
+  app.post('/api/manga/sources-check', createIpRateLimiter('manga-sources-check', 30), async (req, res) => {
     const title = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 180) : '';
     const candidateTitles = buildSearchCandidateTitles(title, req.body?.altTitles);
     const countryOfOrigin =
@@ -7426,14 +7581,23 @@ async function startServer() {
     const probeMangaDex = async (): Promise<boolean> => {
       for (const qTitle of candidateTitles.slice(0, 2)) {
         try {
-          const sResp = await fetch(
+          const sHit = await safeExternalFetch(
             `https://api.mangadex.org/manga?title=${encodeURIComponent(
               qTitle
             )}&limit=6&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica&order[relevance]=desc`,
-            {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(4000)}
+            {
+              headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+              timeoutMs: 4000,
+              maxRedirects: 2,
+              maxBytes: 2 * 1024 * 1024,
+            }
           );
-          if (!sResp.ok) continue;
-          const sJson = (await sResp.json()) as {
+          if (!sHit) continue;
+          if (!sHit.ok) {
+            await sHit.response.body?.cancel().catch(() => {});
+            continue;
+          }
+          const sJson = JSON.parse(await sHit.readText(2 * 1024 * 1024)) as {
             data?: {id: string; attributes?: {title?: Record<string, string>; altTitles?: Record<string, string>[]}}[];
           };
           const matched = (sJson.data ?? []).filter((m) => {
@@ -7444,12 +7608,23 @@ async function startServer() {
             return getBestTitleMatchScore(candidateTitles, names) >= STRICT_TITLE_MATCH_THRESHOLD;
           });
           for (const entry of matched.slice(0, 2)) {
-            const fResp = await fetch(
+            const fHit = await safeExternalFetch(
               `https://api.mangadex.org/manga/${encodeURIComponent(entry.id)}/feed?translatedLanguage[]=en&limit=1`,
-              {headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'}, signal: AbortSignal.timeout(3500)}
+              {
+                headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
+                timeoutMs: 3500,
+                maxRedirects: 2,
+                maxBytes: 512 * 1024,
+              }
             );
-            if (!fResp.ok) continue;
-            const fJson = (await fResp.json()) as {data?: {attributes?: {pages?: number; externalUrl?: string | null}}[]};
+            if (!fHit) continue;
+            if (!fHit.ok) {
+              await fHit.response.body?.cancel().catch(() => {});
+              continue;
+            }
+            const fJson = JSON.parse(await fHit.readText(512 * 1024)) as {
+              data?: {attributes?: {pages?: number; externalUrl?: string | null}}[];
+            };
             if ((fJson.data ?? []).some((c) => (c.attributes?.pages ?? 0) > 0 && !c.attributes?.externalUrl)) {
               return true;
             }
@@ -7465,30 +7640,46 @@ async function startServer() {
       for (const qTitle of candidateTitles.slice(0, 2)) {
         for (const host of ['https://api.comick.fun', 'https://api.comick.io']) {
           try {
-            const sResp = await fetch(
+            const sHit = await safeExternalFetch(
               `${host}/v1.0/search?q=${encodeURIComponent(qTitle)}&limit=5&t=false`,
               {
                 headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA, Referer: 'https://comick.io/'},
-                signal: AbortSignal.timeout(3800),
+                timeoutMs: 3800,
+                maxRedirects: 2,
+                maxBytes: 2 * 1024 * 1024,
               }
             );
-            if (!sResp.ok) continue;
-            const rows = (await sResp.json()) as {hid?: string; title?: string; md_titles?: {title?: string}[]}[];
+            if (!sHit) continue;
+            if (!sHit.ok) {
+              await sHit.response.body?.cancel().catch(() => {});
+              continue;
+            }
+            const rows = JSON.parse(await sHit.readText(2 * 1024 * 1024)) as {
+              hid?: string;
+              title?: string;
+              md_titles?: {title?: string}[];
+            }[];
             const matched = (Array.isArray(rows) ? rows : []).filter((r) => {
               const names = [r.title || '', ...(r.md_titles ?? []).map((t) => t.title || '')];
               return r.hid && getBestTitleMatchScore(candidateTitles, names) >= STRICT_TITLE_MATCH_THRESHOLD;
             });
             if (matched.length > 0 && matched[0].hid) {
-              const cResp = await fetch(
+              const cHit = await safeExternalFetch(
                 `${host}/comic/${encodeURIComponent(matched[0].hid)}/chapters?lang=en&limit=1`,
                 {
                   headers: {Accept: 'application/json', 'User-Agent': BROWSER_UA, Referer: 'https://comick.io/'},
-                  signal: AbortSignal.timeout(3500),
+                  timeoutMs: 3500,
+                  maxRedirects: 2,
+                  maxBytes: 512 * 1024,
                 }
               );
-              if (cResp.ok) {
-                const cJson = (await cResp.json()) as {chapters?: {hid?: string}[]};
-                if ((cJson.chapters ?? []).length > 0) return true;
+              if (cHit) {
+                if (!cHit.ok) {
+                  await cHit.response.body?.cancel().catch(() => {});
+                } else {
+                  const cJson = JSON.parse(await cHit.readText(512 * 1024)) as {chapters?: {hid?: string}[]};
+                  if ((cJson.chapters ?? []).length > 0) return true;
+                }
               }
             }
           } catch {
@@ -7529,12 +7720,18 @@ async function startServer() {
       if (!parsed) return [id, false];
 
       try {
-        const resp = await fetch(parsed.toString(), {
+        const hit = await safeExternalFetch(parsed.toString(), {
           headers: {'User-Agent': BROWSER_UA, Accept: 'text/html,application/xhtml+xml', Referer: parsed.origin},
-          signal: AbortSignal.timeout(4200),
+          timeoutMs: 4200,
+          maxRedirects: 3,
+          maxBytes: 3 * 1024 * 1024,
         });
-        if (!resp.ok) return [id, false];
-        const html = await resp.text();
+        if (!hit) return [id, false];
+        if (!hit.ok) {
+          await hit.response.body?.cancel().catch(() => {});
+          return [id, false];
+        }
+        const html = await hit.readText(3 * 1024 * 1024);
         const anchorRegex = /<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
         let m: RegExpExecArray | null;
         while ((m = anchorRegex.exec(html)) !== null) {
@@ -7573,7 +7770,7 @@ async function startServer() {
     res.json({ok: true, availability});
   });
 
-  app.post('/api/manga/pages', async (req, res) => {
+  app.post('/api/manga/pages', createIpRateLimiter('manga-pages', 60), async (req, res) => {
     const source = typeof req.body?.source === 'string' ? req.body.source : '';
     const chapterId = typeof req.body?.chapterId === 'string' ? req.body.chapterId.trim() : '';
     const chapterUrl = typeof req.body?.chapterUrl === 'string' ? req.body.chapterUrl.trim() : '';
@@ -7581,17 +7778,23 @@ async function startServer() {
 
     if (source === 'mangadex' && chapterId) {
       try {
-        const atHomeResp = await fetch(
+        const atHomeHit = await safeExternalFetch(
           `https://api.mangadex.org/at-home/server/${encodeURIComponent(chapterId)}`,
           {
             headers: {Accept: 'application/json', 'User-Agent': 'Ryuxy/1.0'},
-            signal: AbortSignal.timeout(7000),
+            timeoutMs: 7000,
+            maxRedirects: 2,
+            maxBytes: 2 * 1024 * 1024,
           }
         );
-        if (!atHomeResp.ok) {
-          throw new Error(`MangaDex image server returned ${atHomeResp.status}`);
+        if (!atHomeHit) {
+          throw new Error('MangaDex image server request was blocked.');
         }
-        const atHomeJson = (await atHomeResp.json()) as {
+        if (!atHomeHit.ok) {
+          await atHomeHit.response.body?.cancel().catch(() => {});
+          throw new Error(`MangaDex image server returned ${atHomeHit.status}`);
+        }
+        const atHomeJson = JSON.parse(await atHomeHit.readText(2 * 1024 * 1024)) as {
           baseUrl?: string;
           chapter?: {hash?: string; data?: string[]; dataSaver?: string[]};
         };
@@ -7629,16 +7832,22 @@ async function startServer() {
     if (source === 'comick' && chapterId) {
       for (const host of ['https://api.comick.fun', 'https://api.comick.io']) {
         try {
-          const chResp = await fetch(`${host}/chapter/${encodeURIComponent(chapterId)}`, {
+          const chHit = await safeExternalFetch(`${host}/chapter/${encodeURIComponent(chapterId)}`, {
             headers: {
               Accept: 'application/json',
               'User-Agent': BROWSER_UA,
               Referer: 'https://comick.io/',
             },
-            signal: AbortSignal.timeout(7500),
+            timeoutMs: 7500,
+            maxRedirects: 2,
+            maxBytes: 2 * 1024 * 1024,
           });
-          if (!chResp.ok) continue;
-          const chJson = (await chResp.json()) as {
+          if (!chHit) continue;
+          if (!chHit.ok) {
+            await chHit.response.body?.cancel().catch(() => {});
+            continue;
+          }
+          const chJson = JSON.parse(await chHit.readText(2 * 1024 * 1024)) as {
             chapter?: {md_images?: {b2key?: string}[]};
           };
           const imgs = chJson.chapter?.md_images ?? [];
@@ -7671,7 +7880,7 @@ async function startServer() {
 
     if (source === 'weebcentral' && chapterId) {
       try {
-        const imgResp = await fetch(
+        const imgHit = await safeExternalFetch(
           `https://weebcentral.com/chapters/${encodeURIComponent(
             chapterId
           )}/images?is_prev=False&current_page=1&reading_style=vertical_strip`,
@@ -7681,11 +7890,16 @@ async function startServer() {
               Accept: 'text/html,application/xhtml+xml',
               Referer: chapterUrl || 'https://weebcentral.com/',
             },
-            signal: AbortSignal.timeout(8000),
+            timeoutMs: 8000,
+            maxRedirects: 3,
+            maxBytes: 4 * 1024 * 1024,
           }
         );
-        if (imgResp.ok) {
-          const html = await imgResp.text();
+        if (imgHit && !imgHit.ok) {
+          await imgHit.response.body?.cancel().catch(() => {});
+        }
+        if (imgHit && imgHit.ok) {
+          const html = await imgHit.readText(4 * 1024 * 1024);
           const pages = extractImagesFromHtml(html, 'https://weebcentral.com/');
           res.json({
             ok: true,
@@ -7707,15 +7921,18 @@ async function startServer() {
     }
 
     try {
-      const resp = await fetch(parsedChapterUrl.toString(), {
+      const hit = await safeExternalFetch(parsedChapterUrl.toString(), {
         headers: {
           'User-Agent': BROWSER_UA,
           Accept: 'text/html,application/xhtml+xml',
           Referer: parsedChapterUrl.origin,
         },
-        signal: AbortSignal.timeout(8500),
+        timeoutMs: 8500,
+        maxRedirects: 3,
+        maxBytes: 4 * 1024 * 1024,
       });
-      if (!resp.ok) {
+      if (!hit || !hit.ok) {
+        await hit?.response.body?.cancel().catch(() => {});
         res.json({
           ok: true,
           pages: [],
@@ -7724,7 +7941,7 @@ async function startServer() {
         return;
       }
 
-      const html = await resp.text();
+      const html = await hit.readText(4 * 1024 * 1024);
       const pages = extractImagesFromHtml(html, parsedChapterUrl.toString());
 
       res.json({
@@ -7794,7 +8011,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/books/proxy', async (req, res) => {
+  app.get('/api/books/proxy', createIpRateLimiter('books-proxy', 30), async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
     const initialPub = await validateSafeExternalUrl(rawUrl);
     const initialAllowed = isAllowlistedBookUrl(rawUrl);
@@ -7804,112 +8021,186 @@ async function startServer() {
     }
 
     const MAX_BOOK_BYTES = 50 * 1024 * 1024;
+    const SNIFF_TARGET_BYTES = 512;
 
-    const fetchWithAllowlistedRedirects = async (
-      startUrl: string
-    ): Promise<{
-      buffer: Buffer;
-      contentType: string;
-      finalUrl: string;
-      resolvedType: string;
-    } | null> => {
-      let currentUrl = startUrl;
-      let upstream: Response | null = null;
-      for (let hop = 0; hop <= 3; hop += 1) {
-        const safeHop = await validateSafeExternalUrl(currentUrl);
-        if (!safeHop || !isAllowlistedBookUrl(currentUrl)) return null;
-        const resp = await fetch(safeHop.toString(), {
-          headers: {
-            'User-Agent': BROWSER_UA,
-            Accept:
-              'application/epub+zip,application/pdf,text/plain,application/octet-stream,*/*;q=0.8',
-          },
-          redirect: 'manual',
-          signal: AbortSignal.timeout(22000),
-        });
-
-        if (resp.status >= 300 && resp.status < 400) {
-          const location = resp.headers.get('location');
-          await resp.body?.cancel().catch(() => {});
-          if (!location || hop === 3) return null;
-          let nextUrlStr: string;
-          try {
-            nextUrlStr = new URL(location, safeHop).toString();
-          } catch {
-            return null;
-          }
-          if (!(await validateSafeExternalUrl(nextUrlStr)) || !isAllowlistedBookUrl(nextUrlStr)) {
-            return null;
-          }
-          currentUrl = nextUrlStr;
-          continue;
-        }
-        upstream = resp;
-        break;
-      }
-
-      if (!upstream || !upstream.ok) return null;
-
-      const contentLengthHeader = Number(upstream.headers.get('content-length') || '0');
-      if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_BOOK_BYTES) {
-        return null;
-      }
-
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      if (upstream.body) {
-        const reader = upstream.body.getReader();
-        while (true) {
-          const {done, value} = await reader.read();
-          if (done) break;
-          if (!value) continue;
-          totalBytes += value.byteLength;
-          if (totalBytes > MAX_BOOK_BYTES) {
-            await reader.cancel().catch(() => {});
-            return null;
-          }
-          chunks.push(Buffer.from(value));
-        }
-      }
-
-      const buffer = Buffer.concat(chunks, totalBytes);
-      const rawContentType = (upstream.headers.get('content-type') || '').toLowerCase();
-      const lowerUrl = currentUrl.toLowerCase();
+    const resolveBookContentType = (
+      headBuf: Buffer,
+      rawContentType: string,
+      finalUrl: string
+    ): string | null => {
+      const lowerType = rawContentType.toLowerCase();
+      const lowerUrl = finalUrl.toLowerCase();
       const isPdfMagic =
-        buffer.length >= 4 &&
-        buffer[0] === 0x25 &&
-        buffer[1] === 0x50 &&
-        buffer[2] === 0x44 &&
-        buffer[3] === 0x46;
+        headBuf.length >= 4 &&
+        headBuf[0] === 0x25 &&
+        headBuf[1] === 0x50 &&
+        headBuf[2] === 0x44 &&
+        headBuf[3] === 0x46;
       const isZipMagic =
-        buffer.length >= 4 &&
-        buffer[0] === 0x50 &&
-        buffer[1] === 0x4b &&
-        buffer[2] === 0x03 &&
-        buffer[3] === 0x04;
-      const headSnippet = buffer.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+        headBuf.length >= 4 &&
+        headBuf[0] === 0x50 &&
+        headBuf[1] === 0x4b &&
+        headBuf[2] === 0x03 &&
+        headBuf[3] === 0x04;
+      const headSnippet = headBuf.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
       const looksHtml =
         headSnippet.startsWith('<!doctype html') ||
         headSnippet.startsWith('<html') ||
-        (rawContentType.includes('text/html') && !isPdfMagic && !isZipMagic);
+        (lowerType.includes('text/html') && !isPdfMagic && !isZipMagic);
 
       if (looksHtml) return null;
 
       const isPlainText =
         !isPdfMagic &&
         !isZipMagic &&
-        (rawContentType.includes('text/plain') || lowerUrl.endsWith('.txt'));
+        (lowerType.includes('text/plain') || lowerUrl.endsWith('.txt'));
 
-      const resolvedType =
-        isPdfMagic || rawContentType.includes('pdf') || lowerUrl.endsWith('.pdf')
-          ? 'application/pdf'
-          : isZipMagic || rawContentType.includes('epub') || lowerUrl.includes('epub')
+      return isPdfMagic || lowerType.includes('pdf') || lowerUrl.endsWith('.pdf')
+        ? 'application/pdf'
+        : isZipMagic || lowerType.includes('epub') || lowerUrl.includes('epub')
           ? 'application/epub+zip'
           : isPlainText
-          ? 'text/plain; charset=utf-8'
-          : 'application/octet-stream';
+            ? 'text/plain; charset=utf-8'
+            : 'application/octet-stream';
+    };
 
-      return {buffer, contentType: rawContentType, finalUrl: currentUrl, resolvedType};
+    const streamBookCandidate = async (startUrl: string): Promise<boolean> => {
+      const hit = await safeExternalFetch(startUrl, {
+        headers: {
+          'User-Agent': BROWSER_UA,
+          Accept:
+            'application/epub+zip,application/pdf,text/plain,application/octet-stream,*/*;q=0.8',
+        },
+        timeoutMs: 22000,
+        maxRedirects: 3,
+        maxBytes: MAX_BOOK_BYTES,
+        urlValidator: (u) => Boolean(isAllowlistedBookUrl(u)),
+      });
+
+      if (!hit) return false;
+      if (!hit.ok) {
+        await hit.response.body?.cancel().catch(() => {});
+        return false;
+      }
+
+      const rawContentType = hit.headers.get('content-type') || '';
+      const rawContentLength = Number(hit.headers.get('content-length') || '0');
+      const finalUrl = hit.finalUrl.toString();
+      const reader = hit.response.body?.getReader();
+
+      if (!reader) {
+        const buffer = await hit.readBuffer(MAX_BOOK_BYTES);
+        if (buffer.length === 0) return false;
+        const resolvedType = resolveBookContentType(buffer, rawContentType, finalUrl);
+        if (!resolvedType) return false;
+        res.setHeader('Content-Type', resolvedType);
+        res.setHeader('Content-Length', String(buffer.length));
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.send(buffer);
+        return true;
+      }
+
+      let totalBytes = 0;
+      let streamDone = false;
+      let clientClosed = false;
+      const headChunks: Buffer[] = [];
+      let headBytes = 0;
+      const onClientClose = () => {
+        clientClosed = true;
+        void reader.cancel().catch(() => {});
+      };
+      req.on('close', onClientClose);
+
+      try {
+        while (headBytes < SNIFF_TARGET_BYTES && !clientClosed) {
+          const {done, value} = await reader.read();
+          if (done) {
+            streamDone = true;
+            break;
+          }
+          if (!value || value.byteLength === 0) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_BOOK_BYTES) {
+            await reader.cancel().catch(() => {});
+            streamDone = true;
+            return false;
+          }
+          const buf = Buffer.from(value);
+          headChunks.push(buf);
+          headBytes += buf.length;
+        }
+
+        if (clientClosed) {
+          await reader.cancel().catch(() => {});
+          streamDone = true;
+          return true;
+        }
+
+        if (headBytes === 0) {
+          if (!streamDone) {
+            await reader.cancel().catch(() => {});
+            streamDone = true;
+          }
+          return false;
+        }
+
+        const headBuf = headChunks.length === 1 ? headChunks[0] : Buffer.concat(headChunks, headBytes);
+        const resolvedType = resolveBookContentType(headBuf, rawContentType, finalUrl);
+        if (!resolvedType) {
+          if (!streamDone) {
+            await reader.cancel().catch(() => {});
+            streamDone = true;
+          }
+          return false;
+        }
+
+        res.setHeader('Content-Type', resolvedType);
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        if (Number.isFinite(rawContentLength) && rawContentLength > 0 && rawContentLength <= MAX_BOOK_BYTES) {
+          res.setHeader('Content-Length', String(rawContentLength));
+        }
+
+        if (!res.destroyed && !res.writableEnded) {
+          if (!res.write(headBuf)) {
+            await waitForStreamDrain(res, {rejectOnClose: false});
+          }
+        }
+
+        while (!streamDone && !clientClosed && !res.destroyed && !res.writableEnded) {
+          const {done, value} = await reader.read();
+          if (done) {
+            streamDone = true;
+            break;
+          }
+          if (!value || value.byteLength === 0) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_BOOK_BYTES) {
+            await reader.cancel().catch(() => {});
+            streamDone = true;
+            if (!res.destroyed) res.destroy();
+            return true;
+          }
+          const chunk = Buffer.from(value);
+          if (!res.write(chunk)) {
+            await waitForStreamDrain(res, {rejectOnClose: false});
+          }
+        }
+
+        if (!res.writableEnded && !res.destroyed) {
+          res.end();
+        }
+        return true;
+      } finally {
+        req.off('close', onClientClose);
+        if (!streamDone) {
+          await reader.cancel().catch(() => {});
+        }
+        try {
+          reader.releaseLock();
+        } catch {
+          // ignore
+        }
+      }
     };
 
     try {
@@ -7938,21 +8229,28 @@ async function startServer() {
 
       for (const candidate of candidateUrls) {
         try {
-          const hit = await fetchWithAllowlistedRedirects(candidate);
-          if (hit && hit.buffer.length > 0) {
-            res.setHeader('Content-Type', hit.resolvedType);
-            res.setHeader('Cache-Control', 'public, max-age=3600');
-            res.send(hit.buffer);
+          const streamed = await streamBookCandidate(candidate);
+          if (streamed || res.headersSent) {
             return;
           }
         } catch {
+          if (res.headersSent) {
+            if (!res.writableEnded && !res.destroyed) res.end();
+            return;
+          }
           // try next mirror
         }
       }
 
-      res.status(502).send('Failed to fetch upstream book file from all mirrors');
+      if (!res.headersSent) {
+        res.status(502).send('Failed to fetch upstream book file from all mirrors');
+      }
     } catch {
-      res.status(502).send('Book proxy error');
+      if (!res.headersSent) {
+        res.status(502).send('Book proxy error');
+      } else if (!res.writableEnded && !res.destroyed) {
+        res.end();
+      }
     }
   });
 
@@ -8286,7 +8584,7 @@ async function startServer() {
     return true;
   }
 
-  app.get('/api/stream/health', async (req, res) => {
+  app.get('/api/stream/health', createIpRateLimiter('stream-health', 30), async (req, res) => {
     const rawBase =
       typeof req.query.baseUrl === 'string' && req.query.baseUrl.trim()
         ? req.query.baseUrl.trim().replace(/\/+$/, '')
@@ -8349,7 +8647,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/stream/resolve', async (req, res) => {
+  app.post('/api/stream/resolve', createIpRateLimiter('stream-resolve', 30), async (req, res) => {
     const rawBase =
       typeof req.body?.baseUrl === 'string' && req.body.baseUrl.trim()
         ? req.body.baseUrl.trim().replace(/\/+$/, '')
@@ -9670,7 +9968,7 @@ async function startServer() {
   const anilistProxyInFlight = new Map<string, Promise<{status: number; payload: unknown}>>();
   let anilistRateLimitedUntil = 0;
 
-  app.post('/api/anilist', async (req, res) => {
+  app.post('/api/anilist', createIpRateLimiter('anilist', 120), async (req, res) => {
     const query = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
     const variables =
       req.body?.variables && typeof req.body.variables === 'object' ? req.body.variables : {};
@@ -9700,21 +9998,28 @@ async function startServer() {
     if (!task) {
       task = (async () => {
         try {
-          const resp = await fetch('https://graphql.anilist.co', {
+          const hit = await safeExternalFetch('https://graphql.anilist.co', {
             method: 'POST',
             headers: {'Content-Type': 'application/json', Accept: 'application/json'},
             body: JSON.stringify({query, variables}),
-            signal: AbortSignal.timeout(7000),
+            timeoutMs: 7000,
+            maxRedirects: 0,
+            maxBytes: 4 * 1024 * 1024,
           });
-          if (resp.status === 429) {
-            const retrySec = Number(resp.headers.get('retry-after')) || 15;
+          if (!hit) {
+            if (cached) return {status: 200, payload: cached.payload};
+            return {status: 503, payload: {errors: [{message: 'AniList upstream unreachable.'}]}};
+          }
+          if (hit.status === 429) {
+            await hit.response.body?.cancel().catch(() => {});
+            const retrySec = Number(hit.headers.get('retry-after')) || 15;
             anilistRateLimitedUntil = Date.now() + Math.min(60, Math.max(5, retrySec)) * 1000;
             if (cached) {
               return {status: 200, payload: cached.payload};
             }
             return {status: 429, payload: {errors: [{message: 'AniList rate limit reached.'}]}};
           }
-          const text = await resp.text();
+          const text = await hit.readText(4 * 1024 * 1024);
           let parsed: {data?: unknown; errors?: unknown[]};
           try {
             parsed = JSON.parse(text) as {data?: unknown; errors?: unknown[]};
@@ -9722,10 +10027,10 @@ async function startServer() {
             if (cached) return {status: 200, payload: cached.payload};
             return {status: 502, payload: {errors: [{message: 'Invalid AniList JSON response.'}]}};
           }
-          if (resp.status === 404 && (parsed.data !== undefined || Array.isArray(parsed.errors))) {
+          if (hit.status === 404 && (parsed.data !== undefined || Array.isArray(parsed.errors))) {
             return {status: 200, payload: parsed};
           }
-          if (resp.ok && parsed.data && !parsed.errors?.length) {
+          if (hit.ok && parsed.data && !parsed.errors?.length) {
             if (anilistProxyCache.has(cacheKey)) anilistProxyCache.delete(cacheKey);
             anilistProxyCache.set(cacheKey, {ts: Date.now(), payload: parsed});
             if (anilistProxyCache.size > ANILIST_PROXY_MAX_ENTRIES) {
@@ -9733,7 +10038,7 @@ async function startServer() {
               if (oldest !== undefined) anilistProxyCache.delete(oldest);
             }
           }
-          return {status: resp.status, payload: parsed};
+          return {status: hit.status, payload: parsed};
         } catch {
           if (cached) return {status: 200, payload: cached.payload};
           return {status: 503, payload: {errors: [{message: 'AniList upstream unreachable.'}]}};
@@ -11260,56 +11565,57 @@ async function startServer() {
   const LINK_PREVIEW_TTL_MS = 15 * 60 * 1000;
 
   async function safeFetchPreviewHtml(initialUrl: URL, userAgent: string): Promise<{finalUrl: URL; html: string} | null> {
-    let current = initialUrl;
-    for (let hop = 0; hop < 4; hop += 1) {
-      const safeTarget = await validateSafeExternalUrl(current.toString());
-      if (!safeTarget) return null;
-      const resp = await fetch(safeTarget.toString(), {
-        headers: {
-          'User-Agent': userAgent,
-          Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(6500),
-      });
-      if (resp.status >= 300 && resp.status < 400) {
-        const location = resp.headers.get('location');
-        if (!location) return null;
-        try {
-          current = new URL(location, safeTarget);
-          continue;
-        } catch {
-          return null;
-        }
-      }
-      if (!resp.ok) return null;
-      const ctype = (resp.headers.get('content-type') || '').toLowerCase();
-      if (ctype && !ctype.includes('html') && !ctype.includes('xhtml') && !ctype.includes('text/plain')) {
-        return null;
-      }
-      const reader = resp.body?.getReader();
-      if (!reader) {
-        return {finalUrl: safeTarget, html: (await resp.text()).slice(0, 250_000)};
-      }
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      const decoder = new TextDecoder();
+    const hit = await safeExternalFetch(initialUrl.toString(), {
+      headers: {
+        'User-Agent': userAgent,
+        Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      timeoutMs: 6500,
+      maxRedirects: 3,
+      maxBytes: 10 * 1024 * 1024,
+    });
+    if (!hit) return null;
+    if (!hit.ok) {
+      await hit.response.body?.cancel().catch(() => {});
+      return null;
+    }
+    const ctype = (hit.headers.get('content-type') || '').toLowerCase();
+    if (ctype && !ctype.includes('html') && !ctype.includes('xhtml') && !ctype.includes('text/plain')) {
+      await hit.response.body?.cancel().catch(() => {});
+      return null;
+    }
+    const reader = hit.response.body?.getReader();
+    if (!reader) {
+      return {finalUrl: hit.finalUrl, html: (await hit.readText(250_000)).slice(0, 250_000)};
+    }
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let streamDone = false;
+    const decoder = new TextDecoder();
+    try {
       while (total < 250_000) {
         const {value, done} = await reader.read();
-        if (done || !value) break;
+        if (done) {
+          streamDone = true;
+          break;
+        }
+        if (!value) continue;
         chunks.push(value);
         total += value.byteLength;
       }
-      try {
-        await reader.cancel();
-      } catch {
-        // ignore cancel error
+    } finally {
+      if (!streamDone) {
+        await reader.cancel().catch(() => {});
       }
-      const html = chunks.map((c) => decoder.decode(c, {stream: true})).join('') + decoder.decode();
-      return {finalUrl: safeTarget, html};
+      try {
+        reader.releaseLock();
+      } catch {
+        // ignore
+      }
     }
-    return null;
+    const html = chunks.map((c) => decoder.decode(c, {stream: true})).join('') + decoder.decode();
+    return {finalUrl: hit.finalUrl, html};
   }
 
   function extractHtmlMeta(html: string, keys: string[]): string {
@@ -11870,7 +12176,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/link-preview', async (req, res) => {
+  app.get('/api/link-preview', createIpRateLimiter('link-preview', 40), async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     const parsed = await validateSafeExternalUrl(rawUrl);
     if (!parsed) {
@@ -11894,12 +12200,15 @@ async function startServer() {
         let author = 'YouTube';
         let image = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
         try {
-          const oembedRes = await fetch(
+          const oembedHit = await safeExternalFetch(
             `https://www.youtube.com/oembed?url=${encodeURIComponent(parsed.toString())}&format=json`,
-            {signal: AbortSignal.timeout(4500)}
+            {timeoutMs: 4500, maxRedirects: 2, maxBytes: 512 * 1024}
           );
-          if (oembedRes.ok) {
-            const oj = (await oembedRes.json()) as {
+          if (oembedHit && !oembedHit.ok) {
+            await oembedHit.response.body?.cancel().catch(() => {});
+          }
+          if (oembedHit && oembedHit.ok) {
+            const oj = JSON.parse(await oembedHit.readText(512 * 1024)) as {
               title?: string;
               author_name?: string;
               thumbnail_url?: string;

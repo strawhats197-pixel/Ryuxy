@@ -5,6 +5,8 @@ coverage/
 android/
 release-apk/
 *.apk
+*.keystore
+*.jks
 .DS_Store
 *.log
 .env*

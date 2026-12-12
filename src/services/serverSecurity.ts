@@ -37,6 +37,47 @@ function isIpv4PrivateOrReserved(ip: string): boolean {
   return false;
 }
 
+function parseIpv6ToHextets(ip: string): number[] | null {
+  let normalized = ip.toLowerCase();
+  if (normalized.includes('.')) {
+    const lastColon = normalized.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const v4Part = normalized.slice(lastColon + 1);
+    if (net.isIP(v4Part) !== 4) return null;
+    const octets = v4Part.split('.').map((p) => Number(p));
+    if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return null;
+    }
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${normalized.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+
+  let groups: string[];
+  if (halves.length === 2) {
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    groups = [...left, ...Array<string>(missing).fill('0'), ...right];
+  } else {
+    groups = normalized.split(':');
+    if (groups.length !== 8) return null;
+  }
+
+  const hextets: number[] = [];
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+    const val = Number.parseInt(g, 16);
+    if (!Number.isInteger(val) || val < 0 || val > 0xffff) return null;
+    hextets.push(val);
+  }
+  return hextets.length === 8 ? hextets : null;
+}
+
 export function isPrivateIpAddress(rawIp: string): boolean {
   const ip = stripHostnameBrackets(rawIp).split('%')[0].toLowerCase();
   if (!ip) return true;
@@ -46,27 +87,48 @@ export function isPrivateIpAddress(rawIp: string): boolean {
     return isIpv4PrivateOrReserved(ip);
   }
   if (ipType === 6) {
-    if (ip === '::' || ip === '::1') return true;
-    // IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1)
-    if (ip.startsWith('::ffff:')) {
-      const rest = ip.slice('::ffff:'.length);
-      if (net.isIP(rest) === 4) {
-        return isIpv4PrivateOrReserved(rest);
-      }
-      const hexParts = rest.split(':');
-      if (hexParts.length === 2) {
-        const hi = Number.parseInt(hexParts[0], 16);
-        const lo = Number.parseInt(hexParts[1], 16);
-        if (Number.isFinite(hi) && Number.isFinite(lo)) {
-          const v4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-          return isIpv4PrivateOrReserved(v4);
-        }
-      }
-    }
-    // Unique local (fc00::/7) and link-local (fe80::/10)
-    if (/^(fc|fd)[0-9a-f]{2}:/i.test(ip) || /^fe[89ab][0-9a-f]:/i.test(ip)) {
+    const h = parseIpv6ToHextets(ip);
+    if (!h) return true;
+
+    const [h0, h1, h2, h3, h4, h5] = h;
+    const first96Zero = h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0;
+
+    // ::/96 (includes :: unspecified, ::1 loopback, expanded 0:0:0:0:0:0:0:1, and deprecated IPv4-compatible)
+    if (first96Zero) return true;
+
+    // ::ffff:0:0/96 (IPv4-mapped IPv6 in compressed or expanded forms)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0xffff) {
       return true;
     }
+
+    // ::ffff:0:0:0/96 (IPv4-translated)
+    if (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0) {
+      return true;
+    }
+
+    // 64:ff9b::/96 (NAT64 well-known prefix) and 64:ff9b:1::/48 (local-use NAT64)
+    if (h0 === 0x0064 && h1 === 0xff9b && ((h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0) || h2 === 0x0001)) {
+      return true;
+    }
+
+    // 100::/64 (discard-only)
+    if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+
+    // 2001:db8::/32 (documentation)
+    if (h0 === 0x2001 && h1 === 0x0db8) return true;
+
+    // 2002::/16 (6to4)
+    if (h0 === 0x2002) return true;
+
+    // fc00::/7 (unique local addresses)
+    if ((h0 & 0xfe00) === 0xfc00) return true;
+
+    // fe80::/10 (link-local) and fec0::/10 (deprecated site-local)
+    if ((h0 & 0xffc0) === 0xfe80 || (h0 & 0xffc0) === 0xfec0) return true;
+
+    // ff00::/8 (multicast)
+    if ((h0 & 0xff00) === 0xff00) return true;
+
     return false;
   }
 
@@ -113,18 +175,41 @@ export function isAllowedCorsOrigin(origin?: string | null): string | null {
     return null;
   }
   const host = parsed.hostname.toLowerCase();
+  const isProd = (process.env.NODE_ENV || '').trim().toLowerCase() === 'production';
+
   if (
     host === 'localhost' ||
     host === '127.0.0.1' ||
+    parsed.protocol === 'capacitor:' ||
     host === 'ryuxy.app' ||
     host.endsWith('.ryuxy.app') ||
-    host.endsWith('.run.app') ||
-    host.endsWith('.web.app') ||
-    host.endsWith('.firebaseapp.com') ||
-    parsed.protocol === 'capacitor:'
+    (!isProd && host.endsWith('.run.app'))
   ) {
     return origin;
   }
+
+  const allowedEnv = process.env.ALLOWED_ORIGINS || '';
+  if (allowedEnv.trim()) {
+    for (const rawEntry of allowedEnv.split(',')) {
+      const entry = rawEntry.trim();
+      if (!entry) continue;
+      if (entry.includes('://')) {
+        try {
+          if (new URL(entry).origin === parsed.origin) {
+            return origin;
+          }
+        } catch {
+          // ignore malformed origin entry
+        }
+      } else if (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        entry.toLowerCase() === host
+      ) {
+        return origin;
+      }
+    }
+  }
+
   const appUrl = process.env.APP_URL?.trim();
   if (appUrl) {
     try {
@@ -165,10 +250,9 @@ export function resolveAiConfigFromValues(params: {
   defaultGeminiModel: string;
 }): ResolvedAiConfig | null {
   const userKey = (params.headerKey || params.bodyKey || '').trim();
-  const apiKey = userKey || (params.envGeminiKey || '').trim();
-  if (!apiKey) return null;
-
+  const rawBase = (params.rawBaseUrl || '').trim();
   const rawProvider = (params.rawProvider || 'auto').trim().toLowerCase();
+
   if (
     rawProvider &&
     rawProvider !== 'auto' &&
@@ -180,7 +264,12 @@ export function resolveAiConfigFromValues(params: {
     throw new Error('Unsupported AI provider.');
   }
 
-  const provider = detectServerAiProvider(rawProvider, apiKey, params.rawBaseUrl);
+  // Detect provider from explicit provider / user-supplied key / custom baseUrl only (never envGeminiKey)
+  const provider = detectServerAiProvider(rawProvider, userKey, rawBase);
+  const canUseEnvGeminiKey = provider === 'gemini' && rawBase.length === 0;
+  const apiKey = userKey || (canUseEnvGeminiKey ? (params.envGeminiKey || '').trim() : '');
+  if (!apiKey) return null;
+
   const cleanModel = (params.rawModel || '').trim().slice(0, 120);
   const defaultModel =
     provider === 'openrouter'
@@ -189,7 +278,6 @@ export function resolveAiConfigFromValues(params: {
       ? 'gpt-4o-mini'
       : params.defaultGeminiModel;
 
-  const rawBase = (params.rawBaseUrl || '').trim();
   let validatedBaseUrl: string | undefined;
   if (rawBase && provider === 'custom') {
     const parsed = isPublicHttpUrl(rawBase);
@@ -208,10 +296,118 @@ export function resolveAiConfigFromValues(params: {
 }
 
 export function isGraphqlMutation(query: string): boolean {
-  const stripped = (query || '')
-    .replace(/#[^\n\r]*/g, ' ')
-    .replace(/"(?:\\.|[^"\\])*"/g, '""');
-  return /^\s*(?:mutation\b)/i.test(stripped) || /(?:^|\s|\})mutation\b/i.test(stripped);
+  const src = query || '';
+  const len = src.length;
+  let i = 0;
+  let braceDepth = 0;
+  let parenDepth = 0;
+  let expectDefinitionStart = true;
+
+  while (i < len) {
+    const ch = src[i];
+
+    // GraphQL ignored tokens: Unicode BOM, whitespace, and commas
+    if (
+      ch === ' ' ||
+      ch === '\t' ||
+      ch === '\n' ||
+      ch === '\r' ||
+      ch === ',' ||
+      ch === '\uFEFF'
+    ) {
+      i += 1;
+      continue;
+    }
+
+    // Line comments (# ...)
+    if (ch === '#') {
+      while (i < len && src[i] !== '\n' && src[i] !== '\r') {
+        i += 1;
+      }
+      continue;
+    }
+
+    // Block strings ("""...""") and regular strings ("...")
+    if (ch === '"') {
+      if (src.startsWith('"""', i)) {
+        i += 3;
+        while (i < len) {
+          if (src.startsWith('\\"""', i)) {
+            i += 4;
+            continue;
+          }
+          if (src.startsWith('"""', i)) {
+            i += 3;
+            break;
+          }
+          i += 1;
+        }
+      } else {
+        i += 1;
+        while (i < len) {
+          if (src[i] === '\\') {
+            i += 2;
+            continue;
+          }
+          if (src[i] === '"' || src[i] === '\n' || src[i] === '\r') {
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    if (ch === '{') {
+      braceDepth += 1;
+      expectDefinitionStart = false;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+      if (braceDepth === 0 && parenDepth === 0) {
+        expectDefinitionStart = true;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '(') {
+      parenDepth += 1;
+      i += 1;
+      continue;
+    }
+
+    if (ch === ')') {
+      parenDepth = Math.max(0, parenDepth - 1);
+      i += 1;
+      continue;
+    }
+
+    if (/[A-Za-z_]/.test(ch)) {
+      const start = i;
+      i += 1;
+      while (i < len && /[A-Za-z0-9_]/.test(src[i])) {
+        i += 1;
+      }
+      const word = src.slice(start, i);
+      if (braceDepth === 0 && parenDepth === 0 && expectDefinitionStart) {
+        const lower = word.toLowerCase();
+        if (lower === 'mutation' || lower === 'subscription') {
+          return true;
+        }
+        expectDefinitionStart = false;
+      }
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return false;
 }
 
 export function isTrustedAudioHost(hostname: string, trustedHosts: string[]): boolean {
@@ -228,7 +424,11 @@ export function isTrustedAudioHost(hostname: string, trustedHosts: string[]): bo
     host === 'googlevideo.com' ||
     host.endsWith('.googlevideo.com') ||
     host === 'audius.co' ||
-    host.endsWith('.audius.co')
+    host.endsWith('.audius.co') ||
+    host === 'itunes.apple.com' ||
+    host.endsWith('.itunes.apple.com') ||
+    host === 'mzstatic.com' ||
+    host.endsWith('.mzstatic.com')
   );
 }
 

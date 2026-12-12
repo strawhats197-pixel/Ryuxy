@@ -4848,12 +4848,20 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             safeGet(
               () =>
                 getDocs(
-                  query(
-                    collection(db, 'direct_links'),
-                    where('visibility', '==', 'friends'),
-                    orderBy('updatedAt', 'desc'),
-                    limit(200)
-                  )
+                  isStaffRef.current
+                    ? query(
+                        collection(db, 'direct_links'),
+                        where('visibility', '==', 'friends'),
+                        orderBy('updatedAt', 'desc'),
+                        limit(200)
+                      )
+                    : query(
+                        collection(db, 'direct_links'),
+                        where('visibility', '==', 'friends'),
+                        where('status', '==', 'approved'),
+                        orderBy('updatedAt', 'desc'),
+                        limit(200)
+                      )
                 ),
               null
             ),

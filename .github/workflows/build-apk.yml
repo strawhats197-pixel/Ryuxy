@@ -84,19 +84,27 @@ jobs:
               }
             ')
           fi
+          if [[ ! "$RAW_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid computed build version: '$RAW_VER' (expected MAJOR.MINOR.PATCH)" >&2
+            exit 1
+          fi
           echo "version=$RAW_VER" >> $GITHUB_OUTPUT
           echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
           echo "build_date=$(date +%Y-%m-%d)" >> $GITHUB_OUTPUT
 
       - name: Install dependencies & Capacitor Firebase Auth plugin
         run: |
-          rm -f package-lock.json && npm install --legacy-peer-deps
-          CAP_MAJOR=$(node -p "require('./package.json').dependencies['@capacitor/core'].replace(/[^0-9]/g, '').charAt(0)")
-          npm install @capacitor-firebase/authentication@^${CAP_MAJOR}.0.0 --legacy-peer-deps
+          npm ci --legacy-peer-deps
+          CAP_MAJOR=$(node -p "String(require('./package.json').dependencies['@capacitor/core'] || '').replace(/^[^0-9]*/, '').split('.')[0]")
+          if [[ ! "$CAP_MAJOR" =~ ^[0-9]+$ ]]; then
+            echo "Unable to parse @capacitor/core major version: '$CAP_MAJOR'" >&2
+            exit 1
+          fi
+          npm install --no-save "@capacitor-firebase/authentication@^${CAP_MAJOR}.0.0" --legacy-peer-deps
 
       - name: Build web assets for Capacitor
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://onrender.com' }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || 'https://ryuxy.onrender.com' }}
           VITE_APP_VERSION: ${{ steps.ver.outputs.tag }}
           VITE_BUILD_DATE: ${{ steps.ver.outputs.build_date }}
         run: npm run build
@@ -284,16 +292,19 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
+          # TODO: Rotate from ANDROID_KEYSTORE_BASE64 (debug.keystore) to a dedicated release keystore
+          # on the next major release so existing APK users can update in place without uninstalling right now.
           test -n "$ANDROID_KEYSTORE_BASE64" || exit 1
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > debug.keystore
           chmod 600 debug.keystore
 
       - name: Configure debug.keystore & signingConfigs
         run: |
-          mkdir -p ~/.android release-apk android/app
+          # TODO: Switch signingConfigs/buildTypes to a dedicated release keystore on the next major release.
+          mkdir -p ~/.android android/app
           cp debug.keystore ~/.android/debug.keystore
           cp debug.keystore android/app/debug.keystore
-          cp debug.keystore release-apk/debug.keystore
+          chmod 600 ~/.android/debug.keystore android/app/debug.keystore
           python3 -c '
           from pathlib import Path
           p = Path("android/app/build.gradle")
@@ -378,40 +389,125 @@ jobs:
           if [ -d "android-widget-src" ]; then
             mkdir -p android/app/src/main
             cp -r android-widget-src/* android/app/src/main/
-            python3 -c '
-          import re
+            python3 - <<'EOF'
+          import xml.etree.ElementTree as ET
           from pathlib import Path
+
+          ANDROID_NS = "http://schemas.android.com/apk/res/android"
+          TOOLS_NS = "http://schemas.android.com/tools"
+          ET.register_namespace("android", ANDROID_NS)
+          ET.register_namespace("tools", TOOLS_NS)
+
+          def a(attr: str) -> str:
+              return f"{{{ANDROID_NS}}}{attr}"
+
           mp = Path("android/app/src/main/AndroidManifest.xml")
-          if mp.exists():
-              xml = mp.read_text()
-              if "REQUEST_INSTALL_PACKAGES" not in xml:
-                  xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\" />", 1)
-              if "POST_NOTIFICATIONS" not in xml:
-                  xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />", 1)
-              if "SCHEDULE_EXACT_ALARM" not in xml:
-                  xml = xml.replace("android.permission.INTERNET\" />", "android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.SCHEDULE_EXACT_ALARM\" />", 1)
-              req_cfg = "orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
-              def patch_main(m):
-                  tag, end = m.group(1), m.group(2)
-                  tag = re.sub(r"android:launchMode=\"[^\"]*\"", "android:launchMode=\"singleTask\"", tag) if "android:launchMode=" in tag else tag + " android:launchMode=\"singleTask\""
-                  tag = re.sub(r"android:configChanges=\"[^\"]*\"", f"android:configChanges=\"{req_cfg}\"", tag) if "android:configChanges=" in tag else tag + f" android:configChanges=\"{req_cfg}\""
-                  tag = re.sub(r"android:exported=\"[^\"]*\"", "android:exported=\"true\"", tag) if "android:exported=" in tag else tag + " android:exported=\"true\""
-                  tag = re.sub(r"android:alwaysRetainTaskState=\"[^\"]*\"", "android:alwaysRetainTaskState=\"true\"", tag) if "android:alwaysRetainTaskState=" in tag else tag + " android:alwaysRetainTaskState=\"true\""
-                  return tag + end
-              xml = re.sub(r"(<activity\b[^>]*android:name=\"[^\"]*MainActivity\"[^>]*?)(\s*/?>)", patch_main, xml, count=1)
-              if "android:scheme=\"ryuxy\"" not in xml:
-                  xml = xml.replace("</activity>", "            <intent-filter><action android:name=\"android.intent.action.VIEW\" /><category android:name=\"android.intent.category.DEFAULT\" /><category android:name=\"android.intent.category.BROWSABLE\" /><data android:scheme=\"ryuxy\" /></intent-filter>\n        </activity>", 1)
-              rec = ""
-              if "RyuxyWidgetProvider" not in xml:
-                  rec += "        <receiver android:name=\"com.ryuxy.app.RyuxyWidgetProvider\" android:label=\"Ryuxy Now Watching\" android:exported=\"true\"><intent-filter><action android:name=\"android.appwidget.action.APPWIDGET_UPDATE\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_WIDGET\" /><action android:name=\"com.ryuxy.app.ACTION_INCREMENT_EPISODE\" /><action android:name=\"com.ryuxy.app.ACTION_PREV_ITEM\" /><action android:name=\"com.ryuxy.app.ACTION_NEXT_ITEM\" /></intent-filter><meta-data android:name=\"android.appwidget.provider\" android:resource=\"@xml/ryuxy_widget_info\" /></receiver>\n"
-              if "RyuxyRadarWidgetProvider" not in xml:
-                  rec += "        <receiver android:name=\"com.ryuxy.app.RyuxyRadarWidgetProvider\" android:label=\"Ryuxy Airing Radar\" android:exported=\"true\"><intent-filter><action android:name=\"android.appwidget.action.APPWIDGET_UPDATE\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_WIDGET\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_RADAR_WIDGET\" /></intent-filter><meta-data android:name=\"android.appwidget.provider\" android:resource=\"@xml/ryuxy_radar_widget_info\" /></receiver>\n"
-              if "RyuxyRankRaphaelWidgetProvider" not in xml:
-                  rec += "        <receiver android:name=\"com.ryuxy.app.RyuxyRankRaphaelWidgetProvider\" android:label=\"Ryuxy Rank &amp; Raphael\" android:exported=\"true\"><intent-filter><action android:name=\"android.appwidget.action.APPWIDGET_UPDATE\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_WIDGET\" /><action android:name=\"com.ryuxy.app.ACTION_REFRESH_RANK_WIDGET\" /></intent-filter><meta-data android:name=\"android.appwidget.provider\" android:resource=\"@xml/ryuxy_rank_widget_info\" /></receiver>\n"
-              if rec:
-                  xml = xml.replace("</application>", rec + "    </application>", 1)
-              mp.write_text(xml)
-          '
+          if not mp.exists():
+              raise SystemExit("AndroidManifest.xml missing before widget configuration")
+
+          tree = ET.parse(mp)
+          root = tree.getroot()
+
+          required_permissions = [
+              "android.permission.INTERNET",
+              "android.permission.REQUEST_INSTALL_PACKAGES",
+              "android.permission.POST_NOTIFICATIONS",
+              "android.permission.SCHEDULE_EXACT_ALARM",
+          ]
+          existing_permissions = {
+              el.attrib.get(a("name"), "")
+              for el in root.findall("uses-permission")
+          }
+          app_el = root.find("application")
+          if app_el is None:
+              raise SystemExit("<application> element missing in AndroidManifest.xml")
+
+          insert_idx = list(root).index(app_el)
+          for perm in required_permissions:
+              if perm not in existing_permissions:
+                  perm_el = ET.Element("uses-permission", {a("name"): perm})
+                  root.insert(insert_idx, perm_el)
+                  insert_idx += 1
+                  existing_permissions.add(perm)
+
+          main_activity = None
+          for act in app_el.findall("activity"):
+              act_name = act.attrib.get(a("name"), "")
+              if act_name in (".MainActivity", "MainActivity", "com.ryuxy.app.MainActivity") or act_name.endswith(".MainActivity"):
+                  main_activity = act
+                  break
+          if main_activity is None:
+              raise SystemExit("MainActivity <activity> element not found in AndroidManifest.xml")
+
+          req_cfg = "orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+          main_activity.set(a("launchMode"), "singleTask")
+          main_activity.set(a("configChanges"), req_cfg)
+          main_activity.set(a("exported"), "true")
+          main_activity.set(a("alwaysRetainTaskState"), "true")
+
+          has_ryuxy_scheme = any(
+              data_el.attrib.get(a("scheme")) == "ryuxy"
+              for flt in main_activity.findall("intent-filter")
+              for data_el in flt.findall("data")
+          )
+          if not has_ryuxy_scheme:
+              deep_filter = ET.SubElement(main_activity, "intent-filter")
+              ET.SubElement(deep_filter, "action", {a("name"): "android.intent.action.VIEW"})
+              ET.SubElement(deep_filter, "category", {a("name"): "android.intent.category.DEFAULT"})
+              ET.SubElement(deep_filter, "category", {a("name"): "android.intent.category.BROWSABLE"})
+              ET.SubElement(deep_filter, "data", {a("scheme"): "ryuxy"})
+
+          managed_receivers = {
+              "com.ryuxy.app.RyuxyWidgetProvider",
+              "com.ryuxy.app.RyuxyRadarWidgetProvider",
+              "com.ryuxy.app.RyuxyRankRaphaelWidgetProvider",
+              "com.ryuxy.app.RyuxyWidgetActionReceiver",
+          }
+          for existing_rec in list(app_el.findall("receiver")):
+              if existing_rec.attrib.get(a("name"), "") in managed_receivers:
+                  app_el.remove(existing_rec)
+
+          # Exported AppWidgetProvider receivers expose ONLY APPWIDGET_UPDATE
+          widget_specs = [
+              ("com.ryuxy.app.RyuxyWidgetProvider", "Ryuxy Now Watching", "@xml/ryuxy_widget_info"),
+              ("com.ryuxy.app.RyuxyRadarWidgetProvider", "Ryuxy Airing Radar", "@xml/ryuxy_radar_widget_info"),
+              ("com.ryuxy.app.RyuxyRankRaphaelWidgetProvider", "Ryuxy Rank & Raphael", "@xml/ryuxy_rank_widget_info"),
+          ]
+          for cls_name, label, info_res in widget_specs:
+              rec_el = ET.SubElement(
+                  app_el,
+                  "receiver",
+                  {
+                      a("name"): cls_name,
+                      a("label"): label,
+                      a("exported"): "true",
+                  },
+              )
+              flt = ET.SubElement(rec_el, "intent-filter")
+              ET.SubElement(flt, "action", {a("name"): "android.appwidget.action.APPWIDGET_UPDATE"})
+              ET.SubElement(
+                  rec_el,
+                  "meta-data",
+                  {
+                      a("name"): "android.appwidget.provider",
+                      a("resource"): info_res,
+                  },
+              )
+
+          # Non-exported internal receiver handles all com.ryuxy.app.ACTION_* widget commands
+          ET.SubElement(
+              app_el,
+              "receiver",
+              {
+                  a("name"): "com.ryuxy.app.RyuxyWidgetActionReceiver",
+                  a("exported"): "false",
+              },
+          )
+
+          ET.indent(tree, space="    ")
+          tree.write(mp, encoding="utf-8", xml_declaration=True)
+          print("Patched AndroidManifest.xml with ElementTree (MainActivity + widget receivers)")
+          EOF
           fi
 
       - name: Sync Capacitor Android plugins & verify FirebaseAuthentication registration
@@ -538,13 +634,11 @@ jobs:
           mkdir -p release-apk
           cp android/app/build/outputs/apk/debug/app-debug.apk release-apk/Ryuxy-debug.apk
 
-      - name: Upload Ryuxy APK & keystore artifact
+      - name: Upload Ryuxy APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Ryuxy-APK
-          path: |
-            release-apk/Ryuxy-debug.apk
-            release-apk/debug.keystore
+          path: release-apk/Ryuxy-debug.apk
           retention-days: 30
 
       - name: Generate privacy-safe release notes
@@ -689,10 +783,13 @@ jobs:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
           RELEASE_NAME: Ryuxy ${{ steps.ver.outputs.tag }} — ${{ steps.relnotes.outputs.codename }}
         run: |
+          trap 'rm -rf /tmp/ryuxy-releases-repo' EXIT
           rm -rf /tmp/ryuxy-releases-repo
-          git clone --depth 1 "https://x-access-token:${RELEASE_TOKEN}@github.com/strawhats197-pixel/Ryuxy-Releases.git" /tmp/ryuxy-releases-repo
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$RELEASE_TOKEN" | base64 | tr -d '\n')"
+          git -c "http.https://github.com/.extraHeader=${AUTH_HEADER}" clone --depth 1 "https://github.com/strawhats197-pixel/Ryuxy-Releases.git" /tmp/ryuxy-releases-repo
           python3 - << 'PYEOF'
           import datetime
+          import hashlib
           import json
           import os
           from pathlib import Path
@@ -702,7 +799,14 @@ jobs:
           notes_path = Path("release-notes.md")
           notes = notes_path.read_text(encoding="utf-8").strip() if notes_path.exists() else ""
           apk_path = Path("release-apk/Ryuxy-debug.apk")
-          size_bytes = apk_path.stat().st_size if apk_path.exists() else 0
+          if not apk_path.exists():
+              raise SystemExit(f"Built APK missing at {apk_path}; cannot compute SHA-256")
+          size_bytes = apk_path.stat().st_size
+          sha256_hasher = hashlib.sha256()
+          with apk_path.open("rb") as fh:
+              for chunk in iter(lambda: fh.read(65536), b""):
+                  sha256_hasher.update(chunk)
+          apk_sha256 = sha256_hasher.hexdigest().lower()
           published_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
           manifest = {
@@ -712,10 +816,12 @@ jobs:
               "publishedAt": published_at,
               "apkUrl": f"https://github.com/strawhats197-pixel/Ryuxy-Releases/releases/download/{tag}/Ryuxy-debug.apk",
               "sizeBytes": size_bytes,
+              "sha256": apk_sha256,
           }
 
           out_file = Path("/tmp/ryuxy-releases-repo/latest.json")
           out_file.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(f"Published latest.json for {tag} (size={size_bytes}, sha256={apk_sha256})")
           PYEOF
           git -C /tmp/ryuxy-releases-repo config user.name "github-actions[bot]"
           git -C /tmp/ryuxy-releases-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -723,7 +829,6 @@ jobs:
           git -C /tmp/ryuxy-releases-repo add latest.json
           if ! git -C /tmp/ryuxy-releases-repo diff --cached --quiet; then
             git -C /tmp/ryuxy-releases-repo commit -m "chore: publish latest.json for ${RELEASE_TAG}"
-            git -C /tmp/ryuxy-releases-repo push origin HEAD:main
+            git -C /tmp/ryuxy-releases-repo -c "http.https://github.com/.extraHeader=${AUTH_HEADER}" push origin HEAD:main
           fi
-          rm -rf /tmp/ryuxy-releases-repo
 

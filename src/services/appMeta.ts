@@ -2226,6 +2226,15 @@ export interface RyuxyUpdaterPluginInterface {
     needsPermission: boolean;
   }>;
   refreshWidgets(): Promise<{refreshed: boolean}>;
+  launchVideoIntent(options: {
+    url: string;
+    mimeType?: string;
+    packageName?: string;
+    fallbackPackageName?: string;
+    title?: string;
+    referer?: string;
+    userAgent?: string;
+  }): Promise<{launched: boolean; packageUsed?: string}>;
   addListener(
     eventName: 'apkDownloadProgress',
     listenerFunc: (event: ApkDownloadProgressEvent) => void

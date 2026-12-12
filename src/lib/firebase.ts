@@ -52,16 +52,19 @@ evictRebuildableLocalStorageCaches();
 
 const app = initializeApp(firebaseConfig);
 
+type ExtendedFirestoreSettings = Parameters<typeof initializeFirestore>[1] & {
+  useFetchStreams?: boolean;
+};
+
 function createFirestoreInstance(): Firestore {
   try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalAutoDetectLongPolling: true,
-        ignoreUndefinedProperties: true,
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+    const settings: ExtendedFirestoreSettings = {
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: {timeoutSeconds: 8},
+      useFetchStreams: false,
+      ignoreUndefinedProperties: true,
+    };
+    return initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
@@ -476,8 +479,9 @@ async function testConnection() {
       if (!isTransientConnectFailure(error)) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-      // One transient recovery attempt (handles proxy / WebView cold-start stalls)
+      // One transient recovery attempt (reset channel state to clear proxy / WebView cold-start stalls)
       try {
+        await disableNetwork(db).catch(() => undefined);
         await enableNetwork(db).catch(() => undefined);
         await new Promise((resolve) => setTimeout(resolve, 1200));
         await getDocFromServer(doc(db, 'test', 'connection'));

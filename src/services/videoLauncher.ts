@@ -1,4 +1,5 @@
-import {Capacitor, registerPlugin} from '@capacitor/core';
+import {Capacitor} from '@capacitor/core';
+import {RyuxyUpdater} from './appMeta';
 import {openExternalReaderUrl} from './mangaReader';
 import {
   buildSearchUrl,
@@ -13,20 +14,6 @@ import {
   PreferredVideoPlayer,
   SearchSiteTemplate,
 } from '../types/anime';
-
-interface RyuxyUpdaterPluginInterface {
-  launchVideoIntent: (options: {
-    url: string;
-    mimeType?: string;
-    packageName?: string;
-    fallbackPackageName?: string;
-    title?: string;
-    referer?: string;
-    userAgent?: string;
-  }) => Promise<{launched: boolean; packageUsed?: string}>;
-}
-
-const RyuxyUpdater = registerPlugin<RyuxyUpdaterPluginInterface>('RyuxyUpdater');
 
 export const PREFERRED_VIDEO_PLAYER_STORAGE_KEY = 'ryuxy_preferred_video_player_v1';
 
