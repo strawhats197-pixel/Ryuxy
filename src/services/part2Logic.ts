@@ -441,16 +441,17 @@ export function computeCategoryBreakdown(
 
     if (mediaType === 'BOOK' || format === 'BOOK' || format === 'EPUB' || format === 'PDF') {
       if (completed || progress > 0) booksCount += completed ? 1 : 0;
-      booksXp += progress * 15 + (completed ? 150 : 0);
+      booksXp += progress * 20 + (completed ? 100 : 0);
     } else if (mediaType === 'MANGA' || format === 'MANGA' || format === 'NOVEL' || format === 'ONE_SHOT') {
       chaptersCount += progress;
-      mangaXp += progress * 8 + (completed ? 100 : 0);
+      mangaXp += progress * 20 + (completed ? 100 : 0);
     } else if (mediaType === 'CINEMA') {
       cinemaCount += completed ? 1 : progress > 0 ? 1 : 0;
-      cinemaXp += Math.max(progress, completed ? 1 : 0) * 40 + (completed ? 100 : 0);
+      const isMovie = format === 'MOVIE';
+      cinemaXp += isMovie ? (completed ? 40 : 0) : progress * 15 + (completed ? 100 : 0);
     } else {
       episodesCount += progress;
-      animeXp += progress * 15 + (completed ? 120 : 0);
+      animeXp += progress * 15 + (completed ? 100 : 0);
     }
   }
 
@@ -506,9 +507,9 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   let booksCount = Math.max(0, entry.booksCount ?? 0);
   let completedCount = Math.max(0, entry.completedCount ?? 0);
   let fallbackAnimeXp = episodesCount * 15;
-  let fallbackMangaXp = chaptersCount * 8;
-  let fallbackBooksXp = booksCount * 150;
-  let fallbackCinemaXp = cinemaCount * 60;
+  let fallbackMangaXp = chaptersCount * 20;
+  let fallbackBooksXp = booksCount * 100;
+  let fallbackCinemaXp = cinemaCount * 40;
 
   if (Array.isArray(entry.watchlistItems) && entry.watchlistItems.length > 0) {
     const computed = computeCategoryBreakdown(
@@ -542,9 +543,9 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
 
   const statsFallback =
     episodesCount * 15 +
-    chaptersCount * 10 +
-    cinemaCount * 50 +
-    booksCount * 50 +
+    chaptersCount * 20 +
+    cinemaCount * 40 +
+    booksCount * 100 +
     completedCount * 100 +
     arenaXp;
   const combinedCategories = Math.max(
@@ -1067,12 +1068,18 @@ export function parseAndValidateVaultBackup(
       return typeof rec.anilistId === 'number' && typeof rec.title === 'string';
     })
     .map((item) => {
-      const safeCover = sanitizeBackupUrl(item.coverImage);
+      const safeCover = sanitizeBackupUrl(item.coverImage, false);
+      const safeLastUsedSiteUrl = sanitizeBackupUrl(item.lastUsedSiteUrl, false);
       const copy: WatchlistEntry = {...item};
       if (safeCover) {
         copy.coverImage = safeCover;
       } else {
         delete copy.coverImage;
+      }
+      if (safeLastUsedSiteUrl) {
+        copy.lastUsedSiteUrl = safeLastUsedSiteUrl;
+      } else {
+        delete copy.lastUsedSiteUrl;
       }
       return copy;
     });
@@ -1099,7 +1106,7 @@ export function parseAndValidateVaultBackup(
             )
         )
         .map((link) => {
-          const safeCover = sanitizeBackupUrl(link.coverImage);
+          const safeCover = sanitizeBackupUrl(link.coverImage, false);
           const copy: DirectLink = {
             ...link,
             url: String(link.url).trim(),
@@ -1121,7 +1128,7 @@ export function parseAndValidateVaultBackup(
               ext &&
                 typeof ext === 'object' &&
                 typeof (ext as {name?: unknown}).name === 'string' &&
-                isSafeBackupUrl((ext as {urlTemplate?: unknown}).urlTemplate, true)
+                isSafeBackupUrl((ext as {urlTemplate?: unknown}).urlTemplate, false)
             )
         )
         .slice(0, 25)
@@ -1137,20 +1144,80 @@ export function parseAndValidateVaultBackup(
     ? obj.hiddenSiteNames.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
     : [];
 
-  const bookProgress =
-    obj.bookProgress && typeof obj.bookProgress === 'object' && !Array.isArray(obj.bookProgress)
-      ? (obj.bookProgress as FullVaultBackupData['bookProgress'])
-      : {};
+  const bookProgress: NonNullable<FullVaultBackupData['bookProgress']> = {};
+  if (obj.bookProgress && typeof obj.bookProgress === 'object' && !Array.isArray(obj.bookProgress)) {
+    for (const [key, rawEntry] of Object.entries(obj.bookProgress as Record<string, unknown>)) {
+      if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+      const rec = rawEntry as Record<string, unknown>;
+      if (typeof rec.bookKey !== 'string' || typeof rec.title !== 'string') continue;
+      if (typeof rec.updatedAt !== 'number' || !Number.isFinite(rec.updatedAt) || rec.updatedAt < 0) {
+        continue;
+      }
+      const cleanEntry: NonNullable<FullVaultBackupData['bookProgress']>[string] = {
+        bookKey: rec.bookKey,
+        title: rec.title,
+        updatedAt: Math.round(rec.updatedAt),
+      };
+      if (typeof rec.lastCfi === 'string') cleanEntry.lastCfi = rec.lastCfi;
+      if (typeof rec.lastPage === 'number' && Number.isFinite(rec.lastPage) && rec.lastPage >= 0) {
+        cleanEntry.lastPage = Math.floor(rec.lastPage);
+      }
+      if (
+        typeof rec.totalPages === 'number' &&
+        Number.isFinite(rec.totalPages) &&
+        rec.totalPages >= 0
+      ) {
+        cleanEntry.totalPages = Math.floor(rec.totalPages);
+      }
+      bookProgress[key] = cleanEntry;
+    }
+  }
 
   const preferences =
     obj.preferences && typeof obj.preferences === 'object' && !Array.isArray(obj.preferences)
       ? (obj.preferences as FullVaultBackupData['preferences'])
       : undefined;
 
-  const xpStats =
-    obj.xpStats && typeof obj.xpStats === 'object' && !Array.isArray(obj.xpStats)
-      ? (obj.xpStats as FullVaultBackupData['xpStats'])
-      : undefined;
+  let xpStats: FullVaultBackupData['xpStats'] = undefined;
+  if (obj.xpStats && typeof obj.xpStats === 'object' && !Array.isArray(obj.xpStats)) {
+    const rawXp = obj.xpStats as Record<string, unknown>;
+    const sanitizedXp: NonNullable<FullVaultBackupData['xpStats']> = {};
+    if (
+      typeof rawXp.lifetimeXP === 'number' &&
+      Number.isFinite(rawXp.lifetimeXP) &&
+      rawXp.lifetimeXP >= 0
+    ) {
+      sanitizedXp.lifetimeXP = Math.floor(rawXp.lifetimeXP);
+    }
+    if (
+      typeof rawXp.seasonalXP === 'number' &&
+      Number.isFinite(rawXp.seasonalXP) &&
+      rawXp.seasonalXP >= 0
+    ) {
+      sanitizedXp.seasonalXP = Math.floor(rawXp.seasonalXP);
+    }
+    if (
+      typeof rawXp.dailyStreak === 'number' &&
+      Number.isFinite(rawXp.dailyStreak) &&
+      rawXp.dailyStreak >= 0
+    ) {
+      sanitizedXp.dailyStreak = Math.floor(rawXp.dailyStreak);
+    }
+    if (
+      typeof rawXp.lastCelebratedMilestoneLevel === 'number' &&
+      Number.isFinite(rawXp.lastCelebratedMilestoneLevel) &&
+      rawXp.lastCelebratedMilestoneLevel >= 0
+    ) {
+      sanitizedXp.lastCelebratedMilestoneLevel = Math.floor(rawXp.lastCelebratedMilestoneLevel);
+    }
+    if (
+      typeof rawXp.lastCelebratedRank === 'string' &&
+      SEASONAL_RANK_ORDER.includes(rawXp.lastCelebratedRank as SeasonalRankName)
+    ) {
+      sanitizedXp.lastCelebratedRank = rawXp.lastCelebratedRank as SeasonalRankName;
+    }
+    xpStats = sanitizedXp;
+  }
 
   const friendIds = Array.isArray(obj.friendIds)
     ? obj.friendIds.filter((s): s is string => typeof s === 'string')

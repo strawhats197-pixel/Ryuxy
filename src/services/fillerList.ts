@@ -64,22 +64,30 @@ function isGenericTitle(title: string | null | undefined, epNum: number): boolea
   return clean.toLowerCase() === `episode ${epNum}`;
 }
 
-function decodeHtmlEntities(input: string): string {
+export function decodeHtmlEntities(input: string): string {
   return input
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
-    .replace(/&#0*39;|&apos;|&#x27;/gi, "'")
+    .replace(/&#0*39;|&apos;|&#x0*27;/gi, "'")
     .replace(/&rsquo;|&lsquo;/gi, "'")
     .replace(/&ldquo;|&rdquo;/gi, '"')
     .replace(/&ndash;/gi, '–')
     .replace(/&mdash;/gi, '—')
     .replace(/&nbsp;/gi, ' ')
-    .replace(/&#(\d+);/g, (_m, dec) => {
-      const code = Number(dec);
-      return Number.isFinite(code) ? String.fromCharCode(code) : '';
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
     })
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -558,12 +566,13 @@ export async function resolveCompleteAnimeEpisodes(params: {
       totalEpisodes: params.totalEpisodes,
     }).catch(() => [] as AnimeEpisodeInfo[]);
 
-    const fetchJikanAllPages = async (): Promise<JikanEpisode[]> => {
+    const fetchJikanAllPages = async (
+      firstPage: Awaited<ReturnType<typeof fetchAnimeEpisodes>>
+    ): Promise<JikanEpisode[]> => {
       if (!params.malId || params.malId <= 0) return [];
       try {
-        const first = await fetchAnimeEpisodes(params.malId, 1);
-        const all = [...first.episodes];
-        const totalPages = Math.min(12, Math.max(1, first.lastVisiblePage || 1));
+        const all = [...firstPage.episodes];
+        const totalPages = Math.min(12, Math.max(1, firstPage.lastVisiblePage || 1));
         for (let p = 2; p <= totalPages; p += 1) {
           try {
             const pageRes = await fetchAnimeEpisodes(params.malId, p);
@@ -574,11 +583,11 @@ export async function resolveCompleteAnimeEpisodes(params: {
         }
         return all;
       } catch {
-        return [];
+        return [...firstPage.episodes];
       }
     };
 
-    // Wait for AFL first; fetch Jikan page 1 (or all pages if short/AFL missed)
+    // Wait for AFL first; fetch Jikan page 1 (or remaining pages if short/AFL missed)
     const [aflList, jikanFirstPage] = await Promise.all([
       aflPromise,
       params.malId && params.malId > 0
@@ -594,7 +603,7 @@ export async function resolveCompleteAnimeEpisodes(params: {
       jikanFirstPage.hasNextPage &&
       (aflList.length === 0 || (jikanFirstPage.lastVisiblePage || 1) <= 6)
     ) {
-      const fullJikan = await fetchJikanAllPages();
+      const fullJikan = await fetchJikanAllPages(jikanFirstPage);
       if (fullJikan.length > jikanEpisodes.length) {
         jikanEpisodes = fullJikan;
       }

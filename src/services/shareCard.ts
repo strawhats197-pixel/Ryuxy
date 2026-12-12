@@ -2470,11 +2470,19 @@ export async function generateViralMilestoneShareCardBlob(params: {
   return canvasToBlob(canvas);
 }
 
+export function sanitizeShareFileName(fileName: string, fallback = 'ryuxy-card.png'): string {
+  const cleaned = String(fileName || '')
+    .replace(/[^a-z0-9._-]/gi, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/^[._-]+/, '');
+  return cleaned || fallback;
+}
+
 export async function saveCardBlobToDevice(params: {
   blob: Blob;
   fileName: string;
 }): Promise<{status: 'pictures' | 'documents' | 'downloaded'; pathLabel: string}> {
-  const safeName = params.fileName.replace(/[^a-z0-9._-]/gi, '_');
+  const safeName = sanitizeShareFileName(params.fileName);
 
   if (Capacitor.isNativePlatform()) {
     const base64Data = await blobToBase64Payload(params.blob);
@@ -2552,6 +2560,8 @@ export async function generateWrappedStoryVideoBlob(
   // Render all 5 slides first
   const slideUrls: string[] = [];
   const slideImages: HTMLImageElement[] = [];
+  let stream: MediaStream | null = null;
+  let recorder: MediaRecorder | null = null;
   try {
     for (let i = 0; i < 5; i += 1) {
       const blob = await generateWrappedSlideBlob({...slideParams, slideIndex: i as 0 | 1 | 2 | 3 | 4});
@@ -2563,8 +2573,8 @@ export async function generateWrappedStoryVideoBlob(
       onProgress?.(8 + (i + 1) * 6);
     }
 
-    const stream = offscreen.captureStream(30);
-    const recorder = new MediaRecorder(stream, {
+    stream = offscreen.captureStream(30);
+    recorder = new MediaRecorder(stream, {
       mimeType: selectedMime,
       videoBitsPerSecond: 4_500_000,
     });
@@ -2574,8 +2584,8 @@ export async function generateWrappedStoryVideoBlob(
     };
 
     const donePromise = new Promise<Blob>((resolve, reject) => {
-      recorder.onerror = () => reject(new Error('Video recording failed.'));
-      recorder.onstop = () => {
+      recorder!.onerror = () => reject(new Error('Video recording failed.'));
+      recorder!.onstop = () => {
         const outBlob = new Blob(chunks, {type: selectedMime});
         onProgress?.(100);
         resolve(outBlob);
@@ -2635,10 +2645,27 @@ export async function generateWrappedStoryVideoBlob(
       await new Promise((r) => setTimeout(r, frameIntervalMs));
     }
 
-    recorder.stop();
-    stream.getTracks().forEach((t) => t.stop());
+    if (recorder.state === 'recording') {
+      recorder.stop();
+    }
     return await donePromise;
   } finally {
+    if (recorder && recorder.state === 'recording') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    if (stream) {
+      stream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+    }
     slideUrls.forEach((u) => URL.revokeObjectURL(u));
   }
 }
@@ -2650,7 +2677,7 @@ export async function shareOrDownloadCardBlob(params: {
   text: string;
   url?: string;
 }): Promise<'shared' | 'downloaded'> {
-  const safeName = params.fileName.replace(/[^a-z0-9._-]/gi, '_');
+  const safeName = sanitizeShareFileName(params.fileName);
   const mimeType = params.blob.type || 'image/png';
 
   // Native Android / iOS: write file to Directory.Cache then launch system Share Sheet with file URI

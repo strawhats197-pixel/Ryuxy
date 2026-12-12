@@ -15,12 +15,35 @@ function isTmdbAbortLikeError(err: unknown): boolean {
 }
 
 function buildTmdbSignal(externalSignal?: AbortSignal, timeoutMs = 9500): AbortSignal {
-  const timeoutSig = AbortSignal.timeout(timeoutMs);
-  if (!externalSignal) return timeoutSig;
+  if (!externalSignal) return AbortSignal.timeout(timeoutMs);
   if (typeof AbortSignal.any === 'function') {
-    return AbortSignal.any([externalSignal, timeoutSig]);
+    return AbortSignal.any([externalSignal, AbortSignal.timeout(timeoutMs)]);
   }
-  return externalSignal;
+  const ctrl = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onExternalAbort = () => {
+    if (timer !== null) clearTimeout(timer);
+    ctrl.abort(externalSignal.reason);
+  };
+  if (externalSignal.aborted) {
+    onExternalAbort();
+  } else {
+    externalSignal.addEventListener('abort', onExternalAbort, {once: true});
+    timer = setTimeout(() => {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+      ctrl.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    }, timeoutMs);
+  }
+  return ctrl.signal;
+}
+
+export function hashCinemaTitleSeed(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 90_000_000;
 }
 
 import {
@@ -734,7 +757,8 @@ async function fetchDirectClientFallback(params: {
               );
             })
             .map((row) => {
-              const isTv = row.qid === 'tvseries' || row.qid === 'tvminiseries';
+              const qid = (row.qid || '').toLowerCase();
+              const isTv = qid === 'tvseries' || qid === 'tvminiseries';
               const poster = row.i?.imageUrl
                 ? row.i.imageUrl.replace(/_V1_\..*$/, '_V1_SX500.jpg')
                 : null;
@@ -850,7 +874,7 @@ async function fetchDirectClientFallback(params: {
         items.push(
           normalizeTmdbToAnimeMedia(
             {
-              id: 900_000 + clean.split('').reduce((a, c) => a + c.charCodeAt(0), 0),
+              id: 900_000 + hashCinemaTitleSeed(clean.toLowerCase()),
               internal_source: 'imdb',
               media_type: isWikiTv ? 'tv' : 'movie',
               title: isWikiTv ? undefined : wikiHit.title,
@@ -1220,27 +1244,32 @@ export async function fetchTrendingCinema(
         // Fallback to direct public APIs below
       }
 
-      try {
-        const fallbackItems = await fetchDirectClientFallback({
-          kind: kind === 'all' ? 'all' : kind,
-          sort: 'trending',
-          page,
-        });
-        return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
-      } catch (err) {
-        if (sig?.aborted) throw err;
-        return {
-          items: [],
-          error: isTmdbAbortLikeError(err)
-            ? 'Cinema catalog timed out. Please try again.'
-            : err instanceof Error
-            ? err.message
-            : 'Unable to fetch trending cinema.',
-        };
+      const fallbackItems = await fetchDirectClientFallback({
+        kind: kind === 'all' ? 'all' : kind,
+        sort: 'trending',
+        page,
+      });
+      if (fallbackItems.length === 0) {
+        throw new Error('Unable to fetch trending cinema.');
       }
+      return {items: filterOutJapaneseAnimeMedia(fallbackItems)};
     },
     {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
-  );
+  ).catch((err) => {
+    if (sigAborted(signal) || isTmdbAbortLikeError(err)) throw err;
+    return {
+      items: [],
+      error: isTmdbAbortLikeError(err)
+        ? 'Cinema catalog timed out. Please try again.'
+        : err instanceof Error
+        ? err.message
+        : 'Unable to fetch trending cinema.',
+    };
+  });
+}
+
+function sigAborted(sig?: AbortSignal): boolean {
+  return Boolean(sig?.aborted);
 }
 
 export async function searchCinema(params: {
@@ -1321,7 +1350,11 @@ export async function searchCinema(params: {
             }
           }
         } else if (sort === 'trending' && kind !== 'kdrama' && !genreId) {
-          return fetchTrendingCinema(kind === 'all' ? 'all' : kind, page, sig);
+          const trendingRes = await fetchTrendingCinema(kind === 'all' ? 'all' : kind, page, sig);
+          if (trendingRes.error && trendingRes.items.length === 0) {
+            throw new Error(trendingRes.error);
+          }
+          return trendingRes;
         } else {
           const qs = new URLSearchParams({
             kind,
@@ -1350,30 +1383,31 @@ export async function searchCinema(params: {
           }
         }
       } catch (err) {
-        if (sig?.aborted) throw err;
+        if (sig?.aborted || isTmdbAbortLikeError(err)) throw err;
         // Fallback to direct public APIs below
       }
 
-      try {
-        const fallbackItems = await fetchDirectClientFallback(params);
-        return {
-          items: filterOutJapaneseAnimeMedia(fallbackItems, clientMatchedStudio),
-          matchedStudio: fallbackItems.length > 0 ? clientMatchedStudio : undefined,
-        };
-      } catch (err) {
-        if (sig?.aborted) throw err;
-        return {
-          items: [],
-          error: isTmdbAbortLikeError(err)
-            ? 'Cinema search timed out. Please try again.'
-            : err instanceof Error
-            ? err.message
-            : 'Unable to search Cinema.',
-        };
+      const fallbackItems = await fetchDirectClientFallback(params);
+      if (fallbackItems.length === 0 && !query.trim()) {
+        throw new Error('Unable to search Cinema.');
       }
+      return {
+        items: filterOutJapaneseAnimeMedia(fallbackItems, clientMatchedStudio),
+        matchedStudio: fallbackItems.length > 0 ? clientMatchedStudio : undefined,
+      };
     },
     {signal, ttlMs: SWR_DEFAULT_TTL_MS, onUpdate}
-  );
+  ).catch((err) => {
+    if (sigAborted(signal) || isTmdbAbortLikeError(err)) throw err;
+    return {
+      items: [],
+      error: isTmdbAbortLikeError(err)
+        ? 'Cinema search timed out. Please try again.'
+        : err instanceof Error
+        ? err.message
+        : 'Unable to search Cinema.',
+    };
+  });
 }
 
 const CINEMA_TMDB_TIMEOUT_MS = 2500;
@@ -1607,7 +1641,7 @@ async function fetchCinemaPublicEnrichment(
   };
 }
 
-function mergeCinemaEnrichment(
+export function mergeCinemaEnrichment(
   base: AnimeMedia | null,
   enrichment: PublicCinemaEnrichment | null,
   internalId: number,
@@ -1615,6 +1649,7 @@ function mergeCinemaEnrichment(
 ): AnimeMedia | null {
   if (!base && !enrichment) return null;
   if (!enrichment) return base;
+  const parsedSource = parseCinemaId(internalId);
   const format: MediaFormat = kind === 'movie' ? 'MOVIE' : 'TV';
   if (!base) {
     const year = enrichment.releaseDateFull
@@ -1651,7 +1686,7 @@ function mergeCinemaEnrichment(
       seasonYear: year,
       nextAiringEpisode: null,
       trailer: null,
-      tmdbId: parseCinemaId(internalId)?.tmdbId ?? null,
+      tmdbId: parsedSource?.source === 'tmdb' ? parsedSource.tmdbId : null,
       cinemaKind: kind,
       imdbId: enrichment.imdbId ?? null,
       imdbRating: enrichment.imdbRating ?? null,

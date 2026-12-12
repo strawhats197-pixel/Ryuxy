@@ -631,20 +631,19 @@ export async function fetchUpcomingAnime(page = 1, perPage = 16): Promise<AnimeM
   return data.Page.media;
 }
 
-export function getCurrentAndNextSeason(): {
+export function getCurrentAndNextSeason(date: Date = new Date()): {
   current: {season: MediaSeason; year: number; label: string; key: string};
   next: {season: MediaSeason; year: number; label: string; key: string};
 } {
-  const now = new Date();
-  const month = now.getMonth() + 1;
-  const year = now.getFullYear();
+  const month = date.getMonth() + 1;
+  const year = date.getFullYear();
 
   const order: MediaSeason[] = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
-  const currentIdx = month === 12 || month <= 2 ? 0 : month <= 5 ? 1 : month <= 8 ? 2 : 3;
+  const currentIdx = month <= 3 ? 0 : month <= 6 ? 1 : month <= 9 ? 2 : 3;
   const currentSeason = order[currentIdx];
   const nextIdx = (currentIdx + 1) % 4;
   const nextSeason = order[nextIdx];
-  const nextYear = month === 12 ? year + 1 : year;
+  const nextYear = currentIdx === 3 ? year + 1 : year;
 
   const fmt = (s: MediaSeason, y: number) => `${s.charAt(0)}${s.slice(1).toLowerCase()} ${y}`;
   return {
@@ -1579,14 +1578,20 @@ function readFranchiseCache(animeId: number): FranchiseEntry[] | null {
   try {
     const raw = sessionStorage.getItem(`${FRANCHISE_SESSION_PREFIX}${animeId}`);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as {ts: number; entries: FranchiseEntry[]};
-    if (!parsed || Date.now() - parsed.ts > FRANCHISE_CACHE_TTL_MS || !Array.isArray(parsed.entries)) {
+    const parsed = JSON.parse(raw) as {ts: number; entries?: FranchiseEntry[]; ref?: string};
+    let target = parsed;
+    if (parsed && typeof parsed.ref === 'string') {
+      const rootRaw = sessionStorage.getItem(parsed.ref);
+      if (!rootRaw) return null;
+      target = JSON.parse(rootRaw) as {ts: number; entries?: FranchiseEntry[]};
+    }
+    if (!target || Date.now() - target.ts > FRANCHISE_CACHE_TTL_MS || !Array.isArray(target.entries)) {
       return null;
     }
-    for (const e of parsed.entries) {
-      franchiseMemCache.set(e.id, {ts: parsed.ts, entries: parsed.entries});
+    for (const e of target.entries) {
+      franchiseMemCache.set(e.id, {ts: target.ts, entries: target.entries});
     }
-    return parsed.entries;
+    return target.entries;
   } catch {
     return null;
   }
@@ -1594,12 +1599,20 @@ function readFranchiseCache(animeId: number): FranchiseEntry[] | null {
 
 function writeFranchiseCache(entries: FranchiseEntry[]): void {
   if (entries.length === 0) return;
-  const payload = {ts: Date.now(), entries};
-  const serialized = JSON.stringify(payload);
+  const ts = Date.now();
+  const payload = {ts, entries};
+  const rootId = Math.min(...entries.map((e) => e.id));
+  const canonKey = `${FRANCHISE_SESSION_PREFIX}root_${rootId}`;
+  const pointerSerialized = JSON.stringify({ts, ref: canonKey});
+  try {
+    sessionStorage.setItem(canonKey, JSON.stringify(payload));
+  } catch {
+    // ignore sessionStorage quota
+  }
   for (const e of entries) {
     franchiseMemCache.set(e.id, payload);
     try {
-      sessionStorage.setItem(`${FRANCHISE_SESSION_PREFIX}${e.id}`, serialized);
+      sessionStorage.setItem(`${FRANCHISE_SESSION_PREFIX}${e.id}`, pointerSerialized);
     } catch {
       // ignore sessionStorage quota
     }
@@ -2169,11 +2182,15 @@ export async function fetchAniListUserList(
 
   for (const type of ['ANIME', 'MANGA'] as MediaType[]) {
     try {
-      const resp = await fetch(ANILIST_ENDPOINT, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-        body: JSON.stringify({query, variables: {userName: cleanUser, type}}),
-      });
+      const resp = await fetchAniListWithTimeout(
+        ANILIST_ENDPOINT,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+          body: JSON.stringify({query, variables: {userName: cleanUser, type}}),
+        },
+        10000
+      );
       if (!resp.ok) continue;
       const json = (await resp.json()) as {
         data?: {

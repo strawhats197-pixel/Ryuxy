@@ -371,9 +371,8 @@ export function normalizeXpTitleKey(
 
 export function getXpPerUnit(mediaType?: MediaType | string | null, isMovieFormat?: boolean): number {
   const mt = (mediaType || 'ANIME').toUpperCase();
-  if (mt === 'MANGA') return 20;
-  if (mt === 'BOOK') return 20;
-  if (isMovieFormat) return 100;
+  if (isMovieFormat) return 0;
+  if (mt === 'MANGA' || mt === 'BOOK') return 20;
   return 15;
 }
 
@@ -381,9 +380,7 @@ export function getCompletionBonusXp(
   mediaType?: MediaType | string | null,
   isMovieFormat?: boolean
 ): number {
-  const mt = (mediaType || 'ANIME').toUpperCase();
-  if (isMovieFormat && (mt === 'CINEMA' || mt === 'ANIME')) return 100;
-  if (mt === 'MANGA' || mt === 'BOOK') return 40;
+  if (isMovieFormat) return 40;
   return 100;
 }
 

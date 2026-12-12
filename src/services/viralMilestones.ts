@@ -331,52 +331,56 @@ async function fetchJikanPagedEpisodes(
     return {episodes: [], lastVisiblePage: 1, failed: true};
   }
   const key = `viral_jikan_eps_${malId}_p${page}`;
-  return swrFetch<{episodes: JikanEpisode[]; lastVisiblePage: number; failed?: boolean}>(
-    key,
-    (sig) => {
-      if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
-        return Promise.resolve({episodes: [], lastVisiblePage: 1, failed: true});
-      }
-      const task = jikanQueueTail.then(async () => {
+  try {
+    return await swrFetch<{episodes: JikanEpisode[]; lastVisiblePage: number; failed?: boolean}>(
+      key,
+      (sig) => {
         if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
-          return {episodes: [], lastVisiblePage: 1, failed: true};
+          return Promise.reject(new Error('Jikan circuit open or request aborted'));
         }
-        const elapsed = Date.now() - lastJikanCallAt;
-        if (elapsed < JIKAN_MIN_INTERVAL_MS) {
-          await new Promise((r) => setTimeout(r, JIKAN_MIN_INTERVAL_MS - elapsed));
-        }
-        lastJikanCallAt = Date.now();
-        const url = `${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`;
-        const resp = await fetchWithSafeTimeout(
-          url,
-          {headers: {Accept: 'application/json'}},
-          4500,
-          sig ?? signal
-        );
-        if (!resp) {
-          jikanCircuitOpenUntil = Date.now() + 5 * 60 * 1000;
-          return {episodes: [], lastVisiblePage: 1, failed: true};
-        }
-        if (!resp.ok) {
-          if (resp.status >= 500 || resp.status === 429) {
-            jikanCircuitOpenUntil = Date.now() + 2 * 60 * 1000;
+        const task = jikanQueueTail.then(async () => {
+          if (sig?.aborted || signal?.aborted || Date.now() < jikanCircuitOpenUntil) {
+            throw new Error('Jikan circuit open or request aborted');
           }
-          return {episodes: [], lastVisiblePage: 1, failed: resp.status >= 500 || resp.status === 429};
-        }
-        const json = (await resp.json()) as {
-          data?: JikanEpisode[];
-          pagination?: {last_visible_page?: number};
-        };
-        return {
-          episodes: Array.isArray(json.data) ? json.data : [],
-          lastVisiblePage: Math.max(1, json.pagination?.last_visible_page ?? 1),
-        };
-      });
-      jikanQueueTail = task.catch(() => undefined);
-      return task;
-    },
-    {ttlMs: JIKAN_EP_SWR_TTL_MS, signal}
-  );
+          const elapsed = Date.now() - lastJikanCallAt;
+          if (elapsed < JIKAN_MIN_INTERVAL_MS) {
+            await new Promise((r) => setTimeout(r, JIKAN_MIN_INTERVAL_MS - elapsed));
+          }
+          lastJikanCallAt = Date.now();
+          const url = `${JIKAN_BASE}/anime/${malId}/episodes?page=${page}`;
+          const resp = await fetchWithSafeTimeout(
+            url,
+            {headers: {Accept: 'application/json'}},
+            4500,
+            sig ?? signal
+          );
+          if (!resp) {
+            jikanCircuitOpenUntil = Date.now() + 5 * 60 * 1000;
+            throw new Error('Jikan request failed');
+          }
+          if (!resp.ok) {
+            if (resp.status >= 500 || resp.status === 429) {
+              jikanCircuitOpenUntil = Date.now() + 2 * 60 * 1000;
+            }
+            throw new Error(`Jikan returned ${resp.status}`);
+          }
+          const json = (await resp.json()) as {
+            data?: JikanEpisode[];
+            pagination?: {last_visible_page?: number};
+          };
+          return {
+            episodes: Array.isArray(json.data) ? json.data : [],
+            lastVisiblePage: Math.max(1, json.pagination?.last_visible_page ?? 1),
+          };
+        });
+        jikanQueueTail = task.catch(() => undefined);
+        return task;
+      },
+      {ttlMs: JIKAN_EP_SWR_TTL_MS, signal}
+    );
+  } catch {
+    return {episodes: [], lastVisiblePage: 1, failed: true};
+  }
 }
 
 interface JikanUpcomingItem {
@@ -545,72 +549,75 @@ export async function fetchRecentViralMilestones(opts?: {
   signal?: AbortSignal;
   onUpdate?: (items: ViralMilestoneItem[]) => void;
 }): Promise<ViralMilestoneItem[]> {
-  return swrFetch<ViralMilestoneItem[]>(
-    VIRAL_MILESTONES_SWR_KEY,
-    async (sig) => {
-      if (sig?.aborted || opts?.signal?.aborted) return [];
+  try {
+    return await swrFetch<ViralMilestoneItem[]>(
+      VIRAL_MILESTONES_SWR_KEY,
+      async (sig) => {
+        if (sig?.aborted || opts?.signal?.aborted) {
+          throw new DOMException('Request aborted', 'AbortError');
+        }
 
-      const backend = resolveViralApiBackend();
-      if (backend.useBackend && backend.url) {
-        const resp = await fetchWithSafeTimeout(
-          backend.url,
-          {headers: {Accept: 'application/json'}},
-          9500,
-          sig
-        );
-        if (resp && resp.ok) {
-          try {
-            const json = (await resp.json()) as {items?: ViralMilestoneItem[]};
-            if (Array.isArray(json.items) && json.items.length > 0) {
-              return json.items.map(normalizePulseItem);
+        const backend = resolveViralApiBackend();
+        if (backend.useBackend && backend.url) {
+          const resp = await fetchWithSafeTimeout(
+            backend.url,
+            {headers: {Accept: 'application/json'}},
+            9500,
+            sig
+          );
+          if (resp && resp.ok) {
+            try {
+              const json = (await resp.json()) as {items?: ViralMilestoneItem[]};
+              if (Array.isArray(json.items) && json.items.length > 0) {
+                return json.items.map(normalizePulseItem);
+              }
+            } catch {
+              // fall through to direct live fetch
             }
-          } catch {
-            // fall through to direct live fetch
           }
         }
-      }
 
-      const sinceDateInt = computeDateIntDaysAgo(30);
-      const [aniResp, jikanUpcoming] = await Promise.all([
-        fetchWithSafeTimeout(
-          ANILIST_ENDPOINT,
-          {
-            method: 'POST',
-            headers: {'Content-Type': 'application/json', Accept: 'application/json'},
-            body: JSON.stringify({
-              query: RECENT_CANDIDATES_QUERY,
-              variables: {sinceDateInt},
-            }),
-          },
-          6000,
-          sig
-        ),
-        fetchJikanUpcomingLive(sig),
-      ]);
+        const sinceDateInt = computeDateIntDaysAgo(30);
+        const [aniResp, jikanUpcoming] = await Promise.all([
+          fetchWithSafeTimeout(
+            ANILIST_ENDPOINT,
+            {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json', Accept: 'application/json'},
+              body: JSON.stringify({
+                query: RECENT_CANDIDATES_QUERY,
+                variables: {sinceDateInt},
+              }),
+            },
+            6000,
+            sig
+          ),
+          fetchJikanUpcomingLive(sig),
+        ]);
 
-      if (!aniResp || !aniResp.ok) {
-        if (jikanUpcoming.length > 0) {
-          return jikanUpcoming.slice(0, 6).map((u) =>
-            normalizePulseItem({
-              id: `jikan-upcoming-${u.mal_id}`,
-              animeTitle: u.title_english?.trim() || u.title?.trim() || 'Upcoming Announcement',
-              seasonEpisodeLabel: `${u.type || 'Anime'} · ${u.year ? `${u.year} Release` : 'Newly Announced'}`,
-              rating: 9.0,
-              ratingSource: 'IMDb',
-              hypeTag: 'NEW ANNOUNCEMENT',
-              storyUrl: u.url,
-              bannerImage:
-                u.trailer?.images?.maximum_image_url ||
-                u.trailer?.images?.large_image_url ||
-                u.images?.webp?.large_image_url ||
-                u.images?.jpg?.large_image_url,
-              coverImage: u.images?.webp?.large_image_url || u.images?.jpg?.large_image_url,
-              isStaffPinned: false,
-            })
-          );
+        if (!aniResp || !aniResp.ok) {
+          if (jikanUpcoming.length > 0) {
+            return jikanUpcoming.slice(0, 6).map((u) =>
+              normalizePulseItem({
+                id: `jikan-upcoming-${u.mal_id}`,
+                animeTitle: u.title_english?.trim() || u.title?.trim() || 'Upcoming Announcement',
+                seasonEpisodeLabel: `${u.type || 'Anime'} · ${u.year ? `${u.year} Release` : 'Newly Announced'}`,
+                rating: 9.0,
+                ratingSource: 'IMDb',
+                hypeTag: 'NEW ANNOUNCEMENT',
+                storyUrl: u.url,
+                bannerImage:
+                  u.trailer?.images?.maximum_image_url ||
+                  u.trailer?.images?.large_image_url ||
+                  u.images?.webp?.large_image_url ||
+                  u.images?.jpg?.large_image_url,
+                coverImage: u.images?.webp?.large_image_url || u.images?.jpg?.large_image_url,
+                isStaffPinned: false,
+              })
+            );
+          }
+          throw new Error('Upstream viral milestones sources unavailable');
         }
-        return RECENT_SEASONAL_BREAKOUT_SEEDS;
-      }
 
       const json = (await aniResp.json()) as {
         data?: {
@@ -846,7 +853,7 @@ export async function fetchRecentViralMilestones(opts?: {
       }
 
       if (interleaved.length === 0) {
-        return RECENT_SEASONAL_BREAKOUT_SEEDS;
+        throw new Error('No live viral milestones returned');
       }
 
       return interleaved.slice(0, 10).map(normalizePulseItem);
@@ -859,4 +866,8 @@ export async function fetchRecentViralMilestones(opts?: {
         : undefined,
     }
   );
+  } catch {
+    if (opts?.signal?.aborted) return [];
+    return RECENT_SEASONAL_BREAKOUT_SEEDS;
+  }
 }

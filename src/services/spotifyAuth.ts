@@ -49,16 +49,19 @@ export interface SpotifyLivePlaybackState {
 import {Capacitor} from '@capacitor/core';
 import {App as CapApp} from '@capacitor/app';
 import {Browser} from '@capacitor/browser';
-import {DEFAULT_SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI} from '../config/spotify';
+import {
+  DEFAULT_SPOTIFY_CLIENT_ID,
+  SPOTIFY_PREVIEW_CALLBACK_URLS,
+  SPOTIFY_REDIRECT_URI,
+} from '../config/spotify';
 
 export const SPOTIFY_NATIVE_REDIRECT_URI = 'ryuxy://auth/spotify/callback';
 
-export const SPOTIFY_KNOWN_CALLBACK_URLS = [
+export const SPOTIFY_KNOWN_CALLBACK_URLS: readonly string[] = [
   SPOTIFY_REDIRECT_URI,
   SPOTIFY_NATIVE_REDIRECT_URI,
-  'https://ais-dev-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app/auth/spotify/callback',
-  'https://ais-pre-5p7cwe4neyai6tf3lxjy47-853107898240.asia-southeast1.run.app/auth/spotify/callback',
-] as const;
+  ...SPOTIFY_PREVIEW_CALLBACK_URLS,
+];
 
 const SPOTIFY_CLIENT_ID_KEY = 'ryuxy_spotify_client_id_v1';
 const SPOTIFY_SESSION_KEY = 'ryuxy_spotify_session_v1';
@@ -103,7 +106,7 @@ export function getSpotifyRedirectUri(): string {
     return SPOTIFY_REDIRECT_URI;
   }
   const origin = window.location.origin;
-  if (/^https?:\/\/localhost(?::\d+)?$/i.test(origin) || /^capacitor:\/\//i.test(origin)) {
+  if (/^capacitor:\/\//i.test(origin)) {
     return SPOTIFY_REDIRECT_URI;
   }
   if (/^https?:\/\//i.test(origin)) {
@@ -172,14 +175,18 @@ function saveSpotifySession(session: SpotifyTokenSession | null): void {
   emitSpotifyAuthChange();
 }
 
-export function disconnectSpotify(): void {
-  saveSpotifySession(null);
+function clearPendingSpotifyPkceState(): void {
   try {
     sessionStorage.removeItem(SPOTIFY_PKCE_STATE_KEY);
     localStorage.removeItem(SPOTIFY_PKCE_STATE_KEY);
   } catch {
     // ignore
   }
+}
+
+export function disconnectSpotify(): void {
+  saveSpotifySession(null);
+  clearPendingSpotifyPkceState();
 }
 
 export function isSpotifyConnected(): boolean {
@@ -355,10 +362,12 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
         const returnedState = parsed.searchParams.get('state');
 
         if (error) {
+          clearPendingSpotifyPkceState();
           reject(new Error(`Spotify authorization canceled: ${error}`));
           return;
         }
         if (!code || returnedState !== state) {
+          clearPendingSpotifyPkceState();
           reject(new Error('Invalid Spotify OAuth callback state. Please try again.'));
           return;
         }
@@ -370,7 +379,10 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
           redirectUri,
         })
           .then(resolve)
-          .catch(reject);
+          .catch(reject)
+          .finally(() => {
+            clearPendingSpotifyPkceState();
+          });
       })
         .then((handle) => {
           if (settled) {
@@ -451,10 +463,12 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
       cleanup();
 
       if (payload.error) {
+        clearPendingSpotifyPkceState();
         reject(new Error(`Spotify authorization canceled: ${payload.error}`));
         return;
       }
       if (!payload.code || payload.state !== state) {
+        clearPendingSpotifyPkceState();
         reject(new Error('Invalid Spotify OAuth callback state. Please try again.'));
         return;
       }
@@ -466,7 +480,10 @@ export async function connectSpotify(explicitClientId?: string): Promise<Spotify
         redirectUri,
       })
         .then(resolve)
-        .catch(reject);
+        .catch(reject)
+        .finally(() => {
+          clearPendingSpotifyPkceState();
+        });
     };
 
     window.addEventListener('message', onMessage);
@@ -691,7 +708,7 @@ export async function searchAndPlaySpotifyInBackground(
   }
 
   return {
-    status: 'no_active_device',
+    status: playRes.reason === 'NO_ACTIVE_DEVICE' ? 'no_active_device' : 'error',
     track: primary,
     queueTracks: matches,
     reason: playRes.reason,

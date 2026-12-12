@@ -13,6 +13,7 @@ import {
   MangaReaderSettings,
   MediaFormat,
 } from '../types/anime';
+import {isSafeExternalUrl} from './urlSafety';
 
 const READER_SETTINGS_KEY = 'ryuxy_manga_reader_settings_v1';
 
@@ -45,24 +46,31 @@ export function saveReaderSettings(settings: MangaReaderSettings): void {
 }
 
 export function formatExtensionSearchUrl(template: string, query: string): string {
+  const cleanTemplate = (template || '').trim();
+  if (!isSafeExternalUrl(cleanTemplate, false)) return '';
   const encoded = encodeURIComponent(query.trim());
-  if (template.includes('{query}')) {
-    return template.replace(/\{query\}/g, encoded);
-  }
-  return `${template}${template.includes('?') ? '&' : '?'}q=${encoded}`;
+  const built = cleanTemplate.includes('{query}')
+    ? cleanTemplate.replace(/\{query\}/g, encoded)
+    : `${cleanTemplate}${cleanTemplate.includes('?') ? '&' : '?'}q=${encoded}`;
+  return isSafeExternalUrl(built, false) ? built : '';
 }
 
 export async function openExternalReaderUrl(url: string): Promise<void> {
+  const cleanUrl = (url || '').trim();
+  const allowTg = /^tg:\/\//i.test(cleanUrl);
+  if (!isSafeExternalUrl(cleanUrl, allowTg)) {
+    return;
+  }
   if (Capacitor.isNativePlatform()) {
     await Browser.open({
-      url,
+      url: cleanUrl,
       toolbarColor: '#090A0F',
       presentationStyle: 'fullscreen',
     });
     return;
   }
   const a = document.createElement('a');
-  a.href = url;
+  a.href = cleanUrl;
   a.target = '_blank';
   a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
@@ -140,14 +148,25 @@ function scoreMangaTitleMatch(queries: string[], candidates: string[]): number {
   return best;
 }
 
-function decodeClientHtmlEntities(raw: string): string {
+export function decodeClientHtmlEntities(raw: string): string {
   return raw
-    .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#0*39;|&apos;|&#x0*27;/gi, "'")
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
-    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(Number(d) || 32));
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&#(\d+);/g, (_, d) => {
+      const code = parseInt(d, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : '';
+    })
+    .replace(/&amp;/gi, '&');
 }
 
 function sortChaptersAsc(chapters: MangaChapter[]): MangaChapter[] {
@@ -1551,22 +1570,52 @@ export async function resolveMangaImageWithReferer(
   }
 
   if (hasConfiguredCloudBackend()) {
+    const baseOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://ryuxy.app';
+    let apiOrigin = baseOrigin;
+    try {
+      apiOrigin = new URL(apiUrl('/api/health'), baseOrigin).origin;
+    } catch {
+      apiOrigin = baseOrigin;
+    }
+
     let proxyUrl = '';
-    if (trimmed.includes('/api/manga/image-proxy') || trimmed.includes('/api/suwayomi/image')) {
-      proxyUrl = trimmed.startsWith('/') ? apiUrl(trimmed) : trimmed;
+    if (trimmed.startsWith('/api/manga/image-proxy') || trimmed.startsWith('/api/suwayomi/image')) {
+      proxyUrl = apiUrl(trimmed);
+    } else if (/^https?:\/\//i.test(trimmed)) {
+      let parsedInputOrigin = '';
+      try {
+        parsedInputOrigin = new URL(trimmed).origin;
+      } catch {
+        parsedInputOrigin = '';
+      }
+      if (
+        parsedInputOrigin === apiOrigin &&
+        (trimmed.includes('/api/manga/image-proxy') || trimmed.includes('/api/suwayomi/image'))
+      ) {
+        proxyUrl = trimmed;
+      } else {
+        proxyUrl = apiUrl(
+          `/api/manga/image-proxy?url=${encodeURIComponent(trimmed)}${
+            refererOrigin ? `&referer=${encodeURIComponent(refererOrigin)}` : ''
+          }`
+        );
+      }
     } else if (trimmed.startsWith('/')) {
       proxyUrl = apiUrl(`/api/suwayomi/image?path=${encodeURIComponent(trimmed)}`);
-    } else if (/^https?:\/\//i.test(trimmed)) {
-      proxyUrl = apiUrl(
-        `/api/manga/image-proxy?url=${encodeURIComponent(trimmed)}${
-          refererOrigin ? `&referer=${encodeURIComponent(refererOrigin)}` : ''
-        }`
-      );
     }
 
     if (proxyUrl) {
       try {
-        const token = await getFirebaseIdToken();
+        let isVerifiedApiOrigin = false;
+        try {
+          isVerifiedApiOrigin = new URL(proxyUrl, baseOrigin).origin === apiOrigin;
+        } catch {
+          isVerifiedApiOrigin = false;
+        }
+        const token = isVerifiedApiOrigin ? await getFirebaseIdToken() : null;
         const res = await fetch(proxyUrl, {
           headers: token ? {Authorization: `Bearer ${token}`} : undefined,
           signal: AbortSignal.timeout(12000),
@@ -1594,9 +1643,30 @@ export function prefetchMangaPages(
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   void fetchMangaPages(chapter, dataSaver, anilistId)
     .then((res) => {
-      if (dataSaver || res.pages.length === 0 || typeof Image === 'undefined') return;
-      res.pages.slice(0, 3).forEach((p) => {
+      if (dataSaver || res.pages.length === 0 || typeof Image === 'undefined') {
+        res.cleanup?.();
+        return;
+      }
+      const targets = res.pages.slice(0, 3);
+      let settledCount = 0;
+      let cleanedUp = false;
+      const runCleanup = () => {
+        if (cleanedUp) return;
+        cleanedUp = true;
+        res.cleanup?.();
+      };
+      const safetyTimer = setTimeout(runCleanup, 15000);
+      const onDone = () => {
+        settledCount += 1;
+        if (settledCount >= targets.length) {
+          clearTimeout(safetyTimer);
+          runCleanup();
+        }
+      };
+      targets.forEach((p) => {
         const img = new Image();
+        img.onload = onDone;
+        img.onerror = onDone;
         img.src = p.imageUrl;
       });
     })

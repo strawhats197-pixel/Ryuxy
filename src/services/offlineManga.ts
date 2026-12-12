@@ -1,16 +1,33 @@
 import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {getFirebaseIdToken} from '../lib/firebase';
+import {apiUrl} from './appMeta';
 import {MangaChapter, MangaPage, OfflineChapterRecord} from '../types/anime';
 
 const DB_NAME = 'ryuxy_offline_manga_v1';
 const DB_VERSION = 1;
 const STORE_NAME = 'chapters';
 
-async function fetchImageBlobForOffline(url: string, referer?: string): Promise<Blob> {
+function isSameApiOriginUrl(rawUrl: string): boolean {
   try {
-    const needsAuth =
-      url.includes('/api/manga/image-proxy') || url.includes('/api/suwayomi/image');
-    const token = needsAuth ? await getFirebaseIdToken() : null;
+    const baseOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://ryuxy.app';
+    const apiOrigin = new URL(apiUrl('/api/health'), baseOrigin).origin;
+    const target = new URL(rawUrl, baseOrigin);
+    return target.origin === apiOrigin;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchImageBlobForOffline(url: string, referer?: string): Promise<Blob> {
+  const isProxyEndpoint =
+    isSameApiOriginUrl(url) &&
+    (url.includes('/api/manga/image-proxy') || url.includes('/api/suwayomi/image'));
+  const token = isProxyEndpoint ? await getFirebaseIdToken() : null;
+
+  try {
     const resp = await fetch(url, {
       headers: token ? {Authorization: `Bearer ${token}`} : undefined,
       signal: AbortSignal.timeout(15000),
@@ -23,10 +40,15 @@ async function fetchImageBlobForOffline(url: string, referer?: string): Promise<
   }
 
   if (Capacitor.isNativePlatform()) {
+    const nativeHeaders: Record<string, string> = {};
+    if (referer) nativeHeaders.Referer = referer;
+    if (token && isSameApiOriginUrl(url)) {
+      nativeHeaders.Authorization = `Bearer ${token}`;
+    }
     const nativeResp = await CapacitorHttp.get({
       url,
       responseType: 'blob',
-      headers: referer ? {Referer: referer} : undefined,
+      headers: Object.keys(nativeHeaders).length > 0 ? nativeHeaders : undefined,
       connectTimeout: 15000,
       readTimeout: 15000,
     });
@@ -84,6 +106,7 @@ function openOfflineDb(): Promise<IDBDatabase> {
     };
     req.onblocked = () => {
       offlineDbPromise = null;
+      reject(new Error('Offline manga IndexedDB open was blocked.'));
     };
   });
   return offlineDbPromise;
@@ -144,6 +167,7 @@ export async function saveOfflineChapter(params: {
   const db = await openOfflineDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.onabort = () => reject(tx.error || new Error('Failed to save offline chapter (aborted).'));
     tx.objectStore(STORE_NAME).put(record);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error || new Error('Failed to save offline chapter.'));
@@ -159,6 +183,7 @@ export async function getOfflineChapter(
     const db = await openOfflineDb();
     const record = await new Promise<OfflineChapterRecord | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => reject(tx.error || new Error('Offline chapter lookup aborted.'));
       const req = tx.objectStore(STORE_NAME).get(makeOfflineChapterKey(anilistId, chapterId));
       req.onsuccess = () => resolve((req.result as OfflineChapterRecord | undefined) ?? null);
       req.onerror = () => reject(req.error);
@@ -174,6 +199,7 @@ export async function getOfflineChaptersForManga(anilistId: number): Promise<Off
     const db = await openOfflineDb();
     const list = await new Promise<OfflineChapterRecord[]>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => reject(tx.error || new Error('Offline chapters lookup aborted.'));
       const idx = tx.objectStore(STORE_NAME).index('anilistId');
       const req = idx.getAll(IDBKeyRange.only(anilistId));
       req.onsuccess = () => resolve((req.result as OfflineChapterRecord[]) ?? []);
@@ -190,6 +216,7 @@ export async function getAllOfflineChapters(): Promise<OfflineChapterRecord[]> {
     const db = await openOfflineDb();
     const list = await new Promise<OfflineChapterRecord[]>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => reject(tx.error || new Error('Offline chapters list aborted.'));
       const req = tx.objectStore(STORE_NAME).getAll();
       req.onsuccess = () => resolve((req.result as OfflineChapterRecord[]) ?? []);
       req.onerror = () => reject(req.error);
@@ -205,6 +232,7 @@ export async function deleteOfflineChapter(anilistId: number, chapterId: string)
     const db = await openOfflineDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.onabort = () => reject(tx.error || new Error('Offline chapter delete aborted.'));
       tx.objectStore(STORE_NAME).delete(makeOfflineChapterKey(anilistId, chapterId));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -221,6 +249,7 @@ export async function deleteOfflineManga(anilistId: number): Promise<void> {
     const db = await openOfflineDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.onabort = () => reject(tx.error || new Error('Offline manga delete aborted.'));
       const store = tx.objectStore(STORE_NAME);
       for (const ch of chapters) {
         store.delete(ch.key);

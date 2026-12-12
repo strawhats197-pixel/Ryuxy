@@ -1,6 +1,7 @@
 import {AnimeMedia, BookCatalogItem, OfflineBookRecord} from '../types/anime';
 import {hashBookKeyToId} from './mediaUtils';
 import {readSwrSync, SWR_DEFAULT_TTL_MS, swrFetch} from './swrCache';
+import {sanitizeExternalUrl} from './urlSafety';
 
 interface OpenLibraryDoc {
   key?: string;
@@ -507,15 +508,21 @@ export function resolveBookPreviewUrls(
     };
   }
   if (book.openLibraryKey) {
-    const cleanKey = book.openLibraryKey.startsWith('/') ? book.openLibraryKey : `/${book.openLibraryKey}`;
-    return {
-      embedUrl: `https://openlibrary.org${cleanKey}`,
-      externalUrl: `https://openlibrary.org${cleanKey}`,
-    };
+    const cleanKey = (
+      book.openLibraryKey.startsWith('/') ? book.openLibraryKey : `/${book.openLibraryKey}`
+    ).replace(/^\/+/, '/');
+    const safeOlUrl = sanitizeExternalUrl(`https://openlibrary.org${cleanKey}`, false);
+    if (safeOlUrl) {
+      return {
+        embedUrl: safeOlUrl,
+        externalUrl: safeOlUrl,
+      };
+    }
   }
   const q = encodeURIComponent(book.title);
+  const safePreview = sanitizeExternalUrl(book.previewUrl, false);
   return {
-    embedUrl: book.previewUrl || `https://books.google.com/books?q=${q}&output=embed`,
+    embedUrl: safePreview || `https://books.google.com/books?q=${q}&output=embed`,
     externalUrl: `https://books.google.com/books?q=${q}`,
   };
 }

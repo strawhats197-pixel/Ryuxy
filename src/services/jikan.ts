@@ -117,31 +117,42 @@ export async function jikanFetchJson<T>(
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : `${JIKAN_BASE}${pathOrUrl}`;
   const swrKey = opts?.cacheKey ? `jikan:${opts.cacheKey}` : null;
 
-  const exec = async (sig?: AbortSignal): Promise<T | null> =>
+  const exec = async (sig?: AbortSignal, throwOnFailure = false): Promise<T | null> =>
     enqueueJikan(async () => {
       try {
+        if (sig?.aborted) {
+          throw new DOMException('Request aborted', 'AbortError');
+        }
         const res = await fetch(url, {
           headers: {Accept: 'application/json'},
           signal: buildTimedSignal(sig),
         });
         if (!res.ok) {
+          if (throwOnFailure) {
+            throw new Error(`Jikan returned ${res.status}`);
+          }
           // No slow retry loops on 429 or 5xx
           return null;
         }
         return (await res.json()) as T;
-      } catch {
+      } catch (err) {
+        if (throwOnFailure) throw err;
         return null;
       }
     }, sig);
 
   if (swrKey) {
-    return swrFetch<T | null>(swrKey, (sig) => exec(sig), {
-      signal: opts?.signal,
-      ttlMs: JIKAN_TTL_MS,
-    });
+    try {
+      return await swrFetch<T | null>(swrKey, (sig) => exec(sig, true), {
+        signal: opts?.signal,
+        ttlMs: JIKAN_TTL_MS,
+      });
+    } catch {
+      return null;
+    }
   }
 
-  return exec(opts?.signal);
+  return exec(opts?.signal, false);
 }
 
 function isGenericEpisodeTitle(title: string | null | undefined, epNum: number): boolean {

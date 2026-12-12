@@ -640,17 +640,36 @@ export async function resolveEpisodeDirectStream(params: {
           }),
           signal: AbortSignal.timeout(65000),
         });
-        const json = (await res.json()) as {
+        if (isColdStartStatus(res.status)) {
+          backendHitColdStart = true;
+          if (attempt === 1) {
+            params.onStatus?.('Server waking up... retrying');
+            await wakeStreamResolver(cleanBase);
+            await new Promise((r) => setTimeout(r, 2500));
+            continue;
+          }
+          throw new Error('Server waking up, tap Play again');
+        }
+        const rawText = await res.text();
+        let json: {
           ok?: boolean;
           waking?: boolean;
           stream?: ResolvedDirectVideoStream;
           error?: string;
-        };
+        } = {};
+        try {
+          json = rawText ? (JSON.parse(rawText) as typeof json) : {};
+        } catch {
+          if (!res.ok) {
+            throw new Error('Server waking up, tap Play again');
+          }
+          break;
+        }
         if (res.ok && json.ok && json.stream?.url) {
           streamResolveCache.set(cacheKey, {ts: Date.now(), stream: json.stream});
           return json.stream;
         }
-        if (isColdStartStatus(res.status) || json.waking) {
+        if (json.waking) {
           backendHitColdStart = true;
           if (attempt === 1) {
             params.onStatus?.('Server waking up... retrying');

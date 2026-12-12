@@ -525,6 +525,7 @@ async function resolveYouTubeAudioOnDevice(
         connectTimeout: 5000,
         readTimeout: 5000,
       });
+      if (resp.status < 200 || resp.status >= 300) continue;
       const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
         streamingData?: {
           adaptiveFormats?: Array<{
@@ -567,6 +568,7 @@ async function resolveYouTubeAudioOnDevice(
         connectTimeout: 4000,
         readTimeout: 4000,
       });
+      if (resp.status < 200 || resp.status >= 300) continue;
       const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
         duration?: number;
         audioStreams?: Array<{url?: string; mimeType?: string; bitrate?: number}>;
@@ -600,6 +602,7 @@ async function resolveYouTubeAudioOnDevice(
         connectTimeout: 4000,
         readTimeout: 4000,
       });
+      if (resp.status < 200 || resp.status >= 300) continue;
       const json = (typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data) as {
         lengthSeconds?: number;
         adaptiveFormats?: Array<{url?: string; type?: string; bitrate?: string | number}>;
@@ -756,8 +759,11 @@ export async function ensureTrackPlayableStream(
   // Search full query (YouTube / Piped / Invidious / Audius / backend iTunes fallback)
   const q = track.spotifyQuery || `${track.title} ${track.artist}`.trim();
   const matches = await resolveTracksViaBackend(q);
+  const normalizePlayableUrl = (u?: string) =>
+    u && u.startsWith('/api/') ? apiUrl(u) : (u || '');
+  const currentNormUrl = normalizePlayableUrl(track.streamUrl);
   const withStream = matches.find(
-    (m) => Boolean(m.streamUrl) && (!forceAlternate || m.streamUrl !== track.streamUrl)
+    (m) => Boolean(m.streamUrl) && (!forceAlternate || normalizePlayableUrl(m.streamUrl) !== currentNormUrl)
   );
   if (withStream?.streamUrl) {
     const absStream = withStream.streamUrl.startsWith('/api/')

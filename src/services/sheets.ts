@@ -7,6 +7,7 @@ import {
   MediaFormat,
   SearchSiteTemplate,
 } from '../types/anime';
+import {isSafeExternalUrl} from './urlSafety';
 
 export const AUDIO_TRACK_OPTIONS: {value: AudioTrackOption; label: string; longLabel: string}[] = [
   {value: 'sub', label: 'Sub', longLabel: 'Sub'},
@@ -374,9 +375,11 @@ export function matchLinksForAnime(
 }
 
 export function buildSearchUrl(template: string, title: string): string {
+  const cleanTemplate = (template || '').trim();
+  if (!isSafeExternalUrl(cleanTemplate, false)) return '';
   const encoded = encodeURIComponent(title.trim());
-  if (template.includes('{query}')) {
-    return template.replace(/\{query\}/g, encoded);
-  }
-  return `${template}${encoded}`;
+  const built = cleanTemplate.includes('{query}')
+    ? cleanTemplate.replace(/\{query\}/g, encoded)
+    : `${cleanTemplate}${encoded}`;
+  return isSafeExternalUrl(built, false) ? built : '';
 }

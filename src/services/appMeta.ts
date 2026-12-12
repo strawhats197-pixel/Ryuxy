@@ -11,6 +11,7 @@ import {
 export {DEFAULT_RENDER_BACKEND_URL, formatSeasonLabel, resolveRenderBackendBaseUrl};
 import {resolveCompleteAnimeEpisodes} from './fillerList';
 import {fetchMalScore} from './jikan';
+import {isBookMedia, isCinemaMedia} from './mediaUtils';
 import {
   AIProviderId,
   AnimeEpisodeInfo,
@@ -171,9 +172,9 @@ export function apiUrl(path: string): string {
     Boolean(
       (window as unknown as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor?.isNativePlatform?.()
     );
-  const configuredBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  if (isCapacitorNative && configuredBase) {
-    return `${configuredBase}${cleanPath}`;
+  if (isCapacitorNative) {
+    const resolvedBase = resolveRenderBackendBaseUrl(import.meta.env?.VITE_API_BASE_URL);
+    return `${resolvedBase}${cleanPath}`;
   }
   return cleanPath;
 }
@@ -314,15 +315,21 @@ export async function wakeServerProgressive(options?: {
       }
 
       await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, intervalMs);
-        options?.signal?.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(t);
-            resolve();
-          },
-          {once: true}
-        );
+        let settled = false;
+        let t: ReturnType<typeof setTimeout> | null = null;
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          if (t !== null) clearTimeout(t);
+          resolve();
+        };
+        t = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          options?.signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, intervalMs);
+        options?.signal?.addEventListener('abort', onAbort, {once: true});
       });
     }
   } finally {
@@ -359,15 +366,34 @@ async function fetchJsonWithWakeRetry<T>(
         headers,
         signal: AbortSignal.timeout(22000),
       });
-      const json = (await res.json()) as T & {ok?: boolean; error?: string};
+      const isColdStartStatus = res.status === 502 || res.status === 503 || res.status === 504;
+      const text = await res.text();
+      let json: (T & {ok?: boolean; error?: string}) | null = null;
+      if (text.trim()) {
+        try {
+          json = JSON.parse(text) as T & {ok?: boolean; error?: string};
+        } catch {
+          if (isColdStartStatus || !res.ok) {
+            throw new Error(
+              `COLD_START_HTTP_${res.status}: ${text.slice(0, 80).replace(/\s+/g, ' ')}`
+            );
+          }
+          throw new Error(`Invalid JSON response (${res.status})`);
+        }
+      }
       if (!res.ok) {
-        throw new Error(json.error || `Server returned ${res.status}`);
+        const errMsg = json?.error || `Server returned ${res.status}`;
+        throw new Error(isColdStartStatus ? `COLD_START_HTTP_${res.status}: ${errMsg}` : errMsg);
+      }
+      if (json === null) {
+        throw new Error(`Empty response (${res.status})`);
       }
       return json;
     } catch (err) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : '';
       const isNetworkOrColdStart =
+        msg.startsWith('COLD_START_HTTP_') ||
         msg.includes('Failed to fetch') ||
         msg.includes('NetworkError') ||
         msg.includes('aborted') ||
@@ -1148,7 +1174,7 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
     Math.max(0, Math.floor(input?.cinemaXp ?? 0)) +
     arena;
 
-  const statsFallback = eps * 15 + ch * 10 + mov * 50 + books * 50 + comp * 100 + arena;
+  const statsFallback = eps * 15 + ch * 20 + mov * 40 + books * 100 + comp * 100 + arena;
   const fallbackXp = Math.max(statsFallback, storedCatSum);
 
   const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
@@ -1354,9 +1380,10 @@ export function selectApkAssetFromRelease(
     const score = (item: GitHubReleaseAsset) => {
       const lower = item.name.toLowerCase();
       let s = 0;
-      if (lower === 'ryuxy-debug.apk') s += 8;
       if (lower.includes('ryuxy')) s += 4;
-      if (lower.includes('release')) s += 2;
+      if (lower.includes('release')) s += 10;
+      if (!lower.includes('debug')) s += 8;
+      if (lower.includes('debug')) s -= 6;
       if (lower.includes('universal') || lower.includes('arm64')) s += 1;
       return s;
     };
@@ -1403,21 +1430,22 @@ export function computeMinimumEarnedXpFromWatchlist(entries: WatchlistEntry[]): 
   let total = 0;
   for (const entry of entries) {
     if (!entry) continue;
+    const isBook = isBookMedia({id: entry.anilistId, type: entry.mediaType, format: entry.format});
     const isCinema =
-      entry.mediaType === 'CINEMA' ||
-      Boolean(entry.tmdbId) ||
-      (typeof entry.anilistId === 'number' && entry.anilistId >= 1_000_000_000);
+      !isBook &&
+      (isCinemaMedia({id: entry.anilistId, type: entry.mediaType}) || Boolean(entry.tmdbId));
     const isManga =
+      !isBook &&
       !isCinema &&
       (entry.mediaType === 'MANGA' ||
         entry.format === 'MANGA' ||
         entry.format === 'NOVEL' ||
         entry.format === 'ONE_SHOT');
-    const isCinemaMovie = isCinema && entry.format === 'MOVIE';
+    const isMovie = entry.format === 'MOVIE';
     const eps = Math.max(0, Math.round(entry.episodesWatched || 0));
-    const progressXp = isCinemaMovie ? 0 : eps * (isManga ? 20 : 15);
+    const progressXp = isMovie ? 0 : eps * (isManga || isBook ? 20 : 15);
     const completed = Boolean(entry.completionXpAwarded || entry.status === 'completed');
-    const completionXp = completed ? (isCinemaMovie ? 40 : 100) : 0;
+    const completionXp = completed ? (isMovie ? 40 : 100) : 0;
     total += progressXp + completionXp;
   }
   return Math.min(100_000_000, Math.max(0, Math.round(total)));
@@ -2307,10 +2335,13 @@ async function callDirectGeminiJson<T>(
     const cleanModel = candidates[i];
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       cleanModel
-    )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    )}:generateContent`;
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey.trim(),
+      },
       body: JSON.stringify({
         contents: [...historyContents, {role: 'user', parts: [{text: prompt}]}],
         generationConfig: {
@@ -2363,10 +2394,13 @@ async function callDirectAiJson<T>(
       const cleanModel = candidates[i];
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         cleanModel
-      )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+      )}:generateContent`;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim(),
+        },
         body: JSON.stringify({
           contents: [
             ...historyContents,
@@ -2480,10 +2514,13 @@ export async function testAiApiKey(
           const cleanModel = candidates[i];
           const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
             cleanModel
-          )}:generateContent?key=${encodeURIComponent(trimmed)}`;
+          )}:generateContent`;
           const res = await fetch(endpoint, {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': trimmed,
+            },
             body: JSON.stringify({contents: [{parts: [{text: 'Reply with OK in 1 word.'}]}]}),
             signal: AbortSignal.timeout(12000),
           });
@@ -2857,24 +2894,33 @@ export async function streamRaphaelAi(params: {
       }
     };
 
-    while (true) {
-      const {value, done} = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, {stream: true});
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
+    try {
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
 
-      for (const rawLine of lines) {
-        processSseLine(rawLine);
+        for (const rawLine of lines) {
+          processSseLine(rawLine);
+        }
       }
-    }
 
-    buffer += decoder.decode();
-    if (buffer.trim()) {
-      for (const tailLine of buffer.split('\n')) {
-        processSseLine(tailLine);
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const tailLine of buffer.split('\n')) {
+          processSseLine(tailLine);
+        }
+        buffer = '';
       }
-      buffer = '';
+    } finally {
+      await reader.cancel().catch(() => undefined);
+      try {
+        reader.releaseLock();
+      } catch {
+        // Ignore if already released
+      }
     }
 
     if (finalResponse) {

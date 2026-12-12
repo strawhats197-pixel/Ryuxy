@@ -106,6 +106,7 @@ export async function idbCacheGet<T>(
     const db = await openCacheDb();
     const record = await new Promise<ApiCacheRecord<T> | undefined>((resolve, reject) => {
       const tx = db.transaction(API_CACHE_STORE, 'readonly');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB read transaction aborted.'));
       const req = tx.objectStore(API_CACHE_STORE).get(makeNamespacedKey(namespace, key));
       req.onsuccess = () => resolve(req.result as ApiCacheRecord<T> | undefined);
       req.onerror = () => reject(req.error);
@@ -129,6 +130,7 @@ async function pruneApiCacheStore(maxEntries: number): Promise<void> {
     const db = await openCacheDb();
     const allRecords = await new Promise<ApiCacheRecord[]>((resolve, reject) => {
       const tx = db.transaction(API_CACHE_STORE, 'readonly');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB prune read aborted.'));
       const req = tx.objectStore(API_CACHE_STORE).getAll();
       req.onsuccess = () => resolve((req.result as ApiCacheRecord[]) ?? []);
       req.onerror = () => reject(req.error);
@@ -139,6 +141,7 @@ async function pruneApiCacheStore(maxEntries: number): Promise<void> {
     if (toDelete.length === 0) return;
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(API_CACHE_STORE, 'readwrite');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB prune delete aborted.'));
       const store = tx.objectStore(API_CACHE_STORE);
       for (const item of toDelete) {
         store.delete(item.key);
@@ -184,6 +187,7 @@ export async function idbCacheSet<T>(
     const db = await openCacheDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(API_CACHE_STORE, 'readwrite');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB write transaction aborted.'));
       tx.objectStore(API_CACHE_STORE).put(record);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -205,6 +209,7 @@ export async function saveUserCacheToIdb<T>(key: string, data: T): Promise<boole
     };
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(USER_CACHE_STORE, 'readwrite');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB user write aborted.'));
       tx.objectStore(USER_CACHE_STORE).put(record);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -220,6 +225,7 @@ export async function loadUserCacheFromIdb<T>(key: string): Promise<T | null> {
     const db = await openCacheDb();
     const record = await new Promise<UserCacheRecord<T> | undefined>((resolve, reject) => {
       const tx = db.transaction(USER_CACHE_STORE, 'readonly');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB user read aborted.'));
       const req = tx.objectStore(USER_CACHE_STORE).get(key);
       req.onsuccess = () => resolve(req.result as UserCacheRecord<T> | undefined);
       req.onerror = () => reject(req.error);
@@ -235,6 +241,7 @@ export async function removeUserCacheFromIdb(key: string): Promise<void> {
     const db = await openCacheDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(USER_CACHE_STORE, 'readwrite');
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB user delete aborted.'));
       tx.objectStore(USER_CACHE_STORE).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

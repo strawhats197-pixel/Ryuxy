@@ -38,10 +38,10 @@ export function setTitleAiringAlertSubscribed(anilistId: number, subscribed: boo
 
 const AIRING_NOTIFICATION_SOURCE = 'ryuxy_airing';
 
-function makeNotificationId(anilistId: number, episode = 0): number {
-  const cleanId = Math.abs(Math.round(anilistId)) % 2_000_000;
-  const cleanEp = Math.abs(Math.round(episode)) % 1_000;
-  const raw = cleanId * 1_000 + cleanEp;
+export function makeNotificationId(anilistId: number, episode = 0): number {
+  const cleanId = Math.abs(Math.round(anilistId)) % 200_000;
+  const cleanEp = Math.abs(Math.round(episode)) % 10_000;
+  const raw = cleanId * 10_000 + cleanEp;
   return raw > 0 ? raw : 1001;
 }
 
@@ -175,7 +175,18 @@ export async function syncAiringNotifications(params: {
         .map((w) => w.anilistId)
     );
     const targetIds = new Set<number>([...watchingAnimeIds, ...subscribedIds]);
-    if (targetIds.size === 0) return 0;
+    if (targetIds.size === 0) {
+      const pending = await LocalNotifications.getPending().catch(() => ({notifications: []}));
+      const airingPending = pending.notifications.filter(
+        (n) => (n.extra as {source?: string} | undefined)?.source === AIRING_NOTIFICATION_SOURCE
+      );
+      if (airingPending.length > 0) {
+        await LocalNotifications.cancel({
+          notifications: airingPending.map((n) => ({id: n.id})),
+        }).catch(() => {});
+      }
+      return 0;
+    }
 
     const schedule = await fetchWeeklyAiringForIds(Array.from(targetIds));
     const toSchedule = schedule.filter(

@@ -41,6 +41,7 @@ interface CuratedTvRule {
   match: (labelLower: string, item: WatchOrderBaseItem) => boolean;
   defaultMaxEps: number;
   seriesLabel?: string;
+  order?: number;
   breakpoints: CuratedBreakpoint[];
 }
 
@@ -187,13 +188,13 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     standaloneCanonRules: [
       {
         match: (l) => l.includes('fan letter'),
-        order: 900,
+        order: 2024.102,
         isCanon: true,
         watchHint: 'Special · Watch after Sabaody / Return to Sabaody (Ep 522+)',
       },
       {
         match: (l) => l.includes('the one piece'),
-        order: 990,
+        order: 9990,
         isCanon: false,
         watchHint: 'Modern Remake Adaptation',
       },
@@ -300,13 +301,13 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     standaloneCanonRules: [
       {
         match: (l, it) => it.format === 'TV' && l.includes('boruto'),
-        order: 900,
+        order: 2017.0405,
         isCanon: true,
         watchHint: 'Sequel Series · Watch after Shippuden & The Last',
       },
       {
         match: (l) => l.includes('rock lee'),
-        order: 950,
+        order: 9950,
         isCanon: false,
         watchHint: 'Comedy Spin-off',
       },
@@ -358,25 +359,25 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     standaloneCanonRules: [
       {
         match: (l) => l.includes('thousand-year blood war') && !anyText(l, 'separation', 'conflict', 'calamity'),
-        order: 600,
+        order: 2022.1,
         isCanon: true,
         watchHint: 'CANON Cour 1 · Watch after Bleach Ep 366',
       },
       {
         match: (l) => l.includes('separation'),
-        order: 610,
+        order: 2023.07,
         isCanon: true,
         watchHint: 'CANON Cour 2',
       },
       {
         match: (l) => l.includes('conflict'),
-        order: 620,
+        order: 2024.1,
         isCanon: true,
         watchHint: 'CANON Cour 3',
       },
       {
         match: (l) => l.includes('calamity'),
-        order: 630,
+        order: 2026.07,
         isCanon: true,
         watchHint: 'CANON Final Cour',
       },
@@ -426,7 +427,8 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
       {
         match: (l, it) =>
           (it.format === 'TV' || !it.format) &&
-          (it.id === 813 || l === 'dragon ball z' || l === 'dragon ball z kai' || l === 'dragon ball kai'),
+          (it.id === 813 || l === 'dragon ball z') &&
+          !l.includes('kai'),
         defaultMaxEps: 291,
         breakpoints: [
           {
@@ -519,19 +521,19 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     standaloneCanonRules: [
       {
         match: (l) => l.includes('daima'),
-        order: 450,
+        order: 2014.5,
         isCanon: true,
         watchHint: 'CANON · Takes place after DBZ Buu Saga, before Super',
       },
       {
         match: (l) => l.includes('dragon ball super: super hero'),
-        order: 650,
+        order: 2022.06,
         isCanon: true,
         watchHint: 'CANON · Watch after Dragon Ball Super: Broly',
       },
       {
         match: (l) => l === 'dragon ball gt',
-        order: 900,
+        order: 9900,
         isCanon: false,
         watchHint: 'Alternate Non-Canon Sequel',
       },
@@ -646,13 +648,13 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     standaloneCanonRules: [
       {
         match: (l) => l.includes('junior high'),
-        order: 980,
+        order: 9980,
         isCanon: false,
         watchHint: 'Comedy Parody Spin-off',
       },
       {
         match: (l) => l.includes('crimson bow') || l.includes('wings of freedom') || l.includes('roar of awakening') || l.includes('chronicle'),
-        order: 990,
+        order: 9990,
         isCanon: false,
         watchHint: 'Recap Compilation Film',
       },
@@ -755,6 +757,7 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
           (it.format === 'TV' || !it.format) &&
           l.includes('monogatari series: second season'),
         defaultMaxEps: 26,
+        order: 50,
         breakpoints: [
           {
             afterEp: 10,
@@ -788,23 +791,7 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     id: 'jojo',
     detect: (items) =>
       items.some((i) => i.label.toLowerCase().includes("jojo's bizarre adventure")),
-    tvRules: [
-      {
-        match: (l, it) =>
-          (it.format === 'TV' || !it.format) &&
-          (l === "jojo's bizarre adventure" || l === "jojo's bizarre adventure (2012)"),
-        defaultMaxEps: 26,
-        breakpoints: [
-          {
-            afterEp: 9,
-            isCanon: true,
-            watchHint: 'Part 1: Phantom Blood (Ep 1–9) -> Part 2: Battle Tendency',
-            match: () => false,
-          },
-        ],
-        fixedEpisodeRanges: undefined,
-      } as CuratedTvRule & {fixedEpisodeRanges?: never},
-    ],
+    tvRules: [],
     standaloneCanonRules: [
       {
         match: (l) => l === "jojo's bizarre adventure" || l === "jojo's bizarre adventure (2012)",
@@ -870,23 +857,7 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
     id: 'jjk',
     detect: (items) =>
       items.some((i) => i.label.toLowerCase().includes('jujutsu kaisen')),
-    tvRules: [
-      {
-        match: (l, it) =>
-          (it.format === 'TV' || !it.format) &&
-          l.includes('jujutsu kaisen') &&
-          (l.includes('season 2') || l.includes('2nd season') || l.includes('hidden inventory') || l.includes('shibuya')),
-        defaultMaxEps: 23,
-        breakpoints: [
-          {
-            afterEp: 5,
-            isCanon: true,
-            watchHint: 'Hidden Inventory Ep 1–5 -> Recommended before/after JJK 0 -> Shibuya Ep 6–23',
-            match: () => false,
-          },
-        ],
-      },
-    ],
+    tvRules: [],
     standaloneCanonRules: [
       {
         match: (l) => l.includes('jujutsu kaisen 0'),
@@ -926,6 +897,7 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
       {
         match: (l, it) => (it.format === 'TV' || !it.format) && (l === 'gintama' || it.id === 918),
         defaultMaxEps: 201,
+        order: 10,
         breakpoints: [
           {
             afterEp: 57,
@@ -938,6 +910,7 @@ const CURATED_FRANCHISES: CuratedFranchiseDef[] = [
       {
         match: (l, it) => (it.format === 'TV' || !it.format) && l.includes('enchousen'),
         defaultMaxEps: 13,
+        order: 40,
         breakpoints: [
           {
             afterEp: 13,
@@ -1273,16 +1246,47 @@ export function buildWatchOrderEntries(
   const curated = CURATED_FRANCHISES.find((f) => f.detect(seasonPills));
 
   if (curated) {
-    // 1) Identify curated standalone canon rules first (especially if fixedEpisodeRanges like JJK S2 or JoJo 2012)
+    // 1) Identify curated standalone canon rules with fixedEpisodeRanges first so tvRules never shadow them
     const usedIds = new Set<number>();
     const positionedBlocks: {order: number; entry: WatchOrderEntry}[] = [];
 
     // Helper to assign chronological score for TV rules & standalone rules
     const topo = topologicalSortBase(seasonPills);
 
+    const fixedRangeRules = (curated.standaloneCanonRules ?? []).filter(
+      (sr) => Array.isArray(sr.fixedEpisodeRanges) && sr.fixedEpisodeRanges.length > 0
+    );
+    if (fixedRangeRules.length > 0) {
+      for (const item of topo) {
+        if (usedIds.has(item.id)) continue;
+        const l = item.label.toLowerCase();
+        const matchedFixed = fixedRangeRules.find((sr) => sr.match(l, item));
+        if (!matchedFixed || !matchedFixed.fixedEpisodeRanges) continue;
+        usedIds.add(item.id);
+        const cls = classifyWatchOrderTier(item, matchedFixed.isCanon);
+        if (filterMode === 'canon' && cls.canonTier !== 'canon') continue;
+        matchedFixed.fixedEpisodeRanges.forEach((rng, idx) => {
+          positionedBlocks.push({
+            order: matchedFixed.order + idx * 0.1,
+            entry: {
+              ...item,
+              entryKey: `tv-${item.id}-${rng.start}-${rng.end}`,
+              label: `${item.label} · ${rng.labelSuffix}`,
+              episodeRangeStart: rng.start,
+              episodeRangeEnd: rng.end,
+              episodes: rng.end - rng.start + 1,
+              watchHint: matchedFixed.watchHint,
+              isCanon: cls.isCanon,
+              canonTier: cls.canonTier,
+            },
+          });
+        });
+      }
+    }
+
     // Check TV rules with movie breakpoints
     for (const rule of curated.tvRules) {
-      const tvItem = topo.find((item) => rule.match(item.label.toLowerCase(), item));
+      const tvItem = topo.find((item) => !usedIds.has(item.id) && rule.match(item.label.toLowerCase(), item));
       if (!tvItem) continue;
       usedIds.add(tvItem.id);
 
@@ -1312,13 +1316,16 @@ export function buildWatchOrderEntries(
       }
 
       const splitEntries = buildSplitTvEntries(tvItem, totalEps, Array.from(bpMap.values()));
-      const baseOrder = (tvItem.sortDateScore ?? 20000000) / 10000;
+      const baseOrder =
+        typeof rule.order === 'number'
+          ? rule.order
+          : (tvItem.sortDateScore ?? 20000000) / 10000;
       splitEntries.forEach((entry, idx) => {
         positionedBlocks.push({order: baseOrder + idx * 0.001, entry});
       });
     }
 
-    // Check curated standalone rules
+    // Check remaining curated standalone rules
     for (const item of topo) {
       if (usedIds.has(item.id)) continue;
       const l = item.label.toLowerCase();
@@ -1360,11 +1367,16 @@ export function buildWatchOrderEntries(
     }
 
     // Any remaining franchise entries (e.g. unlisted OVAs / newer specials) -> estimate placement
+    const usesExplicitLowOrderScale =
+      (curated.standaloneCanonRules?.some((r) => r.order < 1000) ||
+        curated.tvRules.some((r) => typeof r.order === 'number' && r.order < 1000)) ??
+      false;
     const remaining = topo.filter((item) => !usedIds.has(item.id));
     for (const rem of remaining) {
       const cls = classifyWatchOrderTier(rem);
       if (filterMode === 'canon' && cls.canonTier !== 'canon') continue;
-      const fallbackOrder = rem.sortDateScore ? rem.sortDateScore / 10000 : 9999;
+      const dateScoreOrder = rem.sortDateScore ? rem.sortDateScore / 10000 : 9999;
+      const fallbackOrder = usesExplicitLowOrderScale ? 5000 + dateScoreOrder : dateScoreOrder;
       positionedBlocks.push({
         order: fallbackOrder,
         entry: {

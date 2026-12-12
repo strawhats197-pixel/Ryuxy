@@ -40,6 +40,7 @@ function openBooksDb(): Promise<IDBDatabase> {
     };
     req.onblocked = () => {
       booksDbPromise = null;
+      reject(new Error('Offline books IndexedDB open was blocked.'));
     };
   });
   return booksDbPromise;
@@ -50,6 +51,7 @@ export async function getAllOfflineBooks(): Promise<OfflineBookRecord[]> {
     const db = await openBooksDb();
     return await new Promise<OfflineBookRecord[]>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => reject(tx.error ?? new Error('Offline books read aborted.'));
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
       req.onsuccess = () => {
@@ -69,6 +71,7 @@ export async function getOfflineBookById(id: number): Promise<OfflineBookRecord 
     const db = await openBooksDb();
     return await new Promise<OfflineBookRecord | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
+      tx.onabort = () => reject(tx.error ?? new Error('Offline book lookup aborted.'));
       const req = tx.objectStore(STORE_NAME).get(id);
       req.onsuccess = () => resolve((req.result as OfflineBookRecord) ?? null);
       req.onerror = () => reject(req.error);
@@ -115,6 +118,7 @@ export async function saveOfflineBookFile(params: {
   const db = await openBooksDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.onabort = () => reject(tx.error ?? new Error('Failed to save offline book (aborted).'));
     tx.objectStore(STORE_NAME).put(record);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('Failed to save offline book'));
@@ -139,6 +143,7 @@ export async function updateOfflineBookProgress(
     const db = await openBooksDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.onabort = () => reject(tx.error ?? new Error('Offline book progress update aborted.'));
       tx.objectStore(STORE_NAME).put(updated);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -153,6 +158,7 @@ export async function deleteOfflineBook(id: number): Promise<void> {
     const db = await openBooksDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.onabort = () => reject(tx.error ?? new Error('Offline book delete aborted.'));
       tx.objectStore(STORE_NAME).delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);

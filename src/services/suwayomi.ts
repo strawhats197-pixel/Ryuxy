@@ -127,7 +127,20 @@ export async function querySuwayomiGraphQL<T = unknown>(
         body: JSON.stringify({query, variables: variables ?? {}}),
         signal: AbortSignal.timeout(timeoutMs),
       });
-      const json = (await res.json()) as {ok?: boolean; data?: T; errors?: {message?: string}[]; error?: string};
+      const rawText = await res.text();
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error(`Suwayomi returned ${res.status}`);
+      }
+      let json: {ok?: boolean; data?: T; errors?: {message?: string}[]; error?: string} = {};
+      try {
+        json = rawText ? (JSON.parse(rawText) as typeof json) : {};
+      } catch {
+        throw new Error(
+          !res.ok
+            ? `Suwayomi returned ${res.status}`
+            : 'Suwayomi proxy returned a non-JSON response'
+        );
+      }
       if (!res.ok || !json.ok) {
         throw new Error(json.error || `Suwayomi returned ${res.status}`);
       }
@@ -632,12 +645,21 @@ export async function installSuwayomiExtension(
       signal: AbortSignal.timeout(45000),
     });
 
-    const json = (await res.json().catch(() => ({}))) as {
+    const rawText = await res.text();
+    let json: {
       ok?: boolean;
       installed?: boolean;
       wakingUp?: boolean;
       error?: string;
-    };
+    } = {};
+    try {
+      json = rawText ? (JSON.parse(rawText) as typeof json) : {};
+    } catch {
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error('Suwayomi server is still waking up. Wait a few seconds and tap Install again.');
+      }
+      throw new Error(`Suwayomi install endpoint returned ${res.status}.`);
+    }
 
     if (res.ok && json.ok && json.installed) {
       return true;
@@ -645,7 +667,7 @@ export async function installSuwayomiExtension(
 
     throw new Error(
       json.error ||
-        (json.wakingUp
+        (json.wakingUp || res.status === 502 || res.status === 503 || res.status === 504
           ? 'Suwayomi server is still waking up. Wait a few seconds and tap Install again.'
           : 'Suwayomi could not confirm installation for this extension.')
     );
@@ -768,7 +790,7 @@ export async function fetchSuwayomiSources(
 
     return (data?.sources?.nodes ?? [])
       .filter((s) => s.extension?.isInstalled !== false)
-      .filter((s) => (allowedSet && s.extension?.pkgName ? allowedSet.has(s.extension.pkgName) : true))
+      .filter((s) => (allowedSet ? Boolean(s.extension?.pkgName) && allowedSet.has(s.extension!.pkgName!) : true))
       .filter((s) => s.lang === 'en' || s.lang === 'all')
       .filter((s) => {
         if (!isJpManga) return true;

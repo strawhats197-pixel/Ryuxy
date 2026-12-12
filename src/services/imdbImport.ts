@@ -60,9 +60,18 @@ export function parseImdbCsv(csvText: string): ImdbImportRow[] {
   const parsedRows = parseCsvRecords(csvText);
   if (parsedRows.length < 2) return [];
 
-  const headers = parsedRows[0].map((h) => h.toLowerCase());
-  const idxOf = (names: string[]) =>
-    headers.findIndex((h) => names.some((n) => h === n || h.includes(n)));
+  const headers = parsedRows[0].map((h) => h.trim().toLowerCase());
+  const idxOf = (names: string[]) => {
+    for (const n of names) {
+      const exactIdx = headers.findIndex((h) => h === n);
+      if (exactIdx >= 0) return exactIdx;
+    }
+    for (const n of names) {
+      const partialIdx = headers.findIndex((h) => h.includes(n));
+      if (partialIdx >= 0) return partialIdx;
+    }
+    return -1;
+  };
 
   const constIdx = idxOf(['const']);
   const titleIdx = idxOf(['title', 'name']);
@@ -116,13 +125,23 @@ export async function fetchImdbPublicList(listUrl: string): Promise<ImdbImportRo
     body: JSON.stringify({url: listUrl.trim()}),
     signal: AbortSignal.timeout(14000),
   });
-  const json = (await res.json()) as {
+  const rawText = await res.text();
+  let json: {
     ok?: boolean;
     error?: string;
     items?: ImdbImportRow[];
-  };
+  } = {};
+  try {
+    json = rawText ? (JSON.parse(rawText) as typeof json) : {};
+  } catch {
+    throw new Error(
+      !res.ok
+        ? `Could not import public IMDb list (server returned ${res.status}).`
+        : 'Server returned a non-JSON response while importing IMDb list.'
+    );
+  }
   if (!res.ok || !json.ok) {
-    throw new Error(json.error || 'Could not import public IMDb list.');
+    throw new Error(json.error || `Could not import public IMDb list (${res.status}).`);
   }
   return json.items ?? [];
 }

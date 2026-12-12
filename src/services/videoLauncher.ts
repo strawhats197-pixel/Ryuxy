@@ -14,6 +14,7 @@ import {
   PreferredVideoPlayer,
   SearchSiteTemplate,
 } from '../types/anime';
+import {isSafeExternalUrl} from './urlSafety';
 
 export const PREFERRED_VIDEO_PLAYER_STORAGE_KEY = 'ryuxy_preferred_video_player_v1';
 
@@ -230,7 +231,7 @@ export async function launchEpisodeInVideoPlayer(params: {
 }): Promise<{launchedExternally: boolean; usedFallbackBrowser: boolean; packageUsed?: string}> {
   const {url, player, title, episodeNumber, referer, userAgent} = params;
   const cleanUrl = url.trim();
-  if (!cleanUrl) {
+  if (!cleanUrl || !isSafeExternalUrl(cleanUrl, true)) {
     return {launchedExternally: false, usedFallbackBrowser: false};
   }
 
@@ -238,6 +239,10 @@ export async function launchEpisodeInVideoPlayer(params: {
   if (isTelegramUrl(cleanUrl)) {
     await openExternalReaderUrl(cleanUrl);
     return {launchedExternally: true, usedFallbackBrowser: false};
+  }
+
+  if (!isSafeExternalUrl(cleanUrl, false)) {
+    return {launchedExternally: false, usedFallbackBrowser: false};
   }
 
   // Only open web pages when the user explicitly chose 'In-App / Browser'
@@ -263,20 +268,24 @@ export async function launchEpisodeInVideoPlayer(params: {
         : '';
     const fallbackPackageName = player === 'mx_player' ? 'com.mxtech.videoplayer.pro' : '';
 
-    const res = await RyuxyUpdater.launchVideoIntent({
-      url: cleanUrl,
-      mimeType,
-      packageName,
-      fallbackPackageName,
-      title: epLabel,
-      referer: referer || '',
-      userAgent: userAgent || '',
-    });
-    return {
-      launchedExternally: Boolean(res?.launched),
-      usedFallbackBrowser: false,
-      packageUsed: res?.packageUsed,
-    };
+    try {
+      const res = await RyuxyUpdater.launchVideoIntent({
+        url: cleanUrl,
+        mimeType,
+        packageName,
+        fallbackPackageName,
+        title: epLabel,
+        referer: referer || '',
+        userAgent: userAgent || '',
+      });
+      return {
+        launchedExternally: Boolean(res?.launched),
+        usedFallbackBrowser: false,
+        packageUsed: res?.packageUsed,
+      };
+    } catch {
+      return {launchedExternally: false, usedFallbackBrowser: false};
+    }
   }
 
   // Mobile Android Web / PWA: trigger Android ACTION_VIEW Intent URI directly into MX Player / VLC / System
@@ -287,15 +296,21 @@ export async function launchEpisodeInVideoPlayer(params: {
         : player === 'vlc'
         ? 'org.videolan.vlc'
         : '';
-    let intentBase = `intent:${cleanUrl}#Intent`;
+    let intentBase = '';
     try {
       const u = new URL(cleanUrl);
       const scheme = u.protocol.replace(':', '');
-      if (scheme) {
-        intentBase = `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${scheme}`;
+      if (scheme === 'http' || scheme === 'https') {
+        const sanitizedAuthorityPath = `${u.host}${u.pathname}${u.search}`
+          .replace(/#/g, '%23')
+          .replace(/;/g, '%3B');
+        intentBase = `intent://${sanitizedAuthorityPath}#Intent;scheme=${scheme}`;
       }
     } catch {
-      // Fallback to raw cleanUrl if URL parsing fails
+      return {launchedExternally: false, usedFallbackBrowser: false};
+    }
+    if (!intentBase) {
+      return {launchedExternally: false, usedFallbackBrowser: false};
     }
     const intentParts = [
       intentBase,

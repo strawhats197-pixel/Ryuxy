@@ -92,7 +92,7 @@ export async function clearPendingWidgetIncrements(
 export async function consumePendingWidgetIncrements(): Promise<Record<number, number>> {
   const out = await readPendingWidgetIncrements();
   if (Object.keys(out).length > 0) {
-    await clearPendingWidgetIncrements();
+    await clearPendingWidgetIncrements(out);
   }
   return out;
 }
@@ -116,14 +116,16 @@ function getEntryMillis(entry: WatchlistEntry): number {
   return 0;
 }
 
-function formatWidgetProgressLabel(
+export function formatWidgetProgressLabel(
   watched: number,
   total: number | null | undefined,
-  isManga: boolean
+  isManga: boolean,
+  isBook = false
 ): string {
   const safeWatched = Number.isFinite(watched) && watched >= 0 ? Math.floor(watched) : 0;
   const totalText = total && total > 0 ? ` / ${total}` : '';
-  return `${isManga ? 'Ch' : 'Ep'} ${safeWatched}${totalText}`;
+  const unitLabel = isBook ? 'Pg' : isManga ? 'Ch' : 'Ep';
+  return `${unitLabel} ${safeWatched}${totalText}`;
 }
 
 export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promise<void> {
@@ -251,7 +253,8 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
   const widgetItems: Omit<WidgetAnimeData, 'items' | 'activeIndex'>[] = activeEntries
     .slice(0, 8)
     .map((entry) => {
-      const isManga = isMangaMedia({type: entry.mediaType, format: entry.format});
+      const isBook = isBookMedia({id: entry.anilistId, type: entry.mediaType, format: entry.format});
+      const isManga = !isBook && isMangaMedia({type: entry.mediaType, format: entry.format});
       const meta = metaById.get(entry.anilistId);
       const watched = Number.isFinite(entry.episodesWatched) ? entry.episodesWatched : 0;
       const total = entry.totalEpisodes ?? null;
@@ -261,12 +264,16 @@ export async function syncWatchingWidgetData(watchlist: WatchlistEntry[]): Promi
         coverImage: entry.coverImage || '',
         episodesWatched: watched,
         totalEpisodes: total,
-        progressLabel: formatWidgetProgressLabel(watched, total, isManga),
+        progressLabel: formatWidgetProgressLabel(watched, total, isManga, isBook),
         nextEpisodeAlert: meta?.nextEpisodeAlert || '',
         seasonStatus:
           meta?.seasonStatus ||
-          (isManga ? `${seasonLabel} · Reading Manga` : `${seasonLabel} · Watching`),
-        mediaType: entry.mediaType || (isManga ? 'MANGA' : 'ANIME'),
+          (isBook
+            ? `${seasonLabel} · Reading Book`
+            : isManga
+            ? `${seasonLabel} · Reading Manga`
+            : `${seasonLabel} · Watching`),
+        mediaType: entry.mediaType || (isBook ? 'BOOK' : isManga ? 'MANGA' : 'ANIME'),
         updatedAt: nowTs,
       };
     });
