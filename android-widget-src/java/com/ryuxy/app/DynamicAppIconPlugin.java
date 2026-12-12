@@ -31,6 +31,8 @@ public class DynamicAppIconPlugin extends Plugin {
         map.put("flame", "com.ryuxy.app.LauncherFlame");
         map.put("ember", "com.ryuxy.app.LauncherEmber");
         map.put("spark", "com.ryuxy.app.LauncherSpark");
+        map.put("summer", "com.ryuxy.app.LauncherSummer");
+        map.put("fall", "com.ryuxy.app.LauncherFall");
         map.put("winter", "com.ryuxy.app.LauncherWinter");
         map.put("sakura", "com.ryuxy.app.LauncherSakura");
         ALIAS_MAP = Collections.unmodifiableMap(map);

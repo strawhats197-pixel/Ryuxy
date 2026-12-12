@@ -93,7 +93,6 @@ import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
 import {RankCrest, normalizeRankCrestKey} from '../components/RankCrest';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
-import {resolveRyuAuraColors} from '../services/ryuLogic';
 import {ShareCardPreviewModal} from '../components/ShareCardPreviewModal';
 const RanksXpGuideModal = React.lazy(() =>
   import('../components/RanksXpGuideModal').then((m) => ({default: m.RanksXpGuideModal}))
@@ -2248,294 +2247,333 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               : 'ASTRAL TIER';
 
             return (
-              <div className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A0D16] via-[#101525] to-[#06080E] border border-white/15 border-t-white/25 p-4 sm:p-5 space-y-4 shadow-[0_20px_44px_-18px_rgba(0,0,0,0.95)]">
+              <div
+                data-testid="profile-collector-pass"
+                className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-[#0B0F1A] border border-white/[0.09] shadow-[0_20px_44px_-22px_rgba(0,0,0,0.92),inset_0_1px_0_rgba(255,255,255,0.09)]"
+              >
                 {hasBanner && currentUserProfile.bannerUrl ? (
                   <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
                     <img
                       src={currentUserProfile.bannerUrl}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover object-center opacity-20"
+                      className="w-full h-full object-cover object-center opacity-18"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-b from-[#0A0D16]/60 via-[#0A0D16]/88 to-[#06080E]" />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#0B0F1A]/65 via-[#0B0F1A]/90 to-[#0B0F1A]" />
                   </div>
                 ) : (
                   <div
                     aria-hidden="true"
                     className="absolute inset-0 pointer-events-none"
                     style={{
-                      background: `radial-gradient(ellipse 75% 80% at 92% 8%, ${heroAccent}1c 0%, transparent 62%), radial-gradient(circle at 60px 85%, ${barAccent}18 0%, transparent 56%)`,
+                      background: `radial-gradient(ellipse 75% 70% at 92% 6%, ${heroAccent}18 0%, transparent 60%), radial-gradient(circle at 48px 82%, ${barAccent}14 0%, transparent 56%)`,
                     }}
                   />
                 )}
 
-                {/* Top Half: Collector Identity */}
-                <div className="relative z-10 space-y-3">
-                  <div className="flex items-center justify-between gap-2.5 min-w-0">
-                    <div className="flex items-center gap-3 min-w-0 flex-1 overflow-visible">
-                      <CollectorAvatarMedallion
-                        avatarUrl={user ? activeAvatarUrl : null}
-                        displayName={displayName}
-                        sizeClass="w-15 h-15"
-                        rank={seasonalInfo.rank}
-                        role={userRole}
-                        isOwner={user ? isMonarchAccount : false}
-                        isAdmin={user ? isAdmin : false}
-                        isSignedIn={Boolean(user)}
-                        coatKey={profileWaveCoatKey}
-                        energyWaveEnabled={Boolean(user) && energyWaveEnabled}
-                        waveSize="lg"
-                      />
+                {/* Collector Pass Upper + Middle Content */}
+                <div className="relative z-10 p-4 sm:p-5 space-y-4">
+                  {/* Top Row: 52px Avatar Medallion | Identity & Streak | Sign In / Edit Profile Pill */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1 overflow-visible">
+                        <CollectorAvatarMedallion
+                          avatarUrl={user ? activeAvatarUrl : null}
+                          displayName={displayName}
+                          sizeClass="w-[52px] h-[52px]"
+                          rank={seasonalInfo.rank}
+                          role={userRole}
+                          isOwner={user ? isMonarchAccount : false}
+                          isAdmin={user ? isAdmin : false}
+                          isSignedIn={Boolean(user)}
+                          coatKey={profileWaveCoatKey}
+                          energyWaveEnabled={Boolean(user) && energyWaveEnabled}
+                          waveSize="lg"
+                        />
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                          <h2 className="font-display text-base sm:text-xl font-bold text-white truncate max-w-full">
-                            {user ? displayName : 'Guest Mode'}
-                          </h2>
-                          {currentUserProfile.username && (
-                            <span className="text-[11px] sm:text-xs font-mono text-[var(--rx-accent-text)] truncate max-w-full">
-                              @{currentUserProfile.username}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                            <h2 className="font-display text-base sm:text-lg font-bold text-white truncate max-w-full leading-tight">
+                              {user ? displayName : 'Guest Mode'}
+                            </h2>
+                            {currentUserProfile.username && (
+                              <span className="text-[11px] font-mono text-[var(--rx-accent-text)] truncate max-w-full">
+                                @{currentUserProfile.username}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-400/30 text-[10px] font-bold text-orange-200 tabular-nums shrink-0">
+                              <Flame className="w-3 h-3 text-orange-400 shrink-0" />
+                              <span>{xpStats.dailyStreak}d streak</span>
                             </span>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-orange-500/15 border border-orange-400/30 text-[10px] sm:text-[10.5px] font-bold text-orange-200 tabular-nums shrink-0">
-                            <Flame className="w-3 h-3 text-orange-400 shrink-0" />
-                            <span>{xpStats.dailyStreak}d streak</span>
-                          </span>
-                          {user && friendCode && (
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyFriendId()}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/10 border border-white/10 text-[10px] sm:text-[10.5px] font-mono font-semibold text-slate-200 transition-colors max-w-full min-w-0"
-                            >
-                              <span className="truncate">ID: {friendCode}</span>
-                              {copiedFriendId ? (
-                                <Check className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
-                              ) : (
-                                <Copy className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                              )}
-                            </button>
-                          )}
+                            {user && friendCode && (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyFriendId()}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/10 border border-white/10 text-[10px] font-mono font-semibold text-slate-200 transition-colors max-w-full min-w-0 cursor-pointer"
+                              >
+                                <span className="truncate">ID: {friendCode}</span>
+                                {copiedFriendId ? (
+                                  <Check className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                                ) : (
+                                  <Copy className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                                )}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
+
+                      {!user ? (
+                        <button
+                          type="button"
+                          disabled={!authReady}
+                          onClick={() =>
+                            requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
+                          }
+                          className="rx-pill-cta shrink-0 min-h-[36px] px-4 rounded-full text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60 cursor-pointer"
+                        >
+                          Sign In
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditingProfile(true)}
+                          aria-label="Edit Profile"
+                          className="shrink-0 min-h-[36px] px-3.5 rounded-full bg-white/[0.07] hover:bg-white/14 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit Profile</span>
+                        </button>
+                      )}
                     </div>
 
-                    {!user ? (
-                      <button
-                        type="button"
-                        disabled={!authReady}
-                        onClick={() =>
-                          requestSignIn('Sign in with Google, Email, or Phone + PIN to sync your account.')
-                        }
-                        className="rx-pill-cta shrink-0 min-h-[38px] px-4 rounded-xl text-xs font-semibold text-white transition-transform active:scale-95 disabled:opacity-60"
-                      >
-                        Sign In
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setEditingProfile(true)}
-                        aria-label="Edit profile"
-                        className="shrink-0 min-h-[38px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Edit</span>
-                      </button>
+                    {(currentUserProfile.mood || !user || myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                      <div className="space-y-2">
+                        {(currentUserProfile.mood || !user) && (
+                          <p className="text-xs text-slate-300/85 leading-relaxed line-clamp-2">
+                            {user
+                              ? currentUserProfile.mood
+                              : 'Sign in with Google, Email, or Phone + PIN to sync watchlists & progress.'}
+                          </p>
+                        )}
+
+                        {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
+                          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
+                            {myDisplayedTop5Badges.map((badge) => (
+                              <Top5GlobalBadgePill
+                                key={badge.category}
+                                rank={badge.rank}
+                                label={badge.label}
+                                size="xs"
+                              />
+                            ))}
+                            {myGlobalTop5Badges.length >= 3 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditProfileFocus('badges');
+                                  setEditingProfile(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+                              >
+                                <SlidersHorizontal className="w-3 h-3" />
+                                <span>Badges</span>
+                              </button>
+                            )}
+                            {user && (
+                              <button
+                                type="button"
+                                aria-expanded={accountMetaOpen}
+                                onClick={() => setAccountMetaOpen((prev) => !prev)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition cursor-pointer"
+                              >
+                                <span>Account</span>
+                                {accountMetaOpen ? (
+                                  <ChevronUp className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {user && accountMetaOpen && (
+                          <div className="rounded-xl bg-[#070A12]/90 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+                            {primaryEmail && (
+                              <span className="text-slate-300 truncate">
+                                Email: <strong className="text-white font-medium">{primaryEmail}</strong>
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyUid()}
+                              className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white cursor-pointer"
+                            >
+                              <span>UID: {user.uid.slice(0, 14)}...</span>
+                              {copiedUid ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  {(currentUserProfile.mood || !user || myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
-                    <div className="space-y-2">
-                      {(currentUserProfile.mood || !user) && (
-                        <p className="text-xs text-slate-300/90 leading-relaxed line-clamp-2">
-                          {user
-                            ? currentUserProfile.mood
-                            : 'Sign in with Google, Email, or Phone + PIN to sync watchlists & progress.'}
-                        </p>
-                      )}
+                  {/* Subtle Specular Hairline */}
+                  <div className="h-px w-full bg-white/[0.07]" />
 
-                      {(myDisplayedTop5Badges.length > 0 || myGlobalTop5Badges.length >= 3 || user) && (
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap max-w-full pb-0.5">
-                          {myDisplayedTop5Badges.map((badge) => (
-                            <Top5GlobalBadgePill
-                              key={badge.category}
-                              rank={badge.rank}
-                              label={badge.label}
-                              size="xs"
-                            />
-                          ))}
-                          {myGlobalTop5Badges.length >= 3 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditProfileFocus('badges');
-                                setEditingProfile(true);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/12 text-[10px] font-semibold text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
-                            >
-                              <SlidersHorizontal className="w-3 h-3" />
-                              <span>Badges</span>
-                            </button>
-                          )}
-                          {user && (
-                            <button
-                              type="button"
-                              aria-expanded={accountMetaOpen}
-                              onClick={() => setAccountMetaOpen((prev) => !prev)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.05] hover:bg-white/12 border border-white/10 text-[10px] font-medium text-slate-300 hover:text-white whitespace-nowrap shrink-0 transition"
-                            >
-                              <span>Account</span>
-                              {accountMetaOpen ? (
-                                <ChevronUp className="w-3 h-3" />
-                              ) : (
-                                <ChevronDown className="w-3 h-3" />
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      )}
-
-                      {user && accountMetaOpen && (
-                        <div className="rounded-xl bg-[#070910]/90 border border-white/10 px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
-                          {primaryEmail && (
-                            <span className="text-slate-300 truncate">
-                              Email: <strong className="text-white font-medium">{primaryEmail}</strong>
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyUid()}
-                            className="inline-flex items-center gap-1.5 font-mono text-slate-400 hover:text-white"
-                          >
-                            <span>UID: {user.uid.slice(0, 14)}...</span>
-                            {copiedUid ? (
-                              <Check className="w-3 h-3 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Hairline Metallic Divider */}
-                <div className="relative z-10 h-px w-full bg-gradient-to-r from-transparent via-white/20 to-transparent" />
-
-                {/* Bottom Half: Integrated Rank Prestige Section */}
-                <button
-                  type="button"
-                  onClick={() => setRanksGuideOpen(true)}
-                  aria-label={`${
-                    isSovereignHolder
-                      ? isMonarchAccount
-                        ? 'Monarch'
-                        : 'Sentinel'
-                      : seasonalInfo.rank
-                  } rank card — Level ${lifetimeInfo.level}. Open Ranks & XP Guide`}
-                  className="group relative z-10 w-full text-left space-y-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
-                >
-                  <div className="flex items-center gap-3.5 sm:gap-4">
-                    <div className="relative shrink-0 w-[68px] h-[68px] flex items-center justify-center">
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -inset-2.5 rounded-full"
-                        style={{
-                          background: `radial-gradient(circle, ${barAccent}36 0%, ${barSecondary}18 46%, transparent 72%)`,
-                        }}
-                      />
-                      <RankCrest
-                        rank={xpCrestKey}
-                        animated
-                        showRadialGlow
-                        className="relative z-10 w-[68px] h-[68px]"
-                      />
-                    </div>
-
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-                          <span className="font-display text-base sm:text-xl font-bold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent uppercase leading-tight break-words max-w-full">
-                            {displayRankTitle}
-                          </span>
-                          <span
-                            className="px-2 py-0.5 rounded-full border text-[9.5px] font-mono font-bold uppercase tracking-[0.1em] text-slate-100 max-w-full"
+                  {/* Middle Strip: Seasonal Rank (Left) | Lifetime Level (Right) + Luminous Progress Bar */}
+                  <button
+                    type="button"
+                    onClick={() => setRanksGuideOpen(true)}
+                    aria-label={`${
+                      isSovereignHolder
+                        ? isMonarchAccount
+                          ? 'Monarch'
+                          : 'Sentinel'
+                        : seasonalInfo.rank
+                    } rank — Level ${lifetimeInfo.level}. Open Ranks & XP Archive`}
+                    className="group w-full text-left space-y-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 rounded-xl"
+                  >
+                    <div className="flex items-center justify-between gap-3 min-w-0">
+                      {/* Left: Seasonal Rank Crest + Name + Seasonal XP */}
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="relative shrink-0 w-12 h-12 flex items-center justify-center">
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -inset-2 rounded-full"
                             style={{
-                              background: `linear-gradient(135deg, ${barAccent}28, ${barSecondary}18)`,
-                              borderColor: `${barAccent}5a`,
+                              background: `radial-gradient(circle, ${barAccent}34 0%, ${barSecondary}14 48%, transparent 72%)`,
                             }}
-                          >
-                            {tierPillLabel}
-                          </span>
+                          />
+                          <RankCrest
+                            rank={xpCrestKey}
+                            animated
+                            showRadialGlow
+                            className="relative z-10 w-12 h-12"
+                          />
                         </div>
 
-                        <span className="inline-flex flex-wrap items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/12 font-mono text-[10.5px] sm:text-xs font-semibold tracking-wide text-slate-100 tabular-nums max-w-full min-w-0">
-                          <span className="break-words">
-                            LV. {lifetimeInfo.level} • {xpStats.lifetimeXP.toLocaleString()} /{' '}
-                            {lifetimeInfo.nextLevelXp.toLocaleString()} XP
-                          </span>
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
-                        </span>
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-display text-base sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-300 bg-clip-text text-transparent uppercase leading-tight truncate">
+                              {displayRankTitle}
+                            </span>
+                            <span
+                              className="px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold uppercase tracking-[0.08em] text-slate-100 shrink-0"
+                              style={{
+                                background: `linear-gradient(135deg, ${barAccent}24, ${barSecondary}16)`,
+                                borderColor: `${barAccent}55`,
+                              }}
+                            >
+                              {tierPillLabel}
+                            </span>
+                          </div>
+                          {isSovereignHolder ? (
+                            <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-300/90 tabular-nums min-w-0">
+                              <span
+                                className="inline-flex items-center gap-1 font-semibold shrink-0"
+                                style={{color: seasonalInfo.color}}
+                              >
+                                <RankCrest
+                                  rank={seasonalInfo.rank}
+                                  sizeVariant="micro"
+                                  animated={false}
+                                  className="w-3.5 h-3.5 shrink-0"
+                                />
+                                <span>{seasonalInfo.rank.toUpperCase()}</span>
+                              </span>
+                              <span className="text-white/25">•</span>
+                              <span className="truncate">{effectiveSeasonalXp.toLocaleString()} XP</span>
+                            </div>
+                          ) : (
+                            <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
+                              {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      {isSovereignHolder ? (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-slate-300/90 tabular-nums min-w-0">
-                          <span
-                            className="inline-flex items-center gap-1 font-semibold max-w-full"
-                            style={{color: seasonalInfo.color}}
-                          >
-                            <RankCrest
-                              rank={seasonalInfo.rank}
-                              sizeVariant="micro"
-                              animated={false}
-                              className="w-3.5 h-3.5 shrink-0"
-                            />
-                            <span>{seasonalInfo.rank.toUpperCase()}</span>
-                          </span>
-                          <span className="text-white/25">•</span>
-                          <span>{effectiveSeasonalXp.toLocaleString()} Seasonal XP</span>
+                      {/* Right: Lifetime Level + XP Progress */}
+                      <div className="text-right shrink-0 space-y-0.5">
+                        <div className="inline-flex items-center justify-end gap-1 font-display text-sm sm:text-base font-extrabold text-white tabular-nums">
+                          <span>LV. {lifetimeInfo.level}</span>
+                          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
-                      ) : (
-                        <div className="text-[11px] font-mono text-slate-300/90 tabular-nums">
-                          {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                        <div className="text-[10.5px] font-mono text-slate-400 tabular-nums whitespace-nowrap">
+                          {xpStats.lifetimeXP.toLocaleString()} / {lifetimeInfo.nextLevelXp.toLocaleString()} XP
                         </div>
-                      )}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Luminous 6px Tier-Colored Progress Track */}
-                  <div className="relative h-1.5 w-full rounded-full bg-white/10 flex items-center overflow-visible">
-                    <div
-                      className="relative h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${progressPct}%`,
-                        background: barColors.gradient,
-                        boxShadow: `0 0 10px ${barAccent}88`,
-                      }}
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full z-20 pointer-events-none transition-all duration-300"
-                      style={{
-                        left: `calc(${tipLeftPct}% - 4px)`,
-                        background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
-                        boxShadow: `0 0 6px #FFFFFF, 0 0 10px ${barAccent}`,
-                      }}
-                    />
-                  </div>
+                    {/* Luminous Gradient Progress Track */}
+                    <div className="relative h-1.5 w-full rounded-full bg-white/10 flex items-center overflow-visible">
+                      <div
+                        className="relative h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${progressPct}%`,
+                          background: barColors.gradient,
+                          boxShadow: `0 0 10px ${barAccent}88`,
+                        }}
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full z-20 pointer-events-none transition-all duration-300"
+                        style={{
+                          left: `calc(${tipLeftPct}% - 4px)`,
+                          background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
+                          boxShadow: `0 0 6px #FFFFFF, 0 0 10px ${barAccent}`,
+                        }}
+                      />
+                    </div>
 
-                  {/* Footer Metadata */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300/85 tabular-nums min-w-0">
-                    <span>{formatSeasonLabel(resolvedSeasonKey)}</span>
-                    <span className="font-semibold text-slate-100">
-                      {seasonalInfo.nextRank && seasonalInfo.nextThreshold
-                        ? `${xpToNextRank.toLocaleString()} Seasonal XP to ${seasonalInfo.nextRank}`
-                        : `Peak Astral Rank • ${xpToNextLevel.toLocaleString()} XP to Lv.${lifetimeInfo.level + 1}`}
+                    {/* Season & Next Threshold Caption */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-slate-400 tabular-nums min-w-0">
+                      <span>{formatSeasonLabel(resolvedSeasonKey)}</span>
+                      <span className="font-semibold text-slate-200">
+                        {seasonalInfo.nextRank && seasonalInfo.nextThreshold
+                          ? `${xpToNextRank.toLocaleString()} Seasonal XP to ${seasonalInfo.nextRank}`
+                          : `Peak Astral Rank • ${xpToNextLevel.toLocaleString()} XP to Lv.${lifetimeInfo.level + 1}`}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Integrated 2-Column Segmented Footer Bar (Docked to Collector Pass) */}
+                <div
+                  data-testid="collector-pass-footer"
+                  className="relative z-10 grid grid-cols-2 divide-x divide-white/10 border-t border-white/[0.08] bg-white/[0.02]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setRanksGuideOpen(true)}
+                    className="min-h-[44px] px-3 py-2.5 hover:bg-white/[0.06] text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer min-w-0"
+                  >
+                    <Award className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="truncate">Ranks &amp; XP Archive</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sharingRankCard}
+                    onClick={() => void handleShareRankCard()}
+                    className="min-h-[44px] px-3 py-2.5 hover:bg-white/[0.06] text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer min-w-0"
+                  >
+                    {sharingRankCard ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
+                    ) : (
+                      <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
                     </span>
-                  </div>
-                </button>
+                  </button>
+                </div>
               </div>
             );
           })()}
@@ -2551,408 +2589,397 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             </p>
           )}
 
-          {/* 3. Streamlined Dual Action Strip */}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setRanksGuideOpen(true)}
-              className="rx-keep-white h-11 min-h-[44px] px-3.5 rounded-xl bg-[#121624]/90 hover:bg-[#191F33] border border-white/10 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              <Award className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="truncate">Ranks &amp; XP Guide</span>
-            </button>
-            <button
-              type="button"
-              disabled={sharingRankCard}
-              onClick={() => void handleShareRankCard()}
-              className="rx-keep-white h-11 min-h-[44px] px-3.5 rounded-xl bg-[#121624]/90 hover:bg-[#191F33] border border-white/10 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
-            >
-              {sharingRankCard ? (
-                <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
-              ) : (
-                <Share2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
-              )}
-              <span className="truncate">
-                {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
-              </span>
-            </button>
-          </div>
-
-          {/* 3B. Ryu Spirit Sanctuary Card */}
-          {(() => {
-            const ryuEnabled = preferences.ryuCompanionEnabled !== false;
-            const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
-            const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
-            const ryuPalette = resolveRyuAuraColors(
-              preferences.ryuAuraTheme || 'rank',
-              profileWaveCoatKey,
-              seasonalInfo.rank
-            );
-            const commitInlineRyuName = () => {
-              const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
-              setRyuNameDraft(cleaned);
-              updatePreferences({ryuCompanionName: cleaned});
-              setEditingRyuName(false);
-            };
-            return (
-              <div className="rx-keep-white rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-3.5 sm:p-4">
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 min-w-0">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="w-[52px] h-[52px] rounded-2xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-visible">
-                      <RyuSpiritAvatar
-                        pose="idle_happy"
-                        stage={ryuEvo.stage}
-                        palette={ryuPalette}
-                        size={48}
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                        {editingRyuName ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              commitInlineRyuName();
-                            }}
-                            className="flex items-center gap-1"
-                          >
-                            <input
-                              autoFocus
-                              type="text"
-                              maxLength={18}
-                              value={ryuNameDraft}
-                              onChange={(e) => setRyuNameDraft(e.target.value)}
-                              onBlur={commitInlineRyuName}
-                              aria-label="Edit Ryu Spirit Name"
-                              className="h-7 px-2 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white w-28 focus:outline-none focus:border-amber-300"
-                            />
-                            <button
-                              type="submit"
-                              aria-label="Save name"
-                              className="w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-300 flex items-center justify-center"
-                            >
-                              <Check className="w-3 h-3" />
-                            </button>
-                          </form>
-                        ) : (
-                          <>
-                            <span className="text-xs sm:text-sm font-bold text-white truncate">
-                              {ryuNameValue.trim() || 'Ryu'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRyuNameDraft(ryuNameValue.trim() || 'Ryu');
-                                setEditingRyuName(true);
-                              }}
-                              aria-label="Edit Ryu Spirit Name"
-                              className="w-6 h-6 rounded-md bg-white/[0.06] hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                          </>
-                        )}
-                        <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[10px] font-mono font-semibold text-amber-200 shrink-0">
-                          Stage {ryuEvo.stage} · {ryuEvo.title}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        Interactive astral dragon buddy • tap to open Sanctuary
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        try {
-                          window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                      className="min-h-[34px] px-2.5 sm:px-3 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors whitespace-nowrap"
-                    >
-                      <span>Open Sanctuary</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                    </button>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-label="Toggle Ryu Companion"
-                      aria-checked={ryuEnabled}
-                      onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
-                      className={`w-10 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                        ryuEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                      }`}
-                    >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          ryuEnabled ? 'translate-x-4' : 'translate-x-0'
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-
-          {/* 4. Top 5 Hall of Fame Collector Card (single-row glass pill when empty 0/5) */}
-          <div className="rx-keep-white rounded-2xl bg-[#101422]/92 border border-white/10 p-3.5 sm:p-4 space-y-3">
-            {myHallOfFameSlots.length === 0 && !hallOfFameExpanded ? (
-              <div className="flex items-center justify-between gap-2.5 min-h-[36px]">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                      <span className="truncate">Top 5 Hall of Fame</span>
-                      <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                        (0/5)
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      Pin your all-time favorites
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!user) {
-                      requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
-                      return;
-                    }
-                    setEditProfileFocus('hallOfFame');
-                    setEditingProfile(true);
-                  }}
-                  className="min-h-[34px] px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs font-bold text-amber-200 inline-flex items-center gap-1 shrink-0 transition-colors"
+          {/* Unified Quick-Access Rows (Consistent 14px Padding & 40px Icon Containers) */}
+          <div className="space-y-2.5 w-full max-w-full min-w-0">
+            {/* Row 1: Ryu Companion */}
+            {(() => {
+              const ryuEnabled = preferences.ryuCompanionEnabled !== false;
+              const ryuEvo = getRyuEvolutionStage(lifetimeInfo.level);
+              const ryuNameValue = preferences.ryuCompanionName ?? 'Ryu';
+              const commitInlineRyuName = () => {
+                const cleaned = ryuNameDraft.trim().slice(0, 18) || 'Ryu';
+                setRyuNameDraft(cleaned);
+                updatePreferences({ryuCompanionName: cleaned});
+                setEditingRyuName(false);
+              };
+              return (
+                <div
+                  data-testid="quick-row-ryu"
+                  className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-[14px] w-full max-w-full min-w-0 box-border"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Curate</span>
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-2 min-h-[28px]">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-white min-w-0">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="truncate">Top 5 Hall of Fame</span>
-                    <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
-                      ({myHallOfFameSlots.length}/5)
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {hallOfFameExpanded && user && (
+                  <div className="flex items-center justify-between gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-10 h-10 rounded-xl bg-[#060912] border border-white/10 flex items-center justify-center shrink-0 overflow-hidden">
+                        <RyuSpiritAvatar
+                          pose="idle_happy"
+                          stage={ryuEvo.stage}
+                          size={38}
+                          showParticles={false}
+                          disableMotion
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {editingRyuName ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                commitInlineRyuName();
+                              }}
+                              className="flex items-center gap-1 min-w-0"
+                            >
+                              <input
+                                autoFocus
+                                type="text"
+                                maxLength={18}
+                                value={ryuNameDraft}
+                                onChange={(e) => setRyuNameDraft(e.target.value)}
+                                onBlur={commitInlineRyuName}
+                                aria-label="Edit Ryu Spirit Name"
+                                className="h-6 px-2 rounded-lg bg-[#06080E] border border-white/25 text-xs font-bold text-white w-24 focus:outline-none focus:border-amber-300"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="Save name"
+                                className="w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0 cursor-pointer"
+                              >
+                                <Check className="w-3 h-3" />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                                {ryuNameValue.trim() || 'Ryu'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRyuNameDraft(ryuNameValue.trim() || 'Ryu');
+                                  setEditingRyuName(true);
+                                }}
+                                aria-label="Edit Ryu Spirit Name"
+                                className="w-5 h-5 rounded-md bg-white/[0.06] hover:bg-white/12 text-slate-400 hover:text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                              >
+                                <Pencil className="w-2.5 h-2.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Stage {ryuEvo.stage} · {ryuEvo.title} • Companion
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
-                          setEditProfileFocus('hallOfFame');
-                          setEditingProfile(true);
+                          try {
+                            window.dispatchEvent(new CustomEvent('ryuxy:open-ryu-sanctuary'));
+                          } catch {
+                            // ignore
+                          }
                         }}
-                        className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap"
+                        className="min-h-[32px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                       >
-                        + Pin Favorite
+                        <span>Sanctuary</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!user && myHallOfFameSlots.length === 0) {
-                          requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
-                          return;
-                        }
-                        setHallOfFameExpanded((prev) => !prev);
-                      }}
-                      className="text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <span>
-                        {hallOfFameExpanded ? 'Collapse' : 'Edit'}
-                      </span>
-                      <span aria-hidden="true">{hallOfFameExpanded ? '▴' : '▾'}</span>
-                    </button>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-label="Toggle Ryu Companion"
+                        aria-checked={ryuEnabled}
+                        onClick={() => updatePreferences({ryuCompanionEnabled: !ryuEnabled})}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none cursor-pointer ${
+                          ryuEnabled
+                            ? 'bg-[var(--rx-accent)] border-white/20'
+                            : 'bg-white/10 border-white/15'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                            ryuEnabled ? 'translate-x-5.5' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
                   </div>
                 </div>
+              );
+            })()}
 
-                {!hallOfFameExpanded ? (
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                {myHallOfFameSlots.map((slot, idx) => (
-                  <button
-                    key={slot.anilistId}
-                    type="button"
-                    onClick={() =>
-                      onSelectMedia?.({
-                        id: slot.anilistId,
-                        type: slot.mediaType || 'ANIME',
-                        title: {english: slot.title, romaji: slot.title},
-                        coverImage: {
-                          large: slot.coverImage,
-                          extraLarge: slot.coverImage,
-                        },
-                      } as AnimeMedia)
-                    }
-                    title={slot.title}
-                    className="group relative w-12 sm:w-14 shrink-0 aspect-[2/3] rounded-lg overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
-                  >
-                    {slot.coverImage ? (
-                      <img
-                        src={slot.coverImage}
-                        alt={slot.title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center p-1 text-[8px] text-slate-400 text-center">
-                        {slot.title}
-                      </div>
-                    )}
-                    <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded bg-black/80 border border-white/15 font-mono text-[8px] font-bold text-amber-200 leading-none">
-                      #{idx + 1}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
-                {Array.from({length: 5}).map((_, idx) => {
-                  const slot = myHallOfFameSlots[idx];
-                  if (slot) {
-                    return (
-                      <button
-                        key={slot.anilistId}
-                        type="button"
-                        onClick={() =>
-                          onSelectMedia?.({
-                            id: slot.anilistId,
-                            type: slot.mediaType || 'ANIME',
-                            title: {english: slot.title, romaji: slot.title},
-                            coverImage: {
-                              large: slot.coverImage,
-                              extraLarge: slot.coverImage,
-                            },
-                          } as AnimeMedia)
-                        }
-                        className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition"
-                      >
-                        {slot.coverImage ? (
-                          <img
-                            src={slot.coverImage}
-                            alt={slot.title}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
-                            {slot.title}
-                          </div>
-                        )}
-                        <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
-                          #{idx + 1}
+            {/* Row 2: Top 5 Hall of Fame */}
+            <div
+              data-testid="quick-row-hall-of-fame"
+              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-[14px] space-y-3 w-full max-w-full min-w-0 box-border"
+            >
+              {myHallOfFameSlots.length === 0 && !hallOfFameExpanded ? (
+                <div className="flex items-center justify-between gap-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/12 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white min-w-0">
+                        <span className="truncate">Top 5 Hall of Fame</span>
+                        <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
+                          (0/5)
                         </span>
-                        <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
-                          <div className="text-[9px] font-semibold text-white line-clamp-1">
-                            {slot.title}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  }
-
-                  const isFirstEmpty = idx === myHallOfFameSlots.length;
-                  return (
-                    <button
-                      key={`empty-hof-${idx}`}
-                      type="button"
-                      onClick={() => {
-                        if (!user) {
-                          requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
-                          return;
-                        }
-                        setEditProfileFocus('hallOfFame');
-                        setEditingProfile(true);
-                      }}
-                      className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition ${
-                        isFirstEmpty
-                          ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
-                          : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
-                      }`}
-                      title="Pin Favorite to Top 5 Hall of Fame"
-                    >
-                      <Plus className="w-3.5 h-3.5 shrink-0" />
-                      <span className="text-[8.5px] font-semibold leading-tight">
-                        {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-              </>
-            )}
-          </div>
-
-          {/* 5. Public Watchlist Shelf Card */}
-          <div className="rx-keep-white rounded-2xl bg-[#101422]/92 border border-white/10 p-4 flex items-center justify-between gap-4">
-            <div className="flex items-start gap-3 min-w-0">
-              <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
-                  isListPublic
-                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                    : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
-                }`}
-              >
-                {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs sm:text-sm font-semibold text-white">
-                    Public Watchlist Shelf
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${
-                      isListPublic
-                        ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                        : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
-                    }`}
+                      </div>
+                      <p className="text-[11px] text-slate-400 truncate">
+                        Pin your all-time favorites
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!user) {
+                        requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
+                        return;
+                      }
+                      setEditProfileFocus('hallOfFame');
+                      setEditingProfile(true);
+                    }}
+                    className="min-h-[32px] px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-[11px] font-bold text-amber-200 inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                   >
-                    {isListPublic ? 'Public' : 'Private'}
-                  </span>
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Curate</span>
+                  </button>
                 </div>
-                <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed line-clamp-1">
-                  {isListPublic
-                    ? 'Friends can view your tracked anime, manga, and cinema list.'
-                    : 'Tracked list hidden from friends; rank, streak & mix stay visible.'}
-                </p>
-              </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-3 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/12 border border-amber-400/25 text-amber-300 flex items-center justify-center shrink-0">
+                        <Sparkles className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-white min-w-0">
+                          <span className="truncate">Top 5 Hall of Fame</span>
+                          <span className="font-mono text-[10px] text-slate-400 tabular-nums shrink-0">
+                            ({myHallOfFameSlots.length}/5)
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          Pinned all-time favorites
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {hallOfFameExpanded && user && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditProfileFocus('hallOfFame');
+                            setEditingProfile(true);
+                          }}
+                          className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          + Pin
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!user && myHallOfFameSlots.length === 0) {
+                            requestSignIn('Sign in to curate your Top 5 Hall of Fame.');
+                            return;
+                          }
+                          setHallOfFameExpanded((prev) => !prev);
+                        }}
+                        className="min-h-[32px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/12 border border-white/12 text-[11px] font-semibold text-slate-200 hover:text-white transition-colors inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                      >
+                        <span>{hallOfFameExpanded ? 'Done' : 'Edit'}</span>
+                        <span aria-hidden="true">{hallOfFameExpanded ? '▴' : '▾'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {!hallOfFameExpanded ? (
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                      {myHallOfFameSlots.map((slot, idx) => (
+                        <button
+                          key={slot.anilistId}
+                          type="button"
+                          onClick={() =>
+                            onSelectMedia?.({
+                              id: slot.anilistId,
+                              type: slot.mediaType || 'ANIME',
+                              title: {english: slot.title, romaji: slot.title},
+                              coverImage: {
+                                large: slot.coverImage,
+                                extraLarge: slot.coverImage,
+                              },
+                            } as AnimeMedia)
+                          }
+                          title={slot.title}
+                          className="group relative w-12 sm:w-14 shrink-0 aspect-[2/3] rounded-lg overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
+                        >
+                          {slot.coverImage ? (
+                            <img
+                              src={slot.coverImage}
+                              alt={slot.title}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-1 text-[8px] text-slate-400 text-center">
+                              {slot.title}
+                            </div>
+                          )}
+                          <span className="absolute top-0.5 left-0.5 px-1 py-0.5 rounded bg-black/80 border border-white/15 font-mono text-[8px] font-bold text-amber-200 leading-none">
+                            #{idx + 1}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5">
+                      {Array.from({length: 5}).map((_, idx) => {
+                        const slot = myHallOfFameSlots[idx];
+                        if (slot) {
+                          return (
+                            <button
+                              key={slot.anilistId}
+                              type="button"
+                              onClick={() =>
+                                onSelectMedia?.({
+                                  id: slot.anilistId,
+                                  type: slot.mediaType || 'ANIME',
+                                  title: {english: slot.title, romaji: slot.title},
+                                  coverImage: {
+                                    large: slot.coverImage,
+                                    extraLarge: slot.coverImage,
+                                  },
+                                } as AnimeMedia)
+                              }
+                              className="group relative aspect-[2/3] rounded-xl overflow-hidden bg-[#0a0e18] border border-white/15 hover:border-amber-300/65 text-left transition cursor-pointer"
+                            >
+                              {slot.coverImage ? (
+                                <img
+                                  src={slot.coverImage}
+                                  alt={slot.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center p-1 text-[9px] text-slate-400 text-center">
+                                  {slot.title}
+                                </div>
+                              )}
+                              <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 border border-white/15 font-mono text-[8.5px] font-bold text-amber-200">
+                                #{idx + 1}
+                              </span>
+                              <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/95 via-black/60 to-transparent">
+                                <div className="text-[9px] font-semibold text-white line-clamp-1">
+                                  {slot.title}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        }
+
+                        const isFirstEmpty = idx === myHallOfFameSlots.length;
+                        return (
+                          <button
+                            key={`empty-hof-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              if (!user) {
+                                requestSignIn('Sign in to pin your Top 5 Hall of Fame.');
+                                return;
+                              }
+                              setEditProfileFocus('hallOfFame');
+                              setEditingProfile(true);
+                            }}
+                            className={`aspect-[2/3] rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 p-1 text-center transition cursor-pointer ${
+                              isFirstEmpty
+                                ? 'border-amber-300/45 bg-amber-400/5 hover:bg-amber-400/12 text-amber-200'
+                                : 'border-white/12 bg-white/[0.02] hover:border-white/25 text-slate-500 hover:text-slate-300'
+                            }`}
+                            title="Pin Favorite to Top 5 Hall of Fame"
+                          >
+                            <Plus className="w-3.5 h-3.5 shrink-0" />
+                            <span className="text-[8.5px] font-semibold leading-tight">
+                              {isFirstEmpty ? 'Pin Favorite' : `#${idx + 1}`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isListPublic}
-              aria-label="Toggle Public Watchlist Shelf"
-              disabled={savingPrivacy}
-              onClick={() => {
-                setSavingPrivacy(true);
-                void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
-              }}
-              className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus:outline-none disabled:opacity-60 ${
-                isListPublic
-                  ? 'bg-emerald-500/80 border-emerald-400/60'
-                  : 'bg-white/10 border-white/20'
-              }`}
+            {/* Row 3: Public Watchlist Shelf */}
+            <div
+              data-testid="quick-row-watchlist-shelf"
+              className="rx-keep-white rounded-2xl bg-[#0B0F1A] border border-white/[0.09] p-[14px] flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border"
             >
-              <span
-                className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
-                  isListPublic ? 'translate-x-6' : 'translate-x-1'
+              <div className="flex items-center gap-3 min-w-0 flex-1">
+                <div
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                    isListPublic
+                      ? 'bg-emerald-500/12 border-emerald-400/30 text-emerald-300'
+                      : 'bg-amber-500/12 border-amber-400/30 text-amber-300'
+                  }`}
+                >
+                  {isListPublic ? <Globe className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                      Public Watchlist Shelf
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-md text-[9.5px] font-bold uppercase tracking-wider border shrink-0 ${
+                        isListPublic
+                          ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                      }`}
+                    >
+                      {isListPublic ? 'Public' : 'Private'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {isListPublic
+                      ? 'Friends can view your tracked anime, manga & cinema list.'
+                      : 'Tracked list hidden; rank, streak & mix stay visible.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isListPublic}
+                aria-label="Toggle Public Watchlist Shelf"
+                disabled={savingPrivacy}
+                onClick={() => {
+                  setSavingPrivacy(true);
+                  void setIsListPublic(!isListPublic).finally(() => setSavingPrivacy(false));
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none disabled:opacity-60 cursor-pointer ${
+                  isListPublic
+                    ? 'bg-emerald-500/80 border-emerald-400/60'
+                    : 'bg-white/10 border-white/15'
                 }`}
-              />
-            </button>
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    isListPublic ? 'translate-x-5.5' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 px-1 pt-1">
@@ -4292,7 +4319,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                       </span>
                                     </div>
                                     <p className="text-xs text-slate-300 leading-relaxed">
-                                      {officialVariant.subtitle} — Bespoke 3D crimson-gold Ryuxy R monogram crest on deep obsidian.
+                                      {officialVariant.subtitle} — Signature crimson-cyan anime-eye &amp; upward-arrow emblem on deep obsidian.
                                     </p>
                                   </div>
                                 </div>
@@ -4318,79 +4345,119 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                 </button>
                               </div>
                             ) : (
-                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                                {customVariants.map((variant) => {
-                                  const activeIcon = activeAppIcon === variant.id;
-                                  const rankOrder = [
-                                    'Spark',
-                                    'Ember',
-                                    'Flame',
-                                    'Nova',
-                                    'Eclipse',
-                                    'Celestial',
-                                    'Transcendent',
-                                  ];
-                                  const currRankIdx = Math.max(0, rankOrder.indexOf(seasonalInfo.rank));
-                                  const isStaffUnlocked =
-                                    staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel;
-                                  const unlocked =
-                                    variant.category === 'season' ||
-                                    (variant.id === 'monarch' && staffAuraEligibility.isMonarch) ||
-                                    (variant.id === 'sentinel' && isStaffUnlocked) ||
-                                    (variant.category === 'rank' &&
-                                      (isStaffUnlocked ||
-                                        variant.id === 'spark' ||
-                                        (variant.id === 'ember' && currRankIdx >= 1) ||
-                                        (variant.id === 'flame' && currRankIdx >= 2) ||
-                                        (variant.id === 'nova' && currRankIdx >= 3) ||
-                                        (variant.id === 'eclipse' && currRankIdx >= 4) ||
-                                        (variant.id === 'celestial' && currRankIdx >= 5) ||
-                                        (variant.id === 'transcendent' && currRankIdx >= 6)));
+                              <div className="space-y-4">
+                                {(
+                                  [
+                                    {key: 'season', title: 'Seasonal Editions', badge: '4 Seasons'},
+                                    {key: 'rank', title: 'Rank Editions', badge: '7 Tiers'},
+                                    {key: 'role', title: 'Sovereign Roles', badge: 'Staff'},
+                                  ] as const
+                                ).map((group) => {
+                                  const groupVariants = customVariants.filter(
+                                    (v) => v.category === group.key
+                                  );
+                                  if (groupVariants.length === 0) return null;
 
                                   return (
-                                    <button
-                                      key={variant.id}
-                                      type="button"
-                                      disabled={!unlocked || switchingAppIcon !== null}
-                                      onClick={() => applyIconSelection(variant.id)}
-                                      className={`group relative rounded-2xl p-3 border text-left transition flex flex-col items-center gap-2 ${
-                                        activeIcon
-                                          ? 'border-[var(--rx-accent)] bg-[#141826]'
-                                          : unlocked
-                                          ? 'border-white/10 bg-[#0D101B] hover:border-white/25 cursor-pointer'
-                                          : 'border-white/5 bg-black/40 opacity-55 cursor-not-allowed'
-                                      }`}
-                                    >
-                                      <div className="relative shrink-0">
-                                        <LauncherMonogramIcon
-                                          variantId={variant.id}
-                                          sizePx={72}
-                                          roundedClass="rounded-[20px]"
-                                        />
-
-                                        {switchingAppIcon === variant.id && (
-                                          <span className="absolute inset-0 z-20 rounded-[20px] bg-black/60 flex items-center justify-center">
-                                            <Loader2 className="w-4 h-4 animate-spin text-white" />
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <div className="w-full text-center">
-                                        <div className="text-[11px] font-bold text-white truncate">
-                                          {variant.label}
-                                        </div>
-                                        <div className="text-[9px] text-slate-400 truncate">
-                                          {!unlocked && variant.unlockHint
-                                            ? `Unlock: ${variant.unlockHint}`
-                                            : variant.subtitle}
-                                        </div>
-                                      </div>
-                                      {activeIcon && (
-                                        <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[var(--rx-accent)] text-white flex items-center justify-center">
-                                          <Check className="w-2.5 h-2.5" />
+                                    <div key={group.key} className="space-y-2">
+                                      <div className="flex items-center justify-between px-0.5">
+                                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                                          {group.title}
                                         </span>
-                                      )}
-                                    </button>
+                                        <span className="text-[10px] font-mono text-slate-500">
+                                          {group.badge}
+                                        </span>
+                                      </div>
+                                      <div
+                                        className={`grid grid-cols-2 gap-2.5 ${
+                                          group.key === 'season'
+                                            ? 'sm:grid-cols-4'
+                                            : group.key === 'role'
+                                            ? 'sm:grid-cols-2'
+                                            : 'sm:grid-cols-3'
+                                        }`}
+                                      >
+                                        {groupVariants.map((variant) => {
+                                          const activeIcon = activeAppIcon === variant.id;
+                                          const rankOrder = [
+                                            'Spark',
+                                            'Ember',
+                                            'Flame',
+                                            'Nova',
+                                            'Eclipse',
+                                            'Celestial',
+                                            'Transcendent',
+                                          ];
+                                          const currRankIdx = Math.max(
+                                            0,
+                                            rankOrder.indexOf(seasonalInfo.rank)
+                                          );
+                                          const isStaffUnlocked =
+                                            staffAuraEligibility.isMonarch ||
+                                            staffAuraEligibility.isSentinel;
+                                          const unlocked =
+                                            variant.category === 'season' ||
+                                            (variant.id === 'monarch' &&
+                                              staffAuraEligibility.isMonarch) ||
+                                            (variant.id === 'sentinel' && isStaffUnlocked) ||
+                                            (variant.category === 'rank' &&
+                                              (isStaffUnlocked ||
+                                                variant.id === 'spark' ||
+                                                (variant.id === 'ember' && currRankIdx >= 1) ||
+                                                (variant.id === 'flame' && currRankIdx >= 2) ||
+                                                (variant.id === 'nova' && currRankIdx >= 3) ||
+                                                (variant.id === 'eclipse' && currRankIdx >= 4) ||
+                                                (variant.id === 'celestial' && currRankIdx >= 5) ||
+                                                (variant.id === 'transcendent' && currRankIdx >= 6)));
+
+                                          return (
+                                            <button
+                                              key={variant.id}
+                                              type="button"
+                                              disabled={!unlocked || switchingAppIcon !== null}
+                                              onClick={() => applyIconSelection(variant.id)}
+                                              className={`group relative rounded-2xl p-3 border text-left transition flex flex-col items-center gap-2 ${
+                                                activeIcon
+                                                  ? 'border-[var(--rx-accent)] bg-[#141826]'
+                                                  : unlocked
+                                                  ? 'border-white/10 bg-[#0D101B] hover:border-white/25 cursor-pointer'
+                                                  : 'border-white/5 bg-black/40 opacity-60 cursor-not-allowed'
+                                              }`}
+                                            >
+                                              <div className="relative shrink-0">
+                                                <LauncherMonogramIcon
+                                                  variantId={variant.id}
+                                                  sizePx={76}
+                                                  roundedClass="rounded-[22%]"
+                                                />
+
+                                                {switchingAppIcon === variant.id && (
+                                                  <span className="absolute inset-0 z-20 rounded-[22%] bg-black/60 flex items-center justify-center">
+                                                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                                                  </span>
+                                                )}
+                                              </div>
+
+                                              <div className="w-full text-center">
+                                                <div className="text-[11px] font-bold text-white truncate">
+                                                  {variant.label}
+                                                </div>
+                                                <div className="text-[9.5px] text-slate-400 truncate">
+                                                  {!unlocked && variant.unlockHint
+                                                    ? `Unlock: ${variant.unlockHint}`
+                                                    : variant.subtitle}
+                                                </div>
+                                              </div>
+                                              {activeIcon && (
+                                                <span className="absolute top-2 right-2 w-4 h-4 rounded-full bg-[var(--rx-accent)] text-white flex items-center justify-center">
+                                                  <Check className="w-2.5 h-2.5" />
+                                                </span>
+                                              )}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
                                   );
                                 })}
                               </div>

@@ -899,6 +899,8 @@ export type AndroidAppIconVariant =
   | 'flame'
   | 'ember'
   | 'spark'
+  | 'summer'
+  | 'fall'
   | 'winter'
   | 'sakura';
 

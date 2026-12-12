@@ -39,7 +39,7 @@ import {PublicProfileModal} from './components/PublicProfileModal';
 import {RankUpCeremonyModal} from './components/RankUpCeremonyModal';
 import {RaphaelSigilIcon} from './components/RaphaelSigilIcon';
 import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
-import {RyuSanctuaryModal} from './components/RyuSanctuaryModal';
+import {RyuSanctuaryView} from './views/RyuSanctuaryView';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
@@ -841,8 +841,18 @@ const AppShell: React.FC = () => {
     () =>
       isOwner ||
       userRole === 'owner' ||
+      userRole === 'monarch' ||
       (user ? isOwnerAuthUser(user, null) : false),
     [isOwner, userRole, user]
+  );
+  const isSentinelAccount = useMemo(
+    () =>
+      !isMonarchAccount &&
+      (isAdmin ||
+        userRole === 'admin' ||
+        userRole === 'sentinel' ||
+        Boolean(user?.uid && sentinelUids.includes(user.uid))),
+    [isMonarchAccount, isAdmin, userRole, user?.uid, sentinelUids]
   );
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const activeCoatKey = useMemo(
@@ -1606,12 +1616,12 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className={`rx-pill-cta min-h-[40px] px-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shrink-0 ${
+              className={`rx-pill-cta min-h-[40px] pl-2.5 pr-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shrink-0 ${
                 ['explore', 'manga', 'lists'].includes(activeTab) ? 'flex-1' : ''
               }`}
               title="Open Raphael"
             >
-              <RaphaelSigilIcon size={22} className="shrink-0" />
+              <RaphaelSigilIcon size={25} className="shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1725,10 +1735,10 @@ const AppShell: React.FC = () => {
 
       {/* Mobile Compact App Header (100% opaque #090d16 covering top safe-area inset to stop scroll bleed-through) */}
       <header
-        className="lg:hidden sticky top-0 z-30 w-full max-w-full min-w-0 box-border overflow-visible bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
+        className="lg:hidden sticky top-0 z-30 w-full max-w-full min-w-0 box-border overflow-x-clip bg-[#090d16] rx-sticky-topbar border-b border-[var(--rx-border)] shadow-sm"
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
       >
-        <div className="h-12 w-full max-w-full min-w-0 box-border overflow-visible px-3 sm:px-4 flex items-center justify-between gap-2">
+        <div className="h-12 w-full max-w-full min-w-0 box-border px-3 sm:px-4 flex items-center justify-between gap-2">
           <button
             onClick={() => handleSelectTab('explore')}
             className="flex items-center gap-2 min-h-[44px] min-w-0 flex-1 overflow-hidden"
@@ -1743,7 +1753,7 @@ const AppShell: React.FC = () => {
             </span>
           </button>
 
-          <div className="flex items-center gap-1.5 shrink-0 overflow-visible">
+          <div className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-full overflow-visible">
             {!['explore', 'manga', 'lists'].includes(activeTab) && (
               <button
                 onClick={() => handleSelectTab('explore')}
@@ -1763,10 +1773,10 @@ const AppShell: React.FC = () => {
                 }
                 setRaphaelOpen(true);
               }}
-              className="rx-pill-cta min-h-[34px] px-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
+              className="rx-pill-cta min-h-[34px] pl-2 pr-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
               aria-label="Open Raphael"
             >
-              <RaphaelSigilIcon size={22} className="shrink-0" />
+              <RaphaelSigilIcon size={25} className="shrink-0" />
               <span>Raphael</span>
             </button>
             <button
@@ -2241,38 +2251,34 @@ const AppShell: React.FC = () => {
       <OfflineIndicator />
       <RyuCompanionOverlay
         enabled={preferences.ryuCompanionEnabled !== false}
-        hidden={
-          activeTab === 'profile' ||
-          isKeyboardOpen ||
-          detailId !== null ||
-          raphaelOpen ||
-          wallpaperStudioOpen ||
-          Boolean(sharedPreview) ||
-          Boolean(publicProfileUid) ||
-          ryuSanctuaryOpen
+        hidden={ryuSanctuaryOpen || isKeyboardOpen}
+        navVisible={
+          activeTab !== 'profile' &&
+          !isKeyboardOpen &&
+          detailId === null &&
+          !raphaelOpen &&
+          !wallpaperStudioOpen &&
+          !sharedPreview &&
+          !publicProfileUid
         }
+        perchBottomOffsetPx={raphaelOpen ? 124 : undefined}
         activeTab={activeTab}
         level={ryuLevel}
-        rank={seasonalRankInfo.rank}
-        activeCoatKey={activeCoatKey}
         name={preferences.ryuCompanionName || 'Ryu'}
-        flightMode={preferences.ryuFlightMode || 'roam'}
+        flightMode={preferences.ryuFlightMode || 'perch'}
         anticsEnabled={preferences.ryuAnticsEnabled !== false}
-        auraTheme={preferences.ryuAuraTheme || 'rank'}
         isMusicPlaying={isMusicPlaying}
         onOpenSanctuary={() => setRyuSanctuaryOpen(true)}
       />
-      <RyuSanctuaryModal
+      <RyuSanctuaryView
         open={ryuSanctuaryOpen}
         onClose={() => setRyuSanctuaryOpen(false)}
         level={ryuLevel}
         rank={seasonalRankInfo.rank}
-        activeCoatKey={activeCoatKey}
         name={preferences.ryuCompanionName || 'Ryu'}
         enabled={preferences.ryuCompanionEnabled !== false}
-        flightMode={preferences.ryuFlightMode || 'roam'}
+        flightMode={preferences.ryuFlightMode || 'perch'}
         anticsEnabled={preferences.ryuAnticsEnabled !== false}
-        auraTheme={preferences.ryuAuraTheme || 'rank'}
         onUpdatePreferences={updatePreferences}
       />
       <WaterRippleOverlay />

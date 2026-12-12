@@ -56,10 +56,22 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           globIgnores: ['assets/aistudio/**', '**/assets/aistudio/**'],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/aistudio\/.*\.png$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'ryu-sprite-sheets-cache',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {statuses: [0, 200]},
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

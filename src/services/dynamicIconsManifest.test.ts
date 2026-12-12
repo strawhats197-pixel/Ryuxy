@@ -54,6 +54,8 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
     'LauncherFlame',
     'LauncherEmber',
     'LauncherSpark',
+    'LauncherSummer',
+    'LauncherFall',
     'LauncherWinter',
     'LauncherSakura',
   ]) {
@@ -65,11 +67,12 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
   const twice = patchAndroidManifestForDynamicIcons(once);
   assert.equal(twice.match(/RYUXY_DYNAMIC_ICON_ALIASES_START/g)?.length, 1);
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherMonarch/g)?.length, 1);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherEmber/g)?.length, 1);
+  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSummer/g)?.length, 1);
+  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherFall/g)?.length, 1);
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSpark/g)?.length, 1);
 });
 
-test('runDynamicIconGeneration generates 12 distinct launcher variants using bespoke R monogram SVGs', async () => {
+test('runDynamicIconGeneration generates 14 distinct launcher variants using bespoke squircle icons and crests', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rx-dynamic-icons-'));
   const resDir = path.join(tmpRoot, 'res');
   const manifestPath = path.join(tmpRoot, 'AndroidManifest.xml');
@@ -82,13 +85,16 @@ test('runDynamicIconGeneration generates 12 distinct launcher variants using bes
       resDir,
       manifest: manifestPath,
     });
-    assert.equal(result.variantCount, 12);
+    assert.equal(result.variantCount, 14);
 
     const xxxhdpi = path.join(resDir, 'mipmap-xxxhdpi');
     const defaultFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_foreground.png'));
     const monarchFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_monarch_foreground.png'));
     const emberFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_ember_foreground.png'));
     const sparkFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_spark_foreground.png'));
+    const flameFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_flame_foreground.png'));
+    const summerFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_summer_foreground.png'));
+    const fallFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_fall_foreground.png'));
     const winterFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_winter_foreground.png'));
     const sakuraFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_sakura_foreground.png'));
     const transcendentFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_transcendent_foreground.png'));
@@ -96,10 +102,14 @@ test('runDynamicIconGeneration generates 12 distinct launcher variants using bes
     assert.notEqual(Buffer.compare(defaultFg, monarchFg), 0);
     assert.notEqual(Buffer.compare(defaultFg, emberFg), 0);
     assert.notEqual(Buffer.compare(defaultFg, sparkFg), 0);
+    assert.notEqual(Buffer.compare(defaultFg, flameFg), 0);
+    assert.notEqual(Buffer.compare(defaultFg, summerFg), 0);
+    assert.notEqual(Buffer.compare(defaultFg, fallFg), 0);
     assert.notEqual(Buffer.compare(defaultFg, winterFg), 0);
     assert.notEqual(Buffer.compare(defaultFg, sakuraFg), 0);
     assert.notEqual(Buffer.compare(monarchFg, transcendentFg), 0);
     assert.notEqual(Buffer.compare(winterFg, sakuraFg), 0);
+    assert.notEqual(Buffer.compare(summerFg, fallFg), 0);
   } finally {
     fs.rmSync(tmpRoot, {recursive: true, force: true});
   }

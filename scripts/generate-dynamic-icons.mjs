@@ -114,6 +114,28 @@ const VARIANTS = [
     badgeTint: '#F8FAFC',
   },
   {
+    id: 'summer',
+    alias: 'LauncherSummer',
+    label: 'Ryuxy Summer',
+    isDefault: false,
+    bgStart: '#0A1A2A',
+    bgEnd: '#060A14',
+    ringPrimary: '#38BDF8',
+    ringSecondary: '#FBBF24',
+    badgeTint: '#7DD3FC',
+  },
+  {
+    id: 'fall',
+    alias: 'LauncherFall',
+    label: 'Ryuxy Fall',
+    isDefault: false,
+    bgStart: '#241108',
+    bgEnd: '#0A0605',
+    ringPrimary: '#F97316',
+    ringSecondary: '#EF4444',
+    badgeTint: '#FDBA74',
+  },
+  {
     id: 'winter',
     alias: 'LauncherWinter',
     label: 'Ryuxy Winter',
@@ -127,15 +149,31 @@ const VARIANTS = [
   {
     id: 'sakura',
     alias: 'LauncherSakura',
-    label: 'Ryuxy Obsidian Noir',
+    label: 'Ryuxy Spring',
     isDefault: false,
-    bgStart: '#0D0E14',
-    bgEnd: '#000000',
-    ringPrimary: '#F8FAFC',
-    ringSecondary: '#94A3B8',
-    badgeTint: '#E2E8F0',
+    bgStart: '#20101B',
+    bgEnd: '#0A0710',
+    ringPrimary: '#F472B6',
+    ringSecondary: '#FDE68A',
+    badgeTint: '#FBCFE8',
   },
 ];
+
+const BESPOKE_SQUIRCLE_ASSET_MAP = {
+  sakura: {file: 'spring_c6a8baa5.png', inset: 0.148},
+  summer: {file: 'summer_d0d103a6.png', inset: 0.146},
+  fall: {file: 'fall_dc5ac3c5.png', inset: 0.132},
+  winter: {file: 'winter_0b6aa1f8.png', inset: 0.132},
+  spark: {file: 'spark_app_852697ae.png', inset: 0.142},
+  ember: {file: 'ember_app__8def4fdb.png', inset: 0.102},
+  flame: {file: 'flame_app_e4e8941b.png', inset: 0.148},
+  nova: {file: 'nova_app_80b69a10.png', inset: 0.128},
+  eclipse: {file: 'eclipse_app_d3d1e99c.png', inset: 0.162},
+  celestial: {file: 'celestial_app_ebdfb983.png', inset: 0.142},
+  transcendent: {file: 'transcended_app_b40370d8.png', inset: 0.102},
+  monarch: {file: 'monarch_app_fe6f8d0b.png', inset: 0.134},
+  sentinel: {file: 'Sentinel_app_1acd020b.png', inset: 0.099},
+};
 
 const MIPMAP_DENSITIES = [
   {dir: 'mipmap-mdpi', launcherPx: 48, foregroundPx: 108},
@@ -147,7 +185,9 @@ const MIPMAP_DENSITIES = [
 
 const MONOGRAM_STOP_OVERRIDES = {
   default: ['#FFF1F2', '#FB7185', '#E11D48', '#FDE68A', '#FBBF24'],
-  sakura: ['#FFFFFF', '#CBD5E1', '#64748B', '#F8FAFC', '#E2E8F0'],
+  sakura: ['#FDF2F8', '#F472B6', '#DB2777', '#FDE68A', '#F9A8D4'],
+  summer: ['#E0F2FE', '#38BDF8', '#0284C7', '#FDE68A', '#FBBF24'],
+  fall: ['#FFEDD5', '#FB923C', '#C2410C', '#FDE68A', '#EF4444'],
   monarch: ['#FEF9C3', '#FBBF24', '#B45309', '#FEF08A', '#F43F5E'],
   sentinel: ['#ECFEFF', '#2DD4BF', '#8B5CF6', '#A5F3FC', '#A78BFA'],
   transcendent: ['#FEF3C7', '#FDE68A', '#38BDF8', '#FFFBEB', '#34D399'],
@@ -282,16 +322,69 @@ function buildMonogramArtworkSvg(variant, size = 512) {
   </svg>`;
 }
 
-function resolveVariantArtwork(_sourceBuf, variant) {
+async function resolveVariantArtwork(sharp, sourceBuf, variant, crestsDir) {
+  const bespoke = BESPOKE_SQUIRCLE_ASSET_MAP[variant.id];
+  if (bespoke) {
+    const assetPath = path.resolve('public/assets/aistudio', bespoke.file);
+    if (fs.existsSync(assetPath)) {
+      const meta = await sharp(assetPath).metadata();
+      const w = meta.width || 2048;
+      const h = meta.height || 2048;
+      const insetX = Math.round(w * bespoke.inset);
+      const insetY = Math.round(h * bespoke.inset);
+      const croppedBuf = await sharp(assetPath)
+        .extract({
+          left: insetX,
+          top: insetY,
+          width: Math.max(1, w - insetX * 2),
+          height: Math.max(1, h - insetY * 2),
+        })
+        .resize(512, 512, {fit: 'cover'})
+        .png()
+        .toBuffer();
+      return {
+        artBuf: croppedBuf,
+        isFullBleedSquircle: true,
+        fgLogoSize: 368,
+        legacyLogoSize: 512,
+      };
+    }
+  }
+
+  if (variant.isDefault && sourceBuf) {
+    return {
+      artBuf: sourceBuf,
+      isFullBleedSquircle: true,
+      fgLogoSize: 360,
+      legacyLogoSize: 512,
+    };
+  }
+
+  const crestPath = path.join(crestsDir, `${variant.id}.png`);
+  if (fs.existsSync(crestPath)) {
+    return {
+      artBuf: fs.readFileSync(crestPath),
+      isFullBleedSquircle: false,
+      fgLogoSize: 344,
+      legacyLogoSize: 416,
+    };
+  }
+
   return {
     artBuf: Buffer.from(buildMonogramArtworkSvg(variant, 512)),
+    isFullBleedSquircle: false,
     fgLogoSize: 336,
     legacyLogoSize: 404,
   };
 }
 
-async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
-  const {artBuf, fgLogoSize, legacyLogoSize} = resolveVariantArtwork(sourceBuf, variant);
+async function generateVariantMasterBuffers(sharp, sourceBuf, variant, crestsDir = path.resolve('public/crests')) {
+  const {artBuf, isFullBleedSquircle, fgLogoSize, legacyLogoSize} = await resolveVariantArtwork(
+    sharp,
+    sourceBuf,
+    variant,
+    crestsDir
+  );
   const resizedLogo = await sharp(artBuf)
     .resize(fgLogoSize, fgLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
     .png()
@@ -308,7 +401,7 @@ async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
     },
   })
     .composite([
-      ...(variant.isDefault ? [] : [{input: ringOverlay, top: 0, left: 0}]),
+      ...(variant.isDefault || isFullBleedSquircle ? [] : [{input: ringOverlay, top: 0, left: 0}]),
       {
         input: resizedLogo,
         top: Math.round((512 - fgLogoSize) / 2),
@@ -318,23 +411,34 @@ async function generateVariantMasterBuffers(sharp, sourceBuf, variant) {
     .png()
     .toBuffer();
 
-  // Legacy full launcher bitmap (background + emblem)
-  const bgBuf = Buffer.from(buildBackgroundSvg(variant, 512));
-  const resizedLegacyLogo = await sharp(artBuf)
-    .resize(legacyLogoSize, legacyLogoSize, {fit: 'contain', background: {r: 0, g: 0, b: 0, alpha: 0}})
-    .png()
-    .toBuffer();
+  // Legacy full launcher bitmap (background + emblem or full-bleed squircle)
+  let fullMaster;
+  if (isFullBleedSquircle) {
+    fullMaster = await sharp(artBuf)
+      .resize(512, 512, {fit: 'cover'})
+      .png()
+      .toBuffer();
+  } else {
+    const bgBuf = Buffer.from(buildBackgroundSvg(variant, 512));
+    const resizedLegacyLogo = await sharp(artBuf)
+      .resize(legacyLogoSize, legacyLogoSize, {
+        fit: 'contain',
+        background: {r: 0, g: 0, b: 0, alpha: 0},
+      })
+      .png()
+      .toBuffer();
 
-  const fullMaster = await sharp(bgBuf)
-    .composite([
-      {
-        input: resizedLegacyLogo,
-        top: Math.round((512 - legacyLogoSize) / 2),
-        left: Math.round((512 - legacyLogoSize) / 2),
-      },
-    ])
-    .png()
-    .toBuffer();
+    fullMaster = await sharp(bgBuf)
+      .composite([
+        {
+          input: resizedLegacyLogo,
+          top: Math.round((512 - legacyLogoSize) / 2),
+          left: Math.round((512 - legacyLogoSize) / 2),
+        },
+      ])
+      .png()
+      .toBuffer();
+  }
 
   const roundMask = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="250" fill="#fff"/></svg>`

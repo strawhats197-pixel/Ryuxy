@@ -2722,6 +2722,7 @@
 [data-data-saver="true"] .rx-cosmic-mote-rise,
 [data-data-saver="true"] .rx-raphael-arc-cw,
 [data-data-saver="true"] .rx-raphael-arc-ccw,
+[data-data-saver="true"] .rx-raphael-float,
 [data-data-saver="true"] .rx-raphael-crescent,
 [data-data-saver="true"] .rx-raphael-star,
 [data-data-saver="true"] .rx-raphael-mote,
@@ -2769,16 +2770,19 @@
   100% { transform: translate3d(0, 0px, 0) scale(1); opacity: 0.92; }
 }
 
-@keyframes rx-raphael-crescent-idle-kf {
-  0%, 100% { transform: rotate(0deg) scale(1); }
-  50% { transform: rotate(-5deg) scale(1.03); }
+@keyframes rx-raphael-float-kf {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -1.5px, 0); }
 }
 
-/* Stage 4 Eclipse Spin: Golden crescent coils into orbiting ring */
+@keyframes rx-raphael-crescent-idle-kf {
+  0%, 100% { transform: scale(1); opacity: 0.94; }
+  50% { transform: scale(1.028); opacity: 1; }
+}
+
 @keyframes rx-raphael-crescent-think-kf {
-  0% { transform: rotate(0deg) scale(0.96); }
-  50% { transform: rotate(-180deg) scale(1.055); }
-  100% { transform: rotate(-360deg) scale(0.96); }
+  0%, 100% { transform: scale(0.97) rotate(-2deg); opacity: 0.9; }
+  50% { transform: scale(1.05) rotate(2deg); opacity: 1; }
 }
 
 @keyframes rx-raphael-eclipse-ring-kf {
@@ -2787,20 +2791,26 @@
   100% { transform: rotate(-360deg) scale(0.92); opacity: 0.25; }
 }
 
-/* Stage 3 Suspended Golden Pendulum Spire */
+/* Slender Ribbon Tassel / Pendulum micro-sway */
 @keyframes rx-raphael-pendulum-kf {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.82; }
-  50% { transform: translate3d(0, 1.8px, 0) scale(1.06); opacity: 1; }
+  0%, 100% { transform: rotate(-2.4deg); opacity: 0.92; }
+  50% { transform: rotate(2.4deg); opacity: 1; }
+}
+
+/* Hovering downward spear (↓) gentle float */
+@keyframes rx-raphael-spear-hover-kf {
+  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.88; }
+  50% { transform: translate3d(0, 1.2px, 0); opacity: 1; }
 }
 
 @keyframes rx-raphael-star-idle-kf {
-  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.96; }
-  50% { transform: scale(1.055) rotate(2deg); opacity: 1; }
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.06); opacity: 1; }
 }
 
 @keyframes rx-raphael-star-think-kf {
-  0%, 100% { transform: scale(0.94) rotate(-4deg); opacity: 0.92; }
-  50% { transform: scale(1.13) rotate(4deg); opacity: 1; }
+  0%, 100% { transform: scale(0.94); opacity: 0.9; }
+  50% { transform: scale(1.12); opacity: 1; }
 }
 
 @keyframes rx-raphael-activate-pop-kf {
@@ -2892,11 +2902,15 @@
   animation: rx-raphael-orbit-ccw-kf 2.4s linear infinite;
 }
 
+.rx-raphael-float {
+  animation: rx-raphael-float-kf 3.8s ease-in-out infinite;
+}
+
 .rx-raphael-crescent {
-  animation: rx-raphael-crescent-idle-kf 4.8s ease-in-out infinite;
+  animation: rx-raphael-crescent-idle-kf 4.2s ease-in-out infinite;
 }
 .rx-raphael-thinking .rx-raphael-crescent {
-  animation: rx-raphael-crescent-think-kf 3.4s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+  animation: rx-raphael-crescent-think-kf 2.2s ease-in-out infinite;
 }
 
 .rx-raphael-eclipse-ring {
@@ -2908,12 +2922,16 @@
 }
 
 .rx-raphael-pendulum {
-  animation: rx-raphael-pendulum-kf 3.4s ease-in-out infinite;
+  transform-box: view-box;
+  transform-origin: 32px 48px;
+  will-change: transform, opacity;
+  animation: rx-raphael-pendulum-kf 3.8s ease-in-out infinite;
 }
 
 .rx-raphael-pointer-down {
-  opacity: 0.58;
-  animation: rx-raphael-pendulum-kf 3.8s ease-in-out infinite;
+  opacity: 0.92;
+  will-change: transform, opacity;
+  animation: rx-raphael-spear-hover-kf 3.2s ease-in-out infinite;
 }
 .rx-raphael-activating .rx-raphael-pointer-down {
   animation: rx-raphael-pointer-down-kf 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -3079,6 +3097,327 @@
 .rx-ryu-chase-tail { animation: rx-ryu-chasing-tail-kf 920ms linear infinite; }
 .rx-ryu-music-bob { animation: rx-ryu-music-bob-kf 680ms ease-in-out infinite; }
 
+@keyframes rx-ryu-particle-ember-kf {
+  0% { transform: translate3d(0, 0, 0) scale(0.7); opacity: 0; }
+  22% { transform: translate3d(3px, -6px, 0) scale(1.1); opacity: 0.95; }
+  100% { transform: translate3d(-4px, -22px, 0) scale(0.35); opacity: 0; }
+}
+
+@keyframes rx-ryu-particle-float-kf {
+  0% { transform: translate3d(0, 4px, 0) scale(0.75); opacity: 0; }
+  25% { transform: translate3d(2px, -3px, 0) scale(1.08); opacity: 0.95; }
+  100% { transform: translate3d(-3px, -18px, 0) scale(0.85); opacity: 0; }
+}
+
+@keyframes rx-ryu-particle-sleep-kf {
+  0% { transform: translate3d(0, 4px, 0) scale(0.75); opacity: 0; }
+  30% { transform: translate3d(4px, -4px, 0) scale(1); opacity: 0.9; }
+  100% { transform: translate3d(9px, -18px, 0) scale(1.15); opacity: 0; }
+}
+
+.rx-ryu-particle-ember {
+  will-change: transform, opacity;
+  animation: rx-ryu-particle-ember-kf 2.1s ease-out infinite;
+}
+.rx-ryu-particle-float {
+  will-change: transform, opacity;
+  animation: rx-ryu-particle-float-kf 2.2s ease-out infinite;
+}
+.rx-ryu-particle-sleep {
+  will-change: transform, opacity;
+  animation: rx-ryu-particle-sleep-kf 2.6s ease-out infinite;
+}
+
+@keyframes rx-ryu-squash-pop-kf {
+  0% { transform: scale3d(1.13, 0.89, 1); }
+  38% { transform: scale3d(0.95, 1.06, 1); }
+  70% { transform: scale3d(1.025, 0.985, 1); }
+  100% { transform: scale3d(1, 1, 1); }
+}
+
+@keyframes rx-ryu-celebrate-hop-kf {
+  0% { transform: translate3d(0, 0px, 0) scale3d(1.08, 0.92, 1); }
+  26% { transform: translate3d(0, -14px, 0) scale3d(0.95, 1.08, 1); }
+  54% { transform: translate3d(0, 0px, 0) scale3d(1.06, 0.94, 1); }
+  74% { transform: translate3d(0, -7px, 0) scale3d(0.98, 1.04, 1); }
+  100% { transform: translate3d(0, 0px, 0) scale3d(1, 1, 1); }
+}
+
+@keyframes rx-ryu-breathe-idle-kf {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale3d(1, 1, 1) rotate(-0.9deg); }
+  50% { transform: translate3d(0, -3px, 0) scale3d(0.99, 1.03, 1) rotate(0.9deg); }
+}
+
+@keyframes rx-ryu-breathe-sleep-kf {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale3d(1, 1, 1) rotate(0deg); }
+  50% { transform: translate3d(0, 1.5px, 0) scale3d(0.99, 1.03, 1) rotate(-0.8deg); }
+}
+
+@keyframes rx-ryu-breathe-music-kf {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale3d(1, 1, 1) rotate(-3.2deg); }
+  25% { transform: translate3d(0, -4.5px, 0) scale3d(0.98, 1.045, 1) rotate(0deg); }
+  50% { transform: translate3d(0, 0px, 0) scale3d(1.03, 0.97, 1) rotate(3.2deg); }
+  75% { transform: translate3d(0, -2.5px, 0) scale3d(0.99, 1.03, 1) rotate(0deg); }
+}
+
+@keyframes rx-ryu-breathe-flight-kf {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale3d(1, 1, 1) rotate(-5deg); }
+  50% { transform: translate3d(0, -5px, 0) scale3d(1, 1.03, 1) rotate(-1.5deg); }
+}
+
+@keyframes rx-ryu-breathe-hyped-kf {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale3d(1, 1, 1) rotate(-2deg); }
+  50% { transform: translate3d(0, -5.5px, 0) scale3d(0.98, 1.045, 1) rotate(2deg); }
+}
+
+.rx-ryu-squash-pop {
+  will-change: transform;
+  animation: rx-ryu-squash-pop-kf 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-ryu-celebrate-hop {
+  will-change: transform;
+  animation: rx-ryu-celebrate-hop-kf 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-ryu-breathe-idle {
+  will-change: transform;
+  animation: rx-ryu-breathe-idle-kf 3.2s ease-in-out infinite;
+}
+.rx-ryu-breathe-sleep {
+  will-change: transform;
+  animation: rx-ryu-breathe-sleep-kf 3.8s ease-in-out infinite;
+}
+.rx-ryu-breathe-music {
+  will-change: transform;
+  animation: rx-ryu-breathe-music-kf 1.15s ease-in-out infinite;
+}
+.rx-ryu-breathe-flight {
+  will-change: transform;
+  animation: rx-ryu-breathe-flight-kf 0.9s ease-in-out infinite;
+}
+.rx-ryu-breathe-hyped {
+  will-change: transform;
+  animation: rx-ryu-breathe-hyped-kf 1.9s ease-in-out infinite;
+}
+
+@keyframes rx-ryu-warp-out-kf {
+  0% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.15) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-ryu-warp-in-kf {
+  0% {
+    transform: scale(0.2) rotate(-140deg);
+    opacity: 0;
+  }
+  62% {
+    transform: scale(1.08) rotate(8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes rx-ryu-rift-ring-kf {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-ryu-rift-spark-kf {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.35) rotate(0deg);
+    opacity: 1;
+  }
+  65% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--rx-sx, 22px), var(--rx-sy, -22px), 0) scale(1.05) rotate(90deg);
+    opacity: 0;
+  }
+}
+
+.rx-ryu-warp-out {
+  will-change: transform, opacity;
+  animation: rx-ryu-warp-out-kf 210ms cubic-bezier(0.55, 0.05, 0.67, 0.19) forwards;
+}
+
+.rx-ryu-warp-in {
+  will-change: transform, opacity;
+  animation: rx-ryu-warp-in-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ryu-rift-ring {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-ring-kf 340ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ryu-rift-spark {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-spark-kf 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ==========================================================================
+   Raphael Celestial Emblem State-Driven Animations (Greeting/Thinking/Loading/Idle)
+   ========================================================================== */
+@keyframes raphael-spin-slow {
+  0% { transform: rotate(0deg) scale(0.85); opacity: 0; }
+  15% { opacity: 1; }
+  50% { transform: rotate(180deg) scale(1); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: rotate(360deg) scale(0.85); opacity: 0; }
+}
+
+@keyframes raphael-spin-continuous {
+  0% { transform: rotate(0deg) scale(0.96); opacity: 0.78; }
+  50% { transform: rotate(180deg) scale(1.03); opacity: 1; }
+  100% { transform: rotate(360deg) scale(0.96); opacity: 0.78; }
+}
+
+@keyframes raphael-spin-reverse {
+  0% { transform: rotate(360deg) scale(1); opacity: 0.55; }
+  50% { transform: rotate(180deg) scale(0.96); opacity: 0.85; }
+  100% { transform: rotate(0deg) scale(1); opacity: 0.55; }
+}
+
+@keyframes raphael-crescent-morph {
+  0% { transform: scale(0.6) rotate(-40deg); opacity: 0; filter: blur(6px); }
+  25% { transform: scale(1.05) rotate(0deg); opacity: 1; filter: blur(0px); }
+  70% { transform: scale(1) rotate(0deg); opacity: 1; filter: blur(0px); }
+  90% { transform: scale(1.15) rotate(35deg); opacity: 0.3; filter: blur(4px); }
+  100% { transform: scale(0.6) rotate(90deg); opacity: 0; filter: blur(8px); }
+}
+
+@keyframes raphael-greeting-bloom {
+  0% { transform: translate3d(0, 6px, 0) scale(0.72) rotate(-14deg); opacity: 0; filter: brightness(1.45) blur(3px); }
+  32% { transform: translate3d(0, -3px, 0) scale(1.06) rotate(2deg); opacity: 1; filter: brightness(1.18) blur(0px); }
+  64% { transform: translate3d(0, -1px, 0) scale(0.99) rotate(-1deg); opacity: 1; filter: brightness(1.06) blur(0px); }
+  100% { transform: translate3d(0, 0px, 0) scale(1) rotate(0deg); opacity: 1; filter: brightness(1) blur(0px); }
+}
+
+@keyframes raphael-star-pulse {
+  0%, 100% { transform: scale(0.75); opacity: 0.4; }
+  35%, 65% { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes raphael-star-surge {
+  0%, 100% { transform: scale(0.82) rotate(0deg); opacity: 0.48; }
+  50% { transform: scale(1.24) rotate(12deg); opacity: 1; }
+}
+
+@keyframes raphael-particle-float {
+  0% { transform: translateY(10px) scale(0); opacity: 0; }
+  30% { opacity: 0.9; }
+  100% { transform: translateY(-45px) scale(1.2); opacity: 0; }
+}
+
+@keyframes raphael-idle-hover {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale(1); }
+  50% { transform: translate3d(0, -3.5px, 0) scale(1.018); }
+}
+
+@keyframes raphael-loading-breathe {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale(0.96); opacity: 0.86; }
+  50% { transform: translate3d(0, -2.5px, 0) scale(1.04); opacity: 1; }
+}
+
+@keyframes raphael-thinking-float {
+  0%, 100% { transform: translate3d(0, 0px, 0) scale(0.985) rotate(-1.2deg); }
+  50% { transform: translate3d(0, -3px, 0) scale(1.035) rotate(1.2deg); }
+}
+
+.raphael-ring {
+  transform-origin: 100px 100px;
+  animation: raphael-spin-slow 6.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.raphael-ring-greeting {
+  transform-origin: 100px 100px;
+  animation: raphael-spin-slow 3.2s cubic-bezier(0.4, 0, 0.2, 1) 1 both;
+}
+.raphael-ring-thinking {
+  transform-origin: 100px 100px;
+  animation: raphael-spin-continuous 2.5s linear infinite;
+}
+.raphael-ring-thinking-inner {
+  transform-origin: 100px 100px;
+  animation: raphael-spin-reverse 3.6s linear infinite;
+}
+.raphael-ring-loading {
+  transform-origin: 100px 100px;
+  animation: raphael-spin-continuous 3.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.raphael-ring-idle {
+  transform-origin: 100px 100px;
+  animation: raphael-spin-continuous 16s linear infinite;
+}
+
+.raphael-crescent {
+  transform-origin: 100px 100px;
+  animation: raphael-crescent-morph 6.5s ease-in-out infinite;
+}
+.raphael-crescent-greeting {
+  transform-origin: 100px 100px;
+  animation: raphael-crescent-morph 3.2s ease-in-out 1 both;
+}
+
+.raphael-star {
+  transform-origin: 100px 100px;
+  animation: raphael-star-pulse 6.5s ease-in-out infinite;
+}
+.raphael-star-greeting {
+  transform-origin: 98.3px 70.2px;
+  animation: raphael-star-pulse 2.6s ease-in-out 1 both;
+}
+.raphael-star-thinking {
+  transform-origin: 98.3px 70.2px;
+  animation: raphael-star-surge 1.25s ease-in-out infinite;
+}
+.raphael-star-loading {
+  transform-origin: 98.3px 70.2px;
+  animation: raphael-star-pulse 2.0s ease-in-out infinite;
+}
+.raphael-star-idle {
+  transform-origin: 98.3px 70.2px;
+  animation: raphael-star-pulse 4.8s ease-in-out infinite;
+}
+
+.raphael-particle {
+  animation: raphael-particle-float 4s ease-out infinite;
+}
+.raphael-particle-fast {
+  animation: raphael-particle-float 2.2s ease-out infinite;
+}
+
+.raphael-logo-idle {
+  will-change: transform;
+  animation: raphael-idle-hover 3.6s ease-in-out infinite;
+}
+.raphael-logo-greeting {
+  will-change: transform, opacity, filter;
+  animation: raphael-greeting-bloom 1.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.raphael-logo-thinking {
+  will-change: transform;
+  animation: raphael-thinking-float 1.5s ease-in-out infinite;
+}
+.raphael-logo-loading {
+  will-change: transform, opacity;
+  animation: raphael-loading-breathe 1.85s ease-in-out infinite;
+}
+
 [data-data-saver="true"] .rx-profile-enter,
 [data-data-saver="true"] .rx-ryu-float,
 [data-data-saver="true"] .rx-ryu-pet,
@@ -3094,7 +3433,40 @@
 [data-data-saver="true"] .rx-ryu-hyped,
 [data-data-saver="true"] .rx-ryu-stalk,
 [data-data-saver="true"] .rx-ryu-chase-tail,
-[data-data-saver="true"] .rx-ryu-music-bob {
+[data-data-saver="true"] .rx-ryu-music-bob,
+[data-data-saver="true"] .rx-ryu-particle-ember,
+[data-data-saver="true"] .rx-ryu-particle-float,
+[data-data-saver="true"] .rx-ryu-particle-sleep,
+[data-data-saver="true"] .rx-ryu-squash-pop,
+[data-data-saver="true"] .rx-ryu-celebrate-hop,
+[data-data-saver="true"] .rx-ryu-breathe-idle,
+[data-data-saver="true"] .rx-ryu-breathe-sleep,
+[data-data-saver="true"] .rx-ryu-breathe-music,
+[data-data-saver="true"] .rx-ryu-breathe-flight,
+[data-data-saver="true"] .rx-ryu-breathe-hyped,
+[data-data-saver="true"] .rx-ryu-warp-out,
+[data-data-saver="true"] .rx-ryu-warp-in,
+[data-data-saver="true"] .rx-ryu-rift-ring,
+[data-data-saver="true"] .rx-ryu-rift-spark,
+[data-data-saver="true"] .raphael-ring,
+[data-data-saver="true"] .raphael-ring-greeting,
+[data-data-saver="true"] .raphael-ring-thinking,
+[data-data-saver="true"] .raphael-ring-thinking-inner,
+[data-data-saver="true"] .raphael-ring-loading,
+[data-data-saver="true"] .raphael-ring-idle,
+[data-data-saver="true"] .raphael-crescent,
+[data-data-saver="true"] .raphael-crescent-greeting,
+[data-data-saver="true"] .raphael-star,
+[data-data-saver="true"] .raphael-star-greeting,
+[data-data-saver="true"] .raphael-star-thinking,
+[data-data-saver="true"] .raphael-star-loading,
+[data-data-saver="true"] .raphael-star-idle,
+[data-data-saver="true"] .raphael-particle,
+[data-data-saver="true"] .raphael-particle-fast,
+[data-data-saver="true"] .raphael-logo-idle,
+[data-data-saver="true"] .raphael-logo-greeting,
+[data-data-saver="true"] .raphael-logo-thinking,
+[data-data-saver="true"] .raphael-logo-loading {
   animation: none !important;
 }
 
@@ -3223,6 +3595,7 @@
   .rx-cosmic-mote-rise,
   .rx-raphael-arc-cw,
   .rx-raphael-arc-ccw,
+  .rx-raphael-float,
   .rx-raphael-crescent,
   .rx-raphael-star,
   .rx-raphael-mote,
@@ -3248,7 +3621,191 @@
   .rx-ryu-hyped,
   .rx-ryu-stalk,
   .rx-ryu-chase-tail,
-  .rx-ryu-music-bob {
+  .rx-ryu-music-bob,
+  .rx-ryu-particle-ember,
+  .rx-ryu-particle-float,
+  .rx-ryu-particle-sleep,
+  .rx-ryu-squash-pop,
+  .rx-ryu-celebrate-hop,
+  .rx-ryu-breathe-idle,
+  .rx-ryu-breathe-sleep,
+  .rx-ryu-breathe-music,
+  .rx-ryu-breathe-flight,
+  .rx-ryu-breathe-hyped,
+  .rx-ryu-warp-out,
+  .rx-ryu-warp-in,
+  .rx-ryu-rift-ring,
+  .rx-ryu-rift-spark,
+  .rx-season-trophy-crystallize,
+  .rx-season-trophy-badge-pop,
+  .rx-season-starlight-fall,
+  .rx-season-eclipse-halo,
+  .rx-season-shockwave-ring,
+  .rx-season-shockwave-ring-delayed,
+  .rx-season-ember-burst,
+  .rx-season-spark-ignite,
+  .raphael-ring,
+  .raphael-ring-greeting,
+  .raphael-ring-thinking,
+  .raphael-ring-thinking-inner,
+  .raphael-ring-loading,
+  .raphael-ring-idle,
+  .raphael-crescent,
+  .raphael-crescent-greeting,
+  .raphael-star,
+  .raphael-star-greeting,
+  .raphael-star-thinking,
+  .raphael-star-loading,
+  .raphael-star-idle,
+  .raphael-particle,
+  .raphael-particle-fast,
+  .raphael-logo-idle,
+  .raphael-logo-greeting,
+  .raphael-logo-thinking,
+  .raphael-logo-loading {
     animation: none !important;
   }
+}
+
+/* 4-Stage Season Reset Ceremony Animations (GPU-composited transform & opacity only) */
+@keyframes rx-season-trophy-crystallize-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  26% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.24) rotate(18deg);
+  }
+}
+
+@keyframes rx-season-trophy-badge-pop-kf {
+  0%, 66% {
+    opacity: 0;
+    transform: scale(0.35) translate3d(0, 12px, 0);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1.1) translate3d(0, -4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes rx-season-starlight-fall-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -12vh, 0);
+  }
+  18% {
+    opacity: 0.9;
+  }
+  82% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 108vh, 0);
+  }
+}
+
+@keyframes rx-season-eclipse-halo-kf {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes rx-season-shockwave-ring-kf {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.35);
+  }
+}
+
+@keyframes rx-season-ember-burst-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--rx-sx, 0px)), calc(-50% + var(--rx-sy, -72px)), 0) scale(0.9);
+  }
+}
+
+@keyframes rx-season-spark-ignite-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.28) rotate(-20deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.1) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.rx-season-trophy-crystallize {
+  will-change: transform, opacity;
+  animation: rx-season-trophy-crystallize-kf 1550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.rx-season-trophy-badge-pop {
+  will-change: transform, opacity;
+  animation: rx-season-trophy-badge-pop-kf 1550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-season-starlight-fall {
+  will-change: transform, opacity;
+  animation: rx-season-starlight-fall-kf 1400ms linear infinite;
+}
+
+.rx-season-eclipse-halo {
+  will-change: transform, opacity;
+  animation: rx-season-eclipse-halo-kf 1400ms ease-in-out infinite;
+}
+
+.rx-season-shockwave-ring {
+  will-change: transform, opacity;
+  animation: rx-season-shockwave-ring-kf 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-season-shockwave-ring-delayed {
+  will-change: transform, opacity;
+  animation: rx-season-shockwave-ring-kf 1150ms cubic-bezier(0.16, 1, 0.3, 1) 180ms forwards;
+}
+
+.rx-season-ember-burst {
+  will-change: transform, opacity;
+  animation: rx-season-ember-burst-kf 980ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-season-spark-ignite {
+  will-change: transform, opacity;
+  animation: rx-season-spark-ignite-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

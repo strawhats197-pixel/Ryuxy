@@ -57,9 +57,9 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        experimentalForceLongPolling: true,
         experimentalLongPollingOptions: {
-          timeoutSeconds: 25,
+          timeoutSeconds: 15,
         },
         ignoreUndefinedProperties: true,
       },
@@ -446,18 +446,45 @@ export function formatFirestoreErrorMessage(
   return raw;
 }
 
+let activeConnectionTest: Promise<void> | null = null;
+
 async function testConnection() {
   if (typeof window === 'undefined') return;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     return;
   }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+  if (activeConnectionTest) return activeConnectionTest;
+
+  activeConnectionTest = (async () => {
+    const probeRef = doc(db, 'test', 'connection');
+    try {
+      await getDocFromServer(probeRef);
+    } catch (error) {
+      const isOfflineError =
+        error instanceof Error && error.message.includes('the client is offline');
+      if (!isOfflineError) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      // One transient recovery attempt (handles proxy / WebView cold-start stalls)
+      try {
+        await enableNetwork(db).catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        await getDocFromServer(doc(db, 'test', 'connection'));
+      } catch (retryError) {
+        if (
+          retryError instanceof Error &&
+          retryError.message.includes('the client is offline') &&
+          (typeof navigator === 'undefined' || navigator.onLine !== false)
+        ) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
+    } finally {
+      activeConnectionTest = null;
     }
-  }
+  })();
+
+  return activeConnectionTest;
 }
 
 if (typeof window !== 'undefined') {

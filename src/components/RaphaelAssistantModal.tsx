@@ -25,6 +25,10 @@ import {
 } from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {RaphaelSigilIcon} from './RaphaelSigilIcon';
+import {
+  resolveRaphaelVisualState,
+  type RaphaelVisualState,
+} from '../services/raphaelLogoEngine';
 import {formatFirestoreErrorMessage} from '../lib/firebase';
 import {getPreferredTitle, isMangaMedia, searchAnime, searchManga} from '../services/anilist';
 import {RaphaelHistoryTurn, streamRaphaelAi} from '../services/appMeta';
@@ -180,35 +184,48 @@ function buildModelHistory(messages: RaphaelChatMessage[]): RaphaelHistoryTurn[]
 }
 
 const CelestialSigilStage: React.FC<{
-  isThinking: boolean;
-  isActivating?: boolean;
-  isDispersing?: boolean;
+  state: RaphaelVisualState;
   compact?: boolean;
   children?: React.ReactNode;
-}> = ({isThinking, isActivating = false, isDispersing = false, compact = false, children}) => (
+}> = ({state, compact = false, children}) => (
   <div
-    className={`relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl border border-amber-200/20 bg-gradient-to-b from-[#071110] via-[#06090D] to-[#05060A] ${
-      compact ? 'px-4 py-6 sm:px-6 sm:py-7' : 'p-4 sm:p-7'
+    data-raphael-stage-state={state}
+    className={`relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl border border-amber-200/20 shadow-[0_20px_50px_rgba(0,0,0,0.55)] ${
+      compact ? 'px-4 py-6 sm:px-6 sm:py-7' : 'p-5 sm:p-7'
     }`}
+    style={{
+      background:
+        'radial-gradient(circle at 35% 25%, #192b27 0%, #0a1412 55%, #050908 100%)',
+    }}
   >
+    {/* Subtle golden corner frame accent from Raphael showcase */}
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-3 rounded-[10px]"
+      style={{border: '1px solid rgba(229, 212, 163, 0.18)'}}
+    />
+
     <div className="relative z-10 w-full max-w-full min-w-0 box-border flex flex-col items-center text-center space-y-3">
-      {/* 110px 6-Second Winged Crescent & 4-Point Astral Star Centerpiece */}
-      <div className="relative inline-flex items-center justify-center py-1 max-w-full">
+      {/* 116px Transparent Celestial Crescent & 4-Point Astral Star Centerpiece */}
+      <div className="relative inline-flex items-center justify-center py-2 max-w-full">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -inset-10 rounded-full"
+          className="pointer-events-none absolute -inset-6 rounded-full"
           style={{
-            background: isThinking
-              ? 'radial-gradient(circle, rgba(52,211,153,0.24) 0%, rgba(16,185,129,0.14) 38%, rgba(253,230,138,0.08) 58%, transparent 76%)'
-              : 'radial-gradient(circle, rgba(16,185,129,0.2) 0%, rgba(13,148,136,0.11) 42%, rgba(6,78,59,0.05) 60%, transparent 76%)',
+            background:
+              state === 'thinking'
+                ? 'radial-gradient(circle, rgba(243,223,162,0.22) 0%, rgba(120,210,196,0.16) 42%, transparent 74%)'
+                : state === 'greeting'
+                ? 'radial-gradient(circle, rgba(255,248,225,0.22) 0%, rgba(184,216,208,0.14) 44%, transparent 74%)'
+                : state === 'loading'
+                ? 'radial-gradient(circle, rgba(216,243,236,0.18) 0%, rgba(243,223,162,0.12) 44%, transparent 74%)'
+                : 'radial-gradient(circle, rgba(184,216,208,0.14) 0%, rgba(45,118,110,0.08) 46%, transparent 74%)',
           }}
         />
         <RaphaelSigilIcon
-          size={110}
+          size={116}
           mode="full"
-          isThinking={isThinking}
-          isActivating={isActivating}
-          isDispersing={isDispersing}
+          state={state}
           className="relative z-10"
         />
       </div>
@@ -250,28 +267,57 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     loadStoredChatMessages()
   );
   const [streamingReply, setStreamingReply] = useState('');
-  const [isDispersing, setIsDispersing] = useState(false);
+  const [isBooting, setIsBooting] = useState(false);
+  const [isGreeting, setIsGreeting] = useState(false);
+  const [isToolOrAudioLoading, setIsToolOrAudioLoading] = useState(false);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [addedIds, setAddedIds] = useState<Record<number, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const speechRecRef = useRef<{stop: () => void} | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const prevLoadingRef = useRef(false);
+  const greetTimerRef = useRef<number | null>(null);
+
+  const raphaelState: RaphaelVisualState = resolveRaphaelVisualState({
+    isGreeting,
+    isBooting,
+    isThinking: loading,
+    isToolOrAudioLoading: isToolOrAudioLoading || isResolvingMusic,
+    isListeningVoice: listeningVoice,
+  });
 
   useEffect(() => {
     persistChatMessages(chatMessages);
   }, [chatMessages]);
 
+  // Automatic initial boot shimmer -> luminous Greeting awakening -> smooth Idle settle on open
   useEffect(() => {
-    if (prevLoadingRef.current && !loading && open) {
-      setIsDispersing(true);
-      const timer = window.setTimeout(() => setIsDispersing(false), 1050);
-      prevLoadingRef.current = loading;
-      return () => window.clearTimeout(timer);
+    if (!open) {
+      setIsBooting(false);
+      setIsGreeting(false);
+      if (greetTimerRef.current) {
+        window.clearTimeout(greetTimerRef.current);
+        greetTimerRef.current = null;
+      }
+      return;
     }
-    prevLoadingRef.current = loading;
-  }, [loading, open]);
+
+    setIsBooting(true);
+    setIsGreeting(true);
+    const bootTimer = window.setTimeout(() => {
+      setIsBooting(false);
+    }, 420);
+    const greetTimer = window.setTimeout(() => {
+      setIsGreeting(false);
+    }, 3400);
+    greetTimerRef.current = greetTimer;
+
+    return () => {
+      window.clearTimeout(bootTimer);
+      window.clearTimeout(greetTimer);
+      greetTimerRef.current = null;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -321,12 +367,16 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       setListeningVoice(false);
     }
     setLoading(false);
+    setIsToolOrAudioLoading(false);
     setQueryText('');
     setImageDataUrl('');
     setStatusMsg('');
     setErrorMsg('');
     setStreamingReply('');
     setChatMessages([]);
+    setIsGreeting(true);
+    if (greetTimerRef.current) window.clearTimeout(greetTimerRef.current);
+    greetTimerRef.current = window.setTimeout(() => setIsGreeting(false), 3000);
     try {
       localStorage.removeItem(RAPHAEL_CHAT_STORAGE_KEY);
     } catch {
@@ -338,8 +388,10 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
     actions: ParsedListAction[],
     signal: AbortSignal
   ): Promise<ExecutedListUpdateItem[]> => {
+    setIsToolOrAudioLoading(true);
     const outcomes: ExecutedListUpdateItem[] = [];
-    for (const action of actions) {
+    try {
+      for (const action of actions) {
       if (signal.aborted) break;
       setStatusMsg(`Resolving "${action.title}" on AniList & TMDB...`);
       const candidates = await resolveMediaCandidatesForListAction(action.title, action.mediaHint);
@@ -418,6 +470,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 : 'Could not save this title right now. Please try again.'),
         });
       }
+      }
+    } finally {
+      setIsToolOrAudioLoading(false);
     }
     return outcomes;
   };
@@ -473,6 +528,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
 
     // 1) Music / Anime OP-ED playback intent
     if (!attachedImage && isMusicPlayPrompt(activePrompt)) {
+      setIsToolOrAudioLoading(true);
       setStatusMsg('Finding full-length in-app audio stream...');
       try {
         const musicRes = await resolveMusicFromPrompt(activePrompt, contextAnimeTitle);
@@ -518,6 +574,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         if (abortRef.current === controller) {
           abortRef.current = null;
         }
+        setIsToolOrAudioLoading(false);
         setLoading(false);
       }
       return;
@@ -799,7 +856,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         </div>
 
         {/* Seekable Progress Bar + Elapsed / Total Timer */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 w-full max-w-full min-w-0 box-border">
           <input
             type="range"
             min={0}
@@ -809,7 +866,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             disabled={!isCurrentActive || isLive}
             onChange={(e) => onSeekMusic?.(Number(e.target.value))}
             aria-label="Seek music playback position"
-            className="flex-1 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-45"
+            className="flex-1 min-w-0 h-1.5 accent-[var(--rx-accent-bright)] cursor-pointer disabled:opacity-45"
           />
           <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
             {formatMusicDuration(effectiveTime)} /{' '}
@@ -822,7 +879,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
         </div>
 
         {/* Full In-App Transport & Manual Preferred App Button */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 w-full max-w-full min-w-0 box-border">
           <button
             type="button"
             disabled={queue.length <= 1}
@@ -984,14 +1041,14 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
               <span>Back</span>
             </button>
 
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-              <RaphaelSigilIcon size={30} mode="compact" isThinking={loading} isActivating={open} isDispersing={isDispersing} className="shrink-0" />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 overflow-hidden">
+              <RaphaelSigilIcon size={28} mode="compact" state={raphaelState} className="shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0 max-w-full">
                   <h2 className="text-sm sm:text-base font-bold text-white truncate">
                     Raphael
                   </h2>
-                  <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] px-2 py-0.5 rounded-full bg-rose-500/12 border border-amber-400/25 text-amber-200/90 whitespace-nowrap">
+                  <span className="text-[9px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] px-2 py-0.5 rounded-full bg-rose-500/12 border border-amber-400/25 text-amber-200/90 whitespace-nowrap shrink-0">
                     WISDOM KING
                   </span>
                 </div>
@@ -1017,18 +1074,18 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
       <main className="flex-1 min-h-0 w-full max-w-full min-w-0 box-border overflow-y-auto overflow-x-hidden px-3 sm:px-4 py-4">
         <div className="max-w-3xl mx-auto w-full max-w-full min-w-0 box-border space-y-4">
           {chatMessages.length === 0 && !streamingReply && (
-            <CelestialSigilStage isThinking={loading} isActivating={open} isDispersing={isDispersing}>
+            <CelestialSigilStage state={raphaelState}>
               <div className="w-full max-w-full sm:max-w-md min-w-0 box-border space-y-1">
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-amber-200/85 break-words whitespace-normal">
-                  Wisdom King • Autonomous Archive
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.26em] text-amber-200/90 break-words whitespace-normal">
+                  RAPHAEL • WISDOM KING
                 </div>
                 <p className="text-xs sm:text-sm text-slate-200 leading-relaxed break-words whitespace-normal">
                   Notice. Ready for multi-turn discovery, screenshot identification, list updates, and theme playback.
                 </p>
               </div>
 
-              <div className="w-full max-w-full min-w-0 box-border overflow-x-auto no-scrollbar pt-1">
-                <div className="flex flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-2 w-max sm:w-full max-w-none sm:max-w-full min-w-0 mx-auto">
+              <div className="w-full max-w-full min-w-0 box-border pt-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 w-full max-w-full min-w-0 box-border mx-auto">
                   {[
                     'Dark psychological thriller like Death Note',
                     'Hype battle shonen with god-tier animation',
@@ -1039,7 +1096,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                       key={chip}
                       type="button"
                       onClick={() => void handleAsk(chip)}
-                      className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-left transition"
+                      className="max-w-full min-w-0 box-border whitespace-normal break-words text-xs px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-center sm:text-left leading-snug transition"
                     >
                       {chip}
                     </button>
@@ -1066,32 +1123,37 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             ) : (
               <div key={msg.id} className="w-full max-w-full min-w-0 box-border space-y-3">
                 {(msg.text || msg.detectedTitle) && (
-                  <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl rounded-tl-sm p-3.5 sm:p-4 space-y-2 border border-white/10">
-                    {msg.detectedTitle && (
-                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] max-w-full break-words">
-                        <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="break-words">Detected: {msg.detectedTitle}</span>
-                      </div>
-                    )}
-                    <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
-                      {msg.text}
-                    </p>
+                  <div className="flex items-start gap-2.5 w-full max-w-full min-w-0 box-border">
+                    <div className="shrink-0 pt-1">
+                      <RaphaelSigilIcon size={28} mode="compact" state="idle" />
+                    </div>
+                    <div className="rx-glass-card flex-1 min-w-0 box-border rounded-2xl rounded-tl-sm p-3.5 sm:p-4 space-y-2 border border-white/10">
+                      {msg.detectedTitle && (
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-[var(--rx-accent-soft)] text-[var(--rx-accent-text)] max-w-full break-words">
+                          <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="break-words">Detected: {msg.detectedTitle}</span>
+                        </div>
+                      )}
+                      <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
+                        {msg.text}
+                      </p>
+                    </div>
                   </div>
                 )}
 
                 {msg.listUpdateResults && msg.listUpdateResults.length > 0 && (
-                  <div className="rx-glass-card rounded-2xl p-4 space-y-3 border border-emerald-400/35 bg-emerald-500/[0.06]">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3.5 sm:p-4 space-y-3 border border-emerald-400/35 bg-emerald-500/[0.06]">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300 min-w-0">
                         <Check className="w-4 h-4 shrink-0" />
-                        <span>Watchlist Update Summary</span>
+                        <span className="truncate">Watchlist Update Summary</span>
                       </div>
-                      <span className="text-[11px] font-mono text-slate-400">
+                      <span className="text-[11px] font-mono text-slate-400 shrink-0">
                         {msg.listUpdateResults.filter((r) => r.saved).length}/
                         {msg.listUpdateResults.length} saved
                       </span>
                     </div>
-                    <div className="space-y-2">
+                    <div className="space-y-2 w-full max-w-full min-w-0">
                       {msg.listUpdateResults.map((item, idx) => {
                         const shelfLabel = formatListStatusLabel(
                           item.appliedWatchStatus,
@@ -1108,9 +1170,9 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                         return (
                           <div
                             key={`${item.requestedTitle}-${idx}`}
-                            className="flex items-center justify-between gap-2.5 rounded-xl bg-black/35 border border-white/10 px-3 py-2"
+                            className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 box-border rounded-xl bg-black/35 border border-white/10 px-3 py-2"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
                               {item.media?.coverImage?.large ? (
                                 <img
                                   src={item.media.coverImage.large}
@@ -1118,7 +1180,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                                   className="w-8 h-11 object-cover rounded-md shrink-0"
                                 />
                               ) : null}
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <button
                                   type="button"
                                   disabled={!item.media}
@@ -1160,11 +1222,11 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                 {msg.musicCard && renderMusicCard(msg.musicCard)}
 
                 {msg.results && msg.results.length > 0 && (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 w-full max-w-full min-w-0 box-border">
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
                       Tailored Matches
                     </h3>
-                    <div className="grid grid-cols-1 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5 w-full max-w-full min-w-0">
                       {msg.results.map((item, idx) => {
                         const media = item.media;
                         const inVault = media
@@ -1173,7 +1235,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                         return (
                           <div
                             key={`${item.title}-${idx}`}
-                            className="rx-glass-card rounded-2xl p-3 flex items-center gap-3"
+                            className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl p-3 flex items-center gap-3"
                           >
                             {media?.coverImage?.large ? (
                               <img
@@ -1188,7 +1250,7 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                             )}
 
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 flex-wrap min-w-0 max-w-full">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1197,15 +1259,15 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
                                       onClose();
                                     }
                                   }}
-                                  className="text-sm font-bold text-white hover:text-[var(--rx-accent-bright)] text-left truncate"
+                                  className="text-sm font-bold text-white hover:text-[var(--rx-accent-bright)] text-left truncate max-w-full"
                                 >
                                   {media ? getPreferredTitle(media.title) : item.title}
                                 </button>
-                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 shrink-0">
                                   {item.matchScore}% Match
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-400 mt-1 line-clamp-2">
+                              <p className="text-xs text-slate-400 mt-1 line-clamp-2 break-words">
                                 {item.reason}
                               </p>
                             </div>
@@ -1241,23 +1303,37 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
             )
           )}
 
-          {/* Live Streaming Draft */}
+          {/* Live Streaming Draft with 28px Active Thinking/Loading Raphael Sigil */}
           {streamingReply && (
-            <div className="rx-glass-card w-full max-w-full min-w-0 box-border rounded-2xl rounded-tl-sm p-4 border border-[var(--rx-accent)]/30">
-              <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
-                {streamingReply}
-              </p>
+            <div className="flex items-start gap-2.5 w-full max-w-full min-w-0 box-border">
+              <div className="shrink-0 pt-1">
+                <RaphaelSigilIcon
+                  size={28}
+                  mode="compact"
+                  state={raphaelState === 'loading' ? 'loading' : 'thinking'}
+                />
+              </div>
+              <div className="rx-glass-card flex-1 min-w-0 box-border rounded-2xl rounded-tl-sm p-4 border border-amber-200/25">
+                <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
+                  {streamingReply}
+                </p>
+              </div>
             </div>
           )}
 
-          {/* Active Thinking State: 110px Animated Winged Crescent Sigil inside Obsidian Stage */}
+          {/* Active Thinking / Loading State: 116px Animated Raphael Sigil inside Emerald-Obsidian Stage */}
           {loading && !streamingReply && chatMessages.length > 0 && (
-            <CelestialSigilStage isThinking compact>
+            <CelestialSigilStage
+              state={raphaelState === 'loading' ? 'loading' : 'thinking'}
+              compact
+            >
               <div className="w-full max-w-full min-w-0 box-border space-y-1">
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.22em] text-cyan-200/90 break-words whitespace-normal">
-                  Wisdom King • Processing
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.24em] text-amber-200/90 break-words whitespace-normal">
+                  {raphaelState === 'loading'
+                    ? 'RAPHAEL • CHANNELING'
+                    : 'RAPHAEL • ANALYZING'}
                 </div>
-                <p className="text-xs text-amber-100/90 font-medium break-words whitespace-normal">
+                <p className="text-xs text-emerald-100/90 font-medium break-words whitespace-normal">
                   {statusMsg || 'Channeling Raphael archive...'}
                 </p>
               </div>
@@ -1265,8 +1341,13 @@ export const RaphaelAssistantModal: React.FC<RaphaelAssistantModalProps> = ({
           )}
 
           {statusMsg && !(loading && !streamingReply && chatMessages.length > 0) && (
-            <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border text-xs text-[var(--rx-accent-text)] bg-[var(--rx-accent-soft)] px-3 py-2 rounded-xl">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <div className="flex items-center gap-2.5 w-full max-w-full min-w-0 box-border text-xs text-amber-100/95 bg-amber-400/10 border border-amber-200/20 px-3 py-2 rounded-xl">
+              <RaphaelSigilIcon
+                size={28}
+                mode="compact"
+                state={raphaelState === 'loading' ? 'loading' : 'thinking'}
+                className="shrink-0"
+              />
               <span className="break-words min-w-0">{statusMsg}</span>
             </div>
           )}

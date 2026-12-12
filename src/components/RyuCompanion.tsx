@@ -3,7 +3,6 @@ import {LuxuryFrameKey} from './AstralRankBadge';
 import {RyuSpiritAvatar} from './RyuSpiritAvatar';
 import {
   getRyuStageMeta,
-  resolveRyuAuraColors,
   RyuEvolutionStage,
   RyuPose,
 } from '../services/ryuLogic';
@@ -37,7 +36,7 @@ interface RyuCompanionProps {
   activeNavIndex?: number;
   navCount?: number;
   activeCoatKey?: LuxuryFrameKey | null;
-  rank: string;
+  rank?: string;
   level: number;
   name?: string;
   enabled?: boolean;
@@ -46,29 +45,16 @@ interface RyuCompanionProps {
 }
 
 export const RyuCompanion: React.FC<RyuCompanionProps> = ({
-  activeCoatKey,
-  rank,
   level,
   enabled = true,
   pose = 'idle_happy',
   size = 52,
 }) => {
   const stage = useMemo(() => getRyuStageMeta(level).stage, [level]);
-  const palette = useMemo(
-    () => resolveRyuAuraColors('rank', activeCoatKey, rank),
-    [activeCoatKey, rank]
-  );
 
   if (!enabled) return null;
 
-  return (
-    <RyuSpiritAvatar
-      pose={pose}
-      stage={stage}
-      palette={palette}
-      size={size}
-    />
-  );
+  return <RyuSpiritAvatar pose={pose} stage={stage} size={size} />;
 };
 
 export default RyuCompanion;

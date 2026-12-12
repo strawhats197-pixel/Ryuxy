@@ -924,7 +924,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   androidAppIcon: 'default',
   ryuCompanionEnabled: true,
   ryuCompanionName: 'Ryu',
-  ryuFlightMode: 'roam',
+  ryuFlightMode: 'perch',
   ryuAnticsEnabled: true,
   ryuAuraTheme: 'rank',
 };
@@ -1309,7 +1309,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             typeof parsed.ryuCompanionName === 'string' && parsed.ryuCompanionName.trim()
               ? parsed.ryuCompanionName.trim().slice(0, 18)
               : 'Ryu',
-          ryuFlightMode: parsed.ryuFlightMode === 'perch' ? 'perch' : 'roam',
+          ryuFlightMode: parsed.ryuFlightMode === 'roam' ? 'roam' : 'perch',
           ryuAnticsEnabled: parsed.ryuAnticsEnabled !== false,
           ryuAuraTheme:
             parsed.ryuAuraTheme === 'monarch' ||

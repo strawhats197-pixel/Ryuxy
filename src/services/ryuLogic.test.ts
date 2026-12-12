@@ -2,81 +2,235 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ALL_RYU_POSES,
+  clampRyuSizePx,
+  getContextualBaselinePose,
   getRyuEvolutionProgress,
   getRyuEvolutionStage,
+  getRyuPoseLabel,
+  isRyuRoamingEnabled,
+  isRyuStageUnlocked,
   mapAppEventToRyuPose,
   pickAutonomousRyuAntic,
-  resolveRyuAuraColors,
+  pickNextRyuPerchCorner,
   resolveThrowReaction,
+  RYU_DEFAULT_FLIGHT_MODE,
+  RYU_DEFAULT_SIZE_PX,
+  RYU_FLIGHT_SPRING,
+  RYU_MAX_SIZE_PX,
+  RYU_MIN_SIZE_PX,
+  RYU_STAGES,
+  STAGE_EXPRESSIONS,
+  stepRyuSpring2D,
 } from './ryuLogic.ts';
+import {
+  getSpriteCellRect,
+  processSpriteTransparencyBuffer,
+  resolveRyuSpriteSpec,
+} from './ryuSpriteEngine.ts';
 
-test('ALL_RYU_POSES defines 24 unique articulated poses', () => {
-  assert.equal(ALL_RYU_POSES.length, 24);
-  assert.equal(new Set(ALL_RYU_POSES).size, 24);
-});
+test('RYU_STAGES defines strictly 3 level-based stages (Hatchling, Drake, Dragon) with no 4th stage or role locks', () => {
+  assert.equal(RYU_STAGES.length, 3);
+  assert.deepEqual(
+    RYU_STAGES.map((s) => ({stage: s.stage, title: s.title, unlockHint: s.unlockHint})),
+    [
+      {stage: 1, title: 'Hatchling', unlockHint: 'Lv. 1–24'},
+      {stage: 2, title: 'Drake', unlockHint: 'Lv. 25–49'},
+      {stage: 3, title: 'Dragon', unlockHint: 'Lv. 50+'},
+    ]
+  );
 
-test('getRyuEvolutionStage transitions at levels 25 and 50', () => {
   assert.equal(getRyuEvolutionStage(1), 1);
   assert.equal(getRyuEvolutionStage(24), 1);
   assert.equal(getRyuEvolutionStage(25), 2);
   assert.equal(getRyuEvolutionStage(49), 2);
   assert.equal(getRyuEvolutionStage(50), 3);
-  assert.equal(getRyuEvolutionStage(99), 3);
+  assert.equal(getRyuEvolutionStage(150), 3);
+
+  assert.equal(isRyuStageUnlocked(1, 1), true);
+  assert.equal(isRyuStageUnlocked(2, 24), false);
+  assert.equal(isRyuStageUnlocked(2, 25), true);
+  assert.equal(isRyuStageUnlocked(3, 49), false);
+  assert.equal(isRyuStageUnlocked(3, 50), true);
 });
 
-test('getRyuEvolutionProgress computes remaining levels accurately', () => {
+test('STAGE_EXPRESSIONS are strictly isolated per stage with consistent character designs (16 / 9 / 8)', () => {
+  assert.equal(STAGE_EXPRESSIONS[1].length, 16);
+  assert.equal(STAGE_EXPRESSIONS[2].length, 9);
+  assert.equal(STAGE_EXPRESSIONS[3].length, 8);
+
+  // Stage 1 resolves ONLY to Sheet 1 (Hatchling)
+  for (const pose of ALL_RYU_POSES) {
+    const spec = resolveRyuSpriteSpec(1, pose);
+    assert.equal(spec.sheet, 'stage1', `Stage 1 pose ${pose} must use stage1 sheet`);
+  }
+
+  // Stage 2 resolves ONLY to Sheet 2 cols 0–2 (Drake)
+  for (const pose of ALL_RYU_POSES) {
+    const spec = resolveRyuSpriteSpec(2, pose);
+    assert.equal(spec.sheet, 'stage23', `Stage 2 pose ${pose} must use stage23 sheet`);
+    assert.ok(spec.col >= 0 && spec.col <= 2, `Stage 2 pose ${pose} col ${spec.col} must stay in 0..2`);
+  }
+
+  // Stage 3 resolves ONLY to Sheet 3 cols 2–3 (Crimson-Gold Armored Dragon)
+  for (const pose of ALL_RYU_POSES) {
+    const spec = resolveRyuSpriteSpec(3, pose);
+    assert.equal(spec.sheet, 'dj_monarch', `Stage 3 pose ${pose} must use Sheet 3`);
+    assert.ok(spec.col >= 2 && spec.col <= 3, `Stage 3 pose ${pose} col ${spec.col} must stay in 2..3 (no Hatchling DJ mix!)`);
+  }
+
+  // Exact Stage 3 Dragon labels
+  assert.deepEqual(
+    STAGE_EXPRESSIONS[3].map((p) => getRyuPoseLabel(p)),
+    ['Beaming', 'Alert', 'Overdrive', 'Curious', 'Cozy Nap', 'Adore', 'Heartbreak', 'Rage / Fierce']
+  );
+});
+
+test('getRyuEvolutionProgress computes remaining levels accurately across Stages 1-3', () => {
   const s1 = getRyuEvolutionProgress(10);
   assert.equal(s1.stage, 1);
   assert.equal(s1.nextStage, 2);
+  assert.equal(s1.nextStageTitle, 'Drake');
   assert.equal(s1.levelsRemaining, 15);
 
   const s2 = getRyuEvolutionProgress(40);
   assert.equal(s2.stage, 2);
   assert.equal(s2.nextStage, 3);
+  assert.equal(s2.nextStageTitle, 'Dragon');
   assert.equal(s2.levelsRemaining, 10);
 
-  const s3 = getRyuEvolutionProgress(55);
+  const s3 = getRyuEvolutionProgress(75);
   assert.equal(s3.stage, 3);
   assert.equal(s3.nextStage, null);
-  assert.equal(s3.levelsRemaining, 0);
   assert.equal(s3.stageProgressPct, 100);
 });
 
-test('resolveRyuAuraColors honors explicit theme override and falls back to rank/coat', () => {
-  assert.equal(resolveRyuAuraColors('monarch', 'spark', 'Spark').primary, '#F43F5E');
-  assert.equal(resolveRyuAuraColors('cyan', 'monarch', 'Monarch').primary, '#38BDF8');
-  assert.equal(resolveRyuAuraColors('violet', 'monarch', 'Monarch').primary, '#A855F7');
-  assert.equal(resolveRyuAuraColors('rank', 'sentinel', 'Spark').primary, '#0EA5E9');
-  assert.equal(resolveRyuAuraColors('rank', null, 'Transcendent').primary, '#C084FC');
+test('clampRyuSizePx clamps smoothly between 52px and 112px with 72px default', () => {
+  assert.equal(RYU_DEFAULT_SIZE_PX, 72);
+  assert.equal(clampRyuSizePx(Number.NaN), 72);
+  assert.equal(clampRyuSizePx(10), RYU_MIN_SIZE_PX);
+  assert.equal(clampRyuSizePx(250), RYU_MAX_SIZE_PX);
+  assert.equal(clampRyuSizePx(88.4), 88);
 });
 
-test('resolveThrowReaction maps high-speed throw to dizzy_spin and gentle toss to curious_tilt', () => {
-  assert.equal(resolveThrowReaction(1200).pose, 'dizzy_spin');
-  assert.equal(resolveThrowReaction(300).pose, 'curious_tilt');
+test('pickNextRyuPerchCorner cycles cleanly across the 3 safe corner perches without repeating', () => {
+  const first = pickNextRyuPerchCorner('bottom-right');
+  const second = pickNextRyuPerchCorner(first);
+  const third = pickNextRyuPerchCorner(second);
+  assert.equal(first, 'bottom-left');
+  assert.equal(second, 'top-right');
+  assert.equal(third, 'bottom-right');
+  assert.notEqual(pickNextRyuPerchCorner('bottom-right', 0.2), 'bottom-right');
+  assert.notEqual(pickNextRyuPerchCorner('bottom-left', 0.8), 'bottom-left');
 });
 
-test('mapAppEventToRyuPose reacts accurately to vault ratings, XP bursts, and Raphael', () => {
-  assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 10})?.pose, 'love_heart_eyes');
-  assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 5, status: 'dropped'})?.pose, 'sad_teary');
-  assert.equal(mapAppEventToRyuPose('ryuxy:xp-earned', {amount: 50})?.pose, 'overdrive_aura');
-  assert.equal(mapAppEventToRyuPose('ryuxy:xp-earned', {amount: 10})?.pose, 'celebrate_stars');
-  assert.equal(mapAppEventToRyuPose('ryuxy:raphael-summon')?.pose, 'hyped_bouncing');
-  assert.equal(mapAppEventToRyuPose('ryuxy:level-up')?.pose, 'level_up_flex');
+test('stepRyuSpring2D converges cleanly to target using 60fps spring constants', () => {
+  assert.equal(RYU_FLIGHT_SPRING.stiffness, 120);
+  assert.equal(RYU_FLIGHT_SPRING.damping, 18);
+  assert.equal(RYU_FLIGHT_SPRING.mass, 0.8);
+
+  let state = {x: 40, y: 80, vx: 0, vy: 0};
+  const target = {x: 280, y: 520};
+  let settled = false;
+  for (let i = 0; i < 180; i++) {
+    const next = stepRyuSpring2D(state, target, 1 / 60);
+    state = next.state;
+    if (next.settled) {
+      settled = true;
+      break;
+    }
+  }
+  assert.equal(settled, true);
+  assert.equal(state.x, target.x);
+  assert.equal(state.y, target.y);
 });
 
-test('pickAutonomousRyuAntic respects perch vs roam flight mode', () => {
-  const perch = pickAutonomousRyuAntic({
-    flightMode: 'perch',
-    activeTab: 'explore',
-    seed: 0.72,
-  });
-  assert.equal(perch.shouldRoam, false);
+test('getSpriteCellRect returns strictly in-bounds positive pixel rectangles for every sheet cell', () => {
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const rect = getSpriteCellRect('stage1', r, c, 1536, 1024);
+      assert.ok(rect.sw > 200 && rect.sh > 200);
+      assert.ok(rect.sx >= 0 && rect.sx + rect.sw <= 1536);
+      assert.ok(rect.sy >= 0 && rect.sy + rect.sh <= 1024);
+    }
+  }
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      const rect = getSpriteCellRect('stage23', r, c, 1774, 887);
+      assert.ok(rect.sw > 200 && rect.sh > 200);
+      assert.ok(rect.sx >= 0 && rect.sx + rect.sw <= 1774);
+      assert.ok(rect.sy >= 0 && rect.sy + rect.sh <= 887);
+    }
+  }
+  for (let r = 0; r < 4; r++) {
+    for (let c = 2; c < 4; c++) {
+      const rect = getSpriteCellRect('dj_monarch', r, c, 2496, 1664);
+      assert.ok(rect.sw > 400 && rect.sh > 300);
+      assert.ok(rect.sx >= 0 && rect.sx + rect.sw <= 2496);
+      assert.ok(rect.sy >= 0 && rect.sy + rect.sh <= 1664);
+    }
+  }
+});
 
-  const roam = pickAutonomousRyuAntic({
-    flightMode: 'roam',
-    activeTab: 'explore',
-    seed: 0.68,
-  });
-  assert.equal(roam.shouldRoam, true);
-  assert.equal(roam.pose, 'fast_flight');
+test('processSpriteTransparencyBuffer strips outer #000000 black box while preserving interior dark navy scales', () => {
+  const w = 10;
+  const h = 10;
+  const buf = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    buf[i * 4 + 3] = 255;
+  }
+  for (let y = 3; y <= 6; y++) {
+    for (let x = 3; x <= 6; x++) {
+      const o = (y * w + x) * 4;
+      buf[o] = 18;
+      buf[o + 1] = 22;
+      buf[o + 2] = 52;
+      buf[o + 3] = 255;
+    }
+  }
+  const eyeO = (4 * w + 4) * 4;
+  buf[eyeO] = 2;
+  buf[eyeO + 1] = 2;
+  buf[eyeO + 2] = 3;
+  buf[eyeO + 3] = 255;
+
+  const bounds = processSpriteTransparencyBuffer(buf, w, h);
+  assert.equal(bounds.hasContent, true);
+  assert.equal(bounds.minX, 3);
+  assert.equal(bounds.maxX, 6);
+  assert.equal(bounds.minY, 3);
+  assert.equal(bounds.maxY, 6);
+  assert.equal(buf[3], 0);
+  assert.equal(buf[(3 * w + 3) * 4 + 3], 255);
+  assert.equal(buf[eyeO + 3], 255);
+});
+
+test('throw reactions, contextual poses, app events, and autonomous starlight teleportation work cleanly', () => {
+  assert.equal(resolveThrowReaction(1200).pose, 'shocked_exclaim');
+  assert.equal(resolveThrowReaction(300).pose, 'cheeky_wink');
+
+  assert.equal(getContextualBaselinePose('anime', false, 1), 'anime_popcorn');
+  assert.equal(getContextualBaselinePose('anime', false, 3), 'idle_happy');
+  assert.equal(getContextualBaselinePose('manga', false, 2), 'manga_book');
+  assert.equal(getContextualBaselinePose('manga', false, 3), 'alert_gaze');
+  assert.equal(getContextualBaselinePose('anime', true, 1), 'music_headphones');
+  assert.equal(getContextualBaselinePose('anime', true, 3), 'idle_happy');
+
+  assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 10}, 1)?.pose, 'love_heart_eyes');
+  assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 4, status: 'dropped'}, 1)?.pose, 'sad_teary');
+  assert.equal(mapAppEventToRyuPose('ryuxy:media-rated', {rating: 4, status: 'dropped'}, 3)?.pose, 'heartbreak_sad');
+
+  const xpReaction = mapAppEventToRyuPose('ryuxy:xp-earned', {amount: 15}, 1);
+  assert.equal(xpReaction?.pose, 'excited_sparkle');
+  assert.equal(xpReaction?.celebrateHop, true);
+  assert.equal(xpReaction?.quip, '+15 XP!');
+  assert.equal(mapAppEventToRyuPose('ryuxy:level-up', {}, 3)?.pose, 'overdrive_flame');
+
+  assert.equal(RYU_DEFAULT_FLIGHT_MODE, 'perch');
+  assert.equal(isRyuRoamingEnabled(undefined), false);
+  assert.equal(isRyuRoamingEnabled('perch'), false);
+  assert.equal(isRyuRoamingEnabled('roam'), true);
+
+  const idleWarp = pickAutonomousRyuAntic({flightMode: 'perch', activeTab: 'explore', stage: 3, seed: 0.9});
+  assert.equal(idleWarp.shouldTeleport, true);
+  assert.equal(idleWarp.shouldRoam, false);
 });

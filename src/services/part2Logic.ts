@@ -552,9 +552,13 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
     statsFallback
   );
   const storedLifetime = Math.max(0, Math.floor(entry.lifetimeXP ?? entry.xp ?? 0));
-  const storedSeasonal = Math.max(0, Math.floor(entry.seasonalXP ?? 0));
+  const hasExplicitSeasonal =
+    typeof entry.seasonalXP === 'number' &&
+    Number.isFinite(entry.seasonalXP) &&
+    entry.seasonalXP >= 0;
+  const storedSeasonal = hasExplicitSeasonal ? Math.floor(entry.seasonalXP as number) : 0;
   const lifetimeXP = storedLifetime > 0 ? storedLifetime : combinedCategories;
-  const seasonalXP = storedSeasonal > 0 ? storedSeasonal : lifetimeXP;
+  const seasonalXP = hasExplicitSeasonal ? storedSeasonal : lifetimeXP;
 
   return {
     animeXp,
