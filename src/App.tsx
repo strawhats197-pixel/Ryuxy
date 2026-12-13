@@ -1659,7 +1659,7 @@ const AppShell: React.FC = () => {
             onClick={() => handleSelectTab('explore')}
             className="flex items-center gap-3 text-left focus:outline-none"
           >
-            <img src="/icon.svg" alt="Ryuxy" className="w-9 h-9 rounded-xl shrink-0" />
+            <img src="/pwa-192x192.png" alt="Ryuxy" className="w-9 h-9 rounded-xl shrink-0" />
             <span className="font-display text-xl font-bold tracking-tight text-[var(--rx-text)]">
               Ryuxy
             </span>
@@ -1807,7 +1807,7 @@ const AppShell: React.FC = () => {
             onClick={() => handleSelectTab('explore')}
             className="flex items-center gap-2 min-h-[44px] min-w-0 flex-1 overflow-hidden"
           >
-            <img src="/icon.svg" alt="Ryuxy" className="w-7 h-7 rounded-lg shrink-0" />
+            <img src="/pwa-192x192.png" alt="Ryuxy" className="w-7 h-7 rounded-lg shrink-0" />
             <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight truncate">
               {activeTab === 'explore'
                 ? 'Ryuxy'
