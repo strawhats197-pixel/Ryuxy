@@ -1081,7 +1081,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         username: currentUserProfile.username || undefined,
         avatarUrl: activeAvatarUrl || undefined,
         friendCode,
-        userRole,
+        userRole: staffAuraEligibility.effectiveRole,
         levelTitle: levelTitleMeta.title,
         levelProgressPct: lifetimeInfo.progressPct,
         nextLevelXpNeeded: xpToNextLevel,
@@ -1093,12 +1093,25 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         moviesWatched: stats.movies,
         completedCount: stats.completed,
         globalBadges: myGlobalTop5Badges,
+        waveCoatKey: profileWaveCoatKey && profileWaveCoatKey !== 'default' ? profileWaveCoatKey : undefined,
+        energyWaveEnabled,
       });
+      const activeRoleLabel = staffAuraEligibility.isMonarch
+        ? 'Monarch'
+        : staffAuraEligibility.isSentinel
+        ? 'Sentinel'
+        : null;
       setRankCardPreview({
         blob,
-        fileName: `ryuxy-level-${lifetimeInfo.level}-${levelTitleMeta.title.toLowerCase()}.png`,
-        title: `${displayName} — Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} on Ryuxy`,
-        shareText: `Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`,
+        fileName: activeRoleLabel
+          ? `ryuxy-${activeRoleLabel.toLowerCase()}-lv-${lifetimeInfo.level}.png`
+          : `ryuxy-level-${lifetimeInfo.level}-${levelTitleMeta.title.toLowerCase()}.png`,
+        title: activeRoleLabel
+          ? `${displayName} — ${activeRoleLabel} · Lv. ${lifetimeInfo.level}`
+          : `${displayName} — Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} on Ryuxy`,
+        shareText: activeRoleLabel
+          ? `${activeRoleLabel} · Lv. ${lifetimeInfo.level} ${levelTitleMeta.title} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`
+          : `Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`,
       });
     } finally {
       setSharingRankCard(false);
@@ -2694,7 +2707,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
-          {/* Restored Glowing Obsidian-Crimson-Gold Wrapped Card + Dedicated Analytics Page Launcher */}
+          {/* Restored Dark Obsidian-Crimson-Violet Wrapped Card + Dedicated Analytics Page Launcher */}
           {(() => {
             const activeWrapped =
               wrappedPeriod === 'all_time'
@@ -2703,35 +2716,33 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 ? yearlyWrappedStats
                 : monthlyWrappedStats;
             return (
-              <section className="rx-keep-white relative w-full max-w-full min-w-0 overflow-hidden box-border rounded-2xl bg-gradient-to-br from-[#230b14] via-[#0B0F1A] to-[#1d1208] border border-amber-400/25 shadow-[0_14px_34px_-14px_rgba(245,158,11,0.28),0_0_24px_-12px_rgba(225,29,72,0.24)] p-4 space-y-3.5">
-                {/* Subtle crimson-gold top edge specular sheen */}
+              <section className="rx-keep-white relative w-full max-w-full min-w-0 overflow-hidden box-border rounded-2xl bg-gradient-to-br from-[#1d0b19] via-[#0B0F1A] to-[#170c22] border border-rose-500/25 shadow-[0_14px_34px_-16px_rgba(225,29,72,0.22),0_0_26px_-12px_rgba(168,85,247,0.18)] p-4 space-y-3.5">
+                {/* Subtle crimson-to-violet top hairline sheen */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-300/60 to-transparent"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,transparent,rgba(251,113,133,0.5)_35%,rgba(192,132,252,0.45)_65%,transparent)]"
                 />
 
-                {/* Top Header Row: Wrapped Title + Open Wrapped CTA */}
+                {/* Top Header Row: Glowing Gold Sparkle + Wrapped Title + Translucent Gold-Bordered Ryuxy Wrapped Pill */}
                 <div className="flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-rose-500/25 to-amber-500/25 border border-amber-300/30 flex items-center justify-center shrink-0">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                    </span>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Sparkles className="w-4 h-4 text-amber-300 shrink-0 drop-shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
                     <div className="min-w-0">
                       <h3 className="font-display text-sm sm:text-[15px] font-bold text-white truncate">
                         {activeWrapped.monthLabel} Wrapped
                       </h3>
-                      <p className="text-[10.5px] text-amber-200/75 truncate">
-                        Personal anime &amp; manga recap
+                      <p className="text-[10.5px] text-slate-400 truncate">
+                        Your monthly pace, top genre, and longest active streak
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setWrappedOpen(true)}
-                    className="rx-pill-cta min-h-[34px] px-3 rounded-full text-[11px] font-bold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="min-h-[34px] px-3 rounded-full bg-[#120e1a]/85 hover:bg-amber-500/15 border border-amber-400/45 shadow-[0_0_16px_-4px_rgba(245,158,11,0.4)] text-[11px] font-bold text-amber-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
-                    <Sparkles className="w-3 h-3 text-amber-200 shrink-0" />
-                    <span>Open Wrapped</span>
+                    <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+                    <span>Ryuxy Wrapped</span>
                   </button>
                 </div>
 
@@ -2742,7 +2753,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     onClick={() => setWrappedPeriod('monthly')}
                     className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       wrappedPeriod === 'monthly'
-                        ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm'
+                        ? 'bg-rose-600 text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2753,7 +2764,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     onClick={() => setWrappedPeriod('yearly')}
                     className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       wrappedPeriod === 'yearly'
-                        ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm'
+                        ? 'bg-rose-600 text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2764,7 +2775,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     onClick={() => setWrappedPeriod('all_time')}
                     className={`h-full px-3 rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                       wrappedPeriod === 'all_time'
-                        ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-sm'
+                        ? 'bg-rose-600 text-white shadow-sm'
                         : 'text-slate-400 hover:text-white'
                     }`}
                   >
@@ -2778,28 +2789,30 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <div className="font-mono text-base sm:text-lg font-extrabold text-white tabular-nums leading-tight">
                       {activeWrapped.titlesCompleted.toLocaleString()}
                     </div>
-                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Titles</div>
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Titles Completed</div>
                   </div>
                   <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
                     <div className="font-mono text-base sm:text-lg font-extrabold text-white tabular-nums leading-tight">
                       {activeWrapped.episodesLogged.toLocaleString()}
                     </div>
-                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Episodes</div>
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Episodes Logged</div>
                   </div>
                   <div className="rounded-xl bg-black/35 border border-white/[0.07] px-2.5 py-2.5 text-center">
-                    <div className="font-mono text-base sm:text-lg font-extrabold text-amber-200 tabular-nums leading-tight">
+                    <div className="font-mono text-base sm:text-lg font-extrabold text-rose-400 tabular-nums leading-tight">
                       {activeWrapped.chaptersLogged.toLocaleString()}
                     </div>
-                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Chapters</div>
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5">Chapters Read</div>
                   </div>
                 </div>
 
-                {/* Footer Row: Top Genre · Active Streak + Analytics & Details Launcher */}
+                {/* Footer Row: TOP GENRE · ACTIVE STREAK + Analytics & Details Launcher */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/[0.08]">
-                  <div className="flex items-center gap-1.5 text-[11px] min-w-0">
-                    <span className="text-slate-400 font-medium shrink-0">Top Genre · Streak</span>
-                    <span className="font-semibold text-amber-200 truncate tabular-nums">
-                      {activeWrapped.topGenre} · {activeWrapped.streak}d
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
+                    <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-400 font-semibold shrink-0">
+                      TOP GENRE · ACTIVE STREAK
+                    </span>
+                    <span className="text-[11.5px] font-semibold text-amber-200 truncate tabular-nums">
+                      {activeWrapped.topGenre} · {activeWrapped.streak}d streak
                     </span>
                   </div>
 
@@ -2809,7 +2822,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     onClick={() => setAnalyticsPageOpen(true)}
                     className="inline-flex items-center gap-1 min-h-[32px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                   >
-                    <BarChart3 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <BarChart3 className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                     <span>Analytics &amp; Details</span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-300 shrink-0" />
                   </button>
@@ -7803,10 +7816,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         <ShareCardPreviewModal
           open={Boolean(rankCardPreview)}
           blob={rankCardPreview?.blob ?? null}
-          fileName={rankCardPreview?.fileName ?? 'ryuxy-rank-card.png'}
+          fileName={rankCardPreview?.fileName ?? 'ryuxy-level-card.png'}
           title={rankCardPreview?.title ?? ''}
           shareText={rankCardPreview?.shareText ?? ''}
-          heading="Rank Share Card"
+          heading="Level Share Card"
           onClose={() => setRankCardPreview(null)}
         />
       )}

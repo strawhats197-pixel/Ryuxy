@@ -5176,62 +5176,263 @@ html[data-display-scale="large"] {
   contain-intrinsic-size: auto 128px;
 }
 
-/* Zero-lag 2D RyuxyLoader (GPU transform + opacity only, zero filter/blur/rAF) */
-@keyframes rx-loader-spin-cw {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes rx-loader-spin-ccw {
-  from {
-    transform: rotate(360deg);
-  }
-  to {
-    transform: rotate(0deg);
-  }
-}
-
-@keyframes rx-loader-core-breathe {
+/* Zero-lag 2D Awakening Ryuxy Eye Loader (GPU transform + opacity only, zero filter/blur/rAF) */
+@keyframes rx-eye-slit {
   0%, 100% {
-    transform: scale(0.86);
-    opacity: 0.72;
+    transform: scaleX(0.86) scaleY(0.88);
+    opacity: 0.92;
   }
-  50% {
-    transform: scale(1.08);
+  12% {
+    transform: scaleX(1.06) scaleY(1.48);
+    opacity: 1;
+  }
+  25% {
+    transform: scaleX(1.12) scaleY(0.35);
+    opacity: 0;
+  }
+  86% {
+    transform: scaleX(1.08) scaleY(0.45);
+    opacity: 0;
+  }
+  92% {
+    transform: scaleX(1.04) scaleY(1.22);
     opacity: 1;
   }
 }
 
-.rx-loader-arc-cw {
-  will-change: transform;
-  animation: rx-loader-spin-cw 1.25s linear infinite;
+@keyframes rx-eye-aura {
+  0%, 100% {
+    transform: scale(0.74, 0.32);
+    opacity: 0.42;
+  }
+  15% {
+    transform: scale(0.95, 0.55);
+    opacity: 0.65;
+  }
+  34%, 76% {
+    transform: scale(1.02, 1);
+    opacity: 0.85;
+  }
+  91% {
+    transform: scale(0.84, 0.36);
+    opacity: 0.52;
+  }
 }
 
-.rx-loader-arc-ccw {
-  will-change: transform;
-  animation: rx-loader-spin-ccw 1.7s linear infinite;
+@keyframes rx-eye-aperture {
+  0%, 14% {
+    transform: scaleY(0.03);
+    opacity: 0;
+  }
+  28% {
+    transform: scaleY(1.04);
+    opacity: 1;
+  }
+  35%, 81% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  90%, 100% {
+    transform: scaleY(0.03);
+    opacity: 0;
+  }
 }
 
-.rx-loader-core {
+@keyframes rx-eye-lash-top {
+  0%, 12% {
+    transform: translateY(15px) scaleY(0.42);
+    opacity: 0;
+  }
+  27% {
+    transform: translateY(-1px) scaleY(1.03);
+    opacity: 1;
+  }
+  35%, 81% {
+    transform: translateY(0) scaleY(1);
+    opacity: 1;
+  }
+  91%, 100% {
+    transform: translateY(15px) scaleY(0.42);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-eye-lash-bottom {
+  0%, 12% {
+    transform: translateY(-11px) scaleY(0.45);
+    opacity: 0;
+  }
+  27% {
+    transform: translateY(0.5px) scaleY(1.02);
+    opacity: 1;
+  }
+  35%, 81% {
+    transform: translateY(0) scaleY(1);
+    opacity: 1;
+  }
+  91%, 100% {
+    transform: translateY(-11px) scaleY(0.45);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-eye-pupil-focus {
+  0%, 24% {
+    transform: scale(1.22, 1);
+  }
+  42% {
+    transform: scale(0.86, 1.07);
+  }
+  62% {
+    transform: scale(0.72, 1.1);
+  }
+  78%, 100% {
+    transform: scale(0.95, 1.02);
+  }
+}
+
+@keyframes rx-eye-slash {
+  0%, 60% {
+    transform: rotate(-22deg) translateX(-46px) scaleX(0.32) scaleY(0.65);
+    opacity: 0;
+  }
+  63% {
+    transform: rotate(-22deg) translateX(-18px) scaleX(0.88) scaleY(1.12);
+    opacity: 0.94;
+  }
+  69% {
+    transform: rotate(-22deg) translateX(5px) scaleX(1.1) scaleY(1);
+    opacity: 1;
+  }
+  77% {
+    transform: rotate(-22deg) translateX(46px) scaleX(0.32) scaleY(0.4);
+    opacity: 0;
+  }
+  78%, 100% {
+    transform: rotate(-22deg) translateX(46px) scaleX(0.32) scaleY(0.4);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-eye-spark-a {
+  0%, 62% {
+    transform: scale(0.15);
+    opacity: 0;
+  }
+  68% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  79%, 100% {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+}
+
+@keyframes rx-eye-spark-b {
+  0%, 65% {
+    transform: scale(0.15);
+    opacity: 0;
+  }
+  72% {
+    transform: scale(1.1);
+    opacity: 0.96;
+  }
+  83%, 100% {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+}
+
+.rx-eye-slit {
+  transform-box: view-box;
+  transform-origin: 64px 38px;
   will-change: transform, opacity;
-  animation: rx-loader-core-breathe 1.6s ease-in-out infinite;
+  animation: rx-eye-slit 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-[data-data-saver="true"] .rx-loader-arc-cw,
-[data-data-saver="true"] .rx-loader-arc-ccw,
-[data-data-saver="true"] .rx-loader-core {
-  animation-duration: 3.2s;
+.rx-eye-aura {
+  transform-box: view-box;
+  transform-origin: 64px 38px;
+  will-change: transform, opacity;
+  animation: rx-eye-aura 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.rx-eye-aperture {
+  transform-box: view-box;
+  transform-origin: 64px 38px;
+  will-change: transform, opacity;
+  animation: rx-eye-aperture 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rx-eye-lash-top {
+  transform-box: view-box;
+  transform-origin: 64px 38px;
+  will-change: transform, opacity;
+  animation: rx-eye-lash-top 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rx-eye-lash-bottom {
+  transform-box: view-box;
+  transform-origin: 64px 38px;
+  will-change: transform, opacity;
+  animation: rx-eye-lash-bottom 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.rx-eye-pupil {
+  transform-box: view-box;
+  transform-origin: 64px 37.5px;
+  will-change: transform;
+  animation: rx-eye-pupil-focus 2.4s ease-in-out infinite;
+}
+
+.rx-eye-slash {
+  transform-box: view-box;
+  transform-origin: 64px 38px;
+  will-change: transform, opacity;
+  animation: rx-eye-slash 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.rx-eye-spark-a {
+  transform-box: view-box;
+  will-change: transform, opacity;
+  animation: rx-eye-spark-a 2.4s ease-out infinite;
+}
+
+.rx-eye-spark-b {
+  transform-box: view-box;
+  will-change: transform, opacity;
+  animation: rx-eye-spark-b 2.4s ease-out infinite;
+}
+
+[data-data-saver="true"] .rx-eye-slit,
+[data-data-saver="true"] .rx-eye-aura,
+[data-data-saver="true"] .rx-eye-aperture,
+[data-data-saver="true"] .rx-eye-lash-top,
+[data-data-saver="true"] .rx-eye-lash-bottom,
+[data-data-saver="true"] .rx-eye-pupil,
+[data-data-saver="true"] .rx-eye-slash,
+[data-data-saver="true"] .rx-eye-spark-a,
+[data-data-saver="true"] .rx-eye-spark-b {
+  animation-duration: 3.6s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rx-loader-arc-cw,
-  .rx-loader-arc-ccw,
-  .rx-loader-core {
+  .rx-eye-slit,
+  .rx-eye-slash,
+  .rx-eye-spark-a,
+  .rx-eye-spark-b {
     animation: none !important;
+    opacity: 0 !important;
+  }
+  .rx-eye-aura,
+  .rx-eye-aperture,
+  .rx-eye-lash-top,
+  .rx-eye-lash-bottom,
+  .rx-eye-pupil {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
   }
 }
 

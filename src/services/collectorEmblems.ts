@@ -176,7 +176,7 @@ export const COLLECTOR_EMBLEMS: Record<CollectorEmblemKey, CollectorEmblemMeta> 
     kind: 'role',
     title: 'Monarch',
     materialName: 'Imperial 24k Gold & Blood Ruby',
-    imageSrc: '/crests/monarch.png?v=4',
+    imageSrc: '/crests/monarch.png?v=7',
     lightHex: '#fef08a',
     midHex: '#f59e0b',
     deepHex: '#be123c',

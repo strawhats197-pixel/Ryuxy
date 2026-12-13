@@ -103,8 +103,8 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
       style={
         showElectricWave
           ? {
-              padding: '1.5px',
-              background: '#090c14',
+              padding: 0,
+              background: 'transparent',
             }
           : undefined
       }
@@ -136,8 +136,8 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
       style={
         showElectricWave
           ? {
-              padding: '1.5px',
-              background: '#090c14',
+              padding: 0,
+              background: 'transparent',
             }
           : {
               padding: '1.5px',
@@ -149,7 +149,9 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
       <div
         className={`${sizeClass} ${
           rounded ? 'rounded-[13.5px]' : 'rounded-full'
-        } overflow-hidden flex items-center justify-center relative bg-[#070910]`}
+        } overflow-hidden flex items-center justify-center relative ${
+          showElectricWave ? 'bg-transparent' : 'bg-[#070910]'
+        }`}
       >
         <img
           src={avatarUrl!}

@@ -3,8 +3,13 @@ import {Directory, Filesystem} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 import {getFirebaseIdToken} from '../lib/firebase';
 import {apiUrl, getLevelTitle, getNextLevelMilestoneTitle, hasConfiguredCloudBackend} from './appMeta';
+import {
+  COLLECTOR_EMBLEMS,
+  CollectorEmblemKey,
+  getLevelEmblemKeyForLevel,
+} from './collectorEmblems';
 import {getCrestImagePath} from './crestEmblems';
-import type {GlobalPrestigeBadge} from './part2Logic';
+import {getWaveEvolutionProfile, type GlobalPrestigeBadge} from './part2Logic';
 
 function roundRectPath(
   ctx: CanvasRenderingContext2D,
@@ -444,6 +449,354 @@ function drawThreeRingMedallion(
   ctx.restore();
 }
 
+const FROZEN_AVATAR_STRAND_SPECS = [
+  {amp: 2.2, freq: 3, phase: 0.35, opacity: 0.94},
+  {amp: 2.5, freq: 4, phase: 1.95, opacity: 0.88},
+  {amp: 2.8, freq: 5, phase: 3.45, opacity: 0.82},
+] as const;
+
+function resolveCanvasWaveStrandColors(
+  coatKey: CollectorEmblemKey,
+  auroraShift?: boolean
+): [string, string, string] {
+  if (auroraShift) {
+    return ['#E0F2FE', '#C084FC', '#38BDF8'];
+  }
+  if (coatKey === 'monarch') {
+    return ['#F59E0B', '#BE123C', '#FEF08A'];
+  }
+  if (coatKey === 'sentinel') {
+    return ['#38BDF8', '#1E40AF', '#E0F2FE'];
+  }
+  const emblem = COLLECTOR_EMBLEMS[coatKey] ?? COLLECTOR_EMBLEMS.newbie;
+  return [emblem.midHex, emblem.deepHex, emblem.lightHex];
+}
+
+function drawEnergyWaveAvatarMedallion(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  coatKey: CollectorEmblemKey,
+  img: HTMLImageElement | null,
+  fallbackText: string,
+  energyWaveEnabled = true
+) {
+  const emblem = COLLECTOR_EMBLEMS[coatKey] ?? COLLECTOR_EMBLEMS.newbie;
+  const evolution = getWaveEvolutionProfile(coatKey);
+  const strandColors = resolveCanvasWaveStrandColors(coatKey, evolution.auroraShift);
+  const scale = radius / 50.0;
+  const ampScale = evolution.strands === 1 ? 0.96 : 1;
+
+  // 1) Soft outer aura bloom behind avatar
+  const halo = ctx.createRadialGradient(cx, cy, radius * 0.72, cx, cy, radius + 44);
+  halo.addColorStop(0, `${emblem.midHex}55`);
+  halo.addColorStop(0.55, `${emblem.deepHex}28`);
+  halo.addColorStop(1, 'rgba(5, 6, 10, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 44, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (energyWaveEnabled) {
+    ctx.save();
+    // Subtle outer rim glow directly around r = 50.0
+    ctx.strokeStyle = emblem.midHex;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius + 0.65 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (evolution.innerPulse) {
+      ctx.strokeStyle = emblem.midHex;
+      ctx.globalAlpha = 0.34;
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 0.95 * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Metallic base rim hugging the exact 0px avatar perimeter (r = 50.0)
+    const rimGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    rimGrad.addColorStop(0, strandColors[0]);
+    rimGrad.addColorStop(0.5, strandColors[1]);
+    rimGrad.addColorStop(1, strandColors[2]);
+    ctx.strokeStyle = rimGrad;
+    ctx.globalAlpha = 0.78;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Sentinel Twin Wing-Fin Arcs
+    if (evolution.accentMotif === 'wing_fins') {
+      const sx = (v: number) => cx + (v - 50) * scale;
+      const sy = (v: number) => cy + (v - 50) * scale;
+      ctx.globalAlpha = 0.9;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.9;
+      ctx.strokeStyle = strandColors[0];
+      ctx.beginPath();
+      ctx.moveTo(sx(-3.5), sy(37));
+      ctx.bezierCurveTo(sx(-6.5), sy(44), sx(-6.5), sy(56), sx(-3.5), sy(63));
+      ctx.moveTo(sx(-5.5), sy(46));
+      ctx.lineTo(sx(-0.5), sy(47.5));
+      ctx.moveTo(sx(-4.5), sy(54));
+      ctx.lineTo(sx(-0.5), sy(54.5));
+      ctx.stroke();
+
+      ctx.strokeStyle = strandColors[2];
+      ctx.beginPath();
+      ctx.moveTo(sx(103.5), sy(37));
+      ctx.bezierCurveTo(sx(106.5), sy(44), sx(106.5), sy(56), sx(103.5), sy(63));
+      ctx.moveTo(sx(105.5), sy(46));
+      ctx.lineTo(sx(100.5), sy(47.5));
+      ctx.moveTo(sx(104.5), sy(54));
+      ctx.lineTo(sx(100.5), sy(54.5));
+      ctx.stroke();
+    }
+
+    // Monarch 3-Point Sovereign Crown Crest atop the avatar rim
+    if (evolution.accentMotif === 'crown_crest') {
+      const sx = (v: number) => cx + (v - 50) * scale;
+      const sy = (v: number) => cy + (v - 50) * scale;
+      ctx.globalAlpha = 0.98;
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx(41.5), sy(-1.4));
+      ctx.lineTo(sx(45.5), sy(-6.8));
+      ctx.lineTo(sx(50), sy(-3.6));
+      ctx.lineTo(sx(54.5), sy(-6.8));
+      ctx.lineTo(sx(58.5), sy(-1.4));
+      ctx.stroke();
+
+      ctx.fillStyle = '#BE123C';
+      ctx.beginPath();
+      ctx.arc(sx(50), sy(-7.2), 1.6 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(sx(45.5), sy(-7.0), 1.15 * scale, 0, Math.PI * 2);
+      ctx.arc(sx(54.5), sy(-7.0), 1.15 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Frozen-frame active wave strands: r = 50.0 + amp * (0.5 + 0.5 * sin(...))
+    const steps = 96;
+    for (let s = 0; s < evolution.strands; s += 1) {
+      const spec = FROZEN_AVATAR_STRAND_SPECS[s];
+      const amp = spec.amp * ampScale;
+      const color = strandColors[s % strandColors.length];
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i += 1) {
+        const theta = (i / steps) * Math.PI * 2;
+        const rSvg = 50.0 + amp * (0.5 + 0.5 * Math.sin(theta * spec.freq - spec.phase));
+        const px = cx + rSvg * scale * Math.cos(theta);
+        const py = cy + rSvg * scale * Math.sin(theta);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // Soft outer glow stroke
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.24;
+      ctx.lineWidth = 4.4;
+      ctx.stroke();
+
+      // Crisp core energy filament
+      ctx.globalAlpha = spec.opacity;
+      ctx.lineWidth = Math.max(1.8, evolution.strokeWidth * 1.9);
+      ctx.stroke();
+    }
+
+    // Frozen orbiting glints / sparkles along outer wave crests
+    const sparkleCount = evolution.accentCount;
+    const isStarSparkle =
+      evolution.accentMotif === 'aurora_stars' || evolution.accentMotif === 'glints';
+    for (let p = 0; p < sparkleCount; p += 1) {
+      const theta = ((p / Math.max(1, sparkleCount)) + 0.14) * Math.PI * 2;
+      const rSvg = 50.0 + 2.3 * (0.5 + 0.5 * Math.sin(theta * 3 - 0.8));
+      const sx = cx + rSvg * scale * Math.cos(theta);
+      const sy = cy + rSvg * scale * Math.sin(theta);
+      const particleColor =
+        evolution.accentMotif === 'crown_crest' && p % 2 === 1
+          ? '#FB7185'
+          : p % 2 === 0
+          ? emblem.lightHex
+          : emblem.midHex;
+      if (isStarSparkle) {
+        drawFourPointSparkle(ctx, sx, sy, p % 2 === 0 ? 4.4 : 3.4, particleColor, 0.96);
+      } else {
+        ctx.fillStyle = particleColor;
+        ctx.globalAlpha = 0.96;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 2) Full-bleed circular avatar photo on top (0px edge contact, zero dark spacer)
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.clip();
+  if (img) {
+    drawCoverFitImage(ctx, img, cx - radius, cy - radius, radius * 2, radius * 2);
+  } else {
+    const fb = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    fb.addColorStop(0, '#141726');
+    fb.addColorStop(1, '#090B12');
+    ctx.fillStyle = fb;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+    ctx.fillStyle = emblem.lightHex;
+    ctx.font = `800 ${Math.round(radius * 0.56)}px Montserrat, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(fallbackText, cx, cy + 2);
+  }
+
+  // Subtle top-left glass reflection across medallion
+  const gloss = ctx.createLinearGradient(
+    cx - radius,
+    cy - radius,
+    cx + radius * 0.4,
+    cy + radius * 0.4
+  );
+  gloss.addColorStop(0, 'rgba(255, 255, 255, 0.18)');
+  gloss.addColorStop(0.45, 'rgba(255, 255, 255, 0.03)');
+  gloss.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = gloss;
+  ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+  ctx.restore();
+}
+
+function drawCanvasRolePill(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  centerY: number,
+  roleKey: 'monarch' | 'sentinel'
+): number {
+  const label = roleKey === 'monarch' ? 'MONARCH' : 'SENTINEL';
+  const tracking = 2.1;
+  ctx.save();
+  ctx.font = `800 15px ${MONO_FONT_FAMILY}`;
+  const textW = measureTrackedTextWidth(ctx, label, tracking);
+  const iconSize = 18;
+  const padX = 15;
+  const gap = 8;
+  const pillW = Math.ceil(padX * 2 + iconSize + gap + textW);
+  const pillH = 34;
+  const pillY = centerY - pillH / 2;
+  const radius = pillH / 2;
+
+  // Ambient pill glow
+  ctx.shadowColor =
+    roleKey === 'monarch' ? 'rgba(245, 158, 11, 0.46)' : 'rgba(56, 189, 248, 0.42)';
+  ctx.shadowBlur = 14;
+
+  // Obsidian / Sapphire capsule fill
+  const fillGrad = ctx.createLinearGradient(x, pillY, x + pillW, pillY + pillH);
+  if (roleKey === 'monarch') {
+    fillGrad.addColorStop(0, '#0B0910');
+    fillGrad.addColorStop(1, '#140B12');
+  } else {
+    fillGrad.addColorStop(0, 'rgba(12, 32, 58, 0.92)');
+    fillGrad.addColorStop(1, 'rgba(20, 32, 74, 0.94)');
+  }
+  ctx.fillStyle = fillGrad;
+  roundRectPath(ctx, x, pillY, pillW, pillH, radius);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+
+  // Metallic pill border
+  const borderGrad = ctx.createLinearGradient(x, pillY, x + pillW, pillY + pillH);
+  if (roleKey === 'monarch') {
+    borderGrad.addColorStop(0, '#FEF08A');
+    borderGrad.addColorStop(0.48, '#F59E0B');
+    borderGrad.addColorStop(1, '#BE123C');
+  } else {
+    borderGrad.addColorStop(0, '#E0F2FE');
+    borderGrad.addColorStop(0.5, '#38BDF8');
+    borderGrad.addColorStop(1, '#1E40AF');
+  }
+  ctx.strokeStyle = borderGrad;
+  ctx.lineWidth = 1.6;
+  roundRectPath(ctx, x, pillY, pillW, pillH, radius);
+  ctx.stroke();
+
+  // Subtle top inner specular highlight
+  ctx.strokeStyle =
+    roleKey === 'monarch' ? 'rgba(254, 240, 138, 0.22)' : 'rgba(224, 242, 254, 0.22)';
+  ctx.lineWidth = 1;
+  roundRectPath(ctx, x + 1.5, pillY + 1.5, pillW - 3, pillH - 3, radius - 1.5);
+  ctx.stroke();
+
+  // Crisp vector icon (Crown for Monarch, Shield for Sentinel)
+  const ix = x + padX + iconSize / 2;
+  const iy = centerY;
+  if (roleKey === 'monarch') {
+    ctx.beginPath();
+    ctx.moveTo(ix - 7, iy + 4.5);
+    ctx.lineTo(ix - 8.2, iy - 3.5);
+    ctx.lineTo(ix - 3.5, iy + 0.2);
+    ctx.lineTo(ix, iy - 5.8);
+    ctx.lineTo(ix + 3.5, iy + 0.2);
+    ctx.lineTo(ix + 8.2, iy - 3.5);
+    ctx.lineTo(ix + 7, iy + 4.5);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.28)';
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.75;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(ix, iy - 7);
+    ctx.lineTo(ix + 6.5, iy - 4);
+    ctx.lineTo(ix + 5.8, iy + 1.8);
+    ctx.quadraticCurveTo(ix + 4.5, iy + 5.5, ix, iy + 7.5);
+    ctx.quadraticCurveTo(ix - 4.5, iy + 5.5, ix - 5.8, iy + 1.8);
+    ctx.lineTo(ix - 6.5, iy - 4);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = '#E0F2FE';
+    ctx.lineWidth = 1.7;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  // Metallic gradient label text
+  const txtX = x + padX + iconSize + gap;
+  const txtGrad = ctx.createLinearGradient(txtX, pillY, txtX + textW, pillY);
+  if (roleKey === 'monarch') {
+    txtGrad.addColorStop(0, '#FEF9C3');
+    txtGrad.addColorStop(0.5, '#FDE047');
+    txtGrad.addColorStop(1, '#F59E0B');
+  } else {
+    txtGrad.addColorStop(0, '#E0F2FE');
+    txtGrad.addColorStop(0.55, '#38BDF8');
+    txtGrad.addColorStop(1, '#60A5FA');
+  }
+  ctx.fillStyle = txtGrad;
+  ctx.textBaseline = 'middle';
+  drawTrackedText(ctx, label, txtX, centerY + 0.5, tracking, 'left');
+  ctx.restore();
+  return pillW;
+}
+
 export async function generateCompletionShareCardBlob(params: {
   title: string;
   formatLabel: string;
@@ -696,20 +1049,20 @@ function getLevelOrRolePalette(
 } {
   if (userRole === 'owner' || userRole === 'monarch') {
     return {
-      primary: '#E11D48',
-      secondary: '#F5C451',
-      glowA: 'rgba(225, 29, 72, 0.42)',
-      glowB: 'rgba(245, 196, 81, 0.28)',
-      label: '#FDE68A',
+      primary: '#F59E0B',
+      secondary: '#E11D48',
+      glowA: 'rgba(225, 29, 72, 0.44)',
+      glowB: 'rgba(245, 158, 11, 0.30)',
+      label: '#FEF08A',
     };
   }
   if (userRole === 'admin' || userRole === 'sentinel') {
     return {
       primary: '#38BDF8',
-      secondary: '#818CF8',
-      glowA: 'rgba(56, 189, 248, 0.40)',
-      glowB: 'rgba(129, 140, 248, 0.30)',
-      label: '#BAE6FD',
+      secondary: '#1E40AF',
+      glowA: 'rgba(56, 189, 248, 0.42)',
+      glowB: 'rgba(30, 64, 175, 0.32)',
+      label: '#E0F2FE',
     };
   }
   const meta = getLevelTitle(lifetimeLevel);
@@ -739,6 +1092,8 @@ export async function generateRankShareCardBlob(params: {
   moviesWatched: number;
   completedCount: number;
   globalBadges?: GlobalPrestigeBadge[];
+  waveCoatKey?: CollectorEmblemKey | null;
+  energyWaveEnabled?: boolean;
 }): Promise<Blob> {
   await ensureWrappedFontsReady();
 
@@ -752,7 +1107,7 @@ export async function generateRankShareCardBlob(params: {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
-  const roleKey =
+  const roleKey: 'monarch' | 'sentinel' | null =
     params.userRole === 'owner' || params.userRole === 'monarch'
       ? 'monarch'
       : params.userRole === 'admin' || params.userRole === 'sentinel'
@@ -760,11 +1115,15 @@ export async function generateRankShareCardBlob(params: {
       : null;
   const levelMeta = getLevelTitle(params.lifetimeLevel);
   const resolvedLevelTitle = (params.levelTitle || levelMeta.title).toUpperCase();
+  const levelEmblemKey = getLevelEmblemKeyForLevel(params.lifetimeLevel);
+  const levelEmblemMeta = COLLECTOR_EMBLEMS[levelEmblemKey] ?? COLLECTOR_EMBLEMS.newbie;
+  const waveCoatKey: CollectorEmblemKey = params.waveCoatKey || roleKey || levelEmblemKey;
   const nextMilestone = getNextLevelMilestoneTitle(params.lifetimeLevel);
   const pal = getLevelOrRolePalette(params.lifetimeLevel, params.userRole);
-  const [avatarImg, crestImg] = await Promise.all([
+  const [avatarImg, levelCrestImg, roleCrestImg] = await Promise.all([
     loadImageSafe(params.avatarUrl),
-    loadImageSafe(roleKey ? getCrestImagePath(roleKey) : null),
+    loadImageSafe(levelEmblemMeta.imageSrc),
+    loadImageSafe(roleKey ? COLLECTOR_EMBLEMS[roleKey].imageSrc : null),
   ]);
   const serialId = (params.friendCode || 'RYX-8841').toUpperCase();
 
@@ -795,8 +1154,41 @@ export async function generateRankShareCardBlob(params: {
   );
   drawFilmGrainOverlay(ctx, w, h);
 
-  // Chrome 4-point sparkles
-  drawFourPointSparkle(ctx, w - 110, 128, 18, pal.label, 0.92);
+  // Top-right mini sovereign seal when holding Monarch/Sentinel role; subtle sparkle otherwise
+  if (roleKey && roleCrestImg) {
+    const sealCx = w - 102;
+    const sealCy = 148;
+    const sealSize = 48;
+    ctx.save();
+    const sealGlow = ctx.createRadialGradient(sealCx, sealCy, 4, sealCx, sealCy, 38);
+    if (roleKey === 'monarch') {
+      sealGlow.addColorStop(0, 'rgba(244, 63, 94, 0.36)');
+      sealGlow.addColorStop(0.5, 'rgba(245, 158, 11, 0.24)');
+      sealGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
+    } else {
+      sealGlow.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+      sealGlow.addColorStop(0.5, 'rgba(30, 64, 175, 0.22)');
+      sealGlow.addColorStop(1, 'rgba(5, 6, 10, 0)');
+    }
+    ctx.fillStyle = sealGlow;
+    ctx.beginPath();
+    ctx.arc(sealCx, sealCy, 38, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (roleKey === 'monarch' && 'filter' in ctx) {
+      ctx.filter = 'brightness(1.18) contrast(1.12) saturate(1.15)';
+    }
+    ctx.drawImage(
+      roleCrestImg,
+      sealCx - sealSize / 2,
+      sealCy - sealSize / 2,
+      sealSize,
+      sealSize
+    );
+    ctx.restore();
+  } else {
+    drawFourPointSparkle(ctx, w - 110, 128, 18, pal.label, 0.92);
+  }
   drawFourPointSparkle(ctx, 148, 660, 13, pal.primary, 0.82);
   drawFourPointSparkle(ctx, w - 106, 980, 15, '#FFFFFF', 0.72);
 
@@ -836,44 +1228,54 @@ export async function generateRankShareCardBlob(params: {
   const cx = 114;
   const cw = w - cx - 66;
 
-  // 3) Header Identity Bar: 3-Ring Medallion Avatar + Name + Role / Streak
+  // 3) Header Identity Bar: Frozen Energy-Wave PFP Avatar + Name + Streak
   const avRadius = 64;
   const avCx = cx + avRadius;
   const avCy = 154;
 
-  drawThreeRingMedallion(
+  drawEnergyWaveAvatarMedallion(
     ctx,
     avCx,
     avCy,
     avRadius,
-    pal.primary,
-    pal.secondary,
-    pal.label,
+    waveCoatKey,
     avatarImg,
-    (params.displayName || 'R').trim().charAt(0).toUpperCase()
+    (params.displayName || 'R').trim().charAt(0).toUpperCase(),
+    params.energyWaveEnabled !== false
   );
 
   const textLeft = avCx + avRadius + 30;
-  ctx.fillStyle = pal.label;
-  ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
-  const crestLabel =
-    params.userRole === 'owner' || params.userRole === 'monarch'
-      ? '👑 MONARCH SOVEREIGN'
-      : params.userRole === 'admin' || params.userRole === 'sentinel'
-      ? '🛡️ SENTINEL GUARDIAN'
-      : '✦ ASTRAL COLLECTOR PASS';
-  drawTrackedText(ctx, crestLabel, textLeft, 118, 2.4, 'left');
+  const safeDisplayName = (params.displayName || 'Ryuxy Hunter').trim() || 'Ryuxy Hunter';
+  const sealReserveLeft = roleKey ? w - 146 : w - 134;
 
+  ctx.save();
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 44px ${SANS_FONT_FAMILY}`;
-  drawWrappedText(ctx, params.displayName || 'Ryuxy Hunter', textLeft, 168, cw - 200, 50, 1);
+  const estPillW = roleKey ? 164 : 0;
+  const maxNameW = Math.max(180, sealReserveLeft - textLeft - (roleKey ? estPillW + 20 : 12));
+  let fittedName = safeDisplayName;
+  while (fittedName.length > 3 && ctx.measureText(fittedName).width > maxNameW) {
+    fittedName = `${fittedName.slice(0, -2).trimEnd()}…`;
+  }
+  const nameY = roleKey ? 152 : 162;
+  ctx.fillText(fittedName, textLeft, nameY);
+  const measuredNameW = ctx.measureText(fittedName).width;
+  ctx.restore();
+
+  if (roleKey) {
+    drawCanvasRolePill(ctx, textLeft + measuredNameW + 18, nameY - 14, roleKey);
+  } else {
+    ctx.fillStyle = pal.label;
+    ctx.font = `700 15px ${MONO_FONT_FAMILY}`;
+    drawTrackedText(ctx, '✦ RYUXY COLLECTOR PASS', textLeft, 114, 2.4, 'left');
+  }
 
   ctx.fillStyle = 'rgba(203, 213, 225, 0.84)';
   ctx.font = `600 20px ${MONO_FONT_FAMILY}`;
   const handleSub = params.username
-    ? `@${params.username}  •  LVL ${params.lifetimeLevel}  •  ${params.dailyStreak}D STREAK`
-    : `LVL ${params.lifetimeLevel}  •  ${params.dailyStreak}D STREAK`;
-  ctx.fillText(handleSub, textLeft, 206);
+    ? `@${params.username}  •  ${params.dailyStreak}D STREAK`
+    : `${params.dailyStreak}D STREAK`;
+  ctx.fillText(handleSub, textLeft, roleKey ? 196 : 204);
 
   // 4) Recessed Obsidian-Gold Monumental Hero Rank Plaque
   const heroX = cx;
@@ -927,60 +1329,56 @@ export async function generateRankShareCardBlob(params: {
   ctx.fillRect(heroX, heroY, heroW, heroH);
   ctx.restore();
 
-  // Unframed floating emblem crest on right side of Rank card (no #000000 disc or circular border)
+  // Actual high-res Named Level PNG emblem on right side of hero plaque
   const embX = heroX + heroW - 128;
   const embY = heroY + 132;
-  const isTransparentSovereign = roleKey === 'monarch' || roleKey === 'sentinel';
-  if (crestImg) {
+  if (levelCrestImg) {
     ctx.save();
-    const glow = ctx.createRadialGradient(embX, embY, 8, embX, embY, 124);
-    if (roleKey === 'monarch') {
-      glow.addColorStop(0, 'rgba(251, 191, 36, 0.24)');
-      glow.addColorStop(0.42, 'rgba(244, 63, 94, 0.11)');
-      glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
-    } else if (roleKey === 'sentinel') {
-      glow.addColorStop(0, 'rgba(45, 212, 191, 0.24)');
-      glow.addColorStop(0.42, 'rgba(139, 92, 246, 0.12)');
-      glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
-    } else {
-      glow.addColorStop(0, `${pal.primary}42`);
-      glow.addColorStop(0.48, `${pal.secondary}22`);
-      glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
-    }
+    const glow = ctx.createRadialGradient(embX, embY, 8, embX, embY, 130);
+    glow.addColorStop(0, `${levelEmblemMeta.midHex}48`);
+    glow.addColorStop(0.48, `${levelEmblemMeta.deepHex}26`);
+    glow.addColorStop(1, 'rgba(6, 7, 10, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(embX, embY, 124, 0, Math.PI * 2);
+    ctx.arc(embX, embY, 130, 0, Math.PI * 2);
     ctx.fill();
 
-    const drawSize = isTransparentSovereign ? 196 : 184;
-    ctx.drawImage(crestImg, embX - drawSize / 2, embY - drawSize / 2, drawSize, drawSize);
+    const drawSize = 192;
+    ctx.drawImage(levelCrestImg, embX - drawSize / 2, embY - drawSize / 2, drawSize, drawSize);
     ctx.restore();
   } else {
-    ctx.save();
-    drawFourPointSparkle(ctx, embX, embY, 44, pal.label, 0.95);
-    ctx.restore();
+    drawCanvasHeraldicCrest(
+      ctx,
+      embX,
+      embY,
+      78,
+      levelEmblemKey,
+      levelMeta.color,
+      levelMeta.secondaryColor,
+      '#F8FAFC'
+    );
   }
 
-  ctx.fillStyle = pal.label;
+  // Hero Eyebrow & Headline: Always display Named Level cleanly
+  ctx.fillStyle = levelEmblemMeta.lightHex;
   ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
-  drawTrackedText(ctx, `LV. ${params.lifetimeLevel}  •  PERMANENT TITLE`, heroX + 42, heroY + 62, 3.2, 'left');
+  drawTrackedText(ctx, `LV. ${params.lifetimeLevel}`, heroX + 42, heroY + 62, 2.8, 'left');
 
-  const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 640, heroY + 186);
+  ctx.save();
+  const headlineSize = resolvedLevelTitle.length >= 10 ? 80 : 94;
+  const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 580, heroY + 186);
   rankTextGrad.addColorStop(0, '#FFFFFF');
-  rankTextGrad.addColorStop(0.45, pal.label);
-  rankTextGrad.addColorStop(0.75, '#F5E6C4');
-  rankTextGrad.addColorStop(1, pal.primary);
+  rankTextGrad.addColorStop(0.45, levelEmblemMeta.lightHex);
+  rankTextGrad.addColorStop(0.75, levelMeta.secondaryColor);
+  rankTextGrad.addColorStop(1, levelMeta.color);
   ctx.fillStyle = rankTextGrad;
-  ctx.font = `800 94px ${DISPLAY_FONT_FAMILY}`;
-  ctx.fillText(resolvedLevelTitle, heroX + 42, heroY + 170);
+  ctx.font = `800 ${headlineSize}px ${DISPLAY_FONT_FAMILY}`;
+  ctx.fillText(resolvedLevelTitle, heroX + 42, heroY + 170, heroW - 290);
+  ctx.restore();
 
   ctx.fillStyle = '#E2E8F0';
   ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
-  ctx.fillText(
-    `${params.lifetimeXP.toLocaleString()} LIFETIME XP   •   ${params.dailyStreak}D STREAK`,
-    heroX + 42,
-    heroY + 220
-  );
+  ctx.fillText(`${params.lifetimeXP.toLocaleString()} XP`, heroX + 42, heroY + 220);
 
   // Liquid-Gold / Metallic Level Progress Bar
   const barX = heroX + 42;

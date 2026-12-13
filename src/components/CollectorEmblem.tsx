@@ -61,6 +61,12 @@ const TierBezelArchitecture: React.FC<{
           <stop offset="70%" stopColor="#f5d0fe" />
           <stop offset="100%" stopColor="#fef3c7" />
         </linearGradient>
+        <linearGradient id={`rx-bz-monarch-arc-${uid}`} x1="6" y1="6" x2="114" y2="114" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#fef9c3" />
+          <stop offset="32%" stopColor="#fbbf24" />
+          <stop offset="68%" stopColor="#f43f5e" />
+          <stop offset="100%" stopColor="#fef08a" />
+        </linearGradient>
       </defs>
 
       {/* Lv. 1 — Newbie: Restrained single-ring brushed-titanium obsidian coin */}
@@ -327,62 +333,62 @@ const TierBezelArchitecture: React.FC<{
         </g>
       )}
 
-      {/* Role — Monarch: Sovereign layered 24k gold & dark obsidian bezel with sharp top crown-point finial */}
+      {/* Role — Monarch: Luminous 24k gold-to-blood-ruby orbital halo arcs & 4 crisp cardinal star-glints (zero cartoon overlays) */}
       {emblemKey === 'monarch' && (
         <g>
-          {/* Soft royal gold-crimson outer halo ring */}
-          {!compact && (
-            <circle
-              cx="60"
-              cy="60"
-              r="66"
-              stroke="#be123c"
-              strokeWidth="2.4"
-              strokeOpacity="0.24"
-            />
-          )}
-          <circle
-            cx="60"
-            cy="60"
-            r="62.8"
-            stroke={`url(#rx-bz-hi-${uid})`}
-            strokeWidth={compact ? 2.6 : 2.15}
-          />
-          <circle
-            cx="60"
-            cy="60"
-            r="59.6"
-            stroke="#be123c"
-            strokeWidth={compact ? 1.5 : 1.25}
-            strokeOpacity="0.88"
-          />
-          {/* Sharp sovereign crown-point crest finial at 12 o'clock */}
+          {/* Two ultra-thin, razor-sharp 24k gold-to-blood-ruby luminous orbital halo arcs hugging outside the r=58 bezel rim */}
           <path
-            d="M48 -1.5 L53.5 -9.5 L57.4 -5 L60 -12.5 L62.6 -5 L66.5 -9.5 L72 -1.5 L60 2.4 Z"
-            fill={`url(#rx-bz-hi-${uid})`}
-            stroke="#fef9c3"
-            strokeWidth={compact ? 1.0 : 0.8}
-            strokeLinejoin="round"
+            d="M 6.9 26.9 A 62.5 62.5 0 0 1 113.1 26.9"
+            stroke={`url(#rx-bz-monarch-arc-${uid})`}
+            strokeWidth={compact ? 1.35 : 1.05}
+            strokeOpacity={compact ? 0.86 : 0.94}
+            strokeLinecap="round"
+          />
+          <path
+            d="M 6.9 93.1 A 62.5 62.5 0 0 0 113.1 93.1"
+            stroke={`url(#rx-bz-monarch-arc-${uid})`}
+            strokeWidth={compact ? 1.35 : 1.05}
+            strokeOpacity={compact ? 0.86 : 0.94}
+            strokeLinecap="round"
           />
           {!compact && (
-            <polygon
-              points="60,-7.8 62.2,-4.5 60,-1.4 57.8,-4.5"
-              fill="#e11d48"
-              stroke="#fef08a"
-              strokeWidth="0.6"
-            />
-          )}
-          {/* Refined imperial gold-ruby cardinal notches at 3, 6, 9 o'clock */}
-          {[90, 180, 270].map((deg) => (
-            <g key={deg} transform={`rotate(${deg} 60 60)`}>
-              <polygon
-                points="60,-8 63.4,-2 60,1.8 56.6,-2"
-                fill="#fef08a"
-                stroke="#be123c"
-                strokeWidth="0.75"
+            <>
+              <path
+                d="M 11.7 16.5 A 65 65 0 0 1 108.3 16.5"
+                stroke="#fef08a"
+                strokeWidth="0.65"
+                strokeOpacity="0.66"
+                strokeLinecap="round"
               />
-            </g>
-          ))}
+              <path
+                d="M 11.7 103.5 A 65 65 0 0 0 108.3 103.5"
+                stroke="#fb7185"
+                strokeWidth="0.65"
+                strokeOpacity="0.64"
+                strokeLinecap="round"
+              />
+            </>
+          )}
+
+          {/* 4 sharp 4-point star-glints (white-gold & ruby) accenting the cardinal spikes */}
+          {[
+            {x: 60, y: -7.5, fill: '#fffbeb', core: '#f43f5e', r: compact ? 3.8 : 5.0},
+            {x: 119.5, y: 60, fill: '#fb7185', core: '#fffbeb', r: compact ? 3.5 : 4.5},
+            {x: 60, y: 127.5, fill: '#fffbeb', core: '#f43f5e', r: compact ? 3.6 : 4.7},
+            {x: 0.5, y: 60, fill: '#fb7185', core: '#fffbeb', r: compact ? 3.5 : 4.5},
+          ].map((glint, idx) => {
+            const inner = glint.r * 0.24;
+            return (
+              <g key={idx}>
+                <path
+                  d={`M ${glint.x} ${glint.y - glint.r} L ${glint.x + inner} ${glint.y - inner} L ${glint.x + glint.r} ${glint.y} L ${glint.x + inner} ${glint.y + inner} L ${glint.x} ${glint.y + glint.r} L ${glint.x - inner} ${glint.y + inner} L ${glint.x - glint.r} ${glint.y} L ${glint.x - inner} ${glint.y - inner} Z`}
+                  fill={glint.fill}
+                  opacity="0.96"
+                />
+                <circle cx={glint.x} cy={glint.y} r={compact ? 0.7 : 0.95} fill={glint.core} />
+              </g>
+            );
+          })}
         </g>
       )}
     </svg>
@@ -428,7 +434,22 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
           aria-hidden="true"
           className="pointer-events-none absolute -inset-3 rounded-full"
           style={{
-            background: `radial-gradient(circle, ${meta.glowRgba} 0%, transparent 72%)`,
+            background:
+              emblemKey === 'monarch'
+                ? 'radial-gradient(circle, rgba(244,63,94,0.34) 0%, rgba(245,158,11,0.22) 42%, transparent 74%)'
+                : `radial-gradient(circle, ${meta.glowRgba} 0%, transparent 72%)`,
+          }}
+        />
+      )}
+
+      {/* Subtle soft radial blood-ruby core & sovereign aura glow behind Monarch */}
+      {emblemKey === 'monarch' && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-2 rounded-full z-0"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 50%, rgba(244,63,94,0.38) 0%, rgba(225,29,72,0.2) 38%, rgba(245,158,11,0.12) 60%, transparent 76%)',
           }}
         />
       )}
@@ -441,9 +462,20 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
           referrerPolicy="no-referrer"
           decoding="async"
           onError={() => setImgFailed(true)}
-          className="relative z-10 w-full h-full rounded-full object-cover"
+          className={
+            emblemKey === 'monarch'
+              ? 'relative z-10 w-full h-full object-contain'
+              : 'relative z-10 w-full h-full rounded-full object-cover'
+          }
           style={
-            crisp
+            emblemKey === 'monarch'
+              ? {
+                  transform: 'scale(1.14)',
+                  filter: crisp
+                    ? 'brightness(1.18) contrast(1.12) saturate(1.15)'
+                    : `brightness(1.18) contrast(1.12) saturate(1.15) drop-shadow(0 4px 14px ${meta.glowRgba})`,
+                }
+              : crisp
               ? undefined
               : {
                   filter: `drop-shadow(0 4px ${isBreakoutTier ? 14 : 10}px ${meta.glowRgba})`,
@@ -466,7 +498,19 @@ export const CollectorEmblem: React.FC<CollectorEmblemProps> = ({
         </span>
       )}
 
-      {/* Tier-escalating sculptural bezel & breakout silhouette */}
+      {/* Subtle internal blood-ruby luminescence spotlight over the center gem */}
+      {emblemKey === 'monarch' && !imgFailed && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-[15] rounded-full mix-blend-screen"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 53%, rgba(251,113,133,0.42) 0%, rgba(225,29,72,0.2) 22%, transparent 46%)',
+          }}
+        />
+      )}
+
+      {/* Tier-escalating sculptural bezel & breakout silhouette (Monarch renders luminous orbital halo arcs + cardinal star-glints) */}
       <TierBezelArchitecture emblemKey={emblemKey} compact={compact} />
     </span>
   );
@@ -561,7 +605,9 @@ export const CollectorEmblemAssemblyStage: React.FC<CollectorEmblemAssemblyStage
   const startRadiusPx = Math.round(sizePx * 0.72);
 
   const particleCount =
-    ambientMode === 'minimal' || ambientMode === 'aura_breath'
+    ambientMode === 'minimal' ||
+    ambientMode === 'aura_breath' ||
+    ambientMode === 'royal_sparks'
       ? 0
       : ambientMode === 'amethyst_glints' || ambientMode === 'sapphire_glints'
       ? 4
