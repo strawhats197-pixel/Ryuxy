@@ -592,13 +592,6 @@ async function processCrest({inputRelPath, outputRelPath, mode}, outputRootDir =
 const JOBS = [
   {inputRelPath: 'public/assets/aistudio/monarch_4baef7f0.png', outputRelPath: 'public/crests/monarch.png', mode: 'blue'},
   {inputRelPath: 'public/assets/aistudio/sentinel_f84c98e1.png', outputRelPath: 'public/crests/sentinel.png', mode: 'red'},
-  {inputRelPath: 'public/assets/aistudio/transcendent_2af9498b.png', outputRelPath: 'public/crests/transcendent.png', mode: 'green'},
-  {inputRelPath: 'public/assets/aistudio/celestial_d9284591.png', outputRelPath: 'public/crests/celestial.png', mode: 'black'},
-  {inputRelPath: 'public/assets/aistudio/eclipse_0e9fa677.png', outputRelPath: 'public/crests/eclipse.png', mode: 'black'},
-  {inputRelPath: 'public/assets/aistudio/nova_65973b1f.png', outputRelPath: 'public/crests/nova.png', mode: 'black'},
-  {inputRelPath: 'public/assets/aistudio/flame_c0a62026.png', outputRelPath: 'public/crests/flame.png', mode: 'black'},
-  {inputRelPath: 'public/assets/aistudio/ember_ba337be0.png', outputRelPath: 'public/crests/ember.png', mode: 'black'},
-  {inputRelPath: 'public/assets/aistudio/spark_6de5665b.png', outputRelPath: 'public/crests/spark.png', mode: 'black'},
 ];
 
 let outDirOverride = ROOT_DIR;

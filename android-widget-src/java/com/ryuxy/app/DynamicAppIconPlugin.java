@@ -21,23 +21,47 @@ public class DynamicAppIconPlugin extends Plugin {
     private static final String KEY_ACTIVE_ICON = "active_icon";
 
     private static final Map<String, String> ALIAS_MAP;
+    private static final Map<String, String> LEGACY_REMAP;
     static {
         Map<String, String> map = new LinkedHashMap<>();
         map.put("default", "com.ryuxy.app.LauncherDefault");
-        map.put("monarch", "com.ryuxy.app.LauncherMonarch");
-        map.put("sentinel", "com.ryuxy.app.LauncherSentinel");
-        map.put("transcendent", "com.ryuxy.app.LauncherTranscendent");
-        map.put("celestial", "com.ryuxy.app.LauncherCelestial");
-        map.put("eclipse", "com.ryuxy.app.LauncherEclipse");
-        map.put("nova", "com.ryuxy.app.LauncherNova");
-        map.put("flame", "com.ryuxy.app.LauncherFlame");
-        map.put("ember", "com.ryuxy.app.LauncherEmber");
-        map.put("spark", "com.ryuxy.app.LauncherSpark");
+        map.put("sakura", "com.ryuxy.app.LauncherSakura");
         map.put("summer", "com.ryuxy.app.LauncherSummer");
         map.put("fall", "com.ryuxy.app.LauncherFall");
         map.put("winter", "com.ryuxy.app.LauncherWinter");
-        map.put("sakura", "com.ryuxy.app.LauncherSakura");
         ALIAS_MAP = Collections.unmodifiableMap(map);
+
+        Map<String, String> legacy = new LinkedHashMap<>();
+        legacy.put("spring", "sakura");
+        legacy.put("newbie", "default");
+        legacy.put("wanderer", "default");
+        legacy.put("otaku", "default");
+        legacy.put("knight", "default");
+        legacy.put("elite", "default");
+        legacy.put("emperor", "default");
+        legacy.put("transcended", "default");
+        legacy.put("sentinel", "default");
+        legacy.put("monarch", "default");
+        legacy.put("spark", "default");
+        legacy.put("ember", "default");
+        legacy.put("flame", "default");
+        legacy.put("nova", "default");
+        legacy.put("eclipse", "default");
+        legacy.put("celestial", "default");
+        legacy.put("transcendent", "default");
+        LEGACY_REMAP = Collections.unmodifiableMap(legacy);
+    }
+
+    private String normalizeIconKey(String raw) {
+        if (raw == null) {
+            return "default";
+        }
+        String key = raw.trim().toLowerCase(Locale.US);
+        if (ALIAS_MAP.containsKey(key)) {
+            return key;
+        }
+        String mapped = LEGACY_REMAP.get(key);
+        return mapped != null ? mapped : key;
     }
 
     @SuppressWarnings("deprecation")
@@ -100,7 +124,7 @@ public class DynamicAppIconPlugin extends Plugin {
             return "default";
         }
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String saved = prefs.getString(KEY_ACTIVE_ICON, "default");
+        String saved = normalizeIconKey(prefs.getString(KEY_ACTIVE_ICON, "default"));
         return ALIAS_MAP.containsKey(saved) ? saved : "default";
     }
 
@@ -127,7 +151,7 @@ public class DynamicAppIconPlugin extends Plugin {
     @PluginMethod
     public void setIcon(PluginCall call) {
         String requested = call.getString("icon", "default");
-        String normalized = requested == null ? "default" : requested.trim().toLowerCase(Locale.US);
+        String normalized = normalizeIconKey(requested);
         String targetAlias = ALIAS_MAP.get(normalized);
         if (targetAlias == null) {
             call.reject("Unsupported icon variant: " + requested);

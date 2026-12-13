@@ -791,7 +791,7 @@ jobs:
           if not (whats_new or improvements or bug_fixes or important_notes):
               whats_new = [
                   "- 9-Emblem Astral Rank Showcase, Engraved Cosmic Glass Prestige Plaques & Interactive 3D Coverflow.",
-                  "- Per-Rank & Seasonal Dynamic Android Launcher Icons (Winter Solstice, Sakura Season, Ember & Spark).",
+                  "- Studio-grade Named Level, Role & Seasonal Dynamic Android Launcher Icons with bespoke assembly animations.",
               ]
               improvements = [
                   "- Multi-source Cinema & Anime artwork loading with crisp transparent rank emblems.",

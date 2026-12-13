@@ -56,6 +56,11 @@ import {
   StaffRoleBadge,
   Top5GlobalBadgePill,
 } from './SovereignRoleBadge';
+import {
+  getCollectorEmblemForLevel,
+  getLevelEmblemKeyForLevel,
+} from '../services/collectorEmblems';
+import {CollectorEmblem} from './CollectorEmblem';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
 import {AvatarEnergyWaveFrame, resolveUserWaveCoatKey} from './NavEnergyWave';
 
@@ -738,22 +743,24 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   };
 
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
-  const friendWaveCoatKey = energyWaveEnabled
-    ? resolveUserWaveCoatKey({
-        uid: publicProfileUid,
-        role: effectiveRole,
-        isOwner: isMonarchProfile,
-        isAdmin: isMonarchProfile || isSentinelProfile,
-        sentinelUids,
-        staffSettings,
-      })
-    : null;
+  const friendWaveCoatKey = resolveUserWaveCoatKey({
+    uid: publicProfileUid,
+    role: effectiveRole,
+    isOwner: isMonarchProfile,
+    isAdmin: isMonarchProfile || isSentinelProfile,
+    sentinelUids,
+    staffSettings,
+    lifetimeLevel: levelNumber,
+  });
+
+  const levelEmblemKey = getLevelEmblemKeyForLevel(levelNumber);
+  const levelEmblemMeta = getCollectorEmblemForLevel(levelNumber);
 
   const heroAccentColor = isMonarchProfile
-    ? '#FBBF24'
+    ? '#f59e0b'
     : isSentinelProfile
-    ? '#2DD4BF'
-    : levelTitleMeta.color;
+    ? '#38bdf8'
+    : levelEmblemMeta.midHex;
   const heroCrestKey = isMonarchProfile
     ? 'monarch'
     : isSentinelProfile
@@ -838,6 +845,8 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 coatKey={friendWaveCoatKey}
                 enabled={energyWaveEnabled}
                 size="lg"
+                showEmblemBadge
+                emblemBadgeSize="lg"
               >
                 {avatarPhoto ? (
                   <img
@@ -942,23 +951,47 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               )}
             </div>
 
-            {/* Glowing Level & XP Progress Bar */}
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1.5">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold text-white">
-                  {effectiveXp.lifetimeXp.toLocaleString()} XP · Level {levelNumber} · {levelTitleMeta.title}
-                </span>
-                <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+            {/* Glowing Level & XP Progress Bar with Circular Collector Emblem */}
+            <div
+              className="rounded-xl bg-[#0B0F1A]/90 p-3 space-y-2"
+              style={{
+                border: `1px solid ${levelEmblemMeta.rimRgba}`,
+              }}
+            >
+              <div className="flex items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <CollectorEmblem
+                    emblemKey={levelEmblemKey}
+                    sizePx={36}
+                    showAmbientGlow
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`font-display text-xs font-extrabold uppercase tracking-wider truncate bg-gradient-to-r ${levelEmblemMeta.titleGradientClass} bg-clip-text text-transparent`}
+                      >
+                        {levelTitleMeta.title}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-300 shrink-0 tabular-nums">
+                        Lv. {levelNumber}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[10.5px] text-slate-400 tabular-nums truncate">
+                      {effectiveXp.lifetimeXp.toLocaleString()} XP · {levelEmblemMeta.materialName}
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono text-[11px] text-slate-300 tabular-nums shrink-0">
                   {lifetimeInfo.progressPct}%
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+              <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
                     width: `${Math.max(4, lifetimeInfo.progressPct)}%`,
-                    background: `linear-gradient(90deg, ${levelTitleMeta.color}, var(--rx-accent))`,
-                    boxShadow: `0 0 12px ${levelTitleMeta.color}88`,
+                    background: `linear-gradient(90deg, ${levelEmblemMeta.deepHex}, ${levelEmblemMeta.midHex}, ${levelEmblemMeta.lightHex})`,
+                    boxShadow: `0 0 10px ${levelEmblemMeta.glowRgba}`,
                   }}
                 />
               </div>

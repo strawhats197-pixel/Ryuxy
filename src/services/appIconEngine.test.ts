@@ -1,112 +1,78 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   APP_ICON_ARTWORK,
   BESPOKE_SQUIRCLE_ICONS,
   computeCssCropScale,
-  computeSquircleCropRect,
+  detectSquircleCropBounds,
   getAppIconArtwork,
 } from './appIconEngine';
+import {ANDROID_APP_ICON_VARIANTS} from './dynamicAppIcon';
 
-test('maps all 13 bespoke anime-eye squircle icons to their matching Season, Rank, and Role IDs', () => {
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.sakura, '/assets/aistudio/spring_c6a8baa5.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.summer, '/assets/aistudio/summer_d0d103a6.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.fall, '/assets/aistudio/fall_dc5ac3c5.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.winter, '/assets/aistudio/winter_0b6aa1f8.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.spark, '/assets/aistudio/spark_app_852697ae.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.ember, '/assets/aistudio/ember_app__8def4fdb.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.flame, '/assets/aistudio/flame_app_e4e8941b.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.nova, '/assets/aistudio/nova_app_80b69a10.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.eclipse, '/assets/aistudio/eclipse_app_d3d1e99c.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.celestial, '/assets/aistudio/celestial_app_ebdfb983.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.transcendent, '/assets/aistudio/transcended_app_b40370d8.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.monarch, '/assets/aistudio/monarch_app_fe6f8d0b.png');
-  assert.equal(BESPOKE_SQUIRCLE_ICONS.sentinel, '/assets/aistudio/Sentinel_app_1acd020b.png');
-
-  const allCustomIds = [
-    'sakura',
-    'summer',
-    'fall',
-    'winter',
-    'spark',
-    'ember',
-    'flame',
-    'nova',
-    'eclipse',
-    'celestial',
-    'transcendent',
-    'monarch',
-    'sentinel',
-  ] as const;
-
-  for (const id of allCustomIds) {
-    const spec = getAppIconArtwork(id);
-    assert.equal(spec.kind, 'bespoke-squircle', `variant ${id} must be bespoke-squircle`);
-    assert.ok(spec.defaultInsetRatio >= 0.095 && spec.defaultInsetRatio <= 0.17);
+test('Every App Icon Studio variant maps to a valid asset on disk (5 total: default + 4 seasons)', () => {
+  assert.equal(ANDROID_APP_ICON_VARIANTS.length, 5);
+  for (const variant of ANDROID_APP_ICON_VARIANTS) {
+    const spec = getAppIconArtwork(variant.id);
+    assert.ok(spec, `Missing artwork spec for ${variant.id}`);
+    assert.equal(spec.id, variant.id);
+    assert.ok(spec.src.startsWith('/'), `Artwork src must be root-relative for ${variant.id}`);
+    const diskPath = path.resolve(process.cwd(), 'public', spec.src.slice(1));
+    assert.ok(fs.existsSync(diskPath), `Artwork file missing on disk for ${variant.id}: ${diskPath}`);
   }
 });
 
-test('every icon variant maps to real artwork with no generic flat-font R fallback', () => {
+test('Official default uses untouched pwa-512x512.png and 4 seasonal editions use bespoke squircles', () => {
+  assert.equal(APP_ICON_ARTWORK.default.kind, 'official-emblem');
   assert.equal(APP_ICON_ARTWORK.default.src, '/pwa-512x512.png');
-  for (const [id, spec] of Object.entries(APP_ICON_ARTWORK)) {
-    assert.ok(spec.src.startsWith('/'), `variant ${id} must reference a real image path`);
-    assert.ok(
-      spec.kind === 'bespoke-squircle' || spec.kind === 'official-emblem',
-      `variant ${id} must use bespoke-squircle or official-emblem artwork`
-    );
+
+  assert.deepEqual([...BESPOKE_SQUIRCLE_ICONS], ['sakura', 'summer', 'fall', 'winter']);
+  for (const id of BESPOKE_SQUIRCLE_ICONS) {
+    const spec = getAppIconArtwork(id);
+    assert.equal(spec.kind, 'bespoke-squircle');
+    assert.equal(spec.defaultInsetRatio, 0);
   }
 });
 
-test('computeSquircleCropRect trims ~15% black border and ignores bottom-right corner star watermark', () => {
-  const size = 200;
-  const rgba = new Uint8ClampedArray(size * size * 4);
-  // Fill entire image with pure opaque black background
-  for (let i = 0; i < size * size; i++) {
-    rgba[i * 4 + 3] = 255;
-  }
-
-  // Draw bright metallic squircle bezel occupying 14%..86% (pixels 28..171)
-  for (let y = 28; y <= 171; y++) {
-    for (let x = 28; x <= 171; x++) {
-      const idx = (y * size + x) * 4;
-      rgba[idx] = 220;
-      rgba[idx + 1] = 190;
-      rgba[idx + 2] = 130;
-    }
-  }
-
-  // Place bright watermark star in bottom-right corner (pixels 184..195)
-  for (let y = 184; y <= 195; y++) {
-    for (let x = 184; x <= 195; x++) {
-      const idx = (y * size + x) * 4;
-      rgba[idx] = 180;
-      rgba[idx + 1] = 180;
-      rgba[idx + 2] = 180;
-    }
-  }
-
-  const rect = computeSquircleCropRect(rgba, size, size);
-  // Should crop snugly inside the 28..171 bezel and stay well clear of the 184..195 corner star
-  assert.ok(rect.sx >= 28 && rect.sx <= 33, `expected sx in 28..33, got ${rect.sx}`);
-  assert.ok(rect.sy >= 28 && rect.sy <= 33, `expected sy in 28..33, got ${rect.sy}`);
-  assert.ok(rect.sx + rect.sw <= 172, `crop right edge ${rect.sx + rect.sw} must exclude bottom-right star`);
-  assert.ok(rect.sy + rect.sh <= 172, `crop bottom edge ${rect.sy + rect.sh} must exclude bottom-right star`);
-  assert.equal(rect.sw, rect.sh, 'cropped squircle must remain square');
-});
-
-test('computeSquircleCropRect falls back to ~15.5% inset when image has no detectable dark border', () => {
+test('detectSquircleCropBounds crops out uniform studio backdrop and trims dark border', () => {
   const size = 100;
   const rgba = new Uint8ClampedArray(size * size * 4);
-  rgba.fill(255); // completely bright frame
-  const rect = computeSquircleCropRect(rgba, size, size, {fallbackInsetRatio: 0.16});
-  assert.equal(rect.sx, 16);
-  assert.equal(rect.sy, 16);
-  assert.equal(rect.sw, 68);
-  assert.equal(rect.sh, 68);
+  for (let i = 0; i < size * size; i += 1) {
+    rgba[i * 4] = 8;
+    rgba[i * 4 + 1] = 10;
+    rgba[i * 4 + 2] = 14;
+    rgba[i * 4 + 3] = 255;
+  }
+  for (let y = 15; y < 85; y += 1) {
+    for (let x = 15; x < 85; x += 1) {
+      const idx = (y * size + x) * 4;
+      rgba[idx] = 240;
+      rgba[idx + 1] = 180;
+      rgba[idx + 2] = 40;
+      rgba[idx + 3] = 255;
+    }
+  }
+
+  const bounds = detectSquircleCropBounds(rgba, size, size);
+  assert.ok(bounds.sx >= 15 && bounds.sx <= 18, `Expected sx near 16, got ${bounds.sx}`);
+  assert.ok(bounds.sy >= 15 && bounds.sy <= 18, `Expected sy near 16, got ${bounds.sy}`);
+  assert.ok(bounds.sw >= 65 && bounds.sw <= 70, `Expected sw near 67, got ${bounds.sw}`);
+  assert.equal(bounds.sw, bounds.sh);
 });
 
-test('computeCssCropScale converts ~15% border inset to an exact edge-filling zoom', () => {
+test('detectSquircleCropBounds falls back safely when image is completely uniform', () => {
+  const size = 64;
+  const rgba = new Uint8ClampedArray(size * size * 4);
+  rgba.fill(10);
+  const bounds = detectSquircleCropBounds(rgba, size, size, {fallbackInsetRatio: 0.15});
+  assert.equal(bounds.sx, Math.round(size * 0.15));
+  assert.equal(bounds.sy, Math.round(size * 0.15));
+  assert.equal(bounds.sw, size - Math.round(size * 0.15) * 2);
+});
+
+test('computeCssCropScale zooms proportionally to insetRatio', () => {
   assert.equal(computeCssCropScale(0), 1);
-  const scale15 = computeCssCropScale(0.15);
-  assert.ok(scale15 > 1.42 && scale15 < 1.44, `expected ~1.4286, got ${scale15}`);
+  assert.ok(computeCssCropScale(0.145) > 1.38 && computeCssCropScale(0.145) < 1.44);
+  assert.ok(computeCssCropScale(0.2) > 1.6);
 });

@@ -3115,7 +3115,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       if (isManga) {
                         if (isUnreleasedMedia(detail) || !detail?.averageScore) return null;
                         return (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/12 text-amber-400 font-mono font-bold text-[11px]">
                             ★ {(detail.averageScore / 10).toFixed(1)}
                           </span>
                         );
@@ -3142,7 +3142,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               href={safeImdbHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/25 transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/12 text-amber-400 font-mono font-bold text-[11px] hover:bg-amber-400/20 transition-colors"
                             >
                               ★ {resolvedRating.rating.toFixed(1)} IMDb
                               <ExternalLink className="w-2.5 h-2.5" />
@@ -3150,13 +3150,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           );
                         }
                         return (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/12 text-amber-400 font-mono font-bold text-[11px]">
                             ★ {resolvedRating.rating.toFixed(1)} IMDb
                           </span>
                         );
                       }
                       return (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono font-bold text-[11px]">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-400/12 text-amber-400 font-mono font-bold text-[11px]">
                           ★ {resolvedRating.rating.toFixed(1)}
                           {sourceLabel ? ` ${sourceLabel}` : ''}
                         </span>
@@ -3164,7 +3164,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     })()}
 
                     {!isBook && !isManga && !isStrictlyUnreleasedMedia(detail) && audioAvailability.hasSub && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[10px] font-bold text-[var(--rx-text)] tabular-nums">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] text-[10px] font-bold text-[var(--rx-text)] tabular-nums">
                         <Captions className="w-3 h-3 text-emerald-400" />
                         <span>
                           {isCinema
@@ -3181,7 +3181,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       (isCinema
                         ? audioAvailability.hasEng
                         : Boolean(dubLookup?.dubEpisodes && dubLookup.dubEpisodes > 0)) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold text-[var(--rx-accent-text)] tabular-nums">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-bold text-[var(--rx-accent-text)] tabular-nums">
                           <Mic className="w-3 h-3 text-sky-400" />
                           <span>{isCinema ? 'English' : `Dub ${dubLookup!.dubEpisodes}`}</span>
                         </span>
@@ -3190,7 +3190,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       !isManga &&
                       !isStrictlyUnreleasedMedia(detail) &&
                       (isCinema ? audioAvailability.hasHindi : Boolean(dubLookup?.hasHindiDub)) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] border border-[var(--rx-secondary)]/35 text-[10px] font-bold text-amber-300 tabular-nums">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--rx-secondary-soft)] text-[10px] font-bold text-amber-300 tabular-nums">
                           <span className="font-mono font-extrabold text-amber-400">HI</span>
                           {!isCinema && dubLookup?.hindiEpisodes && dubLookup.hindiEpisodes > 0 ? (
                             <span>Hindi {dubLookup.hindiEpisodes}</span>
@@ -3221,7 +3221,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setWatchOrderOpen(true)}
-                        className="inline-flex min-h-[26px] px-2.5 py-0.5 rounded-full bg-[var(--rx-surface)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-accent)]/45 text-[11px] font-semibold text-white items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
+                        className="inline-flex min-h-[26px] px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.11] text-[11px] font-semibold text-white items-center gap-1 whitespace-nowrap shrink-0 transition-colors"
                       >
                         <ListOrdered className="w-3 h-3 text-[var(--rx-accent-bright)]" />
                         <span>Watch Order · {watchOrderCount}</span>
@@ -3297,6 +3297,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                     const releaseYear = detail.startDate?.year || detail.seasonYear || null;
 
+                    const genresPart =
+                      detail.genres && detail.genres.length > 0
+                        ? detail.genres.slice(0, 4).join(', ')
+                        : '';
+
                     const infoParts = [
                       formatLabel,
                       countOrRuntime,
@@ -3304,6 +3309,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       runtimePart,
                       conciseStatus,
                       releaseYear ? String(releaseYear) : '',
+                      genresPart,
                     ].filter(Boolean);
 
                     if (infoParts.length === 0) return null;
@@ -3314,26 +3320,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     );
                   })()}
 
-                  {detail?.genres && detail.genres.length > 0 && (
-                    <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-nowrap">
-                      {detail.genres.map((genre) => (
-                        <span
-                          key={genre}
-                          className="whitespace-nowrap shrink-0 rounded-full px-2.5 py-0.5 text-[11px] bg-white/[0.05] border border-white/10 font-medium text-[var(--rx-text-muted)]"
-                        >
-                          {genre}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
                   {/* Quick Action: Manga/Anime Chapter Bridge */}
                   {detail && adaptationBridgeEdge && (
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <button
                         type="button"
                         onClick={() => onNavigateAnime(adaptationBridgeEdge.node.id)}
-                        className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
+                        className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1.5 transition"
                       >
                         <BookOpen className="w-3 h-3" />
                         <span>
@@ -3353,7 +3346,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         {detail.cinemaSeasons.map((cs) => (
                           <div
                             key={cs.seasonNumber}
-                            className="px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--rx-border)] bg-[var(--rx-surface)] text-[var(--rx-text)]"
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/[0.05] text-[var(--rx-text)]"
                           >
                             S{cs.seasonNumber}: {cs.episodeCount} Eps
                             {cs.airDate ? ` · ${cs.airDate.slice(0, 4)}` : ''}
@@ -3366,9 +3359,9 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
             </div>
 
-            {/* Slim Airing Countdown Bar Right Above Watch Progress */}
+            {/* Compact Inline Airing Countdown Strip */}
             {detail?.nextAiringEpisode && (
-              <div className="mt-2.5 flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[var(--rx-surface)]/80 border border-white/10">
+              <div className="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 px-0.5">
                 <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-[var(--rx-secondary)] min-w-0 truncate">
                   <Clock className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">
@@ -3397,10 +3390,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       void cancelTitleAiringNotification(detail.id);
                     }
                   }}
-                  className={`min-h-[28px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 shrink-0 transition ${
+                  className={`min-h-[26px] px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 transition ${
                     airingBellOn
-                      ? 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
-                      : 'bg-white/[0.04] border-white/15 text-[var(--rx-text-muted)] hover:text-white'
+                      ? 'bg-[var(--rx-accent-soft)] ring-1 ring-[var(--rx-accent)]/50 text-[var(--rx-accent-text)]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.10] text-[var(--rx-text-muted)] hover:text-white'
                   }`}
                 >
                   {airingBellOn ? (
@@ -3408,30 +3401,37 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   ) : (
                     <Bell className="w-3 h-3" />
                   )}
-                  <span>{airingBellOn ? 'Alert Active' : 'Notify Ep'}</span>
+                  <span>{airingBellOn ? 'Alert On' : 'Notify Ep'}</span>
                 </button>
               </div>
             )}
           </div>
 
-          {/* Spacious Progress Tracking Section */}
+          {/* Compact Progress Tracking Section */}
           {detail && (
-            <section className="rounded-2xl border border-white/10 bg-[#0d111a] p-4 sm:p-5 space-y-4 sm:space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <h2 className="font-display text-sm sm:text-base font-semibold text-white">
-                  {isBook
-                    ? 'Your Book Progress'
-                    : isManga
-                    ? 'Your Reading Progress'
-                    : 'Your Watch Progress'}
-                </h2>
+            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <h2 className="font-display text-sm font-semibold text-white">
+                    {isBook
+                      ? 'Your Book Progress'
+                      : isManga
+                      ? 'Your Reading Progress'
+                      : 'Your Watch Progress'}
+                  </h2>
+                  {detail.status === 'RELEASING' && (
+                    <span className="text-[10px] text-amber-300/85 leading-tight">
+                      Ongoing title — stays in {isManga ? 'Reading' : 'Watching'} until it finishes.
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {!isBook && detail.format !== 'MOVIE' && currentProgress > 0 && (
                     <button
                       type="button"
                       disabled={catchUpLoading}
                       onClick={() => void handleCatchMeUp()}
-                      className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/35 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
+                      className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition whitespace-nowrap"
                     >
                       {catchUpLoading ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -3446,7 +3446,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       <button
                         type="button"
                         onClick={() => setCustomListPickerOpen((v) => !v)}
-                        className="min-h-[30px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+                        className="min-h-[30px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1 whitespace-nowrap transition-colors"
                       >
                         <Plus className="w-3 h-3 text-[var(--rx-accent-bright)]" />
                         <span>Custom List</span>
@@ -3527,7 +3527,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             }
                           });
                       }}
-                      className="min-h-[28px] px-2 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] border border-[var(--rx-accent)]/40 text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition"
+                      className="min-h-[28px] px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)] text-[11px] font-semibold text-white inline-flex items-center gap-1 disabled:opacity-60 transition"
                     >
                       {sharingCard ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
@@ -3550,8 +3550,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               </div>
 
-              {/* Single-Row Status Pill Bar */}
-              <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+              {/* Slim Single-Row Status Pill Bar (borderless soft-filled chips, active highlight only) */}
+              <div className="grid grid-cols-4 gap-1.5">
                 {statusOptions.map((opt) => {
                   const active = entry?.status === opt.value;
                   const lockedReleasing =
@@ -3568,12 +3568,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           : opt.label
                       }
                       onClick={() => void handleStatusChange(opt.value)}
-                      className={`min-h-[38px] px-1 sm:px-3 rounded-xl text-[10.5px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center ${
+                      className={`min-h-[34px] px-1 sm:px-2.5 rounded-xl text-[10.5px] sm:text-xs font-semibold transition-colors whitespace-nowrap flex items-center justify-center ${
                         active
-                          ? 'bg-[var(--rx-accent)] text-white shadow-sm'
+                          ? 'bg-[var(--rx-accent)] text-white shadow-sm ring-1 ring-[var(--rx-accent-bright)]/40'
                           : lockedReleasing
-                          ? 'bg-[var(--rx-bg)]/40 text-slate-500 border border-white/5 opacity-50 cursor-not-allowed'
-                          : 'bg-[var(--rx-bg)]/70 text-slate-300 border border-white/8 hover:border-white/20'
+                          ? 'bg-white/[0.025] text-slate-500 opacity-50 cursor-not-allowed'
+                          : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.11] hover:text-white'
                       }`}
                     >
                       {shortLabel}
@@ -3582,14 +3582,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 })}
               </div>
 
-              {detail.status === 'RELEASING' && (
-                <p className="text-[10px] text-amber-300/90 leading-tight">
-                  Ongoing title — stays in {isManga ? 'Reading' : 'Watching'} until it finishes.
-                </p>
-              )}
-
               {/* Integrated Progress Bar + Tappable Inline Episode Editor + - / +1 Controls */}
-              <div className="flex items-center gap-3.5 pt-3 border-t border-white/8">
+              <div className="flex items-center gap-3 pt-2.5 border-t border-white/[0.06]">
                 <div className="flex-1 min-w-0 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
                     <span className="text-slate-400 shrink-0 whitespace-nowrap">
@@ -3697,7 +3691,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     type="button"
                     disabled={currentProgress <= 0}
                     onClick={() => void handleProgressDelta(-1)}
-                    className="min-h-[36px] min-w-[36px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-mono text-sm flex items-center justify-center disabled:opacity-40"
+                    className="min-h-[36px] min-w-[36px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white font-mono text-sm flex items-center justify-center disabled:opacity-40 transition-colors"
                     aria-label="Decrease progress"
                   >
                     -
@@ -3769,164 +3763,16 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               )}
 
-              {/* Compact Collapsible Rating, Must Watch, Note & Tags Pill */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setShowReviewPanel((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--rx-bg)]/80 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-[var(--rx-text)] hover:text-[var(--rx-accent-text)] transition-colors"
-                >
-                  <Star className="w-3 h-3 text-amber-400" />
-                  <span>
-                    {entry?.rating || entry?.notes || (entry?.customTags?.length ?? 0) > 0
-                      ? `Rating, Note & Tags (${entry?.rating ? `${entry.rating}/10` : 'Edited'})`
-                      : '+ Add Rating, Note & Tags'}
-                  </span>
-                  {showReviewPanel ? (
-                    <ChevronUp className="w-3.5 h-3.5 text-[var(--rx-text-muted)]" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-[var(--rx-text-muted)]" />
-                  )}
-                </button>
-              </div>
-
-              {showReviewPanel && (
-                <div className="space-y-3 pt-2 border-t border-[var(--rx-border)]">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <Star className="w-4 h-4 text-amber-400" />
-                        <span className="text-xs text-[var(--rx-text-muted)]">Your Rating:</span>
-                        <select
-                          value={ratingInput ?? ''}
-                          onChange={(e) => setRatingInput(e.target.value ? Number(e.target.value) : null)}
-                          aria-label="Rating out of 10"
-                          className="min-h-[38px] rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] px-2.5 text-xs font-mono text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
-                        >
-                          <option value="">Unrated</option>
-                          {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
-                            <option key={n} value={n}>
-                              {n} / 10
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setMustWatchInput((v) => !v)}
-                        className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium flex items-center gap-1.5 border transition-colors ${
-                          mustWatchInput
-                            ? 'bg-[var(--rx-secondary-soft)] border-[var(--rx-secondary)]/60 text-[var(--rx-secondary-text)]'
-                            : 'bg-[var(--rx-bg)]/70 border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:border-white/25'
-                        }`}
-                      >
-                        <Flame className="w-3.5 h-3.5" />
-                        <span>{isManga ? 'Must Read Tag' : 'Must Watch Tag'}</span>
-                      </button>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={noteInput}
-                        onChange={(e) => setNoteInput(e.target.value)}
-                        maxLength={400}
-                        placeholder="Add a quick review note for your friend group..."
-                        className="flex-1 min-h-[44px] rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-border)] px-3.5 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveReview()}
-                        disabled={savingReview}
-                        className="rx-pill-cta min-h-[44px] px-5 rounded-xl text-white font-medium text-sm transition-colors whitespace-nowrap disabled:opacity-60"
-                      >
-                        {savingReview ? 'Saving...' : 'Save & Share'}
-                      </button>
-                    </div>
-
-                    {savedBanner && (
-                      <p className="text-xs text-emerald-400 flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{savedBanner}</span>
-                      </p>
-                    )}
-
-                    {/* Custom Personal Tags */}
-                    <div className="pt-2 border-t border-[var(--rx-border)] space-y-2">
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--rx-text-muted)]">
-                        <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
-                        <span>Personal Mini-List Tags</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(entry?.customTags ?? []).map((tag) => (
-                          <span
-                            key={tag}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-xs text-[var(--rx-text)]"
-                          >
-                            <span>{tag}</span>
-                            <button
-                              type="button"
-                              onClick={() => void handleRemoveTag(tag)}
-                              aria-label={`Remove tag ${tag}`}
-                              className="text-[var(--rx-text-muted)] hover:text-rose-400"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </span>
-                        ))}
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void handleAddTag(newTagInput);
-                          }}
-                          className="inline-flex items-center gap-1.5"
-                        >
-                          <input
-                            type="text"
-                            value={newTagInput}
-                            onChange={(e) => setNewTagInput(e.target.value)}
-                            placeholder="+ Add tag..."
-                            maxLength={32}
-                            className="w-32 min-h-[32px] rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] px-2.5 text-xs text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:border-[var(--rx-accent)]"
-                          />
-                          {newTagInput.trim() && (
-                            <button
-                              type="submit"
-                              className="min-h-[32px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
-                            >
-                              Add
-                            </button>
-                          )}
-                        </form>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
-                          (sug) => (
-                            <button
-                              key={sug}
-                              type="button"
-                              onClick={() => void handleAddTag(sug)}
-                              className="px-2 py-0.5 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-border)] hover:border-[var(--rx-accent)] text-[11px] text-[var(--rx-text-muted)]"
-                            >
-                              + {sug}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
               {/* 1-Tap Franchise Auto-Continue Prompt */}
               {nextFranchiseSequel && (
-                <div className="pt-1">
+                <div className="pt-0.5">
                   <button
                     type="button"
                     onClick={() => onNavigateAnime(nextFranchiseSequel.id)}
-                    className={`w-full min-h-[38px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 transition ${
+                    className={`w-full min-h-[36px] px-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition ${
                       entry?.status === 'completed'
-                        ? 'rx-pill-cta border-transparent text-white shadow-md'
-                        : 'bg-[var(--rx-accent-soft)]/50 hover:bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 text-white'
+                        ? 'rx-pill-cta text-white shadow-md'
+                        : 'bg-[var(--rx-accent-soft)]/55 hover:bg-[var(--rx-accent-soft)] text-white'
                     }`}
                   >
                     <span className="truncate">
@@ -3937,89 +3783,246 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                 </div>
               )}
 
-              {/* Compact Episode Journal / Note */}
-              <div className="pt-1 border-t border-white/8 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setJournalOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--rx-accent-text)] hover:text-white transition"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>
-                      My {isManga ? 'Chapter' : 'Episode'} Journal
+              {/* Side-by-Side Compact Row: Rating/Notes & Episode Journal (borderless soft-filled chips) */}
+              <div className="grid grid-cols-2 gap-1.5 pt-2.5 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setShowReviewPanel((v) => !v)}
+                  className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center justify-between gap-1.5 transition-colors min-w-0 ${
+                    showReviewPanel
+                      ? 'bg-[var(--rx-accent-soft)] ring-1 ring-[var(--rx-accent)]/50 text-white'
+                      : 'bg-white/[0.06] hover:bg-white/[0.11] text-[var(--rx-text)]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                    <Star className="w-3 h-3 text-amber-400 shrink-0" />
+                    <span className="truncate">
+                      {entry?.rating
+                        ? `Rating ${entry.rating}/10`
+                        : entry?.notes || (entry?.customTags?.length ?? 0) > 0
+                        ? 'Rating & Notes'
+                        : 'Rating / Notes'}
+                    </span>
+                  </span>
+                  {showReviewPanel ? (
+                    <ChevronUp className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-[var(--rx-text-muted)] shrink-0" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setJournalOpen((v) => !v)}
+                  className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold inline-flex items-center justify-between gap-1.5 transition-colors min-w-0 ${
+                    journalOpen
+                      ? 'bg-[var(--rx-accent-soft)] ring-1 ring-[var(--rx-accent)]/50 text-white'
+                      : 'bg-white/[0.06] hover:bg-white/[0.11] text-[var(--rx-accent-text)] hover:text-white'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                    <Pencil className="w-3 h-3 shrink-0" />
+                    <span className="truncate">
+                      {isManga ? 'Chapter Journal' : 'Episode Journal'}
                       {(entry?.episodeJournal?.length ?? 0) > 0
                         ? ` (${entry!.episodeJournal!.length})`
                         : ''}
                     </span>
-                    {journalOpen ? (
-                      <ChevronUp className="w-3.5 h-3.5" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    )}
-                  </button>
-                </div>
-
-                {journalOpen && (
-                  <div className="space-y-2.5">
-                    <form
-                      onSubmit={(e) => void handleSaveJournalNote(e)}
-                      className="flex flex-wrap sm:flex-nowrap items-center gap-2"
-                    >
-                      <input
-                        type="number"
-                        min={1}
-                        max={20000}
-                        value={journalEpDraft}
-                        onChange={(e) => setJournalEpDraft(Math.max(1, Number(e.target.value) || 1))}
-                        aria-label={isManga ? 'Chapter number' : 'Episode number'}
-                        className="w-16 min-h-[36px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-2 text-xs font-mono text-white text-center focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <input
-                        type="text"
-                        value={journalTextDraft}
-                        onChange={(e) => setJournalTextDraft(e.target.value)}
-                        maxLength={300}
-                        placeholder={`Quick thought on ${isManga ? 'Ch' : 'Ep'} ${journalEpDraft}...`}
-                        className="flex-1 min-w-[160px] min-h-[36px] rounded-xl bg-[var(--rx-bg)] border border-white/12 px-3 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[var(--rx-accent)]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={savingJournal || !journalTextDraft.trim()}
-                        className="rx-pill-cta min-h-[36px] px-3.5 rounded-xl text-xs font-semibold text-white disabled:opacity-50 shrink-0"
-                      >
-                        {savingJournal ? 'Saving...' : 'Add Note'}
-                      </button>
-                    </form>
-
-                    {(entry?.episodeJournal?.length ?? 0) > 0 && (
-                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                        {entry!.episodeJournal!.map((jn, idx) => (
-                          <div
-                            key={`${jn.ep}-${jn.updatedAt}-${idx}`}
-                            className="flex items-start justify-between gap-2 rounded-xl bg-[var(--rx-bg)]/80 border border-white/8 px-3 py-2 text-xs"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <span className="font-mono font-bold text-[var(--rx-accent-text)] mr-1.5">
-                                {isManga ? 'Ch' : 'Ep'} {jn.ep}:
-                              </span>
-                              <span className="text-slate-200 break-words">{jn.text}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => void handleRemoveJournalNote(jn)}
-                              aria-label="Delete journal note"
-                              className="text-slate-400 hover:text-rose-400 shrink-0"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                  </span>
+                  {journalOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                </button>
               </div>
+
+              {showReviewPanel && (
+                <div className="space-y-3 pt-2.5 border-t border-white/[0.06]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Star className="w-4 h-4 text-amber-400" />
+                      <span className="text-xs text-[var(--rx-text-muted)]">Your Rating:</span>
+                      <select
+                        value={ratingInput ?? ''}
+                        onChange={(e) => setRatingInput(e.target.value ? Number(e.target.value) : null)}
+                        aria-label="Rating out of 10"
+                        className="min-h-[36px] rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] px-2.5 text-xs font-mono text-[var(--rx-text)] focus:outline-none focus:border-[var(--rx-accent)]"
+                      >
+                        <option value="">Unrated</option>
+                        {[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => (
+                          <option key={n} value={n}>
+                            {n} / 10
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setMustWatchInput((v) => !v)}
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        mustWatchInput
+                          ? 'bg-[var(--rx-secondary-soft)] ring-1 ring-[var(--rx-secondary)]/60 text-[var(--rx-secondary-text)]'
+                          : 'bg-white/[0.06] hover:bg-white/[0.11] text-[var(--rx-text-muted)] hover:text-white'
+                      }`}
+                    >
+                      <Flame className="w-3.5 h-3.5" />
+                      <span>{isManga ? 'Must Read Tag' : 'Must Watch Tag'}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      value={noteInput}
+                      onChange={(e) => setNoteInput(e.target.value)}
+                      maxLength={400}
+                      placeholder="Add a quick review note for your friend group..."
+                      className="flex-1 min-h-[40px] rounded-xl bg-white/[0.05] px-3 text-sm text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveReview()}
+                      disabled={savingReview}
+                      className="rx-pill-cta min-h-[40px] px-4 rounded-xl text-white font-medium text-xs transition-colors whitespace-nowrap disabled:opacity-60"
+                    >
+                      {savingReview ? 'Saving...' : 'Save & Share'}
+                    </button>
+                  </div>
+
+                  {savedBanner && (
+                    <p className="text-xs text-emerald-400 flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{savedBanner}</span>
+                    </p>
+                  )}
+
+                  {/* Custom Personal Tags */}
+                  <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--rx-text-muted)]">
+                      <Tag className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
+                      <span>Personal Mini-List Tags</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(entry?.customTags ?? []).map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] text-xs text-[var(--rx-text)]"
+                        >
+                          <span>{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveTag(tag)}
+                            aria-label={`Remove tag ${tag}`}
+                            className="text-[var(--rx-text-muted)] hover:text-rose-400"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleAddTag(newTagInput);
+                        }}
+                        className="inline-flex items-center gap-1.5"
+                      >
+                        <input
+                          type="text"
+                          value={newTagInput}
+                          onChange={(e) => setNewTagInput(e.target.value)}
+                          placeholder="+ Add tag..."
+                          maxLength={32}
+                          className="w-32 min-h-[30px] rounded-lg bg-white/[0.05] px-2.5 text-xs text-[var(--rx-text)] placeholder:text-[var(--rx-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                        />
+                        {newTagInput.trim() && (
+                          <button
+                            type="submit"
+                            className="min-h-[30px] px-2.5 rounded-lg bg-[var(--rx-accent)] text-white text-xs font-semibold"
+                          >
+                            Add
+                          </button>
+                        )}
+                      </form>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_PERSONAL_TAGS.filter((t) => !(entry?.customTags ?? []).includes(t)).map(
+                        (sug) => (
+                          <button
+                            key={sug}
+                            type="button"
+                            onClick={() => void handleAddTag(sug)}
+                            className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.10] text-[11px] text-[var(--rx-text-muted)] hover:text-white transition-colors"
+                          >
+                            + {sug}
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {journalOpen && (
+                <div className="space-y-2.5 pt-2.5 border-t border-white/[0.06]">
+                  <form
+                    onSubmit={(e) => void handleSaveJournalNote(e)}
+                    className="flex flex-wrap sm:flex-nowrap items-center gap-2"
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={20000}
+                      value={journalEpDraft}
+                      onChange={(e) => setJournalEpDraft(Math.max(1, Number(e.target.value) || 1))}
+                      aria-label={isManga ? 'Chapter number' : 'Episode number'}
+                      className="w-16 min-h-[34px] rounded-xl bg-white/[0.05] px-2 text-xs font-mono text-white text-center focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                    />
+                    <input
+                      type="text"
+                      value={journalTextDraft}
+                      onChange={(e) => setJournalTextDraft(e.target.value)}
+                      maxLength={300}
+                      placeholder={`Quick thought on ${isManga ? 'Ch' : 'Ep'} ${journalEpDraft}...`}
+                      className="flex-1 min-w-[160px] min-h-[34px] rounded-xl bg-white/[0.05] px-3 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingJournal || !journalTextDraft.trim()}
+                      className="rx-pill-cta min-h-[34px] px-3.5 rounded-xl text-xs font-semibold text-white disabled:opacity-50 shrink-0"
+                    >
+                      {savingJournal ? 'Saving...' : 'Add Note'}
+                    </button>
+                  </form>
+
+                  {(entry?.episodeJournal?.length ?? 0) > 0 && (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {entry!.episodeJournal!.map((jn, idx) => (
+                        <div
+                          key={`${jn.ep}-${jn.updatedAt}-${idx}`}
+                          className="flex items-start justify-between gap-2 rounded-xl bg-white/[0.04] px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-mono font-bold text-[var(--rx-accent-text)] mr-1.5">
+                              {isManga ? 'Ch' : 'Ep'} {jn.ep}:
+                            </span>
+                            <span className="text-slate-200 break-words">{jn.text}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveJournalNote(jn)}
+                            aria-label="Delete journal note"
+                            className="text-slate-400 hover:text-rose-400 shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
 
@@ -4027,7 +4030,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           {detail && isBook ? (
             <section
               ref={launcherSectionRef}
-              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3"
+              className="scroll-mt-24 rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div>
@@ -4035,11 +4038,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <h2 className="font-display text-base font-semibold text-white">
                       Book &amp; Light Novel Reader
                     </h2>
-                    <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[10px] font-bold uppercase text-[var(--rx-accent-text)]">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] text-[10px] font-bold uppercase text-[var(--rx-accent-text)]">
                       {offlineBookRecord?.format || bookCatalogItem?.format || 'EPUB'}
                     </span>
                     {offlineBookRecord && (
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-semibold text-emerald-300">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-[10px] font-semibold text-emerald-300">
                         Offline Ready
                       </span>
                     )}
@@ -4067,7 +4070,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     </button>
                   )}
 
-                  <label className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                  <label className="min-h-[38px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-slate-100 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
                     {attachingBook ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)]" />
                     ) : (
@@ -4098,7 +4101,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
           ) : detail && isManga ? (
             <section
               ref={launcherSectionRef}
-              className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-4"
+              className="scroll-mt-24 rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-4"
             >
               {/* Built-in Chapter Reader Section */}
               <div className="space-y-3">
@@ -4540,11 +4543,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               return (
                 <section
                   ref={launcherSectionRef}
-                  className="scroll-mt-24 rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3.5 shadow-xl"
+                  className="scroll-mt-24 rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
-                    <div>
-                      <h2 className="font-display text-base font-semibold text-white">
+                  {/* Header Row with borderless soft-filled Copy Title chip */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <h2 className="font-display text-base font-semibold text-white leading-snug">
                         Watch &amp; Stream Launcher
                       </h2>
                       <p className="text-[11px] sm:text-xs text-slate-400">
@@ -4562,81 +4566,22 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {isAdmin ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingLink(null);
-                            setLinkModalOpen(true);
-                          }}
-                          className="min-h-[34px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add Link</span>
-                        </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(title, 'title')}
+                      className="min-h-[30px] px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      {copiedKey === 'title' ? (
+                        <Check className="w-3 h-3 text-emerald-400" />
                       ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSubmitLinkModalOpen(true)}
-                          className="min-h-[34px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-xs font-semibold text-sky-200 flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Submit Link (+150 XP)</span>
-                        </button>
+                        <Copy className="w-3 h-3" />
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void copyText(title, 'title')}
-                        className="min-h-[34px] px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-200 flex items-center gap-1.5"
-                      >
-                        {copiedKey === 'title' ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5" />
-                        )}
-                        <span>{copiedKey === 'title' ? 'Title Copied' : 'Copy Title'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRequestOpen((v) => !v)}
-                        className="min-h-[34px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-200 flex items-center gap-1.5 whitespace-nowrap"
-                      >
-                        <MessageSquarePlus className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
-                        <span>Request Link</span>
-                      </button>
-                    </div>
+                      <span>{copiedKey === 'title' ? 'Copied' : 'Copy Title'}</span>
+                    </button>
                   </div>
 
-                  {requestOpen && (
-                    <form
-                      onSubmit={(e) => void handleSubmitRequest(e)}
-                      className="rounded-xl bg-[var(--rx-bg)] border border-[var(--rx-accent)]/40 p-3.5 space-y-2.5"
-                    >
-                      <label className="block text-xs font-medium text-slate-300">
-                        What quality / audio track do you want uploaded?
-                      </label>
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={requestNote}
-                          onChange={(e) => setRequestNote(e.target.value)}
-                          maxLength={300}
-                          required
-                          className="flex-1 min-h-[40px] rounded-xl bg-[var(--rx-surface)] border border-white/12 px-3 text-sm text-white focus:outline-none focus:border-[var(--rx-accent)]"
-                        />
-                        <button
-                          type="submit"
-                          className="min-h-[40px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs font-semibold whitespace-nowrap"
-                        >
-                          {requestSent ? 'Request Sent' : 'Submit Request'}
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  {/* Clean Segmented Audio Tab Bar */}
-                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--rx-bg)]/85 p-1 border border-white/10">
+                  {/* Primary Action: Soft-Filled Segmented Audio Tab Bar */}
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.04] p-1">
                     {mirrorTabs.map((tab) => {
                       const active = watchMirrorTab === tab.track;
                       return (
@@ -4646,8 +4591,8 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           onClick={() => setWatchMirrorTab(tab.track)}
                           className={`min-h-[34px] px-2 rounded-lg text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
                             active
-                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                              : 'text-slate-300 hover:text-white'
+                              ? 'bg-[var(--rx-accent)] text-white shadow-sm ring-1 ring-[var(--rx-accent-bright)]/40'
+                              : 'text-slate-300 hover:text-white hover:bg-white/[0.05]'
                           }`}
                         >
                           <span>{tab.label}</span>
@@ -4658,12 +4603,12 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   </div>
 
                   {checkingGlobalSites && activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
-                    <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 flex items-center justify-center gap-2 text-xs text-slate-300">
+                    <div className="rounded-xl bg-white/[0.03] p-4 flex items-center justify-center gap-2 text-xs text-slate-300">
                       <Loader2 className="w-4 h-4 animate-spin text-[var(--rx-accent-bright)]" />
                       <span>Checking streaming mirrors for {title}...</span>
                     </div>
                   ) : activeTabDirect.length === 0 && activeTabSites.length === 0 ? (
-                    <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400 text-center">
+                    <div className="rounded-xl bg-white/[0.03] p-4 text-xs text-slate-400 text-center">
                       No Telegram drops or mirrors matched for{' '}
                       {watchMirrorTab === 'hindi_dub'
                         ? 'Hindi'
@@ -4672,10 +4617,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           ? 'English'
                           : 'Dub'
                         : 'Sub'}{' '}
-                      yet. Tap Request Link or Submit Link above.
+                      yet. Use Request Link or Submit Link below.
                     </div>
                   ) : (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       {activeTabDirect.length > 0 && (
                         <div className="space-y-2">
                           {activeTabDirect.map((link) => {
@@ -4687,10 +4632,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             return (
                               <div
                                 key={link.id}
-                                className={`min-h-[50px] flex items-center justify-between gap-2 rounded-xl px-3 py-2 border transition-colors ${
+                                className={`min-h-[48px] flex items-center justify-between gap-2 rounded-xl px-3 py-2 transition-colors ${
                                   isTg
-                                    ? 'bg-sky-500/12 border-sky-400/35 hover:border-sky-400/60 text-white'
-                                    : 'bg-[var(--rx-accent-soft)] border-[var(--rx-accent)]/40 hover:border-[var(--rx-accent)]/70 text-white'
+                                    ? 'bg-sky-500/12 hover:bg-sky-500/18 text-white'
+                                    : 'bg-[var(--rx-accent-soft)] hover:bg-[var(--rx-accent)]/25 text-white'
                                 }`}
                               >
                                 <button
@@ -4749,7 +4694,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     onClick={() => void copyText(link.url, linkCopyKey)}
                                     title="Copy Link"
                                     aria-label={`Copy link for ${link.buttonLabel}`}
-                                    className="min-h-[30px] min-w-[30px] rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-[11px] font-medium text-slate-200 flex items-center justify-center"
+                                    className="min-h-[30px] min-w-[30px] rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[11px] font-medium text-slate-200 flex items-center justify-center transition-colors"
                                   >
                                     {isCopied ? (
                                       <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -4763,10 +4708,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     onClick={() => void handleReportDeadLink(link)}
                                     title="Report Dead Link"
                                     aria-label={`Report dead link for ${link.buttonLabel}`}
-                                    className={`min-h-[30px] min-w-[30px] rounded-lg border text-[11px] font-medium flex items-center justify-center transition-colors ${
+                                    className={`min-h-[30px] min-w-[30px] rounded-lg text-[11px] font-medium flex items-center justify-center transition-colors ${
                                       isReported
-                                        ? 'bg-amber-500/20 border-amber-400/40 text-amber-300'
-                                        : 'bg-white/5 hover:bg-amber-500/15 border-white/10 text-slate-400 hover:text-amber-300'
+                                        ? 'bg-amber-500/20 text-amber-300'
+                                        : 'bg-white/[0.06] hover:bg-amber-500/15 text-slate-400 hover:text-amber-300'
                                     }`}
                                   >
                                     <Flag className="w-3 h-3" />
@@ -4780,7 +4725,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                           setLinkModalOpen(true);
                                         }}
                                         aria-label={`Edit ${link.buttonLabel}`}
-                                        className="min-h-[30px] min-w-[30px] rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white flex items-center justify-center"
+                                        className="min-h-[30px] min-w-[30px] rounded-lg bg-white/[0.06] hover:bg-white/[0.15] text-slate-300 hover:text-white flex items-center justify-center"
                                       >
                                         <Pencil className="w-3.5 h-3.5" />
                                       </button>
@@ -4813,7 +4758,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                         className={`min-h-[30px] px-1.5 rounded-lg flex items-center justify-center text-[10px] font-semibold transition-colors ${
                                           confirmingDelete
                                             ? 'bg-[var(--rx-secondary)] text-white'
-                                            : 'bg-white/5 hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
+                                            : 'bg-white/[0.06] hover:bg-[var(--rx-secondary-soft)] text-slate-400 hover:text-[var(--rx-secondary)]'
                                         }`}
                                       >
                                         {confirmingDelete ? (
@@ -4833,13 +4778,17 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                       {activeTabSites.length > 0 && (
                         <div className="grid grid-cols-2 gap-2">
-                          {activeTabSites.map((site) => {
+                          {activeTabSites.map((site, idx) => {
                             const url = buildSearchUrl(site.urlTemplate, title);
                             const isVerified = siteAvailability[site.id]?.available === true;
+                            const isOrphanLast =
+                              activeTabSites.length % 2 === 1 && idx === activeTabSites.length - 1;
                             return (
                               <div
                                 key={site.id}
-                                className="min-h-[42px] flex items-center justify-between gap-1 rounded-xl bg-[var(--rx-bg)]/85 hover:bg-[var(--rx-surface-hover)] border border-white/10 hover:border-[var(--rx-accent)]/60 px-2.5 py-2 transition-colors"
+                                className={`min-h-[42px] flex items-center justify-between gap-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.10] px-3 py-2 transition-colors ${
+                                  isOrphanLast ? 'col-span-2' : ''
+                                }`}
                               >
                                 <button
                                   type="button"
@@ -4852,35 +4801,32 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                       ? `${site.name} · Verified match`
                                       : `Search on ${site.name}`
                                   }
-                                  className="flex-1 min-w-0 flex items-center justify-between gap-1 text-[11.5px] sm:text-xs font-medium text-white leading-tight text-left"
+                                  className="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-xs font-medium text-white leading-tight text-left"
                                 >
-                                  <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 min-w-0">
-                                    {isVerified && (
-                                      <span
-                                        aria-hidden="true"
-                                        className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                                      />
-                                    )}
-                                    <span className="break-words">{site.name}</span>
+                                  <span className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      aria-hidden="true"
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                        isVerified ? 'bg-emerald-400' : 'bg-slate-500/70'
+                                      }`}
+                                    />
+                                    <span className="truncate">{site.name}</span>
                                     {site.qualityTag && (
-                                      <span className="px-1 py-0.5 rounded bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
+                                      <span className="px-1.5 py-0.5 rounded bg-[var(--rx-accent-soft)] text-[9px] font-mono font-semibold text-[var(--rx-accent-text)] leading-none shrink-0">
                                         {site.qualityTag}
                                       </span>
                                     )}
                                   </span>
-                                  <span className="inline-flex items-center gap-0.5 shrink-0 text-slate-400">
-                                    <ExternalLink className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
-                                    <Search className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0 opacity-80" />
-                                  </span>
+                                  <ExternalLink className="w-3 h-3 shrink-0 text-slate-400" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => void toggleHiddenStreamSite(site.name)}
                                   title={`Hide ${site.name}`}
                                   aria-label={`Hide ${site.name}`}
-                                  className="p-0.5 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
+                                  className="p-1 rounded-md text-slate-500 hover:text-slate-200 hover:bg-white/10 shrink-0"
                                 >
-                                  <EyeOff className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                                  <EyeOff className="w-3 h-3" />
                                 </button>
                               </div>
                             );
@@ -4908,7 +4854,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               key={siteName}
                               type="button"
                               onClick={() => void toggleHiddenStreamSite(siteName)}
-                              className="px-2.5 py-1 rounded-lg bg-[var(--rx-bg)] border border-white/15 text-xs text-slate-200 hover:border-[var(--rx-accent)] inline-flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] text-xs text-slate-200 inline-flex items-center gap-1 transition-colors"
                             >
                               <Eye className="w-3 h-3 text-emerald-400" />
                               <span>Restore {siteName}</span>
@@ -4918,6 +4864,72 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       )}
                     </div>
                   )}
+
+                  {/* Slim Secondary Footer Row for Add/Submit Link & Request Link (borderless soft-filled chips) */}
+                  <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingLink(null);
+                          setLinkModalOpen(true);
+                        }}
+                        className="min-h-[30px] px-3 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 text-[11px] font-semibold text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Link</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSubmitLinkModalOpen(true)}
+                        className="min-h-[30px] px-3 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 text-[11px] font-semibold text-sky-200 inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Submit Link (+150 XP)</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setRequestOpen((v) => !v)}
+                      className={`min-h-[30px] px-3 rounded-lg text-[11px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                        requestOpen
+                          ? 'bg-[var(--rx-accent-soft)] ring-1 ring-[var(--rx-accent)]/50 text-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.11] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <MessageSquarePlus className="w-3 h-3 text-[var(--rx-secondary)]" />
+                      <span>Request Link</span>
+                    </button>
+                  </div>
+
+                  {requestOpen && (
+                    <form
+                      onSubmit={(e) => void handleSubmitRequest(e)}
+                      className="rounded-xl bg-white/[0.04] p-3 space-y-2"
+                    >
+                      <label className="block text-xs font-medium text-slate-300">
+                        What quality / audio track do you want uploaded?
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="text"
+                          value={requestNote}
+                          onChange={(e) => setRequestNote(e.target.value)}
+                          maxLength={300}
+                          required
+                          className="flex-1 min-h-[38px] rounded-xl bg-white/[0.06] px-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-[var(--rx-accent)]"
+                        />
+                        <button
+                          type="submit"
+                          className="min-h-[38px] px-4 rounded-xl bg-[var(--rx-secondary)] hover:bg-[var(--rx-secondary-hover)] text-white text-xs font-semibold whitespace-nowrap"
+                        >
+                          {requestSent ? 'Request Sent' : 'Submit Request'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </section>
               );
             })()
@@ -4925,7 +4937,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Synopsis & Trailer (Spoiler-aware, 3-line crop) */}
           {detail && (
-            <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-2.5">
+            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <h2 className="font-display text-base font-semibold text-white">Synopsis</h2>
@@ -4956,7 +4968,11 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                   isValidYoutubeId(detail.trailer.id) && (
                     <button
                       onClick={() => setShowTrailer((v) => !v)}
-                      className="min-h-[36px] px-3 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-[var(--rx-secondary)]/60 text-xs font-medium text-slate-200 flex items-center gap-1.5"
+                      className={`min-h-[34px] px-3 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                        showTrailer
+                          ? 'bg-[var(--rx-accent-soft)] ring-1 ring-[var(--rx-accent)]/50 text-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.11] text-slate-200'
+                      }`}
                     >
                       <Play className="w-3.5 h-3.5 text-[var(--rx-secondary)]" />
                       <span>{showTrailer ? 'Hide Trailer' : 'Watch Trailer'}</span>
@@ -4965,7 +4981,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               </div>
 
               {showTrailer && isValidYoutubeId(detail.trailer?.id) && (
-                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black border border-white/10">
+                <div className="aspect-video w-full rounded-2xl overflow-hidden bg-black">
                   <iframe
                     src={`https://www.youtube.com/embed/${encodeURIComponent(detail.trailer.id.trim())}`}
                     title={`${displayTitle} Trailer`}
@@ -5129,7 +5145,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               <div className="space-y-3">
                 {/* 1. Cast & Director Circular Avatar Carousel (Directly Below Synopsis) */}
                 {(castList.length > 0 || directorStr) && (
-                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <User className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
@@ -5157,7 +5173,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           }
                           className="w-20 shrink-0 flex flex-col items-center text-center gap-1.5 group focus:outline-none"
                         >
-                          <div className="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-400/45 flex items-center justify-center text-amber-200 font-display text-sm font-bold shadow-sm group-hover:border-amber-300 transition-colors">
+                          <div className="w-14 h-14 rounded-full bg-amber-500/15 flex items-center justify-center text-amber-200 font-display text-sm font-bold shadow-sm group-hover:bg-amber-500/25 transition-colors">
                             {directorStr
                               .split(',')[0]
                               .trim()
@@ -5201,7 +5217,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             }
                             className="w-20 shrink-0 flex flex-col items-center text-center gap-1.5 group focus:outline-none"
                           >
-                            <div className="w-14 h-14 rounded-full overflow-hidden bg-white/[0.05] border border-white/15 group-hover:border-[var(--rx-accent)] transition-colors flex items-center justify-center shrink-0">
+                            <div className="w-14 h-14 rounded-full overflow-hidden bg-white/[0.06] group-hover:ring-1 group-hover:ring-[var(--rx-accent)] transition-all flex items-center justify-center shrink-0">
                               {member.profileUrl ? (
                                 <img
                                   src={member.profileUrl}
@@ -5236,18 +5252,18 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 2. Movie / Series Info Grid */}
                 {infoCards.length > 0 && (
-                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-2.5">
+                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-2.5">
                     <h2 className="font-display text-base font-semibold text-white">
                       {detail.format === 'MOVIE' ? 'Movie Info' : 'Series Info'}
                     </h2>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {infoCards.map((card) =>
                         card.onClick ? (
                           <button
                             key={card.key}
                             type="button"
                             onClick={card.onClick}
-                            className="rounded-xl bg-white/[0.03] hover:border-[var(--rx-accent)]/60 border border-white/[0.06] p-3 space-y-1 min-w-0 text-left transition-colors"
+                            className="rounded-xl bg-white/[0.04] hover:bg-white/[0.09] p-3 space-y-1 min-w-0 text-left transition-colors"
                           >
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                               {card.icon}
@@ -5260,7 +5276,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         ) : (
                           <div
                             key={card.key}
-                            className="rounded-xl bg-white/[0.03] border border-white/[0.06] p-3 space-y-1 min-w-0"
+                            className="rounded-xl bg-white/[0.04] p-3 space-y-1 min-w-0"
                           >
                             <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
                               {card.icon}
@@ -5278,7 +5294,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 3. Trailers & Teasers */}
                 {trailerItems.length > 0 && (
-                  <section className="rounded-2xl border border-white/[0.08] bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Video className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
@@ -5360,7 +5376,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 4a. Franchise Collection */}
                 {cinemaCollectionParts.length > 1 && (
-                  <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
@@ -5385,10 +5401,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             onClick={() => {
                               if (!isCurrent) onNavigateAnime(part.id);
                             }}
-                            className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
+                            className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all ${
                               isCurrent
-                                ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
-                                : 'bg-[#121216] border-white/10 hover:border-[var(--rx-accent)]/60'
+                                ? 'ring-2 ring-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
+                                : 'bg-white/[0.04] hover:bg-white/[0.08]'
                             }`}
                           >
                             <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
@@ -5427,7 +5443,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
                 {/* 4b. More Like This */}
                 {moreLikeThis.length > 0 && (
-                  <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+                  <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
                     <div className="flex items-center gap-2">
                       <Layers className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
                       <h2 className="font-display text-base font-semibold text-white">
@@ -5446,7 +5462,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                             key={item.id}
                             type="button"
                             onClick={() => onNavigateAnime(item.id)}
-                            className="w-36 shrink-0 text-left group rounded-xl bg-[#121216] border border-white/10 hover:border-[var(--rx-accent)]/60 overflow-hidden transition-colors"
+                            className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-colors"
                           >
                             <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
                               {relCover ? (
@@ -5497,7 +5513,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               const activeTracks = themeTab === 'OP' ? themes.openings : themes.endings;
               const visibleTracks = showAllThemes ? activeTracks : activeTracks.slice(0, 5);
               return (
-                <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3.5">
+                <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3.5">
                   <audio
                     ref={themeAudioRef}
                     preload="none"
@@ -5661,14 +5677,14 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         return (
                           <div
                             key={track.id}
-                            className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                            className={`rounded-xl px-3 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
                               isThisActive
-                                ? 'bg-[var(--rx-accent-soft)]/30 border-[var(--rx-accent)]/45'
-                                : 'bg-white/[0.03] border-white/8'
+                                ? 'bg-[var(--rx-accent-soft)]/30 ring-1 ring-[var(--rx-accent)]/45'
+                                : 'bg-white/[0.04] hover:bg-white/[0.07]'
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                              <span className="px-2 py-0.5 rounded-md bg-white/8 border border-white/10 font-mono text-[10px] font-bold text-slate-200 shrink-0">
+                              <span className="px-2 py-0.5 rounded-md bg-white/[0.08] font-mono text-[10px] font-bold text-slate-200 shrink-0">
                                 {track.badge}
                               </span>
                               <div className="min-w-0">
@@ -5695,10 +5711,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                     ? `Pause ${track.title}`
                                     : `Play ${track.title}`
                                 }
-                                className={`min-h-[32px] min-w-[32px] px-2 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
+                                className={`min-h-[32px] min-w-[32px] px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors ${
                                   isThisActive
-                                    ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                                    : 'bg-white/8 hover:bg-white/15 border-white/12 text-slate-200'
+                                    ? 'bg-[var(--rx-accent)] text-white'
+                                    : 'bg-white/[0.07] hover:bg-white/[0.14] text-slate-200'
                                 }`}
                               >
                                 {isThisResolving ? (
@@ -5716,7 +5732,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                                   void openPreferredMusicApp(spotifyQuery, preferredMusicApp)
                                 }
                                 title={`Open ${track.title} in ${preferredMusicAppLabel}`}
-                                className="min-h-[32px] px-2.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+                                className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-slate-200 hover:text-white text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
                               >
                                 <span>{preferredMusicAppLabel}</span>
                                 <ExternalLink className="w-3 h-3" />
@@ -5730,7 +5746,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowAllThemes((v) => !v)}
-                          className="w-full min-h-[34px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+                          className="w-full min-h-[34px] rounded-xl bg-white/[0.05] hover:bg-white/[0.10] text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
                         >
                           {showAllThemes ? (
                             <>
@@ -5756,7 +5772,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
             !isBook &&
             !isCinema &&
             ((detail.studios?.nodes?.length ?? 0) > 0 || (detail.staff?.edges?.length ?? 0) > 0) && (
-              <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-2.5">
+              <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-2.5">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-[var(--rx-accent-bright)] shrink-0" />
                   <h2 className="font-display text-base font-semibold text-white">
@@ -5775,7 +5791,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           roleLabel: 'Animation Studio',
                         })
                       }
-                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[var(--rx-accent-soft)]/50 hover:bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/35 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
+                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[var(--rx-accent-soft)]/60 hover:bg-[var(--rx-accent-soft)] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition"
                     >
                       <Building2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)]" />
                       <span>{st.name}</span>
@@ -5793,7 +5809,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                           roleLabel: st.role || 'Staff',
                         })
                       }
-                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-xl bg-[#121216] hover:border-[var(--rx-accent)]/60 border border-white/10 text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 transition"
+                      className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-medium text-slate-200 inline-flex items-center gap-1.5 transition"
                     >
                       <User className="w-3.5 h-3.5 text-slate-400" />
                       <span>{st.node.name.full}</span>
@@ -5808,7 +5824,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Related Source Material & Adaptations (Anime / Manga) */}
           {!isBook && connectedRelations.length > 0 && (
-            <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
                 <h2 className="font-display text-base font-semibold text-white">
@@ -5825,7 +5841,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     <button
                       key={`${edge.relationType}-${edge.node.id}`}
                       onClick={() => onNavigateAnime(edge.node.id)}
-                      className="w-36 shrink-0 text-left group rounded-xl bg-[var(--rx-surface)]/80 border border-white/8 hover:border-[var(--rx-accent)]/60 overflow-hidden transition-colors"
+                      className="w-36 shrink-0 text-left group rounded-xl bg-white/[0.04] hover:bg-white/[0.08] overflow-hidden transition-colors"
                     >
                       <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
                         {relCover ? (
@@ -5866,7 +5882,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Tier 5: Franchise Seasons, Movies & Spin-offs (Relocated below Source Material so Episodes & Player appear first) */}
           {detail && !isBook && !detail.cinemaSeasons?.length && seasonPills.length > 1 && (
-            <section className="rounded-2xl border border-white/10 bg-[#0d111a]/90 p-3.5 sm:p-4 space-y-3">
+            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <Layers className="w-4 h-4 text-[var(--rx-accent-bright)]" />
@@ -5888,10 +5904,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                     onClick={() => {
                       if (!sp.isCurrent) onNavigateAnime(sp.id);
                     }}
-                    className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all border ${
+                    className={`w-36 shrink-0 text-left group rounded-xl overflow-hidden transition-all ${
                       sp.isCurrent
-                        ? 'ring-2 ring-[var(--rx-accent)] border-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
-                        : 'bg-[var(--rx-surface)]/80 border-white/8 hover:border-[var(--rx-accent)]/60'
+                        ? 'ring-2 ring-[var(--rx-accent)] bg-[var(--rx-accent-soft)]/25'
+                        : 'bg-white/[0.04] hover:bg-white/[0.08]'
                     }`}
                   >
                     <div className="aspect-[2/3] w-full bg-[var(--rx-bg)] overflow-hidden">
@@ -5931,26 +5947,26 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
 
           {/* Clean Episode Checklist (Anime Series / OVA / ONA / Special — Relocated below Seasons, zero Play buttons) */}
           {detail && !isBook && !isManga && !isCinema && detail.format !== 'MOVIE' && (
-            <section className="rounded-2xl border border-white/10 bg-[#0d111a] p-3.5 sm:p-4 space-y-3.5">
+            <section className="rounded-2xl bg-white/[0.03] p-3.5 sm:p-4 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <h2 className="font-display text-base font-semibold text-white">
                     Episode Checklist
                   </h2>
                   {canonRemaining !== null && (
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-[10px] font-semibold text-emerald-300 tabular-nums">
                       {canonRemaining} Canon Left
                     </span>
                   )}
                   {fillerEpisodeCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-semibold text-amber-300 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-[10px] font-semibold text-amber-300 tabular-nums">
                       {fillerEpisodeCount} Filler
                     </span>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <div className="inline-flex rounded-xl bg-[var(--rx-bg)] border border-white/10 p-0.5">
+                  <div className="inline-flex rounded-xl bg-white/[0.04] p-0.5">
                     <button
                       type="button"
                       onClick={() => setEpViewMode('arcs')}
@@ -5982,7 +5998,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                       onClick={() => void loadEpisodeChecklist(() => true)}
                       title="Sync full episode titles"
                       aria-label="Sync episode titles"
-                      className="min-h-[30px] px-2.5 rounded-xl bg-[var(--rx-bg)] border border-white/10 hover:border-white/25 text-[11px] font-medium text-slate-300 inline-flex items-center gap-1 disabled:opacity-40"
+                      className="min-h-[30px] px-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-[11px] font-medium text-slate-300 inline-flex items-center gap-1 disabled:opacity-40 transition-colors"
                     >
                       <RefreshCw className={`w-3 h-3 ${loadingEps ? 'animate-spin' : ''}`} />
                       <span className="hidden sm:inline">Sync</span>
@@ -6004,10 +6020,10 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                         type="button"
                         disabled={loadingEps}
                         onClick={() => setEpPage(p)}
-                        className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 border transition ${
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-semibold shrink-0 transition ${
                           epPage === p
-                            ? 'bg-[var(--rx-accent)] border-[var(--rx-accent)] text-white'
-                            : 'bg-[var(--rx-bg)] border-white/10 text-slate-300 hover:border-white/25'
+                            ? 'bg-[var(--rx-accent)] text-white ring-1 ring-[var(--rx-accent-bright)]/40'
+                            : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.11] hover:text-white'
                         }`}
                       >
                         {rangeStart}–{rangeEnd}
@@ -6018,13 +6034,13 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
               )}
 
               {mergedEpisodes.length === 0 ? (
-                <div className="rounded-xl bg-[var(--rx-bg)]/60 border border-white/8 p-4 text-xs text-slate-400">
+                <div className="rounded-xl bg-white/[0.03] p-4 text-xs text-slate-400">
                   {isStrictlyUnreleasedMedia(detail)
                     ? 'Upcoming • Not Yet Released — episodes will appear once broadcast begins.'
                     : 'Use the +1 Ep counter above to track progress.'}
                 </div>
               ) : epViewMode === 'quick' ? (
-                <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/8 p-3 space-y-2.5">
+                <div className="rounded-2xl bg-white/[0.03] p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
                     <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar flex-nowrap">
                       <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">

@@ -13,6 +13,22 @@
   }
 }
 
+html[data-display-scale="compact"] {
+  font-size: 13.5px;
+}
+
+html[data-display-scale="cozy"] {
+  font-size: 14.5px;
+}
+
+html[data-display-scale="standard"] {
+  font-size: 16px;
+}
+
+html[data-display-scale="large"] {
+  font-size: 17.2px;
+}
+
 :root,
 [data-theme="crimson"] {
   --bg-primary: #0B0F19;
@@ -3875,4 +3891,1276 @@
 .rx-season-spark-ignite {
   will-change: transform, opacity;
   animation: rx-season-spark-ignite-kf 780ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* ==========================================================================
+   App Icon Studio — 9 Bespoke Hardware-Accelerated Assembly Animations (60fps)
+   Compositor-only (transform + opacity) for smooth Android WebView playback
+   ========================================================================== */
+@keyframes rx-ias-converge-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--rx-sx, 0px), var(--rx-sy, 0px), 0) scale(1.2);
+  }
+  25% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.55);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.15);
+  }
+}
+
+@keyframes rx-ias-flash-kf {
+  0%, 34% {
+    opacity: 0;
+    transform: scale(0.25);
+  }
+  52% {
+    opacity: 0.95;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+@keyframes rx-ias-icon-ignite-kf {
+  0%, 36% {
+    opacity: 0;
+    transform: scale(0.58);
+  }
+  68% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rx-ias-compass-cw-kf {
+  0% {
+    opacity: 0;
+    transform: rotate(-160deg) scale(1.18);
+  }
+  35% {
+    opacity: 0.95;
+  }
+  78% {
+    opacity: 0.85;
+    transform: rotate(12deg) scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(32deg) scale(1.06);
+  }
+}
+
+@keyframes rx-ias-compass-ccw-kf {
+  0% {
+    opacity: 0;
+    transform: rotate(170deg) scale(0.84);
+  }
+  35% {
+    opacity: 0.9;
+  }
+  78% {
+    opacity: 0.8;
+    transform: rotate(-10deg) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(-28deg) scale(1.08);
+  }
+}
+
+@keyframes rx-ias-wind-slash-kf {
+  0%, 28% {
+    opacity: 0;
+    transform: translate3d(-120%, 95%, 0) rotate(-38deg) scaleX(0.35);
+  }
+  52% {
+    opacity: 0.98;
+    transform: translate3d(0%, 0%, 0) rotate(-38deg) scaleX(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(125%, -95%, 0) rotate(-38deg) scaleX(0.5);
+  }
+}
+
+@keyframes rx-ias-icon-wipe-kf {
+  0%, 32% {
+    opacity: 0;
+    transform: translate3d(-10px, 10px, 0) scale(0.82);
+  }
+  66% {
+    opacity: 1;
+    transform: translate3d(2px, -2px, 0) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rx-ias-shutter-top-kf {
+  0% {
+    opacity: 0.96;
+    transform: translate3d(0, 0, 0) rotate(-18deg);
+  }
+  36% {
+    opacity: 0.96;
+    transform: translate3d(0, 0, 0) rotate(-18deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-38%, -115%, 0) rotate(-18deg);
+  }
+}
+
+@keyframes rx-ias-shutter-bot-kf {
+  0% {
+    opacity: 0.96;
+    transform: translate3d(0, 0, 0) rotate(-18deg);
+  }
+  36% {
+    opacity: 0.96;
+    transform: translate3d(0, 0, 0) rotate(-18deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(38%, 115%, 0) rotate(-18deg);
+  }
+}
+
+@keyframes rx-ias-eye-flare-kf {
+  0%, 32% {
+    opacity: 0;
+    transform: scaleX(0.15) scaleY(0.4);
+  }
+  52% {
+    opacity: 1;
+    transform: scaleX(1.35) scaleY(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.85) scaleY(0.3);
+  }
+}
+
+@keyframes rx-ias-slash-a-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-90%, -90%, 0) rotate(45deg) scaleX(0.2);
+  }
+  32% {
+    opacity: 1;
+    transform: translate3d(0%, 0%, 0) rotate(45deg) scaleX(1.15);
+  }
+  72% {
+    opacity: 0;
+    transform: translate3d(70%, 70%, 0) rotate(45deg) scaleX(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(70%, 70%, 0) rotate(45deg) scaleX(0.5);
+  }
+}
+
+@keyframes rx-ias-slash-b-kf {
+  0%, 14% {
+    opacity: 0;
+    transform: translate3d(90%, -90%, 0) rotate(-45deg) scaleX(0.2);
+  }
+  44% {
+    opacity: 1;
+    transform: translate3d(0%, 0%, 0) rotate(-45deg) scaleX(1.15);
+  }
+  84% {
+    opacity: 0;
+    transform: translate3d(-70%, 70%, 0) rotate(-45deg) scaleX(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-70%, 70%, 0) rotate(-45deg) scaleX(0.5);
+  }
+}
+
+@keyframes rx-ias-steel-sheen-kf {
+  0%, 52% {
+    opacity: 0;
+    transform: translate3d(-150%, 0, 0) rotate(26deg);
+  }
+  68% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(170%, 0, 0) rotate(26deg);
+  }
+}
+
+@keyframes rx-ias-prism-in-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--rx-px, 0px), var(--rx-py, 0px), 0) rotate(var(--rx-pr, 45deg)) scale(0.55);
+  }
+  42% {
+    opacity: 1;
+  }
+  68% {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
+  }
+}
+
+@keyframes rx-ias-ring-expand-kf {
+  0%, 44% {
+    opacity: 0;
+    transform: scale(0.42);
+  }
+  58% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.58);
+  }
+}
+
+@keyframes rx-ias-crown-drop-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--rx-cx, 0px), -54px, 0) scale(0.75);
+  }
+  44% {
+    opacity: 1;
+    transform: translate3d(0, 2px, 0) scale(1.04);
+  }
+  70% {
+    opacity: 0.85;
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.7);
+  }
+}
+
+@keyframes rx-ias-singularity-kf {
+  0% {
+    opacity: 0;
+    transform: scale(1.65) rotate(-40deg);
+  }
+  32% {
+    opacity: 0.95;
+    transform: scale(0.95) rotate(0deg);
+  }
+  52% {
+    opacity: 1;
+    transform: scale(0.18) rotate(85deg);
+  }
+  74% {
+    opacity: 0.65;
+    transform: scale(1.42) rotate(140deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85) rotate(180deg);
+  }
+}
+
+@keyframes rx-ias-prismatic-halo-kf {
+  0%, 42% {
+    opacity: 0;
+    transform: scale(0.22) rotate(-45deg);
+  }
+  66% {
+    opacity: 0.98;
+    transform: scale(1.12) rotate(10deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45) rotate(45deg);
+  }
+}
+
+@keyframes rx-ias-icon-ascend-kf {
+  0%, 46% {
+    opacity: 0;
+    transform: scale(0.32) rotate(-14deg);
+  }
+  74% {
+    opacity: 1;
+    transform: scale(1.07) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes rx-ias-hex-scan-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 56%, 0);
+  }
+  20% {
+    opacity: 0.92;
+  }
+  72% {
+    opacity: 0.85;
+    transform: translate3d(0, -56%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -90%, 0);
+  }
+}
+
+@keyframes rx-ias-star-core-kf {
+  0%, 34% {
+    opacity: 0;
+    transform: scale(0.2) rotate(-45deg);
+  }
+  58% {
+    opacity: 1;
+    transform: scale(1.22) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.75) rotate(20deg);
+  }
+}
+
+@keyframes rx-ias-orbit-collapse-kf {
+  0% {
+    opacity: 0;
+    transform: scale(1.62) rotate(var(--rx-or, -90deg));
+  }
+  30% {
+    opacity: 0.95;
+  }
+  62% {
+    opacity: 0.9;
+    transform: scale(0.84) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.55) rotate(36deg);
+  }
+}
+
+@keyframes rx-ias-idle-sheen-kf {
+  0%, 62% {
+    opacity: 0;
+    transform: translate3d(-155%, 0, 0) rotate(24deg);
+  }
+  76% {
+    opacity: 0.42;
+  }
+  94%, 100% {
+    opacity: 0;
+    transform: translate3d(175%, 0, 0) rotate(24deg);
+  }
+}
+
+@keyframes rx-ias-idle-aura-kf {
+  0%, 100% {
+    opacity: 0.38;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.04);
+  }
+}
+
+.rx-ias-converge {
+  will-change: transform, opacity;
+  animation: rx-ias-converge-kf 1150ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-ias-flash {
+  will-change: transform, opacity;
+  animation: rx-ias-flash-kf 1150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-icon-ignite {
+  will-change: transform, opacity;
+  animation: rx-ias-icon-ignite-kf 1200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-compass-cw {
+  will-change: transform, opacity;
+  animation: rx-ias-compass-cw-kf 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-compass-ccw {
+  will-change: transform, opacity;
+  animation: rx-ias-compass-ccw-kf 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-wind-slash {
+  will-change: transform, opacity;
+  animation: rx-ias-wind-slash-kf 1250ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-icon-wipe {
+  will-change: transform, opacity;
+  animation: rx-ias-icon-wipe-kf 1300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-shutter-top {
+  will-change: transform, opacity;
+  animation: rx-ias-shutter-top-kf 1200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-shutter-bot {
+  will-change: transform, opacity;
+  animation: rx-ias-shutter-bot-kf 1200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-eye-flare {
+  will-change: transform, opacity;
+  animation: rx-ias-eye-flare-kf 1280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-slash-a {
+  will-change: transform, opacity;
+  animation: rx-ias-slash-a-kf 1300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-slash-b {
+  will-change: transform, opacity;
+  animation: rx-ias-slash-b-kf 1300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-steel-sheen {
+  will-change: transform, opacity;
+  animation: rx-ias-steel-sheen-kf 1350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-ias-prism-in {
+  will-change: transform, opacity;
+  animation: rx-ias-prism-in-kf 1350ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-ring-1 {
+  will-change: transform, opacity;
+  animation: rx-ias-ring-expand-kf 1350ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-ring-2 {
+  will-change: transform, opacity;
+  animation: rx-ias-ring-expand-kf 1480ms cubic-bezier(0.16, 1, 0.3, 1) 120ms both;
+}
+.rx-ias-crown-drop {
+  will-change: transform, opacity;
+  animation: rx-ias-crown-drop-kf 1400ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-singularity {
+  will-change: transform, opacity;
+  animation: rx-ias-singularity-kf 1550ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-ias-prismatic-halo {
+  will-change: transform, opacity;
+  animation: rx-ias-prismatic-halo-kf 1600ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-icon-ascend {
+  will-change: transform, opacity;
+  animation: rx-ias-icon-ascend-kf 1560ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-hex-scan {
+  will-change: transform, opacity;
+  animation: rx-ias-hex-scan-kf 1300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.rx-ias-star-core {
+  will-change: transform, opacity;
+  animation: rx-ias-star-core-kf 1320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-orbit-collapse {
+  will-change: transform, opacity;
+  animation: rx-ias-orbit-collapse-kf 1480ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.rx-ias-idle-sheen {
+  will-change: transform, opacity;
+  animation: rx-ias-idle-sheen-kf 4600ms cubic-bezier(0.22, 1, 0.36, 1) 1500ms infinite;
+}
+.rx-ias-idle-aura {
+  will-change: transform, opacity;
+  animation: rx-ias-idle-aura-kf 3600ms ease-in-out 1400ms infinite;
+}
+
+[data-data-saver="true"] .rx-ias-converge,
+[data-data-saver="true"] .rx-ias-flash,
+[data-data-saver="true"] .rx-ias-icon-ignite,
+[data-data-saver="true"] .rx-ias-compass-cw,
+[data-data-saver="true"] .rx-ias-compass-ccw,
+[data-data-saver="true"] .rx-ias-wind-slash,
+[data-data-saver="true"] .rx-ias-icon-wipe,
+[data-data-saver="true"] .rx-ias-shutter-top,
+[data-data-saver="true"] .rx-ias-shutter-bot,
+[data-data-saver="true"] .rx-ias-eye-flare,
+[data-data-saver="true"] .rx-ias-slash-a,
+[data-data-saver="true"] .rx-ias-slash-b,
+[data-data-saver="true"] .rx-ias-steel-sheen,
+[data-data-saver="true"] .rx-ias-prism-in,
+[data-data-saver="true"] .rx-ias-ring-1,
+[data-data-saver="true"] .rx-ias-ring-2,
+[data-data-saver="true"] .rx-ias-crown-drop,
+[data-data-saver="true"] .rx-ias-singularity,
+[data-data-saver="true"] .rx-ias-prismatic-halo,
+[data-data-saver="true"] .rx-ias-icon-ascend,
+[data-data-saver="true"] .rx-ias-hex-scan,
+[data-data-saver="true"] .rx-ias-star-core,
+[data-data-saver="true"] .rx-ias-orbit-collapse,
+[data-data-saver="true"] .rx-ias-idle-sheen,
+[data-data-saver="true"] .rx-ias-idle-aura {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-ias-converge,
+  .rx-ias-flash,
+  .rx-ias-icon-ignite,
+  .rx-ias-compass-cw,
+  .rx-ias-compass-ccw,
+  .rx-ias-wind-slash,
+  .rx-ias-icon-wipe,
+  .rx-ias-shutter-top,
+  .rx-ias-shutter-bot,
+  .rx-ias-eye-flare,
+  .rx-ias-slash-a,
+  .rx-ias-slash-b,
+  .rx-ias-steel-sheen,
+  .rx-ias-prism-in,
+  .rx-ias-ring-1,
+  .rx-ias-ring-2,
+  .rx-ias-crown-drop,
+  .rx-ias-singularity,
+  .rx-ias-prismatic-halo,
+  .rx-ias-icon-ascend,
+  .rx-ias-hex-scan,
+  .rx-ias-star-core,
+  .rx-ias-orbit-collapse,
+  .rx-ias-idle-sheen,
+  .rx-ias-idle-aura {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   Ryu Companion: Parachute Return & Dimensional Rift Portal
+   Strictly compositor-only (transform + opacity)
+   ============================================================ */
+@keyframes rx-ryu-parachute-pop-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, 14px, 0) scale(0.32, 0.55);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(-50%, -3px, 0) scale(1.07, 1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1, 1);
+  }
+}
+
+@keyframes rx-ryu-parachute-puff-kf {
+  0% {
+    opacity: 1;
+    transform: translate3d(-50%, 0, 0) scale(1);
+  }
+  45% {
+    opacity: 0.72;
+    transform: translate3d(-50%, -10px, 0) scale(1.16, 0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -22px, 0) scale(1.36, 0.68);
+  }
+}
+
+@keyframes rx-ryu-puff-wisp-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.35);
+  }
+  28% {
+    opacity: 0.92;
+    transform: translate3d(calc(var(--rx-px, 0px) * 0.45), calc(var(--rx-py, -16px) * 0.45), 0)
+      scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx-px, 0px), var(--rx-py, -16px), 0) scale(1.55);
+  }
+}
+
+@keyframes rx-ryu-parachute-sway-kf {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0) rotate(6deg);
+  }
+}
+
+@keyframes rx-ryu-rift-portal-enter-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.18) rotate(-18deg);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.1) rotate(4deg);
+  }
+  82% {
+    opacity: 0.96;
+    transform: scale(0.98) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.12) rotate(22deg);
+  }
+}
+
+@keyframes rx-ryu-rift-portal-exit-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.14) rotate(20deg);
+  }
+  28% {
+    opacity: 1;
+    transform: scale(1.12) rotate(-4deg);
+  }
+  68% {
+    opacity: 0.95;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.08) rotate(-26deg);
+  }
+}
+
+@keyframes rx-ryu-rift-shockwave-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  24% {
+    opacity: 0.92;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.56);
+  }
+}
+
+@keyframes rx-ryu-rift-void-pulse-kf {
+  0%,
+  100% {
+    opacity: 0.92;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes rx-ryu-rift-spin-cw-kf {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rx-ryu-rift-spin-ccw-kf {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes rx-ryu-rift-zip-in-kf {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  36% {
+    opacity: 0.96;
+    transform: scale(1.06, 0.9) rotate(-12deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.08) rotate(32deg);
+  }
+}
+
+@keyframes rx-ryu-rift-pop-out-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.1) rotate(-26deg);
+  }
+  56% {
+    opacity: 1;
+    transform: scale(1.11) rotate(5deg);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(0.97) rotate(-1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.rx-ryu-parachute-pop {
+  will-change: transform, opacity;
+  animation: rx-ryu-parachute-pop-kf 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-ryu-parachute-puff {
+  will-change: transform, opacity;
+  animation: rx-ryu-parachute-puff-kf 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ryu-puff-wisp {
+  will-change: transform, opacity;
+  animation: rx-ryu-puff-wisp-kf 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rx-ryu-parachute-sway {
+  transform-origin: 50% -36%;
+  will-change: transform;
+  animation: rx-ryu-parachute-sway-kf 1.7s ease-in-out infinite;
+}
+
+.rx-ryu-rift-portal-enter {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-portal-enter-kf 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.rx-ryu-rift-portal-exit {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-portal-exit-kf 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.rx-ryu-rift-shockwave {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-shockwave-kf 380ms cubic-bezier(0.16, 1, 0.3, 1) 50ms forwards;
+}
+
+.rx-ryu-rift-void-pulse {
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-void-pulse-kf 520ms ease-in-out infinite;
+}
+
+.rx-ryu-rift-spin-cw {
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: rx-ryu-rift-spin-cw-kf 720ms linear infinite;
+}
+
+.rx-ryu-rift-spin-ccw {
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: rx-ryu-rift-spin-ccw-kf 580ms linear infinite;
+}
+
+.rx-ryu-rift-spin-fast {
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: rx-ryu-rift-spin-cw-kf 440ms linear infinite;
+}
+
+.rx-ryu-rift-orbit {
+  transform-origin: 50% 50%;
+  will-change: transform;
+  animation: rx-ryu-rift-spin-cw-kf 840ms linear infinite;
+}
+
+.rx-ryu-rift-zip-in {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-zip-in-kf 270ms cubic-bezier(0.55, 0.05, 0.67, 0.19) forwards;
+}
+
+.rx-ryu-rift-pop-out {
+  will-change: transform, opacity;
+  animation: rx-ryu-rift-pop-out-kf 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+[data-data-saver="true"] .rx-ryu-parachute-pop,
+[data-data-saver="true"] .rx-ryu-parachute-puff,
+[data-data-saver="true"] .rx-ryu-puff-wisp,
+[data-data-saver="true"] .rx-ryu-parachute-sway,
+[data-data-saver="true"] .rx-ryu-rift-portal-enter,
+[data-data-saver="true"] .rx-ryu-rift-portal-exit,
+[data-data-saver="true"] .rx-ryu-rift-shockwave,
+[data-data-saver="true"] .rx-ryu-rift-void-pulse,
+[data-data-saver="true"] .rx-ryu-rift-spin-cw,
+[data-data-saver="true"] .rx-ryu-rift-spin-ccw,
+[data-data-saver="true"] .rx-ryu-rift-spin-fast,
+[data-data-saver="true"] .rx-ryu-rift-orbit,
+[data-data-saver="true"] .rx-ryu-rift-zip-in,
+[data-data-saver="true"] .rx-ryu-rift-pop-out {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-ryu-parachute-pop,
+  .rx-ryu-parachute-puff,
+  .rx-ryu-puff-wisp,
+  .rx-ryu-parachute-sway,
+  .rx-ryu-rift-portal-enter,
+  .rx-ryu-rift-portal-exit,
+  .rx-ryu-rift-shockwave,
+  .rx-ryu-rift-void-pulse,
+  .rx-ryu-rift-spin-cw,
+  .rx-ryu-rift-spin-ccw,
+  .rx-ryu-rift-spin-fast,
+  .rx-ryu-rift-orbit,
+  .rx-ryu-rift-zip-in,
+  .rx-ryu-rift-pop-out {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   Flagship 3-Beat Emblem & Seasonal App Icon Reveal Choreography
+   Strictly 60fps compositor-only (transform + opacity)
+   Beat 1 (0-320ms): 3D tilt-in + tight radial light-bloom convergence
+   Beat 2 (320-680ms): Spring lock-in + expanding 1px specular shockwave + micro-recoil
+   Beat 3 (680-1250ms): 45° liquid-glass metallic sweep + restrained micro-glints + ambient float
+   ============================================================ */
+@keyframes rx-reveal-3beat-card-kf {
+  0% {
+    opacity: 0;
+    transform: perspective(600px) rotateX(16deg) scale(0.76);
+  }
+  26% {
+    opacity: 0.94;
+    transform: perspective(600px) rotateX(9deg) scale(0.9);
+  }
+  42% {
+    opacity: 1;
+    transform: perspective(600px) rotateX(-2.2deg) scale(1.036);
+  }
+  52% {
+    opacity: 1;
+    transform: perspective(600px) rotateX(0.7deg) scale(0.992);
+  }
+  62%,
+  100% {
+    opacity: 1;
+    transform: perspective(600px) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes rx-reveal-3beat-float-kf {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+@keyframes rx-reveal-bloom-kf {
+  0% {
+    opacity: 0;
+    transform: scale(1.52);
+  }
+  38% {
+    opacity: 0.92;
+    transform: scale(0.86);
+  }
+  64% {
+    opacity: 0.62;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes rx-reveal-shockwave-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  16% {
+    opacity: 0.92;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.44);
+  }
+}
+
+@keyframes rx-reveal-sheen-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-155%, -155%, 0) rotate(45deg);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  72% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(155%, 155%, 0) rotate(45deg);
+  }
+}
+
+@keyframes rx-reveal-idle-sheen-kf {
+  0%,
+  78% {
+    opacity: 0;
+    transform: translate3d(-155%, -155%, 0) rotate(45deg);
+  }
+  84% {
+    opacity: 0.56;
+  }
+  94% {
+    opacity: 0.36;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(155%, 155%, 0) rotate(45deg);
+  }
+}
+
+@keyframes rx-reveal-glint-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.35) rotate(0deg);
+  }
+  24% {
+    opacity: 0.95;
+    transform: translate3d(calc(var(--rx-gx, 0px) * 0.45), calc(var(--rx-gy, -12px) * 0.45), 0)
+      scale(1.05) rotate(calc(var(--rx-gr, 24deg) * 0.5));
+  }
+  74% {
+    opacity: 0.7;
+    transform: translate3d(calc(var(--rx-gx, 0px) * 0.88), calc(var(--rx-gy, -12px) * 0.88), 0)
+      scale(0.9) rotate(var(--rx-gr, 24deg));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx-gx, 0px), var(--rx-gy, -12px), 0) scale(0.25)
+      rotate(calc(var(--rx-gr, 24deg) * 1.35));
+  }
+}
+
+.rx-reveal-3beat-card {
+  will-change: transform, opacity;
+  animation: rx-reveal-3beat-card-kf 1120ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rx-reveal-3beat-float {
+  will-change: transform;
+  animation: rx-reveal-3beat-float-kf 4200ms ease-in-out 1250ms infinite;
+}
+
+.rx-reveal-bloom {
+  will-change: transform, opacity;
+  animation: rx-reveal-bloom-kf 540ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rx-reveal-shockwave {
+  will-change: transform, opacity;
+  animation: rx-reveal-shockwave-kf 520ms cubic-bezier(0.16, 1, 0.3, 1) 310ms both;
+}
+
+.rx-reveal-shockwave-2 {
+  will-change: transform, opacity;
+  animation: rx-reveal-shockwave-kf 580ms cubic-bezier(0.16, 1, 0.3, 1) 380ms both;
+}
+
+.rx-reveal-sheen {
+  will-change: transform, opacity;
+  animation: rx-reveal-sheen-kf 620ms cubic-bezier(0.16, 1, 0.3, 1) 660ms both;
+}
+
+.rx-reveal-idle-sheen {
+  will-change: transform, opacity;
+  animation: rx-reveal-idle-sheen-kf 5400ms cubic-bezier(0.16, 1, 0.3, 1) 1600ms infinite;
+}
+
+.rx-reveal-glint {
+  will-change: transform, opacity;
+  animation: rx-reveal-glint-kf 760ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+[data-data-saver="true"] .rx-reveal-3beat-card,
+[data-data-saver="true"] .rx-reveal-3beat-float,
+[data-data-saver="true"] .rx-reveal-bloom,
+[data-data-saver="true"] .rx-reveal-shockwave,
+[data-data-saver="true"] .rx-reveal-shockwave-2,
+[data-data-saver="true"] .rx-reveal-sheen,
+[data-data-saver="true"] .rx-reveal-idle-sheen,
+[data-data-saver="true"] .rx-reveal-glint {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-reveal-3beat-card,
+  .rx-reveal-3beat-float,
+  .rx-reveal-bloom,
+  .rx-reveal-shockwave,
+  .rx-reveal-shockwave-2,
+  .rx-reveal-sheen,
+  .rx-reveal-idle-sheen,
+  .rx-reveal-glint {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   Collector Emblem 3-Beat Forging Sequence (0-320ms / 320-720ms / 720ms+)
+   Strictly compositor-only (transform + opacity)
+   ============================================================ */
+@keyframes rx-forge-thread-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--rx-forge-r, 86px), 0, 0) scaleX(0.55);
+  }
+  28% {
+    opacity: 0.96;
+    transform: translate3d(calc(var(--rx-forge-r, 86px) * 0.62), 0, 0) scaleX(1.18);
+  }
+  86% {
+    opacity: 0.92;
+    transform: translate3d(8px, 0, 0) scaleX(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scaleX(0.1);
+  }
+}
+
+@keyframes rx-forge-ignition-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.18);
+  }
+  45% {
+    opacity: 0.96;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+@keyframes rx-forge-lockin-kf {
+  0% {
+    opacity: 0;
+    transform: perspective(680px) rotateX(16deg) scale(1.16);
+  }
+  24% {
+    opacity: 1;
+    transform: perspective(680px) rotateX(7deg) scale(1.06);
+  }
+  58% {
+    opacity: 1;
+    transform: perspective(680px) rotateX(-2deg) scale(0.985);
+  }
+  82% {
+    opacity: 1;
+    transform: perspective(680px) rotateX(0.6deg) scale(1.008);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(680px) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes rx-forge-shockwave-kf {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  18% {
+    opacity: 0.92;
+    transform: scale(0.98);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.52);
+  }
+}
+
+@keyframes rx-forge-sheen-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(-155%, -155%, 0) rotate(42deg);
+  }
+  22% {
+    opacity: 0.96;
+  }
+  74% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(155%, 155%, 0) rotate(42deg);
+  }
+}
+
+@keyframes rx-forge-idle-glint-kf {
+  0%,
+  80% {
+    opacity: 0;
+    transform: translate3d(-155%, -155%, 0) rotate(42deg);
+  }
+  86% {
+    opacity: 0.58;
+  }
+  94% {
+    opacity: 0.34;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(155%, 155%, 0) rotate(42deg);
+  }
+}
+
+@keyframes rx-forge-aura-breath-kf {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes rx-forge-ambient-ember-kf {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.45);
+  }
+  22% {
+    opacity: 0.92;
+    transform: translate3d(calc(var(--rx-amb-x, 4px) * 0.35), calc(var(--rx-amb-y, -36px) * 0.25), 0)
+      scale(1.05);
+  }
+  72% {
+    opacity: 0.65;
+    transform: translate3d(calc(var(--rx-amb-x, 4px) * 0.85), calc(var(--rx-amb-y, -36px) * 0.78), 0)
+      scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--rx-amb-x, 4px), var(--rx-amb-y, -36px), 0) scale(0.2);
+  }
+}
+
+@keyframes rx-forge-ambient-star-kf {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.3) rotate(0deg);
+  }
+  38% {
+    opacity: 0.94;
+    transform: translate3d(calc(var(--rx-amb-x, 4px) * 0.4), calc(var(--rx-amb-y, -24px) * 0.28), 0)
+      scale(1.08) rotate(36deg);
+  }
+  74% {
+    opacity: 0.48;
+    transform: translate3d(calc(var(--rx-amb-x, 4px) * 0.75), calc(var(--rx-amb-y, -24px) * 0.52), 0)
+      scale(0.75) rotate(72deg);
+  }
+}
+
+.rx-forge-thread {
+  will-change: transform, opacity;
+  animation: rx-forge-thread-kf 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rx-forge-ignition {
+  will-change: transform, opacity;
+  animation: rx-forge-ignition-kf 210ms cubic-bezier(0.16, 1, 0.3, 1) 215ms both;
+}
+
+.rx-forge-lockin {
+  will-change: transform, opacity;
+  animation: rx-forge-lockin-kf 420ms cubic-bezier(0.16, 1, 0.3, 1) 310ms both;
+}
+
+.rx-forge-shockwave {
+  will-change: transform, opacity;
+  animation: rx-forge-shockwave-kf 440ms cubic-bezier(0.16, 1, 0.3, 1) 330ms both;
+}
+
+.rx-forge-sheen {
+  will-change: transform, opacity;
+  animation: rx-forge-sheen-kf 420ms cubic-bezier(0.16, 1, 0.3, 1) 355ms both;
+}
+
+.rx-forge-idle-glint {
+  will-change: transform, opacity;
+  animation: rx-forge-idle-glint-kf 4600ms cubic-bezier(0.16, 1, 0.3, 1) 1200ms infinite;
+}
+
+.rx-forge-aura-breath {
+  will-change: transform, opacity;
+  animation: rx-forge-aura-breath-kf 3800ms ease-in-out 720ms infinite;
+}
+
+.rx-forge-ambient-ember {
+  will-change: transform, opacity;
+  animation: rx-forge-ambient-ember-kf 3400ms ease-out infinite;
+}
+
+.rx-forge-ambient-star {
+  will-change: transform, opacity;
+  animation: rx-forge-ambient-star-kf 3800ms ease-in-out infinite;
+}
+
+[data-data-saver="true"] .rx-forge-thread,
+[data-data-saver="true"] .rx-forge-ignition,
+[data-data-saver="true"] .rx-forge-lockin,
+[data-data-saver="true"] .rx-forge-shockwave,
+[data-data-saver="true"] .rx-forge-sheen,
+[data-data-saver="true"] .rx-forge-idle-glint,
+[data-data-saver="true"] .rx-forge-aura-breath,
+[data-data-saver="true"] .rx-forge-ambient-ember,
+[data-data-saver="true"] .rx-forge-ambient-star {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rx-forge-thread,
+  .rx-forge-ignition,
+  .rx-forge-lockin,
+  .rx-forge-shockwave,
+  .rx-forge-sheen,
+  .rx-forge-idle-glint,
+  .rx-forge-aura-breath,
+  .rx-forge-ambient-ember,
+  .rx-forge-ambient-star {
+    animation: none !important;
+  }
 }

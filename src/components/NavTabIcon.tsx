@@ -1,4 +1,5 @@
 import React, {useId} from 'react';
+import {COLLECTOR_EMBLEMS} from '../services/collectorEmblems';
 import {LuxuryFrameKey} from './SovereignRoleBadge';
 
 export type NavTabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends';
@@ -11,8 +12,15 @@ interface NavTabIconProps {
 }
 
 const COAT_GRADIENT_STOPS: Record<LuxuryFrameKey, [string, string, string]> = {
-  monarch: ['#FFFFFF', '#FEF08A', '#FBBF24'],
-  sentinel: ['#FFFFFF', '#BAE6FD', '#38BDF8'],
+  newbie: ['#FFFFFF', COLLECTOR_EMBLEMS.newbie.lightHex, COLLECTOR_EMBLEMS.newbie.midHex],
+  wanderer: ['#FFFFFF', COLLECTOR_EMBLEMS.wanderer.lightHex, COLLECTOR_EMBLEMS.wanderer.midHex],
+  otaku: ['#FFFFFF', COLLECTOR_EMBLEMS.otaku.lightHex, COLLECTOR_EMBLEMS.otaku.midHex],
+  knight: ['#FFFFFF', COLLECTOR_EMBLEMS.knight.lightHex, COLLECTOR_EMBLEMS.knight.midHex],
+  elite: ['#FFFFFF', COLLECTOR_EMBLEMS.elite.lightHex, COLLECTOR_EMBLEMS.elite.midHex],
+  emperor: ['#FFFFFF', COLLECTOR_EMBLEMS.emperor.lightHex, COLLECTOR_EMBLEMS.emperor.midHex],
+  transcended: ['#FFFFFF', COLLECTOR_EMBLEMS.transcended.lightHex, COLLECTOR_EMBLEMS.transcended.midHex],
+  sentinel: ['#FFFFFF', COLLECTOR_EMBLEMS.sentinel.lightHex, COLLECTOR_EMBLEMS.sentinel.midHex],
+  monarch: ['#FFFFFF', COLLECTOR_EMBLEMS.monarch.lightHex, COLLECTOR_EMBLEMS.monarch.midHex],
   default: ['#FFFFFF', '#FDE047', '#F43F5E'],
 };
 

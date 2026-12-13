@@ -21,24 +21,24 @@ export const CREST_THEME_PALETTES: Record<SovereignCrestKey, CrestThemePalette> 
   monarch: {
     key: 'monarch',
     label: 'Monarch',
-    primary: '#FBBF24',
-    secondary: '#E11D48',
-    highlight: '#FEF08A',
-    dropShadowColor: 'rgba(225, 29, 72, 0.42)',
-    dropShadowPeakColor: 'rgba(251, 191, 36, 0.72)',
+    primary: '#f59e0b',
+    secondary: '#be123c',
+    highlight: '#fef08a',
+    dropShadowColor: 'rgba(190, 18, 60, 0.42)',
+    dropShadowPeakColor: 'rgba(245, 158, 11, 0.72)',
     sweepTint: 'rgba(254, 240, 138, 0.58)',
     badgeText: 'SOVEREIGN MONARCH',
   },
   sentinel: {
     key: 'sentinel',
     label: 'Sentinel',
-    primary: '#14B8A6',
-    secondary: '#8B5CF6',
-    highlight: '#99F6E4',
-    dropShadowColor: 'rgba(20, 184, 166, 0.42)',
-    dropShadowPeakColor: 'rgba(139, 92, 246, 0.72)',
-    sweepTint: 'rgba(153, 246, 228, 0.56)',
-    badgeText: 'ASTRAL SENTINEL',
+    primary: '#38bdf8',
+    secondary: '#1e40af',
+    highlight: '#e0f2fe',
+    dropShadowColor: 'rgba(56, 189, 248, 0.42)',
+    dropShadowPeakColor: 'rgba(30, 64, 175, 0.72)',
+    sweepTint: 'rgba(224, 242, 254, 0.56)',
+    badgeText: 'OBSIDIAN SENTINEL',
   },
 };
 
@@ -50,13 +50,13 @@ export interface CrestMedallionBezel {
 export const CREST_MEDALLION_BEZELS: Record<SovereignCrestKey, CrestMedallionBezel> = {
   monarch: {
     rimClass:
-      'border-[1.5px] border-amber-400/70 shadow-[0_0_24px_rgba(244,63,94,0.35),inset_0_0_0_1px_rgba(251,191,36,0.28)]',
-    spotlightColor: 'rgba(251, 191, 36, 0.16)',
+      'border-[1.5px] border-amber-400/70 shadow-[0_0_24px_rgba(190,18,60,0.36),inset_0_0_0_1px_rgba(245,158,11,0.28)]',
+    spotlightColor: 'rgba(245, 158, 11, 0.16)',
   },
   sentinel: {
     rimClass:
-      'border-[1.5px] border-teal-400/65 shadow-[0_0_22px_rgba(45,212,191,0.30),inset_0_0_0_1px_rgba(139,92,246,0.28)]',
-    spotlightColor: 'rgba(45, 212, 191, 0.15)',
+      'border-[1.5px] border-sky-400/65 shadow-[0_0_22px_rgba(56,189,248,0.32),inset_0_0_0_1px_rgba(30,64,175,0.30)]',
+    spotlightColor: 'rgba(56, 189, 248, 0.15)',
   },
 };
 
@@ -88,8 +88,8 @@ export interface CrestRadialGlowPalette {
 }
 
 export const CREST_RADIAL_GLOW_PALETTES: Record<SovereignCrestKey, CrestRadialGlowPalette> = {
-  monarch: {primary: '#FACC15', secondary: '#E11D48'},
-  sentinel: {primary: '#E2E8F0', secondary: '#38BDF8'},
+  monarch: {primary: '#f59e0b', secondary: '#be123c'},
+  sentinel: {primary: '#38bdf8', secondary: '#1e40af'},
 };
 
 export function getCrestRadialGlowPalette(roleOrKey?: string | null): CrestRadialGlowPalette {
@@ -108,26 +108,10 @@ export function getCrestRadialGlowGradient(
   return `radial-gradient(circle, ${primary}46 0%, ${secondary}28 46%, transparent 74%)`;
 }
 
-const preloadedCrestCache = new Map<SovereignCrestKey, HTMLImageElement>();
-let allCrestsPreloaded = false;
-
-export function preloadSovereignCrestEmblem(roleOrKey: string): void {
-  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
-  const key = normalizeSovereignCrestKey(roleOrKey);
-  if (!key || preloadedCrestCache.has(key)) return;
-  const src = getCrestImagePath(key);
-  if (!src) return;
-  const img = new Image();
-  img.decoding = 'async';
-  img.referrerPolicy = 'no-referrer';
-  img.src = src;
-  preloadedCrestCache.set(key, img);
+export function preloadSovereignCrestEmblem(_roleOrKey: string): void {
+  // CollectorEmblem renders inline SVG directly — zero network preload needed.
 }
 
 export function preloadSovereignCrestEmblems(): void {
-  if (allCrestsPreloaded || typeof window === 'undefined') return;
-  allCrestsPreloaded = true;
-  for (const key of SOVEREIGN_CREST_KEYS) {
-    preloadSovereignCrestEmblem(key);
-  }
+  // CollectorEmblem renders inline SVG directly — zero network preload needed.
 }

@@ -751,10 +751,23 @@ export function resolveAppCoatingTokens(params: {
   };
 }
 
-export type WaveTierKey = 'default' | 'sentinel' | 'monarch';
+export type WaveTierKey =
+  | 'default'
+  | 'newbie'
+  | 'wanderer'
+  | 'otaku'
+  | 'knight'
+  | 'elite'
+  | 'emperor'
+  | 'transcended'
+  | 'sentinel'
+  | 'monarch';
 
 export type WaveAccentMotif =
   | 'none'
+  | 'glints'
+  | 'sparks'
+  | 'aurora_stars'
   | 'wing_fins'
   | 'crown_crest';
 
@@ -765,13 +778,78 @@ export interface WaveEvolutionProfile {
   counterFlow: boolean;
   accentMotif: WaveAccentMotif;
   accentCount: number;
+  innerPulse?: boolean;
+  auroraShift?: boolean;
+  effectLabel?: string;
 }
 
 const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
+  newbie: {
+    tierKey: 'newbie',
+    strands: 1,
+    strokeWidth: 1.15,
+    counterFlow: false,
+    accentMotif: 'none',
+    accentCount: 0,
+  },
+  wanderer: {
+    tierKey: 'wanderer',
+    strands: 2,
+    strokeWidth: 1.1,
+    counterFlow: false,
+    accentMotif: 'none',
+    accentCount: 0,
+  },
+  otaku: {
+    tierKey: 'otaku',
+    strands: 2,
+    strokeWidth: 1.12,
+    counterFlow: true,
+    accentMotif: 'none',
+    accentCount: 0,
+    innerPulse: true,
+    effectLabel: 'velvet-ruby pulse',
+  },
+  knight: {
+    tierKey: 'knight',
+    strands: 3,
+    strokeWidth: 1.05,
+    counterFlow: true,
+    accentMotif: 'none',
+    accentCount: 0,
+  },
+  elite: {
+    tierKey: 'elite',
+    strands: 4,
+    strokeWidth: 1.0,
+    counterFlow: true,
+    accentMotif: 'glints',
+    accentCount: 3,
+    effectLabel: 'amethyst micro-glints',
+  },
+  emperor: {
+    tierKey: 'emperor',
+    strands: 5,
+    strokeWidth: 0.96,
+    counterFlow: true,
+    accentMotif: 'sparks',
+    accentCount: 4,
+    effectLabel: 'solar-amber embers',
+  },
+  transcended: {
+    tierKey: 'transcended',
+    strands: 5,
+    strokeWidth: 0.95,
+    counterFlow: true,
+    accentMotif: 'aurora_stars',
+    accentCount: 5,
+    auroraShift: true,
+    effectLabel: 'prismatic aurora & starlight',
+  },
   default: {
     tierKey: 'default',
     strands: 2,
-    strokeWidth: 1.05,
+    strokeWidth: 1.1,
     counterFlow: true,
     accentMotif: 'none',
     accentCount: 0,
@@ -779,18 +857,21 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
   sentinel: {
     tierKey: 'sentinel',
     strands: 4,
-    strokeWidth: 0.85,
+    strokeWidth: 1.0,
     counterFlow: true,
     accentMotif: 'wing_fins',
-    accentCount: 2,
+    accentCount: 3,
+    innerPulse: true,
+    effectLabel: 'guardian sapphire pulse',
   },
   monarch: {
     tierKey: 'monarch',
     strands: 5,
-    strokeWidth: 0.8,
+    strokeWidth: 0.95,
     counterFlow: true,
     accentMotif: 'crown_crest',
-    accentCount: 3,
+    accentCount: 4,
+    effectLabel: 'royal gold-ruby sparks',
   },
 };
 

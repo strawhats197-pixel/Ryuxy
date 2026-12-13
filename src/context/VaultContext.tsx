@@ -82,8 +82,10 @@ import {
 } from '../services/part2Logic';
 import {
   APP_VERSION,
+  DISPLAY_SCALE_STORAGE_KEY,
   FONT_OPTIONS,
   apiUrl,
+  applyDisplayScaleToDocument,
   applyThemeToDocument,
   computeEffectiveXp,
   computeLifetimeLevel,
@@ -91,7 +93,9 @@ import {
   computeStreakMilestoneXp,
   getLevelTitle,
   getStoredCinemaKeys,
+  getStoredDisplayScale,
   getThemeMeta,
+  normalizeDisplayScale,
   normalizeThemeId,
   saveStoredCinemaKeys,
 } from '../services/appMeta';
@@ -883,6 +887,7 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   theme: 'crimson',
   bgMode: 'slate',
   fontFamily: 'montserrat',
+  displayScale: getStoredDisplayScale(),
   customHex: {
     bgPrimary: '#0B0F19',
     accentColor: '#E11D48',
@@ -1262,6 +1267,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ? parsed.bgMode
               : 'slate',
           fontFamily: normalizeFontPreset(parsed.fontFamily),
+          displayScale: parsed.displayScale
+            ? normalizeDisplayScale(parsed.displayScale)
+            : getStoredDisplayScale(),
           customHex: parsed.customHex || DEFAULT_PREFERENCES.customHex,
           preferredMusicApp: normalizePreferredMusicApp(
             parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
@@ -1713,6 +1721,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   // Apply theme CSS variables, 3-mode background, 6-font typography, theme-color meta, and native Android StatusBar styling
   useEffect(() => {
     const activeFont = normalizeFontPreset(preferences.fontFamily);
+    const activeDisplayScale = applyDisplayScaleToDocument(preferences.displayScale);
     applyThemeToDocument(preferences.theme, preferences.bgMode, preferences.customHex, activeFont);
     const meta = getThemeMeta(preferences.theme);
     const statusHex =
@@ -1729,6 +1738,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
     try {
       localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(preferences));
+      localStorage.setItem(DISPLAY_SCALE_STORAGE_KEY, activeDisplayScale);
       saveStoredPreferredMusicApp(normalizePreferredMusicApp(preferences.preferredMusicApp));
     } catch {
       // ignore
@@ -1940,6 +1950,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         ...prev,
         ...patch,
         ...(patch.theme ? {theme: normalizeThemeId(patch.theme)} : {}),
+        ...(patch.displayScale ? {displayScale: normalizeDisplayScale(patch.displayScale)} : {}),
         ...(normalizedMusicApp ? {preferredMusicApp: normalizedMusicApp} : {}),
       }));
       if (normalizedMusicApp) {
@@ -11157,6 +11168,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               ? parsed.preferences.bgMode
               : preferences.bgMode,
           fontFamily: normalizeFontPreset(parsed.preferences.fontFamily ?? preferences.fontFamily),
+          ...(parsed.preferences.displayScale
+            ? {displayScale: normalizeDisplayScale(parsed.preferences.displayScale)}
+            : {}),
           defaultAudio: parsed.preferences.defaultAudio ?? preferences.defaultAudio,
           spoilerProtection: Boolean(parsed.preferences.spoilerProtection),
           dataSaver: Boolean(parsed.preferences.dataSaver),

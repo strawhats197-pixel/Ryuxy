@@ -864,24 +864,18 @@ export type PreferredMusicApp = 'spotify' | 'ytmusic' | 'metrolist';
 
 export type AndroidAppIconVariant =
   | 'default'
-  | 'monarch'
-  | 'sentinel'
-  | 'transcendent'
-  | 'celestial'
-  | 'eclipse'
-  | 'nova'
-  | 'flame'
-  | 'ember'
-  | 'spark'
+  | 'sakura'
   | 'summer'
   | 'fall'
-  | 'winter'
-  | 'sakura';
+  | 'winter';
+
+export type DisplayScalePreset = 'compact' | 'cozy' | 'standard' | 'large';
 
 export interface UserPreferences {
   theme: ThemeId;
   bgMode: BgMode;
   fontFamily?: FontPreset;
+  displayScale?: DisplayScalePreset;
   customHex?: CustomThemeHex;
   defaultAudio: LanguageCategory;
   preferredMusicApp?: PreferredMusicApp;

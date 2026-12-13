@@ -32,7 +32,7 @@ const SAMPLE_CAPACITOR_MANIFEST = `<?xml version="1.0" encoding="utf-8"?>
     </application>
 </manifest>`;
 
-test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChanges, exported=true, and idempotent launcher aliases', () => {
+test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChanges, exported=true, and ONLY 5 launcher aliases', () => {
   const once = patchAndroidManifestForDynamicIcons(SAMPLE_CAPACITOR_MANIFEST);
   assert.match(once, /android:launchMode="singleTask"/);
   assert.doesNotMatch(once, /android:launchMode="singleTop"/);
@@ -44,35 +44,22 @@ test('patchAndroidManifestForDynamicIcons enforces singleTask, full configChange
   assert.match(once, /<activity[\s\S]*?android:alwaysRetainTaskState="true"/);
   assert.match(once, /android:scheme="ryuxy"/);
   assert.match(once, /com\.ryuxy\.app\.LauncherDefault[\s\S]*?android:enabled="true"/);
-  for (const alias of [
-    'LauncherMonarch',
-    'LauncherSentinel',
-    'LauncherTranscendent',
-    'LauncherCelestial',
-    'LauncherEclipse',
-    'LauncherNova',
-    'LauncherFlame',
-    'LauncherEmber',
-    'LauncherSpark',
-    'LauncherSummer',
-    'LauncherFall',
-    'LauncherWinter',
-    'LauncherSakura',
-  ]) {
+  for (const alias of ['LauncherSakura', 'LauncherSummer', 'LauncherFall', 'LauncherWinter']) {
     assert.match(once, new RegExp(`com\\.ryuxy\\.app\\.${alias}[\\s\\S]*?android:enabled="false"`));
+  }
+  for (const removedAlias of ['LauncherNewbie', 'LauncherTranscended', 'LauncherSentinel', 'LauncherMonarch']) {
+    assert.doesNotMatch(once, new RegExp(`com\\.ryuxy\\.app\\.${removedAlias}`));
   }
   assert.doesNotMatch(once, /<action android:name="android\.intent\.action\.MAIN" \/>[\s\S]*?<\/activity>/);
 
-  // Idempotent on second pass
   const twice = patchAndroidManifestForDynamicIcons(once);
   assert.equal(twice.match(/RYUXY_DYNAMIC_ICON_ALIASES_START/g)?.length, 1);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherMonarch/g)?.length, 1);
+  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherDefault/g)?.length, 1);
+  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSakura/g)?.length, 1);
   assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSummer/g)?.length, 1);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherFall/g)?.length, 1);
-  assert.equal(twice.match(/com\.ryuxy\.app\.LauncherSpark/g)?.length, 1);
 });
 
-test('runDynamicIconGeneration generates 14 distinct launcher variants using bespoke squircle icons and crests', async () => {
+test('runDynamicIconGeneration generates ONLY 5 distinct launcher variants (default + 4 seasons)', async () => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rx-dynamic-icons-'));
   const resDir = path.join(tmpRoot, 'res');
   const manifestPath = path.join(tmpRoot, 'AndroidManifest.xml');
@@ -81,35 +68,22 @@ test('runDynamicIconGeneration generates 14 distinct launcher variants using bes
   try {
     const result = await runDynamicIconGeneration({
       source: path.resolve('public/pwa-512x512.png'),
-      crestsDir: path.resolve('public/crests'),
       resDir,
       manifest: manifestPath,
     });
-    assert.equal(result.variantCount, 14);
+    assert.equal(result.variantCount, 5);
 
     const xxxhdpi = path.join(resDir, 'mipmap-xxxhdpi');
     const defaultFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_foreground.png'));
-    const monarchFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_monarch_foreground.png'));
-    const emberFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_ember_foreground.png'));
-    const sparkFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_spark_foreground.png'));
-    const flameFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_flame_foreground.png'));
+    const sakuraFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_sakura_foreground.png'));
     const summerFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_summer_foreground.png'));
     const fallFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_fall_foreground.png'));
     const winterFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_winter_foreground.png'));
-    const sakuraFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_sakura_foreground.png'));
-    const transcendentFg = fs.readFileSync(path.join(xxxhdpi, 'ic_launcher_transcendent_foreground.png'));
 
-    assert.notEqual(Buffer.compare(defaultFg, monarchFg), 0);
-    assert.notEqual(Buffer.compare(defaultFg, emberFg), 0);
-    assert.notEqual(Buffer.compare(defaultFg, sparkFg), 0);
-    assert.notEqual(Buffer.compare(defaultFg, flameFg), 0);
-    assert.notEqual(Buffer.compare(defaultFg, summerFg), 0);
-    assert.notEqual(Buffer.compare(defaultFg, fallFg), 0);
-    assert.notEqual(Buffer.compare(defaultFg, winterFg), 0);
     assert.notEqual(Buffer.compare(defaultFg, sakuraFg), 0);
-    assert.notEqual(Buffer.compare(monarchFg, transcendentFg), 0);
-    assert.notEqual(Buffer.compare(winterFg, sakuraFg), 0);
-    assert.notEqual(Buffer.compare(summerFg, fallFg), 0);
+    assert.notEqual(Buffer.compare(sakuraFg, summerFg), 0);
+    assert.notEqual(Buffer.compare(fallFg, winterFg), 0);
+    assert.equal(fs.existsSync(path.join(xxxhdpi, 'ic_launcher_monarch_foreground.png')), false);
   } finally {
     fs.rmSync(tmpRoot, {recursive: true, force: true});
   }
@@ -145,7 +119,6 @@ test('runDynamicIconGeneration throws if explicit manifest path is missing', asy
       () =>
         runDynamicIconGeneration({
           source: path.resolve('public/pwa-512x512.png'),
-          crestsDir: path.resolve('public/crests'),
           resDir: path.join(tmpRoot, 'res'),
           manifest: path.join(tmpRoot, 'MissingAndroidManifest.xml'),
         }),

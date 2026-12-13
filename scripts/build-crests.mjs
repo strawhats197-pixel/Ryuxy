@@ -448,13 +448,6 @@ async function normalizeEmblemAsset({inputRelPath, outputRelPath, mode: preferre
 const JOBS = [
   {name: 'monarch', inputRelPath: 'public/assets/aistudio/monarch_4baef7f0.png', outputRelPath: 'public/crests/monarch.png', mode: 'blue'},
   {name: 'sentinel', inputRelPath: 'public/assets/aistudio/sentinel_f84c98e1.png', outputRelPath: 'public/crests/sentinel.png', mode: 'red'},
-  {name: 'transcendent', inputRelPath: 'public/assets/aistudio/transcendent_2af9498b.png', outputRelPath: 'public/crests/transcendent.png', mode: 'green'},
-  {name: 'celestial', inputRelPath: 'public/assets/aistudio/celestial_d9284591.png', outputRelPath: 'public/crests/celestial.png', mode: 'black'},
-  {name: 'eclipse', inputRelPath: 'public/assets/aistudio/eclipse_0e9fa677.png', outputRelPath: 'public/crests/eclipse.png', mode: 'black'},
-  {name: 'nova', inputRelPath: 'public/assets/aistudio/nova_65973b1f.png', outputRelPath: 'public/crests/nova.png', mode: 'black'},
-  {name: 'flame', inputRelPath: 'public/assets/aistudio/flame_c0a62026.png', outputRelPath: 'public/crests/flame.png', mode: 'black'},
-  {name: 'ember', inputRelPath: 'public/assets/aistudio/ember_ba337be0.png', outputRelPath: 'public/crests/ember.png', mode: 'black'},
-  {name: 'spark', inputRelPath: 'public/assets/aistudio/spark_6de5665b.png', outputRelPath: 'public/crests/spark.png', mode: 'black'},
   {name: 'raphael', inputRelPath: 'public/assets/aistudio/1797004240573_1b5e9162.png', outputRelPath: 'public/assets/raphael-sigil.png', mode: 'alpha'},
 ];
 

@@ -45,7 +45,7 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
         String raw = prefs.getString(RANK_KEY, null);
 
         String rankTier = "NEWBIE";
-        String levelTitle = "Lv. 1 · Member";
+        String levelTitle = "Lv. 1";
         String xpLabel = "0 XP → Lv. 2 (" + LV2_XP_THRESHOLD + " XP)";
         String streakLabel = "0d Streak";
         int xpPct = 10;
@@ -60,7 +60,7 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
                 int lvl = data.optInt("lifetimeLevel", 1);
                 String roleLabel = data.optString("roleLabel", "").trim();
                 levelTitle = roleLabel.isEmpty() || "Member".equalsIgnoreCase(roleLabel)
-                        ? "Lv. " + lvl + " · " + rankTier
+                        ? "Lv. " + lvl
                         : "Lv. " + lvl + " · " + roleLabel;
                 xpLabel = data.optString("xpSummary", xpLabel);
                 int streak = data.optInt("dailyStreak", 0);

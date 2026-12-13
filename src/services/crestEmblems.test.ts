@@ -42,10 +42,10 @@ test('getCrestImagePath resolves exclusively sovereign crest PNGs under /crests/
 });
 
 test('CREST_THEME_PALETTES, CREST_MEDALLION_BEZELS, and glow helpers cover both sovereign crests', () => {
-  assert.equal(CREST_THEME_PALETTES.monarch.primary, '#FBBF24');
-  assert.equal(CREST_THEME_PALETTES.monarch.secondary, '#E11D48');
-  assert.equal(CREST_THEME_PALETTES.sentinel.primary, '#14B8A6');
-  assert.equal(CREST_THEME_PALETTES.sentinel.secondary, '#8B5CF6');
+  assert.equal(CREST_THEME_PALETTES.monarch.primary, '#f59e0b');
+  assert.equal(CREST_THEME_PALETTES.monarch.secondary, '#be123c');
+  assert.equal(CREST_THEME_PALETTES.sentinel.primary, '#38bdf8');
+  assert.equal(CREST_THEME_PALETTES.sentinel.secondary, '#1e40af');
   assert.equal(getCrestThemePalette('MONARCH').key, 'monarch');
 
   for (const key of SOVEREIGN_CREST_KEYS) {
@@ -56,7 +56,7 @@ test('CREST_THEME_PALETTES, CREST_MEDALLION_BEZELS, and glow helpers cover both 
     assert.ok(getCrestRadialGlowGradient(key, 'full').startsWith('radial-gradient('));
   }
   assert.ok(getCrestMedallionBezel('monarch').rimClass.includes('border-amber-400/70'));
-  assert.ok(getCrestMedallionBezel('sentinel').rimClass.includes('border-teal-400/65'));
+  assert.ok(getCrestMedallionBezel('sentinel').rimClass.includes('border-sky-400/65'));
 });
 
 test('Permanent Named Lifetime Levels map Lv. 1 through Lv. 199+ and computeLifetimeLevel scales uncapped', () => {

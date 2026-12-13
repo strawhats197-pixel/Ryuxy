@@ -12,309 +12,237 @@ export interface AppIconVariantMeta {
   id: AndroidAppIconVariant;
   label: string;
   subtitle: string;
-  category: 'base' | 'role' | 'rank' | 'season';
+  category: 'base' | 'season';
+  seasonCode?: 'SPRING' | 'SUMMER' | 'FALL' | 'WINTER';
   primary: string;
   secondary: string;
-  bgStart: string;
-  bgEnd: string;
-  unlockHint?: string;
+  bg: string;
+  ring: string;
 }
 
 export const ANDROID_APP_ICON_VARIANTS: readonly AppIconVariantMeta[] = [
   {
     id: 'default',
-    label: 'Ryuxy Classic',
-    subtitle: 'Signature Anime-Eye Crest',
+    label: 'Ryuxy Default',
+    subtitle: 'Permanent Default',
     category: 'base',
     primary: '#E11D48',
-    secondary: '#38BDF8',
-    bgStart: '#140810',
-    bgEnd: '#070911',
+    secondary: '#FB7185',
+    bg: '#0E0B14',
+    ring: 'rgba(225, 29, 72, 0.5)',
   },
   {
     id: 'sakura',
     label: 'Spring',
-    subtitle: 'Sakura Rose-Gold Edition',
+    subtitle: 'Cherry Blossom',
     category: 'season',
+    seasonCode: 'SPRING',
     primary: '#F472B6',
     secondary: '#FDE68A',
-    bgStart: '#20101B',
-    bgEnd: '#0A0710',
+    bg: '#160B15',
+    ring: 'rgba(244, 114, 182, 0.55)',
   },
   {
     id: 'summer',
     label: 'Summer',
-    subtitle: 'Sunlit Azure & Gold',
+    subtitle: 'Ocean Horizon',
     category: 'season',
+    seasonCode: 'SUMMER',
     primary: '#38BDF8',
     secondary: '#FBBF24',
-    bgStart: '#0A1A2A',
-    bgEnd: '#060A14',
+    bg: '#07131E',
+    ring: 'rgba(56, 189, 248, 0.55)',
   },
   {
     id: 'fall',
     label: 'Fall',
-    subtitle: 'Autumn Maple & Bronze',
+    subtitle: 'Crimson Maple',
     category: 'season',
+    seasonCode: 'FALL',
     primary: '#F97316',
     secondary: '#EF4444',
-    bgStart: '#241108',
-    bgEnd: '#0A0605',
+    bg: '#180B07',
+    ring: 'rgba(249, 115, 22, 0.55)',
   },
   {
     id: 'winter',
     label: 'Winter',
-    subtitle: 'Glacier Frost Edition',
+    subtitle: 'Frost Crystal',
     category: 'season',
+    seasonCode: 'WINTER',
     primary: '#67E8F9',
     secondary: '#E2E8F0',
-    bgStart: '#0B1E28',
-    bgEnd: '#09121B',
+    bg: '#07141C',
+    ring: 'rgba(103, 232, 249, 0.55)',
   },
-  {
-    id: 'spark',
-    label: 'Newbie',
-    subtitle: 'Platinum & Rose-Quartz · Lv. 1+',
-    category: 'rank',
-    primary: '#E2E8F0',
-    secondary: '#F472B6',
-    bgStart: '#121928',
-    bgEnd: '#070910',
-    unlockHint: 'Lv. 1+ · Newbie',
-  },
-  {
-    id: 'ember',
-    label: 'Wanderer',
-    subtitle: 'Sky Azure & Gold · Lv. 25+',
-    category: 'rank',
-    primary: '#38BDF8',
-    secondary: '#F59E0B',
-    bgStart: '#0D1E2E',
-    bgEnd: '#070B14',
-    unlockHint: 'Lv. 25+ · Wanderer',
-  },
-  {
-    id: 'flame',
-    label: 'Otaku',
-    subtitle: 'Crimson Rose & Gold · Lv. 50+',
-    category: 'rank',
-    primary: '#FB7185',
-    secondary: '#FACC15',
-    bgStart: '#260E16',
-    bgEnd: '#0D070A',
-    unlockHint: 'Lv. 50+ · Otaku',
-  },
-  {
-    id: 'nova',
-    label: 'Knight',
-    subtitle: 'Blazing Amber & Ruby · Lv. 75+',
-    category: 'rank',
-    primary: '#F97316',
-    secondary: '#E11D48',
-    bgStart: '#291208',
-    bgEnd: '#0E0608',
-    unlockHint: 'Lv. 75+ · Knight',
-  },
-  {
-    id: 'eclipse',
-    label: 'Elite',
-    subtitle: 'Obsidian & Astral Violet · Lv. 100+',
-    category: 'rank',
-    primary: '#A855F7',
-    secondary: '#C084FC',
-    bgStart: '#170B2E',
-    bgEnd: '#080614',
-    unlockHint: 'Lv. 100+ · Elite',
-  },
-  {
-    id: 'celestial',
-    label: 'Emperor',
-    subtitle: 'Solar Gold & Sapphire · Lv. 150+',
-    category: 'rank',
-    primary: '#F59E0B',
-    secondary: '#38BDF8',
-    bgStart: '#221706',
-    bgEnd: '#090F24',
-    unlockHint: 'Lv. 150+ · Emperor',
-  },
-  {
-    id: 'transcendent',
-    label: 'Transcended',
-    subtitle: 'Mythic Gold & Aurora Mint · Lv. 199+',
-    category: 'rank',
-    primary: '#FBBF24',
-    secondary: '#34D399',
-    bgStart: '#0D1E16',
-    bgEnd: '#191408',
-    unlockHint: 'Lv. 199+ · Transcended',
-  },
-  {
-    id: 'monarch',
-    label: 'Monarch Sovereign',
-    subtitle: '24k Gold & Ruby Crown',
-    category: 'role',
-    primary: '#FBBF24',
-    secondary: '#F43F5E',
-    bgStart: '#2A0712',
-    bgEnd: '#090307',
-    unlockHint: 'Monarch Role',
-  },
-  {
-    id: 'sentinel',
-    label: 'Astral Sentinel',
-    subtitle: 'Teal & Royal Amethyst',
-    category: 'role',
-    primary: '#2DD4BF',
-    secondary: '#8B5CF6',
-    bgStart: '#081C20',
-    bgEnd: '#0D0820',
-    unlockHint: 'Sentinel Role',
-  },
-];
+] as const;
 
-export type AnimeSeasonCode = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
+const LEGACY_APP_ICON_REMAP: Readonly<Record<string, AndroidAppIconVariant>> = {
+  // Removed Named Level & Role launcher icons safely remap to default
+  newbie: 'default',
+  wanderer: 'default',
+  otaku: 'default',
+  knight: 'default',
+  elite: 'default',
+  emperor: 'default',
+  transcended: 'default',
+  sentinel: 'default',
+  monarch: 'default',
+  // Older seasonal rank icon IDs safely remap to default
+  spark: 'default',
+  ember: 'default',
+  flame: 'default',
+  nova: 'default',
+  eclipse: 'default',
+  celestial: 'default',
+  transcendent: 'default',
+  spring: 'sakura',
+};
 
-export interface AppIconUnlockContext {
-  activeSeason: AnimeSeasonCode;
-  lifetimeLevel: number;
-  isMonarch: boolean;
-  isSentinel: boolean;
+const VALID_APP_ICON_SET = new Set<string>(ANDROID_APP_ICON_VARIANTS.map((v) => v.id));
+
+/**
+ * Safely normalizes any stored, legacy, or removed app icon ID into one of the
+ * 5 supported launcher icons (default + 4 Seasonal Editions).
+ */
+export function normalizeAppIconVariant(raw?: string | null): AndroidAppIconVariant {
+  const key = String(raw || '').trim().toLowerCase();
+  if (VALID_APP_ICON_SET.has(key)) {
+    return key as AndroidAppIconVariant;
+  }
+  if (key in LEGACY_APP_ICON_REMAP) {
+    return LEGACY_APP_ICON_REMAP[key];
+  }
+  return 'default';
+}
+
+export interface AppIconEligibilityInput {
+  activeSeason: 'SPRING' | 'SUMMER' | 'FALL' | 'WINTER';
+  lifetimeLevel?: number;
+  isMonarch?: boolean;
+  isSentinel?: boolean;
 }
 
 export interface AppIconAvailability {
   visible: boolean;
   unlocked: boolean;
-  lockLabel: string | null;
+  lockLabel?: string;
 }
 
-const SEASON_ID_TO_CODE: Record<string, {code: AnimeSeasonCode; label: string}> = {
-  sakura: {code: 'SPRING', label: 'Spring'},
-  summer: {code: 'SUMMER', label: 'Summer'},
-  fall: {code: 'FALL', label: 'Fall'},
-  winter: {code: 'WINTER', label: 'Winter'},
+const SEASON_LABELS: Record<'SPRING' | 'SUMMER' | 'FALL' | 'WINTER', string> = {
+  SPRING: 'Spring',
+  SUMMER: 'Summer',
+  FALL: 'Fall',
+  WINTER: 'Winter',
 };
 
-const ICON_MILESTONE_LEVEL_REQ: Record<string, number> = {
-  spark: 1,
-  ember: 25,
-  flame: 50,
-  nova: 75,
-  eclipse: 100,
-  celestial: 150,
-  transcendent: 199,
-};
-
-export function evaluateAppIconAvailability(
+export function getAppIconAvailability(
   variant: AppIconVariantMeta,
-  ctx: AppIconUnlockContext
+  eligibility: AppIconEligibilityInput
 ): AppIconAvailability {
   if (variant.category === 'base') {
-    return {visible: true, unlocked: true, lockLabel: null};
+    return {visible: true, unlocked: true};
   }
-
   if (variant.category === 'season') {
-    const seasonInfo = SEASON_ID_TO_CODE[variant.id];
-    if (!seasonInfo) {
-      return {visible: true, unlocked: true, lockLabel: null};
-    }
-    const isActiveSeason = seasonInfo.code === ctx.activeSeason;
+    const isCurrentSeason = variant.seasonCode === eligibility.activeSeason;
+    const seasonName = variant.seasonCode ? SEASON_LABELS[variant.seasonCode] : variant.label;
     return {
       visible: true,
-      unlocked: isActiveSeason,
-      lockLabel: isActiveSeason ? null : `Available in ${seasonInfo.label}`,
+      unlocked: isCurrentSeason,
+      lockLabel: isCurrentSeason ? undefined : `Unlocks in ${seasonName}`,
     };
   }
-
-  if (variant.category === 'rank') {
-    const minLevel = ICON_MILESTONE_LEVEL_REQ[variant.id] ?? 1;
-    const currentLevel = Number.isFinite(ctx.lifetimeLevel)
-      ? Math.max(1, Math.floor(ctx.lifetimeLevel))
-      : 1;
-    const unlocked = currentLevel >= minLevel;
-    return {
-      visible: true,
-      unlocked,
-      lockLabel: unlocked ? null : `Reach Lv. ${minLevel} · ${variant.label}`,
-    };
-  }
-
-  if (variant.category === 'role') {
-    if (variant.id === 'monarch') {
-      return ctx.isMonarch
-        ? {visible: true, unlocked: true, lockLabel: null}
-        : {visible: false, unlocked: false, lockLabel: 'Monarch Exclusive'};
-    }
-    if (variant.id === 'sentinel') {
-      const eligible = ctx.isSentinel && !ctx.isMonarch;
-      return eligible
-        ? {visible: true, unlocked: true, lockLabel: null}
-        : {visible: false, unlocked: false, lockLabel: 'Sentinel Exclusive'};
-    }
-  }
-
-  return {visible: true, unlocked: true, lockLabel: null};
+  return {visible: true, unlocked: true};
 }
 
 export function getVisibleAppIconVariants(
-  ctx: AppIconUnlockContext
+  eligibility: AppIconEligibilityInput
 ): Array<AppIconVariantMeta & {availability: AppIconAvailability}> {
-  const result: Array<AppIconVariantMeta & {availability: AppIconAvailability}> = [];
-  for (const variant of ANDROID_APP_ICON_VARIANTS) {
-    const availability = evaluateAppIconAvailability(variant, ctx);
-    if (availability.visible) {
-      result.push({...variant, availability});
-    }
+  return ANDROID_APP_ICON_VARIANTS.map((variant) => ({
+    ...variant,
+    availability: getAppIconAvailability(variant, eligibility),
+  })).filter((entry) => entry.availability.visible);
+}
+
+export function getBestAvailableAppIcon(
+  preferred: string | null | undefined,
+  eligibility: AppIconEligibilityInput
+): AndroidAppIconVariant {
+  const normalized = normalizeAppIconVariant(preferred);
+  const chosen = ANDROID_APP_ICON_VARIANTS.find((v) => v.id === normalized);
+  if (chosen && getAppIconAvailability(chosen, eligibility).unlocked) {
+    return chosen.id;
   }
-  return result;
+  return 'default';
+}
+
+export function isNativeAndroidPlatform(): boolean {
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
 export async function applyAndroidAppIcon(
   icon: AndroidAppIconVariant
 ): Promise<{ok: boolean; nativeApplied: boolean; message: string}> {
-  const isAndroidNative =
-    typeof Capacitor !== 'undefined' &&
-    Capacitor.isNativePlatform() &&
-    Capacitor.getPlatform() === 'android';
+  const normalizedIcon = normalizeAppIconVariant(icon);
+  const meta =
+    ANDROID_APP_ICON_VARIANTS.find((v) => v.id === normalizedIcon) ||
+    ANDROID_APP_ICON_VARIANTS[0];
 
-  if (!isAndroidNative) {
+  if (!isNativeAndroidPlatform()) {
     return {
       ok: true,
       nativeApplied: false,
-      message: 'Icon style saved — launcher swap runs automatically inside the Ryuxy Android APK.',
+      message: `${meta.label} icon saved! It applies automatically on the Android APK.`,
     };
   }
 
   try {
     const current = await DynamicAppIconPlugin.getActiveIcon().catch(() => null);
-    if (current?.supported && current.activeIcon === icon) {
+    if (current && current.supported === false) {
       return {
         ok: true,
-        nativeApplied: true,
-        message: 'This Android launcher icon is already active.',
+        nativeApplied: false,
+        message: `${meta.label} icon saved! Reinstall the latest Android APK build to enable live launcher icon switching.`,
       };
     }
 
-    const res = await DynamicAppIconPlugin.setIcon({icon});
+    const res = await DynamicAppIconPlugin.setIcon({icon: normalizedIcon});
     if (res?.applied) {
       return {
         ok: true,
         nativeApplied: true,
-        message: 'Android launcher icon updated! Your home screen refreshes within a few seconds.',
+        message: `Android launcher icon switched to ${meta.label}! Your home screen updates within a moment.`,
       };
     }
     return {
-      ok: false,
+      ok: true,
       nativeApplied: false,
-      message: 'Icon style saved locally, but this APK build does not include dynamic icon aliases yet.',
+      message: `${meta.label} icon preference saved.`,
     };
   } catch (err) {
+    const reason = err instanceof Error ? err.message : '';
     return {
       ok: false,
       nativeApplied: false,
-      message:
-        err instanceof Error
-          ? err.message
-          : 'Could not switch Android launcher icon on this build.',
+      message: reason
+        ? `Saved preference, but native icon switch failed (${reason}).`
+        : 'Saved preference. Reinstall latest APK build to enable native launcher icon switching.',
     };
+  }
+}
+
+export async function getActiveAndroidAppIcon(): Promise<{
+  activeIcon: AndroidAppIconVariant;
+  supported: boolean;
+}> {
+  if (!isNativeAndroidPlatform()) {
+    return {activeIcon: 'default', supported: false};
+  }
+  try {
+    const res = await DynamicAppIconPlugin.getActiveIcon();
+    const raw = normalizeAppIconVariant(res?.activeIcon);
+    return {activeIcon: raw, supported: res?.supported !== false};
+  } catch {
+    return {activeIcon: 'default', supported: false};
   }
 }

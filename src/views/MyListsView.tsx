@@ -259,15 +259,15 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             onOpenMenu(entry);
           }
         }}
-        className={`rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-3 sm:p-3.5 transition-colors hover:border-[var(--rx-accent)]/40 ${
+        className={`rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-2.5 sm:p-3 transition-colors hover:border-[var(--rx-accent)]/40 ${
           isFlashed ? 'ring-2 ring-emerald-400/75 bg-emerald-500/10' : ''
         }`}
       >
-        <div className="flex items-start gap-3 sm:gap-3.5 w-full max-w-full min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 w-full max-w-full min-w-0">
           <button
             type="button"
             onClick={() => onSelectAnime(entry.anilistId)}
-            className="w-14 h-[84px] sm:w-16 sm:h-24 aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
+            className="w-12 h-[72px] sm:w-14 sm:h-[84px] aspect-[2/3] rounded-xl overflow-hidden bg-[var(--rx-bg)] shrink-0 border border-[var(--rx-border)]"
           >
             <MediaPosterImage
               src={entry.coverImage}
@@ -278,27 +278,27 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
             />
           </button>
 
-          <div className="flex-1 min-w-0 max-w-full min-h-[84px] sm:min-h-24 flex flex-col justify-between gap-1.5">
+          <div className="flex-1 min-w-0 max-w-full flex flex-col justify-between gap-1.5">
             <div className="flex items-start justify-between gap-2 w-full max-w-full min-w-0">
               <button
                 type="button"
                 onClick={() => onSelectAnime(entry.anilistId)}
                 className="text-left min-w-0 flex-1"
               >
-                <h3 className="font-display text-sm font-semibold text-[var(--rx-text)] line-clamp-2 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
+                <h3 className="font-display text-[13.5px] sm:text-sm font-semibold text-[var(--rx-text)] line-clamp-1 leading-snug hover:text-[var(--rx-accent-text)] transition-colors">
                   {entry.title}
                 </h3>
               </button>
 
               {entry.rating ? (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-400 whitespace-nowrap">
-                  <Star className="w-3 h-3 fill-current" />
+                <span className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-mono font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-400 whitespace-nowrap">
+                  <Star className="w-2.5 h-2.5 fill-current" />
                   <span>{entry.rating}</span>
                 </span>
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-[var(--rx-text-muted)] tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-[var(--rx-text-muted)] tabular-nums">
               <span className="whitespace-nowrap">
                 {isBook
                   ? entry.format === 'PDF'
@@ -331,11 +331,11 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                     value={progressInput}
                     onChange={(e) => onProgressInputChange(e.target.value)}
                     autoFocus
-                    className="w-16 h-6 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-xs font-mono text-[var(--rx-text)]"
+                    className="w-14 h-5 rounded-md bg-[var(--rx-bg)] border border-[var(--rx-accent)] px-1.5 text-[11px] font-mono text-[var(--rx-text)]"
                   />
                   <button
                     type="submit"
-                    className="h-6 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold"
+                    className="h-5 px-1.5 rounded-md bg-[var(--rx-accent)] text-white text-[10px] font-bold"
                   >
                     OK
                   </button>
@@ -354,8 +354,8 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                 >
                   {isMovie
                     ? watchedCount >= 1 || entry.status === 'completed'
-                      ? 'Completed · Movie'
-                      : 'Unwatched · Movie'
+                      ? 'Completed'
+                      : 'Unwatched'
                     : total
                     ? `${watchedCount} / ${total}${
                         entry.mediaStatus === 'RELEASING' ? '+' : ''
@@ -366,7 +366,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
 
               {statusMeta && (
                 <span
-                  className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold leading-none whitespace-nowrap ${statusMeta.classes}`}
+                  className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold leading-none whitespace-nowrap ${statusMeta.classes}`}
                 >
                   {statusMeta.label}
                 </span>
@@ -377,7 +377,7 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
               {entry.mustWatch && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-0.5 text-[11px] text-[var(--rx-secondary)] whitespace-nowrap">
+                  <span className="inline-flex items-center gap-0.5 text-[10.5px] text-[var(--rx-secondary)] whitespace-nowrap">
                     <Flame className="w-3 h-3" />
                     <span>Must</span>
                   </span>
@@ -385,21 +385,9 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
               )}
             </div>
 
-            {!isMovie && (!total || total <= 0) ? (
-              <div className="flex items-center justify-between gap-2 pt-0.5">
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 text-[10px] font-semibold font-mono text-[var(--rx-accent-text)]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  <span>
-                    {isBook
-                      ? `Page ${watchedCount}`
-                      : isManga
-                      ? `Ch ${watchedCount} · Ongoing`
-                      : `Ep ${watchedCount} · Ongoing`}
-                  </span>
-                </span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2.5 w-full max-w-full min-w-0">
+            {/* Progress Bar + Inline Quick Actions ([+1 Ep]/[+1 Ch] & [⋮]) — eliminates bottom-left dead space */}
+            <div className="flex items-center gap-2 w-full max-w-full min-w-0">
+              <div className="flex items-center gap-2 flex-1 min-w-0">
                 <div className="h-1.5 flex-1 min-w-0 rounded-full bg-[var(--rx-bg)] overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-200"
@@ -410,76 +398,82 @@ const WatchlistEntryCard: React.FC<WatchlistEntryCardProps> = React.memo(
                     }}
                   />
                 </div>
-                <span className="text-[11px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
-                  {progressLabel}
+                <span className="text-[10.5px] font-mono text-[var(--rx-text-muted)] tabular-nums shrink-0 whitespace-nowrap">
+                  {!isMovie && (!total || total <= 0)
+                    ? isBook
+                      ? `Pg ${watchedCount}`
+                      : isManga
+                      ? `Ch ${watchedCount}`
+                      : `Ep ${watchedCount}`
+                    : progressLabel}
                 </span>
               </div>
-            )}
+
+              <div className="flex items-center gap-1 shrink-0">
+                {!isDone ? (
+                  <button
+                    type="button"
+                    onClick={() => onIncrement(entry, isOngoing)}
+                    className="h-7 px-2.5 rounded-lg bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap"
+                  >
+                    {isMovie ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Done</span>
+                      </>
+                    ) : (
+                      <span>{isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep'}</span>
+                    )}
+                  </button>
+                ) : (
+                  <div className="h-7 px-2 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[11px] font-medium flex items-center gap-1">
+                    <Check className="w-3 h-3" />
+                    <span>Done</span>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onOpenMenu(entry)}
+                  aria-label={`Actions for ${entry.title}`}
+                  className="h-7 w-7 rounded-lg bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
+                >
+                  <MoreVertical className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="pt-2.5 mt-2.5 border-t border-[var(--rx-border)] flex items-center justify-between gap-2 w-full max-w-full min-w-0 box-border">
-          <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        {(selectedCustomList || tags.length > 0) && (
+          <div className="pt-2 mt-2 border-t border-[var(--rx-border)]/70 flex items-center gap-1.5 w-full max-w-full min-w-0 overflow-x-auto no-scrollbar">
             {selectedCustomList && (
               <button
                 type="button"
                 onClick={() => onToggleCustomList(selectedCustomList.id, entry.anilistId)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/30 text-[11px] text-rose-400 hover:bg-rose-500/25 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-400/30 text-[10.5px] text-rose-400 hover:bg-rose-500/25 whitespace-nowrap shrink-0"
               >
                 <X className="w-3 h-3" />
                 <span>Remove</span>
               </button>
             )}
-            {tags.slice(0, 2).map((tag) => (
+            {tags.slice(0, 3).map((tag) => (
               <button
                 key={tag}
                 type="button"
                 onClick={() => onSelectTag(tag)}
-                className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[11px] text-[var(--rx-text-muted)] hover:text-[var(--rx-accent-text)] whitespace-nowrap shrink-0"
+                className="inline-flex items-center px-2 py-0.5 rounded-lg bg-[var(--rx-bg)] border border-[var(--rx-border)] text-[10.5px] text-[var(--rx-text-muted)] hover:text-[var(--rx-accent-text)] whitespace-nowrap shrink-0"
               >
                 {tag}
               </button>
             ))}
-            {tags.length > 2 && (
+            {tags.length > 3 && (
               <span className="text-[10px] font-mono text-[var(--rx-text-muted)] shrink-0">
-                +{tags.length - 2}
+                +{tags.length - 3}
               </span>
             )}
           </div>
-
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            {!isDone ? (
-              <button
-                type="button"
-                onClick={() => onIncrement(entry, isOngoing)}
-                className="h-8 px-3 rounded-xl bg-[var(--rx-accent-soft)] hover:opacity-90 border border-[var(--rx-accent)]/50 text-[var(--rx-accent-text)] text-xs font-semibold flex items-center gap-1 whitespace-nowrap"
-              >
-                {isMovie ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Done</span>
-                  </>
-                ) : (
-                  <span>{isBook ? '+1 Pg' : isManga ? '+1 Ch' : '+1 Ep'}</span>
-                )}
-              </button>
-            ) : (
-              <div className="h-8 px-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-medium flex items-center gap-1">
-                <Check className="w-3.5 h-3.5" />
-                <span>Done</span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onOpenMenu(entry)}
-              aria-label={`Actions for ${entry.title}`}
-              className="h-8 w-8 rounded-xl bg-[var(--rx-bg)] hover:bg-[var(--rx-surface-hover)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)] flex items-center justify-center"
-            >
-              <MoreVertical className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        )}
       </div>
     );
   }
@@ -1023,8 +1017,8 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
       )}
 
       {/* Row 1: Category Filter (All | Anime | Manga | Books | Cinema) + Inline Merge + Franchise Toggle + Share */}
-      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between flex-nowrap gap-1.5">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border">
+      <div className="w-full max-w-full min-w-0 box-border flex items-center justify-between flex-nowrap gap-1">
+        <div className="inline-flex items-center gap-0.5 p-0.5 sm:p-1 rounded-xl bg-[var(--rx-surface)] border border-[var(--rx-border)] overflow-x-auto no-scrollbar min-w-0 flex-1 max-w-full box-border">
           {(['ALL', 'ANIME', 'MANGA', 'BOOK', 'CINEMA'] as MediaFilter[]).map((key) => {
             const isSelected = mediaFilter === key;
             const label =
@@ -1042,7 +1036,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                 key={key}
                 type="button"
                 onClick={() => setMediaFilter(key)}
-                className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-1.5 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
                   isSelected
                     ? 'rx-pill-cta text-white'
                     : 'text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
@@ -1050,7 +1044,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
               >
                 <span>{label}</span>
                 {isSelected && (
-                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 text-white tabular-nums">
+                  <span className="font-mono text-[9.5px] px-1 py-0.5 rounded-full bg-white/20 text-white tabular-nums leading-none">
                     {mediaTypeCounts[key]}
                   </span>
                 )}
@@ -1178,7 +1172,7 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
           </select>
         </div>
 
-        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="w-full max-w-full min-w-0 box-border flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {listTabs.map((tab) => {
             const isActive = !selectedCustomList && activeTab === tab.value;
             return (
@@ -1189,14 +1183,14 @@ export const MyListsView: React.FC<MyListsViewProps> = ({onSelectAnimeId, onGoEx
                   setSelectedCustomListId('');
                   setActiveTab(tab.value);
                 }}
-                className={`min-h-[32px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
+                className={`min-h-[30px] px-2 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1 shrink-0 whitespace-nowrap transition-colors ${
                   isActive
                     ? 'rx-pill-cta text-white'
                     : 'bg-[var(--rx-surface)] border border-[var(--rx-border)] text-[var(--rx-text-muted)] hover:text-[var(--rx-text)]'
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className="font-mono text-[11px] opacity-80">{counts[tab.value]}</span>
+                <span className="font-mono text-[10px] opacity-80">{counts[tab.value]}</span>
               </button>
             );
           })}

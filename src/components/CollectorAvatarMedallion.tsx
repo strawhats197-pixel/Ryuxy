@@ -1,8 +1,14 @@
 import React, {useEffect, useState} from 'react';
 import {User} from 'lucide-react';
+import {COLLECTOR_EMBLEMS, CollectorEmblemKey} from '../services/collectorEmblems';
 import {StaffRole} from '../types/anime';
-import {getLuxuryFrameKey, LuxuryFrameKey, SovereignCrest} from './SovereignRoleBadge';
-import {AvatarEnergyWaveFrame} from './NavEnergyWave';
+import {getLuxuryFrameKey, LuxuryFrameKey} from './SovereignRoleBadge';
+import {
+  AvatarCornerEmblemBadge,
+  AvatarEmblemBadgeSize,
+  AvatarEnergyWaveFrame,
+  resolveAvatarEmblemKey,
+} from './NavEnergyWave';
 
 export interface CollectorAvatarMedallionProps {
   avatarUrl?: string | null;
@@ -13,31 +19,46 @@ export interface CollectorAvatarMedallionProps {
   isOwner?: boolean;
   isAdmin?: boolean;
   isSignedIn?: boolean;
+  lifetimeLevel?: number | null;
   rounded?: boolean;
   showCrestBadge?: boolean;
+  showEmblemBadge?: boolean;
+  emblemBadgeSize?: AvatarEmblemBadgeSize;
   coatKey?: LuxuryFrameKey | null;
   energyWaveEnabled?: boolean;
   waveSize?: 'sm' | 'lg';
   className?: string;
 }
 
-const METALLIC_RING_STYLES: Record<
-  LuxuryFrameKey,
-  {background: string; glow: string}
-> = {
-  monarch: {
-    background: 'linear-gradient(135deg, #FEF08A 0%, #F59E0B 38%, #E11D48 78%, #881337 100%)',
-    glow: '0 0 14px -2px rgba(251, 191, 36, 0.55)',
-  },
-  sentinel: {
-    background: 'linear-gradient(135deg, #99F6E4 0%, #14B8A6 42%, #8B5CF6 82%, #4C1D95 100%)',
-    glow: '0 0 14px -2px rgba(45, 212, 191, 0.5)',
-  },
-  default: {
-    background: 'linear-gradient(135deg, #FEF08A 0%, #FB7185 45%, #E11D48 100%)',
-    glow: '0 0 11px -2px rgba(244, 63, 94, 0.38)',
-  },
+function buildRingStyle(key: CollectorEmblemKey): {background: string; glow: string} {
+  const m = COLLECTOR_EMBLEMS[key];
+  return {
+    background: `linear-gradient(135deg, ${m.lightHex} 0%, ${m.midHex} 48%, ${m.deepHex} 100%)`,
+    glow: `0 0 13px -2px ${m.glowRgba}`,
+  };
+}
+
+const METALLIC_RING_STYLES: Record<LuxuryFrameKey, {background: string; glow: string}> = {
+  newbie: buildRingStyle('newbie'),
+  wanderer: buildRingStyle('wanderer'),
+  otaku: buildRingStyle('otaku'),
+  knight: buildRingStyle('knight'),
+  elite: buildRingStyle('elite'),
+  emperor: buildRingStyle('emperor'),
+  transcended: buildRingStyle('transcended'),
+  sentinel: buildRingStyle('sentinel'),
+  monarch: buildRingStyle('monarch'),
+  default: buildRingStyle('newbie'),
 };
+
+function inferEmblemBadgeSize(
+  sizeClass: string,
+  waveSize: 'sm' | 'lg'
+): AvatarEmblemBadgeSize {
+  if (waveSize === 'lg' || /\bw-(16|20|24)\b/.test(sizeClass)) return 'lg';
+  if (/\bw-(12|14)\b/.test(sizeClass)) return 'md';
+  return 'sm';
+}
 
 export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> = ({
   avatarUrl,
@@ -47,8 +68,10 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
   isOwner = false,
   isAdmin = false,
   isSignedIn = true,
+  lifetimeLevel,
   rounded = false,
-  showCrestBadge = false,
+  showEmblemBadge = true,
+  emblemBadgeSize,
   coatKey,
   energyWaveEnabled = false,
   waveSize = 'sm',
@@ -62,13 +85,15 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
 
   const effectiveRole: StaffRole | undefined =
     role || (isOwner ? 'owner' : isAdmin ? 'admin' : undefined);
-  const frameKey = getLuxuryFrameKey(effectiveRole, isOwner, isAdmin);
-  const ringStyle = METALLIC_RING_STYLES[frameKey];
-  const showImage = isSignedIn && Boolean(avatarUrl) && !imgFailed;
+  const frameKey = getLuxuryFrameKey(effectiveRole, isOwner, isAdmin, lifetimeLevel);
   const resolvedWaveCoatKey = coatKey !== undefined ? coatKey : frameKey;
+  const activeCoatKey: LuxuryFrameKey = resolvedWaveCoatKey ?? frameKey;
+  const ringStyle = METALLIC_RING_STYLES[activeCoatKey] ?? METALLIC_RING_STYLES.default;
+  const showImage = isSignedIn && Boolean(avatarUrl) && !imgFailed;
   const showElectricWave = Boolean(energyWaveEnabled && isSignedIn && resolvedWaveCoatKey);
-  const canRenderSovereignBadge =
-    showCrestBadge && isSignedIn && (frameKey === 'monarch' || frameKey === 'sentinel');
+  const shouldRenderBadge = Boolean(showEmblemBadge && isSignedIn);
+  const resolvedBadgeSize = emblemBadgeSize ?? inferEmblemBadgeSize(sizeClass, waveSize);
+  const badgeEmblemKey = resolveAvatarEmblemKey(activeCoatKey);
 
   const medallionNode = !showImage ? (
     <div
@@ -96,13 +121,11 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
         />
       </div>
 
-      {canRenderSovereignBadge && (
-        <span
-          aria-hidden="true"
-          className="absolute -bottom-1 -right-1 z-20 w-5 h-5 rounded-full bg-[#090b13] border border-white/20 flex items-center justify-center shadow-md"
-        >
-          <SovereignCrest role={frameKey} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
-        </span>
+      {shouldRenderBadge && !showElectricWave && (
+        <AvatarCornerEmblemBadge
+          emblemKey={badgeEmblemKey}
+          badgeSize={resolvedBadgeSize}
+        />
       )}
     </div>
   ) : (
@@ -137,13 +160,11 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
         />
       </div>
 
-      {canRenderSovereignBadge && (
-        <span
-          aria-hidden="true"
-          className="absolute -bottom-1 -right-1 z-20 w-5 h-5 rounded-full bg-[#090b13] border border-white/20 flex items-center justify-center shadow-md"
-        >
-          <SovereignCrest role={frameKey} sizeVariant="micro" animated={false} className="w-3.5 h-3.5" />
-        </span>
+      {shouldRenderBadge && !showElectricWave && (
+        <AvatarCornerEmblemBadge
+          emblemKey={badgeEmblemKey}
+          badgeSize={resolvedBadgeSize}
+        />
       )}
     </div>
   );
@@ -154,9 +175,11 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
 
   return (
     <AvatarEnergyWaveFrame
-      coatKey={resolvedWaveCoatKey ?? frameKey}
+      coatKey={activeCoatKey}
       enabled={showElectricWave}
       size={waveSize}
+      showEmblemBadge={shouldRenderBadge}
+      emblemBadgeSize={resolvedBadgeSize}
       className={className}
     >
       {medallionNode}

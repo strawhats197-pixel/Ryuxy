@@ -19,6 +19,7 @@ import {
   BgMode,
   CatchMeUpResult,
   CustomThemeHex,
+  DisplayScalePreset,
   FillerRange,
   FontPreset,
   GitHubReleaseAsset,
@@ -163,6 +164,71 @@ export const FONT_OPTIONS: FontOption[] = [
   {id: 'inter', label: 'Inter', stack: '"Inter", system-ui, sans-serif'},
   {id: 'poppins', label: 'Poppins', stack: '"Poppins", system-ui, sans-serif'},
 ];
+
+export const DISPLAY_SCALE_STORAGE_KEY = 'ryuxy_display_scale_v1';
+
+export interface DisplayScaleOption {
+  id: DisplayScalePreset;
+  label: string;
+  percentLabel: string;
+  fontSizePx: string;
+  hint: string;
+}
+
+export const DISPLAY_SCALE_OPTIONS: DisplayScaleOption[] = [
+  {id: 'compact', label: 'Compact', percentLabel: '85%', fontSizePx: '13.5px', hint: 'Denser view'},
+  {id: 'cozy', label: 'Cozy', percentLabel: '92%', fontSizePx: '14.5px', hint: 'Mobile default'},
+  {id: 'standard', label: 'Standard', percentLabel: '100%', fontSizePx: '16px', hint: 'Default'},
+  {id: 'large', label: 'Large', percentLabel: '108%', fontSizePx: '17.2px', hint: 'Easier reading'},
+];
+
+export function getDefaultDisplayScale(): DisplayScalePreset {
+  if (typeof window !== 'undefined' && window.innerWidth <= 640) {
+    return 'cozy';
+  }
+  return 'standard';
+}
+
+export function normalizeDisplayScale(raw: unknown): DisplayScalePreset {
+  if (typeof raw === 'string' && DISPLAY_SCALE_OPTIONS.some((o) => o.id === raw)) {
+    return raw as DisplayScalePreset;
+  }
+  return getDefaultDisplayScale();
+}
+
+export function getStoredDisplayScale(): DisplayScalePreset {
+  if (typeof window === 'undefined') return 'standard';
+  try {
+    const direct = localStorage.getItem(DISPLAY_SCALE_STORAGE_KEY);
+    if (direct && DISPLAY_SCALE_OPTIONS.some((o) => o.id === direct)) {
+      return direct as DisplayScalePreset;
+    }
+    const rawPrefs = localStorage.getItem('ryuxy_preferences_v1');
+    if (rawPrefs) {
+      const parsed = JSON.parse(rawPrefs) as {displayScale?: unknown};
+      if (typeof parsed?.displayScale === 'string' && DISPLAY_SCALE_OPTIONS.some((o) => o.id === parsed.displayScale)) {
+        return parsed.displayScale as DisplayScalePreset;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return getDefaultDisplayScale();
+}
+
+export function applyDisplayScaleToDocument(scale?: DisplayScalePreset): DisplayScalePreset {
+  const normalized = normalizeDisplayScale(scale);
+  if (typeof document !== 'undefined') {
+    const opt = DISPLAY_SCALE_OPTIONS.find((o) => o.id === normalized) ?? DISPLAY_SCALE_OPTIONS[2];
+    document.documentElement.dataset.displayScale = opt.id;
+    document.documentElement.style.fontSize = opt.fontSizePx;
+  }
+  return normalized;
+}
+
+export function applyStoredDisplayScaleOnBoot(): DisplayScalePreset {
+  return applyDisplayScaleToDocument(getStoredDisplayScale());
+}
 
 export function apiUrl(path: string): string {
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
@@ -1029,13 +1095,13 @@ export interface LevelMilestoneTitleMeta {
 }
 
 export const LEVEL_MILESTONE_TITLES: readonly LevelMilestoneTitleMeta[] = [
-  {minLevel: 1, title: 'Newbie', color: '#94A3B8', secondaryColor: '#CBD5E1'},
-  {minLevel: 25, title: 'Wanderer', color: '#38BDF8', secondaryColor: '#7DD3FC'},
-  {minLevel: 50, title: 'Otaku', color: '#FB7185', secondaryColor: '#F472B6'},
-  {minLevel: 75, title: 'Knight', color: '#F97316', secondaryColor: '#FDBA74'},
-  {minLevel: 100, title: 'Elite', color: '#A855F7', secondaryColor: '#C084FC'},
-  {minLevel: 150, title: 'Emperor', color: '#F59E0B', secondaryColor: '#FDE68A'},
-  {minLevel: 199, title: 'Transcended', color: '#FBBF24', secondaryColor: '#34D399'},
+  {minLevel: 1, title: 'Newbie', color: '#94a3b8', secondaryColor: '#f1f5f9'},
+  {minLevel: 25, title: 'Wanderer', color: '#2dd4bf', secondaryColor: '#ccfbf1'},
+  {minLevel: 50, title: 'Otaku', color: '#f43f5e', secondaryColor: '#ffe4e6'},
+  {minLevel: 75, title: 'Knight', color: '#60a5fa', secondaryColor: '#e2e8f0'},
+  {minLevel: 100, title: 'Elite', color: '#a855f7', secondaryColor: '#f3e8ff'},
+  {minLevel: 150, title: 'Emperor', color: '#fb923c', secondaryColor: '#fef08a'},
+  {minLevel: 199, title: 'Transcended', color: '#a5f3fc', secondaryColor: '#f5d0fe'},
 ] as const;
 
 export function getLevelTitle(level: number): LevelMilestoneTitleMeta {

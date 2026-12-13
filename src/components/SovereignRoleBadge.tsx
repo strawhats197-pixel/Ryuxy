@@ -2,29 +2,45 @@ import React from 'react';
 import {Crown, Shield, Trophy} from 'lucide-react';
 import {getLevelTitle} from '../services/appMeta';
 import {
-  getCrestImagePath,
+  CollectorEmblemKey,
+  getCollectorEmblemForLevel,
+  getLevelEmblemKeyForLevel,
+} from '../services/collectorEmblems';
+import {
   getCrestRadialGlowGradient,
   getCrestThemePalette,
   normalizeSovereignCrestKey,
   SovereignCrestKey,
 } from '../services/crestEmblems';
 import {StaffRole} from '../types/anime';
+import {CollectorEmblem} from './CollectorEmblem';
 
 export type SovereignRoleKey = SovereignCrestKey;
-export type LuxuryFrameKey = 'monarch' | 'sentinel' | 'default';
+export type LuxuryFrameKey = CollectorEmblemKey | 'default';
 
 export function getLuxuryFrameKey(
   role?: StaffRole | string | null,
   isOwner = false,
-  isAdmin = false
+  isAdmin = false,
+  lifetimeLevel?: number | null
 ): LuxuryFrameKey {
   const norm = (role || '').trim().toLowerCase();
   if (isOwner || norm === 'owner' || norm === 'monarch') return 'monarch';
   if (isAdmin || norm === 'admin' || norm === 'sentinel') return 'sentinel';
+  if (typeof lifetimeLevel === 'number' && Number.isFinite(lifetimeLevel) && lifetimeLevel >= 1) {
+    return getLevelEmblemKeyForLevel(lifetimeLevel);
+  }
   return 'default';
 }
 
 export type SovereignCrestSizeVariant = 'micro' | 'sm' | 'md' | 'lg';
+
+const SIZE_VARIANT_PX: Record<SovereignCrestSizeVariant, number> = {
+  micro: 16,
+  sm: 28,
+  md: 48,
+  lg: 64,
+};
 
 interface SovereignCrestProps {
   role: SovereignCrestKey | string;
@@ -45,35 +61,27 @@ export const SovereignCrest: React.FC<SovereignCrestProps> = ({
 }) => {
   const key = normalizeSovereignCrestKey(role) ?? 'sentinel';
   const palette = getCrestThemePalette(key);
-  const src = getCrestImagePath(key);
-  if (!src) return null;
-
-  const dropFilter = crisp
-    ? undefined
-    : `drop-shadow(0 0 8px ${palette.dropShadowColor})`;
-
-  const ambientClass =
-    animated && !crisp ? 'rx-crest-ambient-pulse' : '';
+  const ambientClass = animated && !crisp ? 'rx-crest-ambient-pulse' : '';
 
   return (
     <span
       className={`relative inline-flex items-center justify-center shrink-0 select-none overflow-visible ${className}`}
-      aria-label={`${palette.label} Sovereign Crest`}
+      aria-label={`${palette.label} Collector Emblem`}
     >
       {showRadialGlow && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute -inset-3 rounded-full"
-          style={{background: getCrestRadialGlowGradient(key, sizeVariant === 'lg' ? 'full' : 'soft')}}
+          style={{
+            background: getCrestRadialGlowGradient(key, sizeVariant === 'lg' ? 'full' : 'soft'),
+          }}
         />
       )}
-      <img
-        src={src}
-        alt={palette.label}
-        decoding="async"
-        draggable={false}
-        className={`relative z-10 w-full h-full object-contain pointer-events-none ${ambientClass}`}
-        style={dropFilter ? {filter: dropFilter} : undefined}
+      <CollectorEmblem
+        emblemKey={key}
+        sizePx={SIZE_VARIANT_PX[sizeVariant]}
+        crisp={crisp}
+        className={`relative z-10 !w-full !h-full pointer-events-none ${ambientClass}`}
       />
     </span>
   );
@@ -109,20 +117,32 @@ export const StaffRoleBadge: React.FC<StaffRoleBadgeProps> = ({
   if (isMonarch) {
     return (
       <span
-        className={`rx-luxury-pill rx-pill-monarch inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.12em] text-amber-200 shrink-0 ${textCls} ${className}`}
+        className={`rx-luxury-pill rx-pill-monarch inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.12em] shrink-0 ${textCls} ${className}`}
+        style={{
+          background: 'linear-gradient(135deg, rgba(245,158,11,0.18), rgba(190,18,60,0.18))',
+          border: '1px solid rgba(245,158,11,0.48)',
+        }}
       >
-        <Crown className={`${iconCls} text-amber-300 shrink-0`} aria-hidden="true" />
-        <span>MONARCH</span>
+        <Crown className={`${iconCls} text-[#fef08a] shrink-0`} aria-hidden="true" />
+        <span className="bg-gradient-to-r from-[#fef08a] via-[#f59e0b] to-[#be123c] bg-clip-text text-transparent">
+          MONARCH
+        </span>
       </span>
     );
   }
 
   return (
     <span
-      className={`rx-luxury-pill rx-pill-sentinel inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.12em] text-teal-200 shrink-0 ${textCls} ${className}`}
+      className={`rx-luxury-pill rx-pill-sentinel inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.12em] shrink-0 ${textCls} ${className}`}
+      style={{
+        background: 'linear-gradient(135deg, rgba(56,189,248,0.16), rgba(30,64,175,0.22))',
+        border: '1px solid rgba(56,189,248,0.46)',
+      }}
     >
-      <Shield className={`${iconCls} text-teal-300 shrink-0`} aria-hidden="true" />
-      <span>SENTINEL</span>
+      <Shield className={`${iconCls} text-[#e0f2fe] shrink-0`} aria-hidden="true" />
+      <span className="bg-gradient-to-r from-[#e0f2fe] via-[#38bdf8] to-[#1e40af] bg-clip-text text-transparent">
+        SENTINEL
+      </span>
     </span>
   );
 };
@@ -146,8 +166,9 @@ export const LevelTitlePill: React.FC<LevelTitlePillProps> = ({
 }) => {
   const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
   const meta = getLevelTitle(safeLevel);
+  const emblemMeta = getCollectorEmblemForLevel(safeLevel);
   const resolvedTitle = (title || meta.title).toUpperCase();
-  const resolvedColor = color || meta.color;
+  const resolvedColor = color || emblemMeta.midHex;
   const textCls =
     size === 'xs'
       ? 'text-[9.5px] px-2 py-0.5 gap-1'
@@ -157,14 +178,16 @@ export const LevelTitlePill: React.FC<LevelTitlePillProps> = ({
     <span
       className={`inline-flex items-center rounded-full font-mono font-bold uppercase tracking-[0.1em] border shrink-0 tabular-nums ${textCls} ${className}`}
       style={{
-        backgroundColor: `${resolvedColor}18`,
-        borderColor: `${resolvedColor}52`,
+        backgroundColor: emblemMeta.surfaceTintRgba,
+        borderColor: emblemMeta.rimRgba,
         color: resolvedColor,
       }}
     >
       {showPrefix && <span className="text-white/95">LV. {safeLevel}</span>}
       {showPrefix && <span className="opacity-45">•</span>}
-      <span>{resolvedTitle}</span>
+      <span className={`bg-gradient-to-r ${emblemMeta.titleGradientClass} bg-clip-text text-transparent`}>
+        {resolvedTitle}
+      </span>
     </span>
   );
 };

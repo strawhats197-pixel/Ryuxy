@@ -1,8 +1,10 @@
 import React, {useEffect, useId, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Award, Share2, Sparkles} from 'lucide-react';
+import {Award, RotateCcw, Share2, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
 import {getLevelTitle} from '../services/appMeta';
+import {getExactMilestoneEmblemKey} from '../services/collectorEmblems';
+import {CollectorEmblemAssemblyStage} from './CollectorEmblem';
 
 interface LevelMilestoneModalProps {
   onShareMilestone?: () => void;
@@ -103,6 +105,7 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
     preferences,
   } = useVault();
   const [phase, setPhase] = useState<1 | 2 | 3>(1);
+  const [iconReplayKey, setIconReplayKey] = useState(0);
   const vibratedForKeyRef = useRef<string | null>(null);
 
   const isVisible = Boolean(pendingLevelMilestone);
@@ -166,6 +169,7 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
 
   const {level, totalXp, levelTitle: customLevelTitle, isPreview} = pendingLevelMilestone;
   const resolvedLevelTitle = customLevelTitle || getLevelTitle(level).title;
+  const unlockedMilestoneEmblem = getExactMilestoneEmblemKey(level);
   const palette = resolveMilestonePalette(level);
   const decadeNumeral = Math.max(1, Math.floor(level / 10));
 
@@ -269,128 +273,145 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
             </div>
           )}
 
-          {/* Multi-Layered Octagonal Prestige Crest Assembly */}
-          <div
-            className={`relative z-10 w-44 h-44 flex items-center justify-center ${
-              phase >= 2 ? (reducedMotion ? '' : 'rx-milestone-crest-snap') : 'opacity-0'
-            }`}
-          >
-            <svg
-              viewBox="0 0 200 200"
-              fill="none"
-              className="w-full h-full overflow-visible"
-              style={{filter: `drop-shadow(0 0 24px ${palette.glow})`}}
+          {/* Named Level Collector Emblem Assembly Spotlight OR Octagonal Decade Crest */}
+          {unlockedMilestoneEmblem ? (
+            <div
+              className={`relative z-10 flex flex-col items-center justify-center ${
+                phase >= 2 ? 'opacity-100' : 'opacity-0'
+              }`}
             >
-              <defs>
-                <linearGradient id={`rx-ms-bezel-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor={palette.c0} />
-                  <stop offset="35%" stopColor={palette.c1} />
-                  <stop offset="72%" stopColor={palette.c2} />
-                  <stop offset="100%" stopColor={palette.c3} />
-                </linearGradient>
-                <linearGradient id={`rx-ms-wing-${uid}`} x1="0%" y1="50%" x2="100%" y2="50%">
-                  <stop offset="0%" stopColor={palette.c2} stopOpacity="0.25" />
-                  <stop offset="50%" stopColor={palette.c0} stopOpacity="0.95" />
-                  <stop offset="100%" stopColor={palette.c1} stopOpacity="0.85" />
-                </linearGradient>
-                <radialGradient id={`rx-ms-core-${uid}`} cx="50%" cy="32%" r="72%">
-                  <stop offset="0%" stopColor="#1e243d" />
-                  <stop offset="65%" stopColor="#0b0f1b" />
-                  <stop offset="100%" stopColor="#05070d" />
-                </radialGradient>
-              </defs>
-
-              {/* Geometric Prestige Side Wings */}
-              <g className={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-wings' : ''}>
-                <path
-                  d="M28 84 L4 72 L14 96 L4 114 L28 118 Z"
-                  fill={`url(#rx-ms-wing-${uid})`}
-                  stroke={palette.c0}
-                  strokeWidth="1.2"
-                  strokeOpacity="0.7"
+              {phase >= 2 && (
+                <CollectorEmblemAssemblyStage
+                  emblemKey={unlockedMilestoneEmblem}
+                  sizePx={124}
+                  playKey={iconReplayKey}
+                  reducedMotion={reducedMotion}
                 />
-                <path
-                  d="M172 84 L196 72 L186 96 L196 114 L172 118 Z"
-                  fill={`url(#rx-ms-wing-${uid})`}
-                  stroke={palette.c0}
-                  strokeWidth="1.2"
-                  strokeOpacity="0.7"
-                />
-              </g>
-
-              {/* Outer Engraved Chrome-Gold Octagonal Bezel */}
-              <g
-                className={phase >= 2 && !reducedMotion ? 'rx-crest-orbit-slow' : ''}
-                style={{transformOrigin: '100px 100px'}}
-              >
-                <polygon
-                  points="100,12 154,30 188,78 188,122 154,170 100,188 46,170 12,122 12,78 46,30"
-                  stroke={`url(#rx-ms-bezel-${uid})`}
-                  strokeWidth="1.4"
-                  strokeOpacity="0.52"
-                  strokeDasharray="16 8"
-                />
-              </g>
-
-              {/* Forged Octagonal Outer Shield Frame */}
-              <g
-                className={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-ring' : ''}
-                style={{transformOrigin: '100px 100px'}}
-              >
-                <polygon
-                  points="100,20 156,44 180,100 156,156 100,180 44,156 20,100 44,44"
-                  fill={`url(#rx-ms-core-${uid})`}
-                  stroke={`url(#rx-ms-bezel-${uid})`}
-                  strokeWidth="3.5"
-                />
-                <polygon
-                  points="100,30 149,51 170,100 149,149 100,170 51,149 30,100 51,51"
-                  fill="none"
-                  stroke={palette.c0}
-                  strokeWidth="1.15"
-                  strokeOpacity="0.65"
-                />
-              </g>
-
-              {/* Central Medallion Core & Crown Apex Jewel */}
-              <g
-                className={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-core' : ''}
-                style={{transformOrigin: '100px 100px'}}
-              >
-                <polygon
-                  points="100,40 142,58 160,100 142,142 100,160 58,142 40,100 58,58"
-                  fill="rgba(10, 14, 24, 0.9)"
-                  stroke={`url(#rx-ms-bezel-${uid})`}
-                  strokeWidth="1.8"
-                  strokeOpacity="0.88"
-                />
-                <polygon
-                  points="100,23 107,33 100,41 93,33"
-                  fill={palette.c0}
-                  stroke={palette.c1}
-                  strokeWidth="1"
-                />
-              </g>
-            </svg>
-
-            {/* Bold Liquid-Metallic Decade Numeral Centered Inside Medallion */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-              <span
-                className="text-[10px] font-mono font-extrabold uppercase tracking-[0.26em] opacity-90"
-                style={{color: palette.c0}}
-              >
-                LV.
-              </span>
-              <span
-                className={`font-display text-5xl font-black tracking-tight leading-none bg-gradient-to-b ${palette.textGradient} bg-clip-text text-transparent tabular-nums`}
-                style={{
-                  filter: `drop-shadow(0 2px 12px ${palette.glow})`,
-                }}
-              >
-                {level}
-              </span>
+              )}
             </div>
-          </div>
+          ) : (
+            <div
+              className={`relative z-10 w-44 h-44 flex items-center justify-center ${
+                phase >= 2 ? (reducedMotion ? '' : 'rx-milestone-crest-snap') : 'opacity-0'
+              }`}
+            >
+              <svg
+                viewBox="0 0 200 200"
+                fill="none"
+                className="w-full h-full overflow-visible"
+                style={{filter: `drop-shadow(0 0 24px ${palette.glow})`}}
+              >
+                <defs>
+                  <linearGradient id={`rx-ms-bezel-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor={palette.c0} />
+                    <stop offset="35%" stopColor={palette.c1} />
+                    <stop offset="72%" stopColor={palette.c2} />
+                    <stop offset="100%" stopColor={palette.c3} />
+                  </linearGradient>
+                  <linearGradient id={`rx-ms-wing-${uid}`} x1="0%" y1="50%" x2="100%" y2="50%">
+                    <stop offset="0%" stopColor={palette.c2} stopOpacity="0.25" />
+                    <stop offset="50%" stopColor={palette.c0} stopOpacity="0.95" />
+                    <stop offset="100%" stopColor={palette.c1} stopOpacity="0.85" />
+                  </linearGradient>
+                  <radialGradient id={`rx-ms-core-${uid}`} cx="50%" cy="32%" r="72%">
+                    <stop offset="0%" stopColor="#1e243d" />
+                    <stop offset="65%" stopColor="#0b0f1b" />
+                    <stop offset="100%" stopColor="#05070d" />
+                  </radialGradient>
+                </defs>
+
+                {/* Geometric Prestige Side Wings */}
+                <g className={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-wings' : ''}>
+                  <path
+                    d="M28 84 L4 72 L14 96 L4 114 L28 118 Z"
+                    fill={`url(#rx-ms-wing-${uid})`}
+                    stroke={palette.c0}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.7"
+                  />
+                  <path
+                    d="M172 84 L196 72 L186 96 L196 114 L172 118 Z"
+                    fill={`url(#rx-ms-wing-${uid})`}
+                    stroke={palette.c0}
+                    strokeWidth="1.2"
+                    strokeOpacity="0.7"
+                  />
+                </g>
+
+                {/* Outer Engraved Chrome-Gold Octagonal Bezel */}
+                <g
+                  className={phase >= 2 && !reducedMotion ? 'rx-crest-orbit-slow' : ''}
+                  style={{transformOrigin: '100px 100px'}}
+                >
+                  <polygon
+                    points="100,12 154,30 188,78 188,122 154,170 100,188 46,170 12,122 12,78 46,30"
+                    stroke={`url(#rx-ms-bezel-${uid})`}
+                    strokeWidth="1.4"
+                    strokeOpacity="0.52"
+                    strokeDasharray="16 8"
+                  />
+                </g>
+
+                {/* Forged Octagonal Outer Shield Frame */}
+                <g
+                  className={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-ring' : ''}
+                  style={{transformOrigin: '100px 100px'}}
+                >
+                  <polygon
+                    points="100,20 156,44 180,100 156,156 100,180 44,156 20,100 44,44"
+                    fill={`url(#rx-ms-core-${uid})`}
+                    stroke={`url(#rx-ms-bezel-${uid})`}
+                    strokeWidth="3.5"
+                  />
+                  <polygon
+                    points="100,30 149,51 170,100 149,149 100,170 51,149 30,100 51,51"
+                    fill="none"
+                    stroke={palette.c0}
+                    strokeWidth="1.15"
+                    strokeOpacity="0.65"
+                  />
+                </g>
+
+                {/* Central Medallion Core & Crown Apex Jewel */}
+                <g
+                  className={phase >= 2 && !reducedMotion ? 'rx-ceremony-part-core' : ''}
+                  style={{transformOrigin: '100px 100px'}}
+                >
+                  <polygon
+                    points="100,40 142,58 160,100 142,142 100,160 58,142 40,100 58,58"
+                    fill="rgba(10, 14, 24, 0.9)"
+                    stroke={`url(#rx-ms-bezel-${uid})`}
+                    strokeWidth="1.8"
+                    strokeOpacity="0.88"
+                  />
+                  <polygon
+                    points="100,23 107,33 100,41 93,33"
+                    fill={palette.c0}
+                    stroke={palette.c1}
+                    strokeWidth="1"
+                  />
+                </g>
+              </svg>
+
+              {/* Bold Liquid-Metallic Decade Numeral Centered Inside Medallion */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span
+                  className="text-[10px] font-mono font-extrabold uppercase tracking-[0.26em] opacity-90"
+                  style={{color: palette.c0}}
+                >
+                  LV.
+                </span>
+                <span
+                  className={`font-display text-5xl font-black tracking-tight leading-none bg-gradient-to-b ${palette.textGradient} bg-clip-text text-transparent tabular-nums`}
+                  style={{
+                    filter: `drop-shadow(0 2px 12px ${palette.glow})`,
+                  }}
+                >
+                  {level}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Phase 3 (1.25s-2.1s): Header + Prestige Tier Subtitle + Foil Glint + XP Pill + CTAs */}
@@ -425,7 +446,9 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
             </h2>
 
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-300">
-              Decade {decadeNumeral} • {palette.tierTitle}
+              {unlockedMilestoneEmblem
+                ? `${resolvedLevelTitle} Collector Emblem Unlocked`
+                : `Decade ${decadeNumeral} • ${palette.tierTitle}`}
             </p>
           </div>
 
@@ -438,6 +461,16 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+            {unlockedMilestoneEmblem && (
+              <button
+                type="button"
+                onClick={() => setIconReplayKey((k) => k + 1)}
+                className="w-full sm:w-auto min-h-[44px] px-4 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-xs font-semibold text-slate-100 inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Replay Animation</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleContinue}

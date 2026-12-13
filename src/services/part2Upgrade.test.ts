@@ -178,15 +178,31 @@ test('3-way color separation isolates Default member, Sentinel, and Monarch coat
   assert.equal(monarch.secondary, '#F43F5E');
 });
 
-test('getWaveEvolutionProfile scales strands and accents across default, sentinel, and monarch tiers', () => {
+test('getWaveEvolutionProfile scales strands and accents across all 9 collector tiers', () => {
   assert.deepEqual(
-    ['default', 'sentinel', 'monarch'].map(
+    [
+      'newbie',
+      'wanderer',
+      'otaku',
+      'knight',
+      'elite',
+      'emperor',
+      'transcended',
+      'sentinel',
+      'monarch',
+    ].map(
       (k) => getWaveEvolutionProfile(k as Parameters<typeof getWaveEvolutionProfile>[0]).strands
     ),
-    [2, 4, 5]
+    [1, 2, 2, 3, 4, 5, 5, 4, 5]
   );
   assert.equal(getWaveEvolutionProfile('default').accentMotif, 'none');
+  assert.equal(getWaveEvolutionProfile('otaku').innerPulse, true);
+  assert.equal(getWaveEvolutionProfile('elite').accentMotif, 'glints');
+  assert.equal(getWaveEvolutionProfile('emperor').accentMotif, 'sparks');
+  assert.equal(getWaveEvolutionProfile('transcended').auroraShift, true);
+  assert.equal(getWaveEvolutionProfile('transcended').accentMotif, 'aurora_stars');
   assert.equal(getWaveEvolutionProfile('sentinel').accentMotif, 'wing_fins');
+  assert.equal(getWaveEvolutionProfile('sentinel').innerPulse, true);
   assert.equal(getWaveEvolutionProfile('monarch').accentMotif, 'crown_crest');
 });
 

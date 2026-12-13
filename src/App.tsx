@@ -904,6 +904,7 @@ const AppShell: React.FC = () => {
         isAdmin,
         sentinelUids,
         staffSettings,
+        lifetimeLevel: ryuLevel,
       }),
     [
       user?.uid,
@@ -912,6 +913,7 @@ const AppShell: React.FC = () => {
       isAdmin,
       sentinelUids,
       staffSettings,
+      ryuLevel,
     ]
   );
   const navCoatKey: LuxuryFrameKey | null = energyWaveEnabled ? activeCoatKey : null;
@@ -1733,10 +1735,12 @@ const AppShell: React.FC = () => {
                 role={userRole}
                 isOwner={user ? isMonarchAccount : false}
                 isAdmin={user ? isAdmin : false}
+                lifetimeLevel={ryuLevel}
                 isSignedIn={Boolean(user)}
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
+                emblemBadgeSize="sm"
               />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--rx-text)] truncate">
@@ -1787,19 +1791,11 @@ const AppShell: React.FC = () => {
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 2.25rem)'}}
       >
         <div className="h-12 w-full max-w-full min-w-0 box-border px-3 sm:px-4 flex items-center justify-between gap-2 overflow-visible">
-          <button
-            onClick={() => handleSelectTab('explore')}
-            className="flex items-center gap-2 min-h-[44px] min-w-0 flex-1 overflow-hidden"
-          >
-            <img src="/pwa-192x192.png" alt="Ryuxy" className="w-7 h-7 rounded-lg shrink-0" />
-            <span className="font-display text-base font-bold text-[var(--rx-text)] tracking-tight truncate">
-              {activeTab === 'explore'
-                ? 'Ryuxy'
-                : activeTab === 'profile'
-                ? 'Profile'
-                : activeNav?.mobileLabel}
+          <div className="flex items-center min-h-[44px] min-w-0 flex-1 overflow-hidden pl-0.5">
+            <span className="font-display text-lg font-bold text-[var(--rx-text)] tracking-tight truncate">
+              {activeTab === 'profile' ? 'Profile' : activeNav?.mobileLabel || 'Anime'}
             </span>
-          </button>
+          </div>
 
           <div className="flex items-center gap-1.5 shrink-0 min-w-0 max-w-full overflow-visible">
             {!['explore', 'manga', 'lists'].includes(activeTab) && (
@@ -1843,10 +1839,12 @@ const AppShell: React.FC = () => {
                 role={userRole}
                 isOwner={user ? isMonarchAccount : false}
                 isAdmin={user ? isAdmin : false}
+                lifetimeLevel={ryuLevel}
                 isSignedIn={Boolean(user)}
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
+                emblemBadgeSize="sm"
                 className="overflow-visible"
               />
               {hasUpdate && (
@@ -1957,7 +1955,7 @@ const AppShell: React.FC = () => {
                   >
                   <span
                     className={`flex items-center justify-center w-5 h-5 mb-1.5 transition-transform duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                      isActive ? '-translate-y-4' : 'translate-y-0'
+                      isActive ? '-translate-y-[18px]' : 'translate-y-0'
                     }`}
                   >
                     <NavTabIcon
