@@ -308,7 +308,7 @@ export const MangaExtensionsManager: React.FC<MangaExtensionsManagerProps> = ({
     } catch (err) {
       if (!mountedRef.current) return;
       setExtActionMsg({
-        ok: true,
+        ok: false,
         text:
           err instanceof Error
             ? `Saved ${ext.name} locally (${err.message})`
