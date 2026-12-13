@@ -53,24 +53,25 @@ public class RyuxyUpdaterPlugin extends Plugin {
         if (rawUrl == null) return false;
         String trimmed = rawUrl.trim();
         if (trimmed.isEmpty()) return false;
-        String lowerRaw = trimmed.toLowerCase(Locale.US);
-        if (lowerRaw.contains("%2e") || lowerRaw.contains("\\")) {
-            return false;
-        }
         try {
             URI parsed = URI.create(trimmed);
             if (!"https".equalsIgnoreCase(parsed.getScheme())) return false;
             if (parsed.getRawUserInfo() != null && !parsed.getRawUserInfo().isEmpty()) return false;
+            int port = parsed.getPort();
+            if (port != -1 && port != 443) return false;
             String rawPath = parsed.getRawPath();
-            if (rawPath != null && (rawPath.toLowerCase(Locale.US).contains("%2e") || rawPath.contains(".."))) {
-                return false;
+            if (rawPath != null) {
+                String lowerRawPath = rawPath.toLowerCase(Locale.US);
+                if (lowerRawPath.contains("%2e") || rawPath.contains("..") || rawPath.contains("\\")) {
+                    return false;
+                }
             }
             URI normalized = parsed.normalize();
             String host = normalized.getHost();
-            if (host == null) return false;
+            if (host == null || host.isEmpty()) return false;
             String lowerHost = host.toLowerCase(Locale.US);
             String path = normalized.getPath();
-            if (path == null || path.contains("..")) return false;
+            if (path == null || path.contains("..") || path.contains("\\")) return false;
             String lowerPath = path.toLowerCase(Locale.US);
 
             if (RENDER_PROXY_HOST.equals(lowerHost)) {
@@ -117,9 +118,14 @@ public class RyuxyUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void canRequestPackageInstalls(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
         boolean granted = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            granted = getContext().getPackageManager().canRequestPackageInstalls();
+            granted = ctx.getPackageManager().canRequestPackageInstalls();
         }
         JSObject ret = new JSObject();
         ret.put("granted", granted);
@@ -128,13 +134,18 @@ public class RyuxyUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void openInstallPermissionSettings(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             JSObject ret = new JSObject();
             ret.put("granted", true);
             call.resolve(ret);
             return;
         }
-        if (getContext().getPackageManager().canRequestPackageInstalls()) {
+        if (ctx.getPackageManager().canRequestPackageInstalls()) {
             JSObject ret = new JSObject();
             ret.put("granted", true);
             call.resolve(ret);
@@ -143,7 +154,7 @@ public class RyuxyUpdaterPlugin extends Plugin {
         try {
             Intent intent = new Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getContext().getPackageName())
+                    Uri.parse("package:" + ctx.getPackageName())
             );
             startActivityForResult(call, intent, "handleInstallPermissionResult");
         } catch (Exception e) {
@@ -154,9 +165,14 @@ public class RyuxyUpdaterPlugin extends Plugin {
     @ActivityCallback
     private void handleInstallPermissionResult(PluginCall call, ActivityResult result) {
         if (call == null) return;
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
         boolean granted = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            granted = getContext().getPackageManager().canRequestPackageInstalls();
+            granted = ctx.getPackageManager().canRequestPackageInstalls();
         }
         JSObject ret = new JSObject();
         ret.put("granted", granted);
@@ -606,10 +622,16 @@ public class RyuxyUpdaterPlugin extends Plugin {
         // Final fallback: system video chooser (empty package -> ACTION_VIEW without specific package, never a web browser)
         candidates.add("");
 
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
+
         for (String pkg : candidates) {
             try {
                 Intent intent = buildVideoIntent(streamUri, resolvedMime, pkg, title, referer, userAgent);
-                getContext().startActivity(intent);
+                ctx.startActivity(intent);
                 JSObject ret = new JSObject();
                 ret.put("launched", true);
                 ret.put("packageUsed", pkg.isEmpty() ? "system" : pkg);
@@ -628,7 +650,16 @@ public class RyuxyUpdaterPlugin extends Plugin {
 
     @PluginMethod
     public void refreshWidgets(PluginCall call) {
-        Context appContext = getContext().getApplicationContext();
+        Context rawContext = getContext();
+        if (rawContext == null) {
+            call.reject("Updater context is unavailable.");
+            return;
+        }
+        Context appContext = rawContext.getApplicationContext();
+        if (appContext == null) {
+            call.reject("Updater application context is unavailable.");
+            return;
+        }
         String pkg = appContext.getPackageName();
 
         Intent mainIntent = new Intent(appContext, RyuxyWidgetActionReceiver.class);

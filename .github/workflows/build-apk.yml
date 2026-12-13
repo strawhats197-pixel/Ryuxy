@@ -92,15 +92,24 @@ jobs:
           echo "tag=v$RAW_VER" >> $GITHUB_OUTPUT
           echo "build_date=$(date +%Y-%m-%d)" >> $GITHUB_OUTPUT
 
-      - name: Install dependencies & Capacitor Firebase Auth plugin
+      - name: Install dependencies & verify pinned Capacitor Firebase Auth plugin
         run: |
           npm ci --legacy-peer-deps
-          CAP_MAJOR=$(node -p "String(require('./package.json').dependencies['@capacitor/core'] || '').replace(/^[^0-9]*/, '').split('.')[0]")
-          if [[ ! "$CAP_MAJOR" =~ ^[0-9]+$ ]]; then
-            echo "Unable to parse @capacitor/core major version: '$CAP_MAJOR'" >&2
-            exit 1
-          fi
-          npm install --no-save "@capacitor-firebase/authentication@^${CAP_MAJOR}.0.0" --legacy-peer-deps
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
+            const declared = pkg.dependencies && pkg.dependencies["@capacitor-firebase/authentication"];
+            if (!declared) {
+              throw new Error("@capacitor-firebase/authentication is missing from package.json dependencies");
+            }
+            const capCore = String((pkg.dependencies && pkg.dependencies["@capacitor/core"]) || "").replace(/^[^0-9]*/, "").split(".")[0];
+            const installedPkg = JSON.parse(fs.readFileSync(require.resolve("@capacitor-firebase/authentication/package.json"), "utf8"));
+            const installedMajor = String(installedPkg.version || "").split(".")[0];
+            if (!capCore || installedMajor !== capCore) {
+              throw new Error(`@capacitor-firebase/authentication (${installedPkg.version}) does not match @capacitor/core major ${capCore}`);
+            }
+            console.log(`Verified pinned @capacitor-firebase/authentication@${installedPkg.version} (declared: ${declared})`);
+          '
 
       - name: Build web assets for Capacitor
         env:
@@ -305,16 +314,55 @@ jobs:
           cp debug.keystore ~/.android/debug.keystore
           cp debug.keystore android/app/debug.keystore
           chmod 600 ~/.android/debug.keystore android/app/debug.keystore
-          python3 -c '
+          python3 - <<'EOF'
+          import re
           from pathlib import Path
+
           p = Path("android/app/build.gradle")
-          txt = p.read_text()
+          if not p.exists():
+              raise SystemExit("android/app/build.gradle missing while configuring signingConfigs")
+          txt = p.read_text(encoding="utf-8")
           if "signingConfigs" not in txt:
-              block = "    signingConfigs {\n        debug {\n            storeFile file(\x27debug.keystore\x27)\n            storePassword \x27android\x27\n            keyAlias \x27androiddebugkey\x27\n            keyPassword \x27android\x27\n        }\n    }\n"
-              txt = txt.replace("    buildTypes {", block + "\n    buildTypes {", 1)
-              txt = txt.replace("buildTypes {\n        release {", "buildTypes {\n        debug {\n            signingConfig signingConfigs.debug\n        }\n        release {", 1)
-              p.write_text(txt)
-          '
+              block = (
+                  "    signingConfigs {\n"
+                  "        debug {\n"
+                  "            storeFile file('debug.keystore')\n"
+                  "            storePassword 'android'\n"
+                  "            keyAlias 'androiddebugkey'\n"
+                  "            keyPassword 'android'\n"
+                  "        }\n"
+                  "    }\n"
+              )
+              txt_after_sc, sc_count = re.subn(
+                  r"^([ \t]*buildTypes\s*\{)",
+                  lambda m: block + "\n" + m.group(1),
+                  txt,
+                  count=1,
+                  flags=re.MULTILINE,
+              )
+              if sc_count != 1:
+                  raise SystemExit("Failed to patch android/app/build.gradle: 'buildTypes {' anchor not found")
+
+              txt_after_bt, bt_count = re.subn(
+                  r"(buildTypes\s*\{\s*\n)([ \t]*)(release\s*\{)",
+                  lambda m: (
+                      f"{m.group(1)}"
+                      f"{m.group(2)}debug {{\n"
+                      f"{m.group(2)}    signingConfig signingConfigs.debug\n"
+                      f"{m.group(2)}}}\n"
+                      f"{m.group(2)}{m.group(3)}"
+                  ),
+                  txt_after_sc,
+                  count=1,
+              )
+              if bt_count != 1:
+                  raise SystemExit("Failed to patch android/app/build.gradle: 'buildTypes { ... release {' anchor not found")
+
+              p.write_text(txt_after_bt, encoding="utf-8")
+              print("Patched android/app/build.gradle with debug signingConfigs")
+          elif "signingConfigs.debug" not in txt:
+              raise SystemExit("android/app/build.gradle contains signingConfigs but is missing signingConfigs.debug")
+          EOF
 
       - name: Verify APK signing SHA-1 against google-services.json
         run: |
@@ -766,6 +814,15 @@ jobs:
           Path("release-notes.md").write_text("\n\n".join(sections) + "\n", encoding="utf-8")
           PYEOF
 
+      - name: Verify RELEASE_TOKEN secret is configured
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "${RELEASE_TOKEN}" ]; then
+            echo "ERROR: secrets.RELEASE_TOKEN is empty or missing; cannot publish GitHub Release or update latest.json." >&2
+            exit 1
+          fi
+
       - name: Auto-Publish GitHub Release with APK
         uses: softprops/action-gh-release@v2
         with:
@@ -783,6 +840,10 @@ jobs:
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
           RELEASE_NAME: Ryuxy ${{ steps.ver.outputs.tag }} — ${{ steps.relnotes.outputs.codename }}
         run: |
+          if [ -z "${RELEASE_TOKEN}" ]; then
+            echo "ERROR: secrets.RELEASE_TOKEN is empty or missing; cannot push latest.json to Ryuxy-Releases." >&2
+            exit 1
+          fi
           trap 'rm -rf /tmp/ryuxy-releases-repo' EXIT
           rm -rf /tmp/ryuxy-releases-repo
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$RELEASE_TOKEN" | base64 | tr -d '\n')"

@@ -80,8 +80,10 @@ public class DynamicAppIconPlugin extends Plugin {
         }
     }
 
-    private String resolveCurrentlyEnabledKey() {
-        Context ctx = getContext().getApplicationContext();
+    private String resolveCurrentlyEnabledKey(Context ctx) {
+        if (ctx == null) {
+            return "default";
+        }
         PackageManager pm = ctx.getPackageManager();
         for (Map.Entry<String, String> entry : ALIAS_MAP.entrySet()) {
             try {
@@ -104,11 +106,20 @@ public class DynamicAppIconPlugin extends Plugin {
 
     @PluginMethod
     public void getActiveIcon(PluginCall call) {
-        Context ctx = getContext().getApplicationContext();
+        Context rawContext = getContext();
+        if (rawContext == null) {
+            call.reject("DynamicAppIcon context is unavailable.");
+            return;
+        }
+        Context ctx = rawContext.getApplicationContext();
+        if (ctx == null) {
+            call.reject("DynamicAppIcon application context is unavailable.");
+            return;
+        }
         PackageManager pm = ctx.getPackageManager();
         boolean supported = areAliasesRegistered(pm, ctx);
         JSObject ret = new JSObject();
-        ret.put("activeIcon", supported ? resolveCurrentlyEnabledKey() : "default");
+        ret.put("activeIcon", supported ? resolveCurrentlyEnabledKey(ctx) : "default");
         ret.put("supported", supported);
         call.resolve(ret);
     }
@@ -123,17 +134,26 @@ public class DynamicAppIconPlugin extends Plugin {
             return;
         }
 
-        Context ctx = getContext().getApplicationContext();
+        Context rawContext = getContext();
+        if (rawContext == null) {
+            call.reject("DynamicAppIcon context is unavailable.");
+            return;
+        }
+        Context ctx = rawContext.getApplicationContext();
+        if (ctx == null) {
+            call.reject("DynamicAppIcon application context is unavailable.");
+            return;
+        }
         PackageManager pm = ctx.getPackageManager();
         if (!isAliasRegistered(pm, ctx, targetAlias)) {
-            call.reject("Dynamic app icon alias is not registered in this build.");
+            call.reject("DynamicAppIcon alias is not registered in this build.");
             return;
         }
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String previousSaved = prefs.getString(KEY_ACTIVE_ICON, "default");
         try {
-            String currentActiveKey = resolveCurrentlyEnabledKey();
+            String currentActiveKey = resolveCurrentlyEnabledKey(ctx);
             String currentActiveAlias = ALIAS_MAP.get(currentActiveKey);
             boolean targetAlreadyEnabled = isAliasEffectivelyEnabled(pm, ctx, normalized, targetAlias);
             boolean othersAlreadyDisabled = true;

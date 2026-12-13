@@ -32,14 +32,167 @@ function clearWatermarkArea(rgba, width, height) {
   }
 }
 
+function detectBackgroundMode(rgba, width, height, hasAlpha, preferredMode) {
+  const corners = [
+    0,
+    (width - 1) * 4,
+    (height - 1) * width * 4,
+    ((height - 1) * width + (width - 1)) * 4,
+  ];
+
+  if (hasAlpha && corners.every((idx) => rgba[idx + 3] <= 8)) {
+    return 'alpha';
+  }
+
+  const sampleCorners = corners.slice(0, 3);
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+  for (const idx of sampleCorners) {
+    rSum += rgba[idx];
+    gSum += rgba[idx + 1];
+    bSum += rgba[idx + 2];
+  }
+  const rAvg = rSum / sampleCorners.length;
+  const gAvg = gSum / sampleCorners.length;
+  const bAvg = bSum / sampleCorners.length;
+
+  if (preferredMode === 'blue' && bAvg > 95 && bAvg > rAvg * 1.3 && bAvg > gAvg * 1.3) return 'blue';
+  if (preferredMode === 'red' && rAvg > 95 && rAvg > gAvg * 1.3 && rAvg > bAvg * 1.3) return 'red';
+  if (preferredMode === 'green' && gAvg > 95 && gAvg > rAvg * 1.3 && gAvg > bAvg * 1.3) return 'green';
+  if (preferredMode === 'black' && Math.max(rAvg, gAvg, bAvg) <= 36) return 'black';
+
+  if (bAvg > 95 && bAvg > rAvg * 1.3 && bAvg > gAvg * 1.3) return 'blue';
+  if (rAvg > 95 && rAvg > gAvg * 1.3 && rAvg > bAvg * 1.3) return 'red';
+  if (gAvg > 95 && gAvg > rAvg * 1.3 && gAvg > bAvg * 1.3) return 'green';
+  if (Math.max(rAvg, gAvg, bAvg) <= 36) return 'black';
+
+  return preferredMode || 'black';
+}
+
+/**
+ * Border-connected flood-fill background removal for black (#000000) background emblems.
+ * Protects dark interior artwork (e.g., Eclipse central black hole, Monarch obsidian armor)
+ * while cleanly feathering exterior anti-aliased edges.
+ */
+function applyBlackFloodFillExtraction(rgba, width, height) {
+  clearWatermarkArea(rgba, width, height);
+
+  const total = width * height;
+  const bgMask = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const isDarkBg = (p) => {
+    const idx = p * 4;
+    if (rgba[idx + 3] <= 8) return true;
+    const lum = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
+    return lum <= 26;
+  };
+
+  const enqueueIfBg = (x, y) => {
+    if (x < 0 || x >= width || y < 0 || y >= height) return;
+    const p = y * width + x;
+    if (bgMask[p] || !isDarkBg(p)) return;
+    bgMask[p] = 1;
+    queue[tail++] = p;
+  };
+
+  for (let x = 0; x < width; x++) {
+    enqueueIfBg(x, 0);
+    enqueueIfBg(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    enqueueIfBg(0, y);
+    enqueueIfBg(width - 1, y);
+  }
+
+  while (head < tail) {
+    const p = queue[head++];
+    const x = p % width;
+    const y = (p - x) / width;
+    enqueueIfBg(x - 1, y);
+    enqueueIfBg(x + 1, y);
+    enqueueIfBg(x, y - 1);
+    enqueueIfBg(x, y + 1);
+  }
+
+  for (let p = 0; p < total; p++) {
+    if (bgMask[p]) {
+      const idx = p * 4;
+      rgba[idx] = 0;
+      rgba[idx + 1] = 0;
+      rgba[idx + 2] = 0;
+      rgba[idx + 3] = 0;
+    }
+  }
+
+  const fringeDist = new Uint8Array(total);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const p = y * width + x;
+      if (bgMask[p]) continue;
+      if (bgMask[p - 1] || bgMask[p + 1] || bgMask[p - width] || bgMask[p + width]) {
+        fringeDist[p] = 1;
+      }
+    }
+  }
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const p = y * width + x;
+      if (bgMask[p] || fringeDist[p]) continue;
+      if (
+        fringeDist[p - 1] === 1 ||
+        fringeDist[p + 1] === 1 ||
+        fringeDist[p - width] === 1 ||
+        fringeDist[p + width] === 1
+      ) {
+        fringeDist[p] = 2;
+      }
+    }
+  }
+
+  for (let p = 0; p < total; p++) {
+    const d = fringeDist[p];
+    if (!d) continue;
+    const idx = p * 4;
+    const lum = Math.max(rgba[idx], rgba[idx + 1], rgba[idx + 2]);
+    if (lum >= 76) continue;
+    const alphaFloat = smoothstep(14, 76, lum) * (d === 1 ? 0.85 : 1);
+    if (alphaFloat <= 0.04) {
+      rgba[idx] = 0;
+      rgba[idx + 1] = 0;
+      rgba[idx + 2] = 0;
+      rgba[idx + 3] = 0;
+    } else {
+      const boost = Math.max(alphaFloat, 0.25);
+      rgba[idx] = clampByte(rgba[idx] / boost);
+      rgba[idx + 1] = clampByte(rgba[idx + 1] / boost);
+      rgba[idx + 2] = clampByte(rgba[idx + 2] / boost);
+      rgba[idx + 3] = clampByte(alphaFloat * 255);
+    }
+  }
+}
+
 /**
  * High-precision chroma-key + anti-aliased edge feathering + radial halo falloff + boundary spill decontamination.
  * Modes:
- *  - 'green' (#00FF00): Monarch, Transcendent, Eclipse
- *  - 'red'   (#FF0000): Sentinel, Celestial
- *  - 'blue'  (#0000FF): Nova, Flame, Ember, Spark
+ *  - 'green' (#00FF00): Transcendent
+ *  - 'red'   (#FF0000): Sentinel
+ *  - 'blue'  (#0000FF): Monarch
+ *  - 'black' (#000000): Celestial, Eclipse, Nova, Flame, Ember, Spark
  */
 function applyChromaKeyExtraction(rgba, width, height, mode) {
+  if (mode === 'alpha') {
+    clearWatermarkArea(rgba, width, height);
+    return;
+  }
+  if (mode === 'black') {
+    applyBlackFloodFillExtraction(rgba, width, height);
+    return;
+  }
+
   clearWatermarkArea(rgba, width, height);
 
   const wmX = Math.floor(width * 0.905);
@@ -233,7 +386,6 @@ function otherMinCheck(a, b) {
  * using band symmetry across central cross-sections, falling back gracefully to image midpoint.
  */
 function computeAstrolabeRingCenter(rgba, width, height, minX, maxX, minY, maxY) {
-  // Horizontal symmetry axis across central 30%-70% bands (very stable across all 9 emblems)
   const hMids = [];
   for (const frac of [0.28, 0.36, 0.44, 0.5, 0.56, 0.64, 0.72]) {
     const y = Math.round(minY + (maxY - minY) * frac);
@@ -260,7 +412,6 @@ function computeAstrolabeRingCenter(rgba, width, height, minX, maxX, minY, maxY)
   const cx =
     hMids.length > 0 ? hMids[Math.floor(hMids.length / 2)] : (minX + maxX) / 2;
 
-  // Vertical midpoint weighted toward symmetric middle bands around the main ring
   const vMids = [];
   for (const frac of [0.35, 0.42, 0.5, 0.58, 0.65]) {
     const x = Math.round(minX + (maxX - minX) * frac);
@@ -288,16 +439,16 @@ function computeAstrolabeRingCenter(rgba, width, height, minX, maxX, minY, maxY)
   const ringCy =
     vMids.length > 0 ? vMids[Math.floor(vMids.length / 2)] : bboxCy;
 
-  // Keep ring center well-balanced so asymmetric top crowns still have full margin
   const cy = Math.abs(ringCy - bboxCy) < height * 0.04 ? ringCy : bboxCy;
 
   return {cx, cy};
 }
 
-async function processCrest({inputRelPath, outputRelPath, mode}) {
+async function processCrest({inputRelPath, outputRelPath, mode}, outputRootDir = ROOT_DIR) {
   const inputPath = path.join(ROOT_DIR, inputRelPath);
-  const outputPath = path.join(ROOT_DIR, outputRelPath);
+  const outputPath = path.join(outputRootDir, outputRelPath);
 
+  const meta = await sharp(inputPath).metadata();
   const {data, info} = await sharp(inputPath)
     .ensureAlpha()
     .raw()
@@ -305,8 +456,9 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
 
   const {width, height} = info;
   const rgba = Buffer.from(data);
+  const resolvedMode = detectBackgroundMode(rgba, width, height, Boolean(meta.hasAlpha), mode);
 
-  applyChromaKeyExtraction(rgba, width, height, mode);
+  applyChromaKeyExtraction(rgba, width, height, resolvedMode);
 
   // Prune isolated 1-2px background dust specks
   const alphaMask = new Uint8Array(width * height);
@@ -356,8 +508,6 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
 
   const {cx, cy} = computeAstrolabeRingCenter(rgba, width, height, minX, maxX, minY, maxY);
 
-  // Pad symmetrically around (cx, cy) into a clean square crop so outer ring sits dead-center
-  // and top crown spires / lateral wings fit with >= 4% breathing room
   const halfSpanX = Math.ceil(Math.max(cx - minX, maxX - cx));
   const halfSpanY = Math.ceil(Math.max(cy - minY, maxY - cy));
   const halfSquare = Math.max(halfSpanX, halfSpanY);
@@ -397,8 +547,7 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
 
   const offset = Math.round((OUTPUT_SIZE - targetInnerSize) / 2);
 
-  await fs.mkdir(path.dirname(outputPath), {recursive: true});
-  await sharp({
+  const outBuffer = await sharp({
     create: {
       width: OUTPUT_SIZE,
       height: OUTPUT_SIZE,
@@ -408,9 +557,9 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
   })
     .composite([{input: innerPng, left: offset, top: offset}])
     .png({compressionLevel: 9, palette: false})
-    .toFile(outputPath);
+    .toBuffer();
 
-  const verify = await sharp(outputPath)
+  const verify = await sharp(outBuffer)
     .ensureAlpha()
     .raw()
     .toBuffer({resolveWithObject: true});
@@ -421,7 +570,16 @@ async function processCrest({inputRelPath, outputRelPath, mode}) {
   const brA =
     verify.data[((verify.info.height - 1) * verify.info.width + (verify.info.width - 1)) * 4 + 3];
 
-  console.log(`Extracted ${outputRelPath} (${mode}) ->`, {
+  if (tlA !== 0 || trA !== 0 || blA !== 0 || brA !== 0) {
+    throw new Error(
+      `Refusing to write ${outputRelPath}: opaque corner pixel(s) detected (tl=${tlA}, tr=${trA}, bl=${blA}, br=${brA})`
+    );
+  }
+
+  await fs.mkdir(path.dirname(outputPath), {recursive: true});
+  await fs.writeFile(outputPath, outBuffer);
+
+  console.log(`Extracted ${outputRelPath} (${resolvedMode}) ->`, {
     srcSize: `${width}x${height}`,
     bounds: {minX, minY, maxX, maxY},
     ringCenter: {cx: Number(cx.toFixed(1)), cy: Number(cy.toFixed(1))},
@@ -435,14 +593,21 @@ const JOBS = [
   {inputRelPath: 'public/assets/aistudio/monarch_4baef7f0.png', outputRelPath: 'public/crests/monarch.png', mode: 'blue'},
   {inputRelPath: 'public/assets/aistudio/sentinel_f84c98e1.png', outputRelPath: 'public/crests/sentinel.png', mode: 'red'},
   {inputRelPath: 'public/assets/aistudio/transcendent_2af9498b.png', outputRelPath: 'public/crests/transcendent.png', mode: 'green'},
-  {inputRelPath: 'public/assets/aistudio/celestial_d9284591.png', outputRelPath: 'public/crests/celestial.png', mode: 'red'},
-  {inputRelPath: 'public/assets/aistudio/eclipse_0e9fa677.png', outputRelPath: 'public/crests/eclipse.png', mode: 'green'},
-  {inputRelPath: 'public/assets/aistudio/nova_65973b1f.png', outputRelPath: 'public/crests/nova.png', mode: 'blue'},
-  {inputRelPath: 'public/assets/aistudio/flame_c0a62026.png', outputRelPath: 'public/crests/flame.png', mode: 'blue'},
-  {inputRelPath: 'public/assets/aistudio/ember_ba337be0.png', outputRelPath: 'public/crests/ember.png', mode: 'blue'},
-  {inputRelPath: 'public/assets/aistudio/spark_6de5665b.png', outputRelPath: 'public/crests/spark.png', mode: 'blue'},
+  {inputRelPath: 'public/assets/aistudio/celestial_d9284591.png', outputRelPath: 'public/crests/celestial.png', mode: 'black'},
+  {inputRelPath: 'public/assets/aistudio/eclipse_0e9fa677.png', outputRelPath: 'public/crests/eclipse.png', mode: 'black'},
+  {inputRelPath: 'public/assets/aistudio/nova_65973b1f.png', outputRelPath: 'public/crests/nova.png', mode: 'black'},
+  {inputRelPath: 'public/assets/aistudio/flame_c0a62026.png', outputRelPath: 'public/crests/flame.png', mode: 'black'},
+  {inputRelPath: 'public/assets/aistudio/ember_ba337be0.png', outputRelPath: 'public/crests/ember.png', mode: 'black'},
+  {inputRelPath: 'public/assets/aistudio/spark_6de5665b.png', outputRelPath: 'public/crests/spark.png', mode: 'black'},
 ];
 
+let outDirOverride = ROOT_DIR;
+for (const arg of process.argv.slice(2)) {
+  if (arg.startsWith('--out-dir=')) {
+    outDirOverride = path.resolve(arg.slice('--out-dir='.length));
+  }
+}
+
 for (const job of JOBS) {
-  await processCrest(job);
+  await processCrest(job, outDirOverride);
 }

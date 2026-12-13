@@ -11,18 +11,25 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
+import android.os.SystemClock;
+import android.util.LruCache;
 import android.view.View;
 import android.widget.RemoteViews;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class RyuxyWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "com.ryuxy.app.ACTION_REFRESH_WIDGET";
@@ -32,11 +39,26 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String WIDGET_KEY = "ryuxy_widget_data";
     private static final String PENDING_INC_KEY = "ryuxy_widget_pending_inc";
+    private static final String POSTER_CACHE_DIR = "widget_posters";
+    private static final int MAX_DISK_CACHE_FILES = 24;
     private static final int MAX_POSTER_BYTES = 4 * 1024 * 1024;
     private static final int MAX_POSTER_WIDTH = 300;
     private static final int MAX_POSTER_HEIGHT = 450;
+    private static final int MAX_POSTER_REDIRECTS = 3;
+    private static final int POSTER_CONNECT_TIMEOUT_MS = 1800;
+    private static final int POSTER_READ_TIMEOUT_MS = 2000;
+    private static final long POSTER_TOTAL_DEADLINE_MS = 4500L;
+    private static final long ASYNC_BROADCAST_BUDGET_MS = 7500L;
+
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final AtomicLong REFRESH_GENERATION = new AtomicLong(0L);
+    private static final LruCache<String, Bitmap> MEMORY_CACHE = new LruCache<>(12);
+    private static final Object DISK_CACHE_LOCK = new Object();
+    private static final Object WORK_LOCK = new Object();
+    private static boolean workerRunning = false;
+    private static boolean rerunRequested = false;
+    private static boolean rerunForceNetwork = false;
+    private static int[] latestWidgetIds = null;
+    private static PendingResult latestPending = null;
 
     private static final class WidgetState {
         int anilistId = 0;
@@ -81,8 +103,9 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+        if (context == null) return;
         Context appContext = context.getApplicationContext();
-        updateAllWidgets(appContext, appWidgetManager, appWidgetIds, null);
+        updateAllWidgets(appContext, appWidgetManager, appWidgetIds, null, true);
     }
 
     @Override
@@ -99,10 +122,10 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                 if (ids == null || ids.length == 0) {
                     ids = manager.getAppWidgetIds(new ComponentName(appContext, RyuxyWidgetProvider.class));
                 }
-                scheduledAsync = updateAllWidgets(appContext, manager, ids, pending);
+                scheduledAsync = updateAllWidgets(appContext, manager, ids, pending, true);
             } finally {
-                if (!scheduledAsync && pending != null) {
-                    pending.finish();
+                if (!scheduledAsync) {
+                    safeFinish(pending);
                 }
             }
             return;
@@ -118,27 +141,36 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         try {
             if (ACTION_INCREMENT_EPISODE.equals(action)) {
                 handleIncrementEpisode(appContext);
-                scheduledAsync = refreshNow(appContext, pending);
+                scheduledAsync = refreshNow(appContext, pending, false);
             } else if (ACTION_PREV_ITEM.equals(action)) {
                 handleCycleItem(appContext, -1);
-                scheduledAsync = refreshNow(appContext, pending);
+                scheduledAsync = refreshNow(appContext, pending, false);
             } else if (ACTION_NEXT_ITEM.equals(action)) {
                 handleCycleItem(appContext, 1);
-                scheduledAsync = refreshNow(appContext, pending);
+                scheduledAsync = refreshNow(appContext, pending, false);
             } else if (ACTION_REFRESH.equals(action)) {
-                scheduledAsync = refreshNow(appContext, pending);
+                scheduledAsync = refreshNow(appContext, pending, true);
             }
         } finally {
-            if (!scheduledAsync && pending != null) {
-                pending.finish();
+            if (!scheduledAsync) {
+                safeFinish(pending);
             }
         }
     }
 
-    private static boolean refreshNow(Context appContext, PendingResult pending) {
+    private static void safeFinish(PendingResult pending) {
+        if (pending != null) {
+            try {
+                pending.finish();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static boolean refreshNow(Context appContext, PendingResult pending, boolean forceNetwork) {
         AppWidgetManager manager = AppWidgetManager.getInstance(appContext);
         int[] ids = manager.getAppWidgetIds(new ComponentName(appContext, RyuxyWidgetProvider.class));
-        return updateAllWidgets(appContext, manager, ids, pending);
+        return updateAllWidgets(appContext, manager, ids, pending, forceNetwork);
     }
 
     private static void handleCycleItem(Context appContext, int delta) {
@@ -173,7 +205,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             data.put("mediaType", selected.optString("mediaType", "ANIME"));
             data.put("updatedAt", System.currentTimeMillis());
 
-            prefs.edit().putString(WIDGET_KEY, data.toString()).apply();
+            prefs.edit().putString(WIDGET_KEY, data.toString()).commit();
         } catch (Exception ignored) {
         }
     }
@@ -221,7 +253,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
             prefs.edit()
                     .putString(WIDGET_KEY, data.toString())
                     .putString(PENDING_INC_KEY, pendingMap.toString())
-                    .apply();
+                    .commit();
         } catch (Exception ignored) {
         }
     }
@@ -273,16 +305,111 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         }
     }
 
+    private static String hashCacheKey(String url) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return String.valueOf(url.hashCode());
+        }
+    }
+
+    private static File getPosterCacheDir(Context appContext) {
+        File dir = new File(appContext.getCacheDir(), POSTER_CACHE_DIR);
+        if (!dir.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    private static Bitmap loadCachedPoster(Context appContext, String coverUrl) {
+        if (coverUrl == null || !coverUrl.startsWith("https://")) return null;
+        Bitmap mem = MEMORY_CACHE.get(coverUrl);
+        if (mem != null && !mem.isRecycled()) {
+            return mem;
+        }
+        synchronized (DISK_CACHE_LOCK) {
+            try {
+                File cacheFile = new File(getPosterCacheDir(appContext), hashCacheKey(coverUrl) + ".jpg");
+                if (!cacheFile.isFile() || cacheFile.length() == 0) return null;
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                Bitmap decoded = BitmapFactory.decodeFile(cacheFile.getAbsolutePath(), opts);
+                if (decoded != null) {
+                    MEMORY_CACHE.put(coverUrl, decoded);
+                    //noinspection ResultOfMethodCallIgnored
+                    cacheFile.setLastModified(System.currentTimeMillis());
+                }
+                return decoded;
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+    }
+
+    private static void savePosterToCache(Context appContext, String coverUrl, Bitmap bitmap) {
+        if (coverUrl == null || bitmap == null || bitmap.isRecycled()) return;
+        MEMORY_CACHE.put(coverUrl, bitmap);
+        synchronized (DISK_CACHE_LOCK) {
+            File tmpFile = null;
+            try {
+                File dir = getPosterCacheDir(appContext);
+                String baseName = hashCacheKey(coverUrl);
+                File targetFile = new File(dir, baseName + ".jpg");
+                tmpFile = new File(dir, baseName + ".tmp");
+                try (FileOutputStream fos = new FileOutputStream(tmpFile)) {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, fos);
+                    fos.flush();
+                }
+                if (targetFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    targetFile.delete();
+                }
+                if (!tmpFile.renameTo(targetFile)) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpFile.delete();
+                }
+                prunePosterCacheLocked(dir);
+            } catch (Exception ignored) {
+                if (tmpFile != null && tmpFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpFile.delete();
+                }
+            }
+        }
+    }
+
+    private static void prunePosterCacheLocked(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null || files.length <= MAX_DISK_CACHE_FILES) return;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        int toDelete = files.length - MAX_DISK_CACHE_FILES;
+        for (int i = 0; i < toDelete; i++) {
+            //noinspection ResultOfMethodCallIgnored
+            files[i].delete();
+        }
+    }
+
     private static boolean updateAllWidgets(
             Context context,
             AppWidgetManager manager,
             int[] appWidgetIds,
-            PendingResult pending
+            PendingResult pending,
+            boolean forceNetwork
     ) {
         if (appWidgetIds == null || appWidgetIds.length == 0) return false;
         final Context appContext = context.getApplicationContext();
 
         WidgetState initialState = readWidgetState(appContext);
+        String initialCover = initialState.coverImage != null ? initialState.coverImage.trim() : "";
+        Bitmap cachedPoster = loadCachedPoster(appContext, initialCover);
+
         for (int widgetId : appWidgetIds) {
             RemoteViews views = buildBaseViews(
                     appContext,
@@ -295,55 +422,152 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                     initialState.canCycle,
                     initialState.mediaType
             );
+            if (cachedPoster != null) {
+                views.setImageViewBitmap(R.id.widget_poster, cachedPoster);
+                views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
+            }
             safeUpdateWidget(manager, widgetId, views);
         }
 
-        final String finalCover = initialState.coverImage != null ? initialState.coverImage.trim() : "";
-        if (!finalCover.isEmpty() && finalCover.startsWith("https://")) {
-            final long generation = REFRESH_GENERATION.incrementAndGet();
-            final int[] idsCopy = appWidgetIds.clone();
-            try {
-                EXECUTOR.execute(() -> {
-                    try {
-                        if (generation != REFRESH_GENERATION.get()) {
-                            return;
+        if (!initialCover.startsWith("https://")) {
+            return false;
+        }
+        if (cachedPoster != null && !forceNetwork) {
+            return false;
+        }
+
+        return scheduleCoalescedRefresh(appContext, appWidgetIds.clone(), pending, forceNetwork);
+    }
+
+    private static boolean scheduleCoalescedRefresh(
+            Context appContext,
+            int[] idsCopy,
+            PendingResult pending,
+            boolean forceNetwork
+    ) {
+        boolean shouldLaunchWorker = false;
+        synchronized (WORK_LOCK) {
+            latestWidgetIds = idsCopy;
+            if (latestPending != null && latestPending != pending) {
+                safeFinish(latestPending);
+            }
+            latestPending = pending;
+            if (forceNetwork) {
+                rerunForceNetwork = true;
+            }
+            if (workerRunning) {
+                rerunRequested = true;
+                return pending != null;
+            }
+            workerRunning = true;
+            rerunRequested = false;
+            shouldLaunchWorker = true;
+        }
+
+        if (!shouldLaunchWorker) {
+            return pending != null;
+        }
+
+        final long batchStartMs = SystemClock.elapsedRealtime();
+        try {
+            EXECUTOR.execute(() -> {
+                try {
+                    while (true) {
+                        int[] idsToUpdate;
+                        boolean fetchNetwork;
+                        synchronized (WORK_LOCK) {
+                            rerunRequested = false;
+                            fetchNetwork = rerunForceNetwork;
+                            rerunForceNetwork = false;
+                            idsToUpdate = latestWidgetIds;
                         }
-                        Bitmap bitmap = downloadPoster(finalCover);
-                        if (bitmap == null || generation != REFRESH_GENERATION.get()) {
-                            return;
+
+                        if (idsToUpdate != null && idsToUpdate.length > 0) {
+                            long remainingBudget = ASYNC_BROADCAST_BUDGET_MS - (SystemClock.elapsedRealtime() - batchStartMs);
+                            if (remainingBudget > 500L) {
+                                runAsyncRefreshPass(appContext, idsToUpdate, fetchNetwork, Math.min(POSTER_TOTAL_DEADLINE_MS, remainingBudget));
+                            }
                         }
-                        WidgetState latest = readWidgetState(appContext);
-                        String latestCover = latest.coverImage != null ? latest.coverImage.trim() : "";
-                        if (!finalCover.equals(latestCover)) return;
-                        AppWidgetManager latestManager = AppWidgetManager.getInstance(appContext);
-                        for (int widgetId : idsCopy) {
-                            RemoteViews views = buildBaseViews(
-                                    appContext,
-                                    latest.anilistId,
-                                    latest.title,
-                                    latest.progressText,
-                                    latest.statusAlert,
-                                    latest.progressPct,
-                                    latest.hasAnime,
-                                    latest.canCycle,
-                                    latest.mediaType
-                            );
-                            views.setImageViewBitmap(R.id.widget_poster, bitmap);
-                            views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
-                            safeUpdateWidget(latestManager, widgetId, views);
-                        }
-                    } finally {
-                        if (pending != null) {
-                            pending.finish();
+
+                        synchronized (WORK_LOCK) {
+                            long elapsed = SystemClock.elapsedRealtime() - batchStartMs;
+                            if (rerunRequested && elapsed < ASYNC_BROADCAST_BUDGET_MS - 500L) {
+                                continue;
+                            }
+                            PendingResult toFinish = latestPending;
+                            latestPending = null;
+                            workerRunning = false;
+                            rerunRequested = false;
+                            rerunForceNetwork = false;
+                            safeFinish(toFinish);
+                            break;
                         }
                     }
-                });
-                return true;
-            } catch (Exception ignored) {
-                return false;
+                } catch (Throwable ignored) {
+                    synchronized (WORK_LOCK) {
+                        PendingResult toFinish = latestPending;
+                        latestPending = null;
+                        workerRunning = false;
+                        rerunRequested = false;
+                        rerunForceNetwork = false;
+                        safeFinish(toFinish);
+                    }
+                }
+            });
+            return pending != null;
+        } catch (Exception ignored) {
+            synchronized (WORK_LOCK) {
+                if (latestPending == pending) {
+                    latestPending = null;
+                }
+                workerRunning = false;
+                rerunRequested = false;
+                rerunForceNetwork = false;
             }
+            return false;
         }
-        return false;
+    }
+
+    private static void runAsyncRefreshPass(
+            Context appContext,
+            int[] idsCopy,
+            boolean forceNetwork,
+            long timeoutBudgetMs
+    ) {
+        WidgetState state = readWidgetState(appContext);
+        String targetCover = state.coverImage != null ? state.coverImage.trim() : "";
+        if (!targetCover.startsWith("https://")) return;
+
+        Bitmap cached = loadCachedPoster(appContext, targetCover);
+        Bitmap bitmap = (cached != null && !forceNetwork) ? cached : downloadPoster(targetCover, timeoutBudgetMs);
+        if (bitmap == null) {
+            bitmap = cached;
+        } else {
+            savePosterToCache(appContext, targetCover, bitmap);
+        }
+        if (bitmap == null) return;
+
+        WidgetState latest = readWidgetState(appContext);
+        String latestCover = latest.coverImage != null ? latest.coverImage.trim() : "";
+        if (!targetCover.equals(latestCover)) return;
+
+        AppWidgetManager latestManager = AppWidgetManager.getInstance(appContext);
+        for (int widgetId : idsCopy) {
+            RemoteViews views = buildBaseViews(
+                    appContext,
+                    latest.anilistId,
+                    latest.title,
+                    latest.progressText,
+                    latest.statusAlert,
+                    latest.progressPct,
+                    latest.hasAnime,
+                    latest.canCycle,
+                    latest.mediaType
+            );
+            views.setImageViewBitmap(R.id.widget_poster, bitmap);
+            views.setViewVisibility(R.id.widget_poster, View.VISIBLE);
+            safeUpdateWidget(latestManager, widgetId, views);
+        }
     }
 
     private static RemoteViews buildBaseViews(
@@ -431,19 +655,64 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
         return views;
     }
 
-    private static Bitmap downloadPoster(String imageUrl) {
+    private static boolean isSafeHttpsUrl(URL url) {
+        if (url == null) return false;
+        if (!"https".equalsIgnoreCase(url.getProtocol())) return false;
+        String host = url.getHost();
+        if (host == null || host.trim().isEmpty()) return false;
+        int port = url.getPort();
+        if (port != -1 && port != 443) return false;
+        String userInfo = url.getUserInfo();
+        return userInfo == null || userInfo.isEmpty();
+    }
+
+    private static Bitmap downloadPoster(String imageUrl, long totalBudgetMs) {
         if (imageUrl == null || !imageUrl.startsWith("https://")) {
             return null;
         }
+        long deadlineMs = SystemClock.elapsedRealtime() + Math.max(800L, totalBudgetMs);
         HttpURLConnection conn = null;
         try {
-            URL url = new URL(imageUrl);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setConnectTimeout(2500);
-            conn.setReadTimeout(2500);
-            conn.setInstanceFollowRedirects(false);
-            conn.setRequestProperty("User-Agent", "RyuxyWidget/1.0");
-            if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            String currentUrl = imageUrl.trim();
+            for (int hop = 0; hop <= MAX_POSTER_REDIRECTS; hop++) {
+                long remainingMs = deadlineMs - SystemClock.elapsedRealtime();
+                if (remainingMs <= 150L) return null;
+
+                URL url = new URL(currentUrl);
+                if (!isSafeHttpsUrl(url)) return null;
+
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setConnectTimeout((int) Math.min(POSTER_CONNECT_TIMEOUT_MS, remainingMs));
+                conn.setReadTimeout((int) Math.min(POSTER_READ_TIMEOUT_MS, remainingMs));
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", "RyuxyWidget/1.0");
+                conn.connect();
+
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (location == null || location.trim().isEmpty() || hop >= MAX_POSTER_REDIRECTS) {
+                        return null;
+                    }
+                    URL resolved = new URL(url, location.trim());
+                    if (!isSafeHttpsUrl(resolved)) {
+                        return null;
+                    }
+                    currentUrl = resolved.toString();
+                    continue;
+                }
+
+                if (code != HttpURLConnection.HTTP_OK) return null;
+                break;
+            }
+
+            if (conn == null) return null;
 
             byte[] bytes;
             try (InputStream is = conn.getInputStream();
@@ -452,6 +721,7 @@ public class RyuxyWidgetProvider extends AppWidgetProvider {
                 int totalRead = 0;
                 int read;
                 while ((read = is.read(buffer)) != -1) {
+                    if (SystemClock.elapsedRealtime() > deadlineMs) return null;
                     totalRead += read;
                     if (totalRead > MAX_POSTER_BYTES) return null;
                     baos.write(buffer, 0, read);
