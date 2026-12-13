@@ -58,7 +58,6 @@ import {
 } from '../lib/firebase';
 import {
   fetchMediaDetail,
-  getCurrentAndNextSeason,
   getPreferredTitle,
   isMangaMedia,
 } from '../services/anilist';
@@ -74,33 +73,27 @@ import {
   computeCategoryBreakdown,
   computeGlobalTop5Badges,
   getEffectiveUserRole,
-  getSeasonalRankIndex,
   isSafeBackupUrl,
   parseAndValidateVaultBackup,
   resolveInitialCelebratedMilestoneLevel,
-  resolveInitialCelebratedRank,
   sanitizeBackupUrl,
   serializeFullVaultBackup,
   shouldTriggerDecadeMilestone,
-  shouldTriggerRankCeremony,
 } from '../services/part2Logic';
 import {
   APP_VERSION,
   FONT_OPTIONS,
-  SEASONAL_RANK_TIERS,
   apiUrl,
   applyThemeToDocument,
-  computeEffectiveSeasonalRank,
   computeEffectiveXp,
   computeLifetimeLevel,
   computeMinimumEarnedXpFromWatchlist,
-  computeSeasonalRank,
   computeStreakMilestoneXp,
+  getLevelTitle,
   getStoredCinemaKeys,
   getThemeMeta,
   normalizeThemeId,
   saveStoredCinemaKeys,
-  writeCachedLaunchCrest,
 } from '../services/appMeta';
 import {
   DEFAULT_KEIYOUSHI_REPO,
@@ -110,11 +103,6 @@ import {
   syncSavedExtensionsOnBoot,
   uninstallSuwayomiExtension,
 } from '../services/suwayomi';
-import {
-  SeasonResetCeremonyPayload,
-  applySafeSeasonRollover,
-  buildSeasonResetPreviewPayload,
-} from '../services/seasonResetLogic';
 import {computeTopGenresByMedium} from '../components/ContentMixDonut';
 import {
   CINEMA_SEARCH_TEMPLATES,
@@ -188,8 +176,6 @@ import {
   ProfileReport,
   ReferralRecord,
   SearchSiteTemplate,
-  SeasonTrophy,
-  SeasonalRankName,
   SharedWatchlist,
   StaffLog,
   StaffRole,
@@ -224,8 +210,6 @@ interface BackupPayload {
   mangaExtensions: MangaExtension[];
   watchlist: WatchlistEntry[];
 }
-
-export type CeremonyRankTarget = SeasonalRankName | 'Monarch' | 'Sentinel';
 
 export type FeaturedTop5Category = 'overall' | 'anime' | 'manga' | 'cinema' | 'arena';
 
@@ -358,26 +342,14 @@ interface VaultContextValue {
   authReady: boolean;
   isAuthResolved: boolean;
   isCloudProfileSynced: boolean;
-  pendingRankUpCeremony: {
-    prevRank: string;
-    newRank: CeremonyRankTarget;
-    seasonalXP: number;
-    lifetimeXP: number;
-    isPreview?: boolean;
-  } | null;
-  dismissRankUpCeremony: () => void;
-  triggerRankCeremonyPreview: (targetRankOrRole: CeremonyRankTarget) => void;
   pendingLevelMilestone: {
     level: number;
     totalXp: number;
-    seasonalRank: string;
+    levelTitle: string;
     isPreview?: boolean;
   } | null;
   dismissLevelMilestone: () => void;
   triggerLevelMilestonePreview: (targetLevel?: number) => void;
-  pendingSeasonResetCeremony: SeasonResetCeremonyPayload | null;
-  dismissSeasonResetCeremony: () => void;
-  triggerSeasonResetPreview: () => void;
   globalTop5Badges: GlobalPrestigeBadge[];
   isOnline: boolean;
   pendingSyncCount: number;
@@ -624,7 +596,7 @@ interface VaultContextValue {
   deleteCommunityMessage: (messageId: string) => Promise<void>;
   loadOlderChatMessages: () => void;
   awardArenaXp: (xpDelta: number) => Promise<void>;
-  recalculateXp: () => Promise<{lifetimeXP: number; seasonalXP: number; breakdown: string}>;
+  recalculateXp: () => Promise<{lifetimeXP: number; breakdown: string}>;
   submitArenaScore: (input: {
     category: 'all' | 'ANIME' | 'MANGA' | 'CINEMA';
     score: number;
@@ -718,7 +690,6 @@ function compactFriendProfileForCache(fp: FriendProfile): FriendProfile {
     topFavorites: Array.isArray(fp.topFavorites) ? fp.topFavorites.slice(0, 5) : [],
     featuredTop5Categories: sanitizeFeaturedTop5Categories(fp.featuredTop5Categories),
     currentlyWatching: Array.isArray(fp.currentlyWatching) ? fp.currentlyWatching.slice(0, 5) : [],
-    pastSeasonTrophies: Array.isArray(fp.pastSeasonTrophies) ? fp.pastSeasonTrophies.slice(0, 6) : [],
   };
 }
 
@@ -753,7 +724,6 @@ interface LocalUserAppSettingsState {
   hiddenStreamSites: string[];
   preferredMusicApp: PreferredMusicApp;
   onboardingDone: boolean;
-  lastCelebratedRank?: SeasonalRankName;
   lastCelebratedMilestoneLevel?: number;
   awardedTitleKeys: string[];
   highestRewardedProgress: Record<string, number>;
@@ -772,7 +742,6 @@ const DEFAULT_USER_APP_SETTINGS = (): LocalUserAppSettingsState => ({
   hiddenStreamSites: [],
   preferredMusicApp: getStoredPreferredMusicApp(),
   onboardingDone: false,
-  lastCelebratedRank: undefined,
   lastCelebratedMilestoneLevel: undefined,
   awardedTitleKeys: [],
   highestRewardedProgress: {},
@@ -929,24 +898,19 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   aiBaseUrl: '',
   githubRepo: '',
   customAvatarUrl: '',
-  launchCrestEnabled: true,
   navCoatEnabled: true,
-  navCoatMode: 'role',
   androidAppIcon: 'default',
   ryuCompanionEnabled: true,
   ryuCompanionName: 'Ryu',
   ryuFlightMode: 'perch',
   ryuAnticsEnabled: true,
-  ryuAuraTheme: 'rank',
+  ryuAuraTheme: 'cyan',
 };
 
 const DEFAULT_XP_STATS = (): XpStats => ({
   lifetimeXP: 0,
-  seasonalXP: 0,
-  activeSeasonKey: getCurrentAndNextSeason().current.key,
   dailyStreak: 0,
   lastActiveDate: '',
-  pastSeasonTrophies: [],
 });
 
 function toSafeArray<T>(value: unknown): T[] {
@@ -1217,29 +1181,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const [userDocLoaded, setUserDocLoaded] = useState(false);
   const [watchlistLoaded, setWatchlistLoaded] = useState(false);
   const [appSettingsLoaded, setAppSettingsLoaded] = useState(false);
-  const [pendingRankUpCeremony, setPendingRankUpCeremony] = useState<{
-    prevRank: string;
-    newRank: CeremonyRankTarget;
-    seasonalXP: number;
-    lifetimeXP: number;
-    isPreview?: boolean;
-  } | null>(null);
-  const rankCeremonyInitUidRef = useRef<string>('');
   const [pendingLevelMilestone, setPendingLevelMilestone] = useState<{
     level: number;
     totalXp: number;
-    seasonalRank: string;
+    levelTitle: string;
     isPreview?: boolean;
   } | null>(null);
   const milestoneInitUidRef = useRef<string>('');
   const milestoneTriggeredFloorRef = useRef<number>(-1);
-  const [pendingSeasonResetCeremony, setPendingSeasonResetCeremony] =
-    useState<SeasonResetCeremonyPayload | null>(null);
-  const seasonResetHandledRef = useRef<string>('');
-  const seasonRolloverSyncedRef = useRef<string>('');
-  const maybeQueueSeasonResetCeremonyRef = useRef<
-    (payload: SeasonResetCeremonyPayload | null) => void
-  >(() => {});
   const prevUidRef = useRef<string | null>(bootUid || null);
   const bookProgressCacheRef = useRef<
     Record<
@@ -1321,9 +1270,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           aiModel: typeof parsed.aiModel === 'string' ? parsed.aiModel : '',
           aiBaseUrl: typeof parsed.aiBaseUrl === 'string' ? parsed.aiBaseUrl : '',
           customAvatarUrl: '',
-          launchCrestEnabled: parsed.launchCrestEnabled !== false,
           navCoatEnabled: parsed.navCoatEnabled !== false,
-          navCoatMode: parsed.navCoatMode === 'rank' ? 'rank' : 'role',
           ryuCompanionEnabled: parsed.ryuCompanionEnabled !== false,
           ryuCompanionName:
             typeof parsed.ryuCompanionName === 'string' && parsed.ryuCompanionName.trim()
@@ -1336,7 +1283,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             parsed.ryuAuraTheme === 'cyan' ||
             parsed.ryuAuraTheme === 'violet'
               ? parsed.ryuAuraTheme
-              : 'rank',
+              : 'cyan',
         };
       }
     } catch {
@@ -1375,8 +1322,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (parsed && typeof parsed === 'object') {
       return {
         ...DEFAULT_XP_STATS(),
-        ...parsed,
-        pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsed.pastSeasonTrophies),
+        lifetimeXP: typeof parsed.lifetimeXP === 'number' && Number.isFinite(parsed.lifetimeXP) ? Math.max(0, Math.round(parsed.lifetimeXP)) : 0,
+        dailyStreak: typeof parsed.dailyStreak === 'number' && Number.isFinite(parsed.dailyStreak) ? Math.max(0, Math.round(parsed.dailyStreak)) : 0,
+        lastActiveDate: typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : '',
       };
     }
     return DEFAULT_XP_STATS();
@@ -1496,7 +1444,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         parsed.preferredMusicApp ?? getStoredPreferredMusicApp()
       ),
       onboardingDone: Boolean(parsed.onboardingDone || seenOnboardingLocal),
-      lastCelebratedRank: parsed.lastCelebratedRank,
       lastCelebratedMilestoneLevel:
         typeof parsed.lastCelebratedMilestoneLevel === 'number' &&
         Number.isFinite(parsed.lastCelebratedMilestoneLevel)
@@ -1878,7 +1825,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           }, {}),
           preferredMusicApp: normalizePreferredMusicApp(next.preferredMusicApp),
           onboardingDone: Boolean(next.onboardingDone),
-          ...(next.lastCelebratedRank ? {lastCelebratedRank: next.lastCelebratedRank} : {}),
           awardedTitleKeys: toSafeArray<string>(next.awardedTitleKeys).slice(0, 5000),
           highestRewardedProgress:
             next.highestRewardedProgress && typeof next.highestRewardedProgress === 'object'
@@ -2018,39 +1964,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   );
 
   const xpStats: XpStats = useMemo(() => {
-    const currentKey = getCurrentAndNextSeason().current.key;
-    const friendSeasonKey = myFriendDoc?.activeSeasonKey || '';
-    const localSeasonKey = localXpStats.activeSeasonKey || currentKey;
-    const friendIsCurrent = friendSeasonKey === currentKey;
-    const localIsCurrent = localSeasonKey === currentKey;
-
-    const mergedSeasonalXp =
-      friendIsCurrent && localIsCurrent
-        ? Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0)
-        : localIsCurrent
-        ? localXpStats.seasonalXP ?? 0
-        : friendIsCurrent
-        ? myFriendDoc?.seasonalXP ?? 0
-        : Math.max(myFriendDoc?.seasonalXP ?? 0, localXpStats.seasonalXP ?? 0);
-
-    const resolvedSeasonKey =
-      localIsCurrent || friendIsCurrent
-        ? currentKey
-        : friendSeasonKey || localSeasonKey || currentKey;
-
-    const base: XpStats = {
+    return {
       lifetimeXP: Math.max(myFriendDoc?.lifetimeXP ?? 0, localXpStats.lifetimeXP ?? 0),
-      seasonalXP: mergedSeasonalXp,
-      activeSeasonKey: resolvedSeasonKey,
       dailyStreak: myFriendDoc?.dailyStreak ?? localXpStats.dailyStreak ?? 0,
       lastActiveDate: myFriendDoc?.lastActiveDate || localXpStats.lastActiveDate || '',
-      pastSeasonTrophies: toSafeArray<SeasonTrophy>(
-        Array.isArray(myFriendDoc?.pastSeasonTrophies) && myFriendDoc.pastSeasonTrophies.length > 0
-          ? myFriendDoc.pastSeasonTrophies
-          : localXpStats.pastSeasonTrophies
-      ),
     };
-    return applySafeSeasonRollover(base, currentKey).nextStats;
   }, [myFriendDoc, localXpStats]);
 
   const activeAvatarUrl = useMemo(() => {
@@ -2227,26 +2145,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   const computeNextXpStats = useCallback(
     (xpDelta: number, baseOverride?: XpStats): XpStats => {
       const source = baseOverride ?? xpStatsRef.current;
-      const currentKey = getCurrentAndNextSeason().current.key;
       const today = getTodayDateString();
       const yesterday = getYesterdayDateString();
-
-      const sovereignRole: StaffRole | null = isOwner
-        ? 'monarch'
-        : isAdmin
-        ? 'sentinel'
-        : null;
-      const rollover = applySafeSeasonRollover(source, currentKey, {
-        watchlistCount: Object.keys(watchlistRef.current).length,
-        sovereignRole,
-      });
-      const seasonalXP = rollover.nextStats.seasonalXP;
-      const activeSeasonKey = rollover.nextStats.activeSeasonKey;
-      const trophies = rollover.nextStats.pastSeasonTrophies;
-
-      if (rollover.didRollover && rollover.ceremonyPayload) {
-        maybeQueueSeasonResetCeremonyRef.current(rollover.ceremonyPayload);
-      }
 
       let streakBonus = 0;
       let dailyStreak = source.dailyStreak;
@@ -2276,14 +2176,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const deltaRounded = Math.round(xpDelta + streakBonus);
       const nextLifetime = Math.max(0, Math.min(100000000, source.lifetimeXP + deltaRounded));
-      const nextSeasonal = Math.max(0, Math.min(100000000, seasonalXP + deltaRounded));
       const next: XpStats = {
         lifetimeXP: nextLifetime,
-        seasonalXP: nextSeasonal,
-        activeSeasonKey,
         dailyStreak: Math.min(10000, dailyStreak),
         lastActiveDate,
-        pastSeasonTrophies: trophies.slice(0, 6),
       };
       xpStatsRef.current = next;
       localXpStatsRef.current = next;
@@ -2292,7 +2188,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         try {
           window.dispatchEvent(
             new CustomEvent('ryuxy:xp-earned', {
-              detail: {xp: deltaRounded, seasonalXP: nextSeasonal, lifetimeXP: nextLifetime},
+              detail: {xp: deltaRounded, lifetimeXP: nextLifetime},
             })
           );
         } catch {
@@ -2301,7 +2197,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
       return next;
     },
-    [isOwner, isAdmin]
+    []
   );
 
   const checkUsernameAvailable = useCallback(
@@ -2602,7 +2498,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           return getDoc(friendRef);
         });
         const lvInfo = computeLifetimeLevel(xpStats.lifetimeXP);
-        const rkInfo = computeSeasonalRank(xpStats.seasonalXP);
+        const levelMeta = getLevelTitle(lvInfo.level);
         const writableRole = await resolveFirestoreWritableRole(
           user,
           userRole,
@@ -2659,14 +2555,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             completedCount: 0,
             xp: xpStats.lifetimeXP,
             lifetimeXP: xpStats.lifetimeXP,
-            seasonalXP: xpStats.seasonalXP,
-            activeSeasonKey: xpStats.activeSeasonKey,
             level: lvInfo.level,
-            rankTitle: rkInfo.rank,
+            rankTitle: levelMeta.title,
             streak: xpStats.dailyStreak,
             dailyStreak: xpStats.dailyStreak,
             ...(xpStats.lastActiveDate ? {lastActiveDate: xpStats.lastActiveDate} : {}),
-            pastSeasonTrophies: xpStats.pastSeasonTrophies,
             isListPublic: Boolean(isListPublicRef.current),
             visibility: 'friends',
             updatedAt: serverTimestamp(),
@@ -2849,14 +2742,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     setUserDocLoaded(false);
     setWatchlistLoaded(false);
     setAppSettingsLoaded(false);
-    setPendingRankUpCeremony(null);
-    rankCeremonyInitUidRef.current = '';
     setPendingLevelMilestone(null);
     milestoneInitUidRef.current = '';
     milestoneTriggeredFloorRef.current = -1;
-    setPendingSeasonResetCeremony(null);
-    seasonResetHandledRef.current = '';
-    seasonRolloverSyncedRef.current = '';
     setAdminRecords([]);
     setMyAdminRecord(null);
     setUserPrivateDoc(null);
@@ -3273,8 +3161,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (parsedXp && typeof parsedXp === 'object') {
           setLocalXpStats({
             ...DEFAULT_XP_STATS(),
-            ...parsedXp,
-            pastSeasonTrophies: toSafeArray<SeasonTrophy>(parsedXp.pastSeasonTrophies),
+            lifetimeXP: typeof parsedXp.lifetimeXP === 'number' && Number.isFinite(parsedXp.lifetimeXP) ? Math.max(0, Math.round(parsedXp.lifetimeXP)) : 0,
+            dailyStreak: typeof parsedXp.dailyStreak === 'number' && Number.isFinite(parsedXp.dailyStreak) ? Math.max(0, Math.round(parsedXp.dailyStreak)) : 0,
+            lastActiveDate: typeof parsedXp.lastActiveDate === 'string' ? parsedXp.lastActiveDate : '',
           });
         } else {
           setLocalXpStats(DEFAULT_XP_STATS());
@@ -3326,7 +3215,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               parsedSettings.preferredMusicApp ?? getStoredPreferredMusicApp()
             ),
             onboardingDone: Boolean(parsedSettings.onboardingDone || seenOnboardingLocal),
-            lastCelebratedRank: parsedSettings.lastCelebratedRank,
             lastCelebratedMilestoneLevel:
               typeof parsedSettings.lastCelebratedMilestoneLevel === 'number' &&
               Number.isFinite(parsedSettings.lastCelebratedMilestoneLevel)
@@ -3907,16 +3795,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       }
 
       const activeXp = mergedOverrideXp ?? xpNow;
-      const safeTrophies = toSafeArray<SeasonTrophy>(activeXp.pastSeasonTrophies)
-        .filter((t): t is SeasonTrophy => Boolean(t && typeof t === 'object'))
-        .slice(0, 6)
-        .map((t) => ({
-          seasonKey: String(t.seasonKey || '').slice(0, 24),
-          rankName: String(t.rankName || '').slice(0, 40),
-          xp: finiteClampInt(t.xp, 0, 100000000),
-        }));
       const minEarnedXp = entries.length > 0 ? computeMinimumEarnedXpFromWatchlist(entries) : 0;
-      const pastTrophiesXp = safeTrophies.reduce((sum, t) => sum + t.xp, 0);
       const safeEpCount = finiteClampInt(episodesWatched, 0, 100000);
       const safeChapterCount = finiteClampInt(chaptersRead, 0, 200000);
       const safeMovieCount = finiteClampInt(moviesWatched, 0, 10000);
@@ -3926,11 +3805,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         !mergedOverrideXp && minEarnedXp > 0
           ? Math.max(rawSafeLifetime, minEarnedXp)
           : rawSafeLifetime;
-      const rawSafeSeasonal = finiteClampInt(activeXp.seasonalXP ?? 0, 0, 100000000);
-      const safeSeasonalXp = rawSafeSeasonal;
-      const liveSeasonKey = getCurrentAndNextSeason().current.key;
-      const rawSeasonKey = String(activeXp.activeSeasonKey || liveSeasonKey).slice(0, 24);
-      const safeSeasonKey = rawSeasonKey || liveSeasonKey;
       const safeStreak = finiteClampInt(activeXp.dailyStreak, 0, 10000);
       const safeLastDate = activeXp.lastActiveDate ? String(activeXp.lastActiveDate).slice(0, 16) : '';
       const computedMix = computeContentMix(entries);
@@ -3988,7 +3862,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
       const profilePath = `friendProfiles/${firebaseUser.uid}`;
       let mergedLifetime = safeLifetimeXp;
-      let mergedSeasonal = safeSeasonalXp;
       let mergedLastDate = safeLastDate;
       let mergedStreak = safeStreak;
 
@@ -4122,10 +3995,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             customAvatarNow || firebaseUser.photoURL || ''
           );
           const lvInfo = computeLifetimeLevel(mergedLifetime);
-          const rkInfo = computeSeasonalRank(mergedSeasonal);
-          const catStats = computeCategoryBreakdown(entries, myArenaScores, {
-            seasonalXP: mergedSeasonal,
-          });
+          const levelMeta = getLevelTitle(lvInfo.level);
+          const catStats = computeCategoryBreakdown(entries, myArenaScores);
           const baseCreatePayload = {
             uid: firebaseUser.uid,
             displayName: safeName,
@@ -4144,13 +4015,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             booksCount: catStats.booksCount,
             cinemaCount: catStats.cinemaCount,
             arenaWins: catStats.arenaWins,
-            astralRank: rkInfo.rank,
             xp: mergedLifetime,
             lifetimeXP: mergedLifetime,
-            seasonalXP: mergedSeasonal,
-            activeSeasonKey: safeSeasonKey,
             level: finiteClampInt(lvInfo.level, 1, 10000),
-            rankTitle: String(rkInfo.rank || 'Spark').slice(0, 40),
+            rankTitle: String(levelMeta.title || 'Newbie').slice(0, 40),
             streak: mergedStreak,
             dailyStreak: mergedStreak,
             ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
@@ -4159,7 +4027,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             topGenres: computedTopGenres,
             isListPublic: Boolean(isPublicNow),
             currentlyWatching,
-            pastSeasonTrophies: safeTrophies,
             visibility: 'friends' as const,
             updatedAt: serverTimestamp(),
           };
@@ -4190,13 +4057,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 booksCount: catStats.booksCount,
                 cinemaCount: catStats.cinemaCount,
                 arenaWins: catStats.arenaWins,
-                astralRank: rkInfo.rank,
                 xp: mergedLifetime,
                 lifetimeXP: mergedLifetime,
-                seasonalXP: mergedSeasonal,
-                activeSeasonKey: safeSeasonKey,
                 level: finiteClampInt(lvInfo.level, 1, 10000),
-                rankTitle: String(rkInfo.rank || 'Spark').slice(0, 40),
+                rankTitle: String(levelMeta.title || 'Newbie').slice(0, 40),
                 streak: mergedStreak,
                 dailyStreak: mergedStreak,
                 ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
@@ -4206,7 +4070,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               {contentMix: computedMix},
               {topGenres: computedTopGenres},
               {currentlyWatching},
-              {pastSeasonTrophies: safeTrophies},
             ];
             for (const grp of optionalGroups) {
               if (Object.keys(grp).length === 0) continue;
@@ -4262,12 +4125,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             typeof existingData.lifetimeXP === 'number' && Number.isFinite(existingData.lifetimeXP)
               ? Math.min(100000000, Math.max(0, Math.round(existingData.lifetimeXP)))
               : 0;
-          const existingSeasonal =
-            typeof existingData.seasonalXP === 'number' && Number.isFinite(existingData.seasonalXP)
-              ? Math.min(100000000, Math.max(0, Math.round(existingData.seasonalXP)))
-              : 0;
-          const existingSeasonKey =
-            typeof existingData.activeSeasonKey === 'string' ? existingData.activeSeasonKey : '';
           const today = getTodayDateString();
           const existingLastDate =
             typeof existingData.lastActiveDate === 'string'
@@ -4293,17 +4150,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               mergedOverrideXp ? safeLifetimeXp : Math.max(safeLifetimeXp, existingLifetime)
             )
           );
-          mergedSeasonal = Math.min(
-            100000000,
-            Math.max(
-              0,
-              mergedOverrideXp
-                ? safeSeasonalXp
-                : existingSeasonKey === safeSeasonKey
-                ? Math.max(safeSeasonalXp, existingSeasonal)
-                : safeSeasonalXp
-            )
-          );
           mergedLastDate = (
             safeLastDate === today || existingLastDate === today
               ? today
@@ -4324,9 +4170,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           );
 
           const lvInfo = computeLifetimeLevel(mergedLifetime);
-          const rkInfo = computeSeasonalRank(mergedSeasonal);
+          const levelMeta = getLevelTitle(lvInfo.level);
           const catStats = computeCategoryBreakdown(entries, myArenaScores, {
-            seasonalXP: mergedSeasonal,
             existingArenaXp,
             existingArenaWins,
           });
@@ -4462,13 +4307,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               booksCount: catStats.booksCount,
               cinemaCount: catStats.cinemaCount,
               arenaWins: catStats.arenaWins,
-              astralRank: rkInfo.rank,
               xp: mergedLifetime,
               lifetimeXP: mergedLifetime,
-              seasonalXP: mergedSeasonal,
-              activeSeasonKey: safeSeasonKey,
               level: finiteClampInt(lvInfo.level, 1, 10000),
-              rankTitle: String(rkInfo.rank || 'Spark').slice(0, 40),
+              rankTitle: String(levelMeta.title || 'Newbie').slice(0, 40),
               streak: mergedStreak,
               dailyStreak: mergedStreak,
               ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
@@ -4477,7 +4319,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               topGenres: computedTopGenres,
               isListPublic: Boolean(isPublicNow),
               currentlyWatching,
-              pastSeasonTrophies: safeTrophies,
               visibility: 'friends' as const,
               updatedAt: serverTimestamp(),
             };
@@ -4563,12 +4404,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               existingData.booksXp === catStats.booksXp &&
               existingData.cinemaXp === catStats.cinemaXp &&
               existingData.arenaXp === catStats.arenaXp &&
-              existingData.astralRank === rkInfo.rank &&
               existingLifetime === mergedLifetime &&
-              existingSeasonal === mergedSeasonal &&
-              existingData.activeSeasonKey === safeSeasonKey &&
               existingData.level === lvInfo.level &&
-              existingData.rankTitle === rkInfo.rank &&
+              existingData.rankTitle === levelMeta.title &&
               existingStreak === mergedStreak &&
               existingData.friendCode === computedCode &&
               existingData.isListPublic === isPublicNow &&
@@ -4593,13 +4431,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 booksCount: catStats.booksCount,
                 cinemaCount: catStats.cinemaCount,
                 arenaWins: catStats.arenaWins,
-                astralRank: rkInfo.rank,
                 xp: mergedLifetime,
                 lifetimeXP: mergedLifetime,
-                seasonalXP: mergedSeasonal,
-                activeSeasonKey: safeSeasonKey,
                 level: finiteClampInt(lvInfo.level, 1, 10000),
-                rankTitle: String(rkInfo.rank || 'Spark').slice(0, 40),
+                rankTitle: String(levelMeta.title || 'Newbie').slice(0, 40),
                 streak: mergedStreak,
                 dailyStreak: mergedStreak,
                 ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
@@ -4608,7 +4443,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 topGenres: computedTopGenres,
                 isListPublic: Boolean(isPublicNow),
                 currentlyWatching,
-                pastSeasonTrophies: safeTrophies,
                 updatedAt: serverTimestamp(),
               };
               const updateWithRole =
@@ -4648,13 +4482,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       // Sync live stats, contentMix, topGenres, privacy & watchlist summary onto users/{uid}
       try {
         const lvInfo = computeLifetimeLevel(mergedLifetime);
-        const rkInfo = computeSeasonalRank(mergedSeasonal);
+        const levelMeta = getLevelTitle(lvInfo.level);
         const userCatStats = computeCategoryBreakdown(
           entries,
-          arenaScoresRef.current.filter((s) => s.uid === firebaseUser.uid),
-          {
-            seasonalXP: mergedSeasonal,
-          }
+          arenaScoresRef.current.filter((s) => s.uid === firebaseUser.uid)
         );
         const userRef = doc(db, 'users', firebaseUser.uid);
         const userSnap = await getDoc(userRef);
@@ -4674,13 +4505,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           booksCount: userCatStats.booksCount,
           cinemaCount: userCatStats.cinemaCount,
           arenaWins: userCatStats.arenaWins,
-          astralRank: rkInfo.rank,
           xp: mergedLifetime,
           lifetimeXP: mergedLifetime,
-          seasonalXP: mergedSeasonal,
-          activeSeasonKey: safeSeasonKey,
           level: lvInfo.level,
-          rankTitle: rkInfo.rank,
+          rankTitle: levelMeta.title,
           streak: mergedStreak,
           dailyStreak: mergedStreak,
           ...(mergedLastDate ? {lastActiveDate: mergedLastDate} : {}),
@@ -5054,7 +4882,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ...raw,
                 topFavorites: toSafeArray<FavoriteSlot>(raw.topFavorites).slice(0, 5),
                 featuredTop5Categories: sanitizeFeaturedTop5Categories(raw.featuredTop5Categories),
-                pastSeasonTrophies: toSafeArray<SeasonTrophy>(raw.pastSeasonTrophies),
               });
             });
             setFriendProfiles((prev) => {
@@ -5441,7 +5268,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
             hiddenStreamSites?: Record<string, boolean>;
             preferredMusicApp?: PreferredMusicApp;
             onboardingDone?: boolean;
-            lastCelebratedRank?: SeasonalRankName;
             lastCelebratedMilestoneLevel?: number;
             awardedTitleKeys?: string[];
             highestRewardedProgress?: Record<string, number>;
@@ -5484,7 +5310,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
               hiddenStreamSites: hiddenSites,
               preferredMusicApp: syncedMusicApp ?? prev.preferredMusicApp,
               onboardingDone: Boolean(raw.onboardingDone || prev.onboardingDone),
-              lastCelebratedRank: raw.lastCelebratedRank ?? prev.lastCelebratedRank,
               lastCelebratedMilestoneLevel:
                 typeof raw.lastCelebratedMilestoneLevel === 'number' &&
                 Number.isFinite(raw.lastCelebratedMilestoneLevel)
@@ -5668,47 +5493,25 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
   useEffect(() => {
     if (!myFriendDoc) return;
     setLocalXpStats((prev) => {
-      const currentKey = getCurrentAndNextSeason().current.key;
       const nextLifetime = Math.max(prev.lifetimeXP, myFriendDoc.lifetimeXP ?? 0);
-      const docSeason = myFriendDoc.activeSeasonKey || currentKey;
-      const prevIsCurrent = prev.activeSeasonKey === currentKey;
-      const docIsCurrent = docSeason === currentKey;
-      const resolvedSeason = prevIsCurrent || docIsCurrent ? currentKey : docSeason;
-      const nextSeasonal =
-        prev.activeSeasonKey === docSeason
-          ? Math.max(prev.seasonalXP ?? 0, myFriendDoc.seasonalXP ?? 0)
-          : docIsCurrent
-          ? myFriendDoc.seasonalXP ?? 0
-          : prevIsCurrent
-          ? prev.seasonalXP ?? 0
-          : myFriendDoc.seasonalXP ?? prev.seasonalXP ?? 0;
       const nextLastDate = myFriendDoc.lastActiveDate || prev.lastActiveDate;
       const nextStreak =
         myFriendDoc.lastActiveDate && myFriendDoc.lastActiveDate === prev.lastActiveDate
           ? Math.max(prev.dailyStreak, myFriendDoc.dailyStreak ?? 0)
           : myFriendDoc.dailyStreak ?? prev.dailyStreak;
-      const docTrophies = toSafeArray<SeasonTrophy>(myFriendDoc.pastSeasonTrophies);
-      const prevTrophies = toSafeArray<SeasonTrophy>(prev.pastSeasonTrophies);
-      const nextTrophies = docTrophies.length > 0 ? docTrophies : prevTrophies;
 
       if (
         prev.lifetimeXP === nextLifetime &&
-        prev.seasonalXP === nextSeasonal &&
-        prev.activeSeasonKey === resolvedSeason &&
         prev.dailyStreak === nextStreak &&
-        prev.lastActiveDate === nextLastDate &&
-        prevTrophies.length === nextTrophies.length
+        prev.lastActiveDate === nextLastDate
       ) {
         return prev;
       }
 
       return {
         lifetimeXP: nextLifetime,
-        seasonalXP: nextSeasonal,
-        activeSeasonKey: resolvedSeason,
         dailyStreak: nextStreak,
         lastActiveDate: nextLastDate,
-        pastSeasonTrophies: nextTrophies,
       };
     });
   }, [myFriendDoc]);
@@ -5723,7 +5526,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     const minEarnedXp = computeMinimumEarnedXpFromWatchlist(entries);
     if (minEarnedXp <= 0) return;
 
-    const trophies = toSafeArray<SeasonTrophy>(xpStats.pastSeasonTrophies).slice(0, 6);
     const bestLifetime = Math.max(xpStats.lifetimeXP, myFriendDoc?.lifetimeXP ?? myFriendDoc?.xp ?? 0);
 
     const needsLocalBump = bestLifetime < minEarnedXp;
@@ -5733,18 +5535,14 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     if (!needsLocalBump && !needsDocBump) return;
 
     const nextLifetime = Math.min(100_000_000, Math.max(bestLifetime, minEarnedXp));
-    const preservedSeasonal = Math.max(0, Math.min(100_000_000, xpStats.seasonalXP ?? 0));
-    const reconcileKey = `${activeUid}:${minEarnedXp}:${nextLifetime}:${preservedSeasonal}`;
+    const reconcileKey = `${activeUid}:${minEarnedXp}:${nextLifetime}`;
     if (autoXpReconcileKeyRef.current === reconcileKey) return;
     autoXpReconcileKeyRef.current = reconcileKey;
 
     const reconciled: XpStats = {
       lifetimeXP: nextLifetime,
-      seasonalXP: preservedSeasonal,
-      activeSeasonKey: xpStats.activeSeasonKey || getCurrentAndNextSeason().current.key,
       dailyStreak: xpStats.dailyStreak,
       lastActiveDate: xpStats.lastActiveDate || '',
-      pastSeasonTrophies: trophies,
     };
     setLocalXpStats(reconciled);
     void syncFriendProfileStatsRef.current(activeUser, entries, reconciled);
@@ -5754,11 +5552,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     isBanned,
     watchlist,
     xpStats.lifetimeXP,
-    xpStats.seasonalXP,
-    xpStats.activeSeasonKey,
     xpStats.dailyStreak,
     xpStats.lastActiveDate,
-    xpStats.pastSeasonTrophies,
     myFriendDoc,
   ]);
 
@@ -5776,35 +5571,15 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       try {
         const snap = await getDoc(doc(db, 'friendProfiles', activeUid));
         if (cancelled) return;
-        const currentKey = getCurrentAndNextSeason().current.key;
         const serverData = snap.exists() ? (snap.data() as Partial<FriendProfile>) : null;
         const xpNow = syncProfileContextRef.current.xpStats;
-        const serverSeasonKey = serverData?.activeSeasonKey || '';
-        const localSeasonKey = xpNow.activeSeasonKey || '';
         const base: XpStats = {
           lifetimeXP: Math.max(xpNow.lifetimeXP, serverData?.lifetimeXP ?? 0),
-          seasonalXP:
-            serverSeasonKey === currentKey && localSeasonKey === currentKey
-              ? Math.max(xpNow.seasonalXP ?? 0, serverData?.seasonalXP ?? 0)
-              : localSeasonKey === currentKey
-              ? xpNow.seasonalXP ?? 0
-              : serverSeasonKey === currentKey
-              ? serverData?.seasonalXP ?? 0
-              : serverData?.seasonalXP ?? xpNow.seasonalXP ?? 0,
-          activeSeasonKey:
-            localSeasonKey === currentKey || serverSeasonKey === currentKey
-              ? currentKey
-              : serverSeasonKey || localSeasonKey || currentKey,
           dailyStreak: serverData?.dailyStreak ?? xpNow.dailyStreak ?? 0,
           lastActiveDate: serverData?.lastActiveDate || xpNow.lastActiveDate || '',
-          pastSeasonTrophies: toSafeArray<SeasonTrophy>(
-            Array.isArray(serverData?.pastSeasonTrophies)
-              ? serverData?.pastSeasonTrophies
-              : xpNow.pastSeasonTrophies
-          ),
         };
 
-        if (base.lastActiveDate === today && base.activeSeasonKey === currentKey) {
+        if (base.lastActiveDate === today) {
           return;
         }
 
@@ -7938,7 +7713,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       });
       batch.update(referrerProfileRef, {
         lifetimeXP: increment(200),
-        seasonalXP: increment(200),
         referralCount: increment(1),
         referralXpEarned: increment(200),
         updatedAt: serverTimestamp(),
@@ -9131,7 +8905,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         if (creditDirectly) {
           b.update(profileRef, {
             lifetimeXP: increment(150),
-            seasonalXP: increment(150),
             updatedAt: serverTimestamp(),
           });
         }
@@ -9199,7 +8972,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
                 ? {
                     ...fp,
                     lifetimeXP: Math.min(100000000, (fp.lifetimeXP ?? 0) + 150),
-                    seasonalXP: Math.min(100000000, (fp.seasonalXP ?? 0) + 150),
                   }
                 : fp
             );
@@ -10675,7 +10447,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       const id = makeReverseChronoId('msg', user.uid);
       const effXp = computeEffectiveXp(xpStats);
       const {level} = computeLifetimeLevel(effXp.lifetimeXp);
-      const {rank} = computeEffectiveSeasonalRank(xpStats);
       const photo = sanitizeAvatarString(currentUserProfile.photoURL);
 
       const effectiveChatRole = getEffectiveUserRole(user.uid, userRole, {
@@ -10703,7 +10474,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
         userName: currentUserProfile.displayName.slice(0, 80),
         ...(photo ? {userPhoto: photo} : {}),
         userRole: effectiveChatRole,
-        seasonalRank: rank,
         lifetimeLevel: level,
         text: cleanText,
         ...(input.replyTo
@@ -10760,7 +10530,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
 
   const recalculateXp = useCallback(async (): Promise<{
     lifetimeXP: number;
-    seasonalXP: number;
     breakdown: string;
   }> => {
     const entries = Object.values(watchlistRef.current);
@@ -10863,19 +10632,11 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       100000000,
       Math.max(0, Math.round(progressTotal + completionTotal + linksXp + streakXp + triviaXp + referralEarned))
     );
-    const currentKey = getCurrentAndNextSeason().current.key;
-    const totalSeasonal =
-      xpStats.activeSeasonKey === currentKey
-        ? Math.min(totalLifetime, Math.max(0, Math.round(xpStats.seasonalXP ?? 0)))
-        : 0;
 
     const recalculatedStats: XpStats = {
       lifetimeXP: totalLifetime,
-      seasonalXP: totalSeasonal,
-      activeSeasonKey: currentKey,
       dailyStreak: streakDays,
       lastActiveDate: xpStats.lastActiveDate || '',
-      pastSeasonTrophies: toSafeArray<SeasonTrophy>(xpStats.pastSeasonTrophies).slice(0, 6),
     };
 
     setLocalXpStats(recalculatedStats);
@@ -10886,7 +10647,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     }
 
     const breakdown = `List Progress: ${progressTotal.toLocaleString()} XP · Completions: ${completionTotal.toLocaleString()} XP · Links/Trivia/Streak/Referrals: ${(linksXp + streakXp + triviaXp + referralEarned).toLocaleString()} XP`;
-    return {lifetimeXP: totalLifetime, seasonalXP: totalSeasonal, breakdown};
+    return {lifetimeXP: totalLifetime, breakdown};
   }, [
     user,
     isBanned,
@@ -11211,34 +10972,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     return () => clearTimeout(timer);
   }, [authReady, preferences.airingAlertsEnabled, watchlistArray]);
 
-  // Clear any legacy Dynamic App Coating DOM attributes and observe Rank-Up Ceremonies
-  const seasonalRankName = computeEffectiveSeasonalRank(xpStats).rank;
-
-  useEffect(() => {
-    if (!authReady) return;
-    const effXp = computeEffectiveXp(xpStats);
-    const effRank = computeEffectiveSeasonalRank(xpStats);
-    const effLevel = computeLifetimeLevel(effXp.lifetimeXp);
-    writeCachedLaunchCrest({
-      rank: effRank.rank,
-      level: effLevel.level,
-      seasonalXp: effXp.seasonalXp,
-      role: userRole,
-      isOwner,
-      isAdmin,
-      launchCrestEnabled: preferences.launchCrestEnabled !== false,
-      dataSaver: Boolean(preferences.dataSaver),
-    });
-  }, [
-    authReady,
-    xpStats,
-    userRole,
-    isOwner,
-    isAdmin,
-    preferences.launchCrestEnabled,
-    preferences.dataSaver,
-  ]);
-
+  // Clear any legacy Dynamic App Coating DOM attributes and observe Decade Level Milestones
   useEffect(() => {
     const root = document.documentElement;
     delete root.dataset.appCoat;
@@ -11248,168 +10982,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     root.style.removeProperty('--coat-glow');
     root.style.removeProperty('--coat-surface-tint');
   }, []);
-
-  useEffect(() => {
-    if (!authReady || !userDocLoaded || !activeUid) return;
-    const rankStorageKey = `ryuxy_last_celebrated_rank_${activeUid}`;
-    const roleStorageKey = `ryuxy_last_celebrated_role_${activeUid}`;
-
-    let storedRankRaw: string | null = null;
-    let storedRoleRaw: string | null = null;
-    try {
-      storedRankRaw = localStorage.getItem(rankStorageKey);
-      storedRoleRaw = localStorage.getItem(roleStorageKey);
-    } catch {
-      // Ignore storage access errors
-    }
-
-    const isMonarchNow = isOwner;
-    const isSentinelNow = isAdmin;
-    if (!isMonarchNow) {
-      try {
-        localStorage.setItem(roleStorageKey, isSentinelNow ? 'sentinel' : 'member');
-      } catch {
-        // Ignore storage write errors
-      }
-    } else if (storedRoleRaw !== 'monarch' && storedRoleRaw !== 'owner') {
-      // Only fire Monarch ceremony automatically when promoted from a lower role (or first Monarch session)
-      setPendingRankUpCeremony((existing) =>
-        existing && existing.newRank === 'Monarch'
-          ? existing
-          : {
-              prevRank: storedRoleRaw === 'sentinel' ? 'Sentinel' : seasonalRankName,
-              newRank: 'Monarch',
-              seasonalXP: xpStats.seasonalXP,
-              lifetimeXP: xpStats.lifetimeXP,
-            }
-      );
-      return;
-    }
-
-    const baselineRank = storedRankRaw
-      ? resolveInitialCelebratedRank(storedRankRaw, seasonalRankName)
-      : resolveInitialCelebratedRank(userSettings.lastCelebratedRank, seasonalRankName);
-
-    if (!storedRankRaw) {
-      try {
-        localStorage.setItem(rankStorageKey, baselineRank);
-      } catch {
-        // Ignore storage write errors
-      }
-    }
-
-    const prevIdx = getSeasonalRankIndex(baselineRank);
-    const currIdx = getSeasonalRankIndex(seasonalRankName);
-    if (currIdx < prevIdx) {
-      try {
-        localStorage.setItem(rankStorageKey, seasonalRankName);
-      } catch {
-        // Ignore storage write errors
-      }
-      if (appSettingsLoaded && userSettings.lastCelebratedRank !== seasonalRankName) {
-        void persistUserSettings(
-          (prev) => ({...prev, lastCelebratedRank: seasonalRankName}),
-          userRef.current
-        );
-      }
-      return;
-    }
-
-    if (shouldTriggerRankCeremony(baselineRank, seasonalRankName)) {
-      setPendingRankUpCeremony((existing) =>
-        existing && existing.newRank === seasonalRankName
-          ? existing
-          : {
-              prevRank: baselineRank,
-              newRank: seasonalRankName,
-              seasonalXP: xpStats.seasonalXP,
-              lifetimeXP: xpStats.lifetimeXP,
-            }
-      );
-    }
-  }, [
-    authReady,
-    userDocLoaded,
-    appSettingsLoaded,
-    activeUid,
-    userRole,
-    isOwner,
-    isAdmin,
-    seasonalRankName,
-    xpStats.seasonalXP,
-    xpStats.lifetimeXP,
-    userSettings.lastCelebratedRank,
-    persistUserSettings,
-  ]);
-
-  const dismissRankUpCeremony = useCallback(() => {
-    if (pendingRankUpCeremony) {
-      if (pendingRankUpCeremony.isPreview) {
-        setPendingRankUpCeremony(null);
-        return;
-      }
-      const nextRank = pendingRankUpCeremony.newRank;
-      setPendingRankUpCeremony(null);
-      if (nextRank === 'Monarch') {
-        if (activeUid) {
-          try {
-            localStorage.setItem(`ryuxy_last_celebrated_role_${activeUid}`, 'monarch');
-          } catch {
-            // Ignore storage write errors
-          }
-        }
-      } else if (nextRank !== 'Sentinel') {
-        if (activeUid) {
-          try {
-            localStorage.setItem(`ryuxy_last_celebrated_rank_${activeUid}`, nextRank);
-          } catch {
-            // Ignore storage write errors
-          }
-        }
-        void persistUserSettings(
-          (prev) => ({...prev, lastCelebratedRank: nextRank}),
-          userRef.current
-        );
-      }
-    } else {
-      setPendingRankUpCeremony(null);
-    }
-  }, [pendingRankUpCeremony, activeUid, persistUserSettings]);
-
-  const triggerRankCeremonyPreview = useCallback(
-    (targetRankOrRole: CeremonyRankTarget) => {
-      if (targetRankOrRole === 'Monarch' || targetRankOrRole === 'Sentinel') {
-        setPendingRankUpCeremony({
-          prevRank: targetRankOrRole === 'Monarch' ? 'Transcendent' : 'Celestial',
-          newRank: targetRankOrRole,
-          seasonalXP: Math.max(
-            xpStats.seasonalXP,
-            targetRankOrRole === 'Monarch' ? 15000 : 11200
-          ),
-          lifetimeXP: Math.max(
-            xpStats.lifetimeXP,
-            targetRankOrRole === 'Monarch' ? 25000 : 15000
-          ),
-          isPreview: true,
-        });
-        return;
-      }
-      const idx = SEASONAL_RANK_TIERS.findIndex((t) => t.name === targetRankOrRole);
-      const tier = idx >= 0 ? SEASONAL_RANK_TIERS[idx] : SEASONAL_RANK_TIERS[0];
-      const prevRankLabel = idx > 0 ? SEASONAL_RANK_TIERS[idx - 1].name : 'Initiate';
-      setPendingRankUpCeremony({
-        prevRank: prevRankLabel,
-        newRank: tier.name,
-        seasonalXP: Math.max(
-          tier.minXp,
-          tier.name === seasonalRankName ? xpStats.seasonalXP : tier.minXp
-        ),
-        lifetimeXP: Math.max(xpStats.lifetimeXP, tier.minXp),
-        isPreview: true,
-      });
-    },
-    [seasonalRankName, xpStats.seasonalXP, xpStats.lifetimeXP]
-  );
 
   useEffect(() => {
     milestoneTriggeredFloorRef.current = -1;
@@ -11444,7 +11016,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           : {
               level: crossedDecade,
               totalXp: effectiveLifetimeXp,
-              seasonalRank: seasonalRankName,
+              levelTitle: getLevelTitle(crossedDecade).title,
             }
       );
       if (typeof window !== 'undefined') {
@@ -11467,8 +11039,6 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     appSettingsLoaded,
     activeUid,
     xpStats.lifetimeXP,
-    xpStats.seasonalXP,
-    seasonalRankName,
     userSettings.lastCelebratedMilestoneLevel,
     persistUserSettings,
   ]);
@@ -11496,196 +11066,12 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       setPendingLevelMilestone({
         level: normalizedDecade,
         totalXp: Math.max(effectiveLifetimeXp, 34500),
-        seasonalRank: seasonalRankName,
+        levelTitle: getLevelTitle(normalizedDecade).title,
         isPreview: true,
       });
     },
-    [xpStats, seasonalRankName]
+    [xpStats]
   );
-
-  const maybeQueueSeasonResetCeremony = useCallback(
-    (payload: SeasonResetCeremonyPayload | null) => {
-      if (!payload) return;
-      const uidScope = activeUid || 'guest';
-      const transitionPair = `${payload.previousSeasonKey}->${payload.newSeasonKey}`;
-      const transitionKey = `${uidScope}:${transitionPair}`;
-      if (seasonResetHandledRef.current === transitionKey) return;
-      try {
-        const seen = localStorage.getItem(`ryuxy_last_season_reset_${uidScope}`);
-        if (seen === transitionPair) {
-          seasonResetHandledRef.current = transitionKey;
-          return;
-        }
-      } catch {
-        // Ignore storage read errors
-      }
-      seasonResetHandledRef.current = transitionKey;
-      setPendingSeasonResetCeremony((existing) => existing ?? payload);
-    },
-    [activeUid]
-  );
-  maybeQueueSeasonResetCeremonyRef.current = maybeQueueSeasonResetCeremony;
-
-  // Automatic quarterly season rollover detection & safe seasonalXP reset
-  useEffect(() => {
-    if (!authReady || !userDocLoaded || isBanned || isSigningOutRef.current) return;
-    if (activeUid && isOnline && !myFriendDoc) return;
-
-    const currentKey = getCurrentAndNextSeason().current.key;
-    const uidScope = activeUid || 'guest';
-    const lastSeenSeasonStorageKey = `ryuxy_last_seen_season_${uidScope}`;
-    let storedLastSeenSeason = '';
-    try {
-      storedLastSeenSeason = localStorage.getItem(lastSeenSeasonStorageKey) || '';
-    } catch {
-      // Ignore storage read errors
-    }
-
-    const latestLocal = localXpStatsRef.current;
-    const friendSeasonKey = myFriendDoc?.activeSeasonKey || '';
-    const localSeasonKey = latestLocal.activeSeasonKey || '';
-    const detectedPrevSeasonKey =
-      (friendSeasonKey && friendSeasonKey !== currentKey ? friendSeasonKey : '') ||
-      (localSeasonKey && localSeasonKey !== currentKey ? localSeasonKey : '') ||
-      (storedLastSeenSeason && storedLastSeenSeason !== currentKey ? storedLastSeenSeason : '');
-
-    if (!detectedPrevSeasonKey) {
-      if (storedLastSeenSeason !== currentKey) {
-        try {
-          localStorage.setItem(lastSeenSeasonStorageKey, currentKey);
-        } catch {
-          // Ignore storage write errors
-        }
-      }
-      return;
-    }
-
-    const rawSource: XpStats = myFriendDoc
-      ? {
-          lifetimeXP: Math.max(myFriendDoc.lifetimeXP ?? 0, latestLocal.lifetimeXP ?? 0),
-          seasonalXP:
-            friendSeasonKey === detectedPrevSeasonKey
-              ? myFriendDoc.seasonalXP ?? latestLocal.seasonalXP ?? 0
-              : latestLocal.seasonalXP ?? myFriendDoc.seasonalXP ?? 0,
-          activeSeasonKey: detectedPrevSeasonKey,
-          dailyStreak: myFriendDoc.dailyStreak ?? latestLocal.dailyStreak ?? 0,
-          lastActiveDate: myFriendDoc.lastActiveDate || latestLocal.lastActiveDate || '',
-          pastSeasonTrophies: toSafeArray<SeasonTrophy>(
-            Array.isArray(myFriendDoc.pastSeasonTrophies) &&
-              myFriendDoc.pastSeasonTrophies.length > 0
-              ? myFriendDoc.pastSeasonTrophies
-              : latestLocal.pastSeasonTrophies
-          ),
-        }
-      : {
-          ...latestLocal,
-          activeSeasonKey: detectedPrevSeasonKey,
-        };
-
-    const transitionKey = `${uidScope}:${rawSource.activeSeasonKey}->${currentKey}`;
-    if (seasonRolloverSyncedRef.current === transitionKey) return;
-    seasonRolloverSyncedRef.current = transitionKey;
-
-    const sovereignRole: StaffRole | null = isOwner
-      ? 'monarch'
-      : isAdmin
-      ? 'sentinel'
-      : null;
-    const rollover = applySafeSeasonRollover(rawSource, currentKey, {
-      watchlistCount: Object.keys(watchlistRef.current).length,
-      sovereignRole,
-    });
-
-    try {
-      localStorage.setItem(lastSeenSeasonStorageKey, currentKey);
-    } catch {
-      // Ignore storage write errors
-    }
-
-    setLocalXpStats((prev) => {
-      const next = rollover.nextStats;
-      if (
-        prev.activeSeasonKey === next.activeSeasonKey &&
-        prev.seasonalXP === next.seasonalXP &&
-        prev.lifetimeXP === next.lifetimeXP &&
-        prev.dailyStreak === next.dailyStreak &&
-        prev.lastActiveDate === next.lastActiveDate &&
-        prev.pastSeasonTrophies.length === next.pastSeasonTrophies.length
-      ) {
-        return prev;
-      }
-      return next;
-    });
-
-    if (rollover.didRollover && rollover.ceremonyPayload) {
-      maybeQueueSeasonResetCeremony(rollover.ceremonyPayload);
-    }
-
-    const activeUser = userRef.current;
-    if (activeUser && activeUid && isOnline && !isSigningOutRef.current) {
-      void syncFriendProfileStatsRef.current(
-        activeUser,
-        Object.values(watchlistRef.current),
-        rollover.nextStats
-      );
-    }
-  }, [
-    authReady,
-    userDocLoaded,
-    activeUid,
-    isBanned,
-    isOnline,
-    isOwner,
-    isAdmin,
-    myFriendDoc,
-    localXpStats.activeSeasonKey,
-    maybeQueueSeasonResetCeremony,
-  ]);
-
-  const dismissSeasonResetCeremony = useCallback(() => {
-    if (pendingSeasonResetCeremony && !pendingSeasonResetCeremony.isPreview) {
-      const uidScope = activeUid || 'guest';
-      const transitionPair = `${pendingSeasonResetCeremony.previousSeasonKey}->${pendingSeasonResetCeremony.newSeasonKey}`;
-      try {
-        localStorage.setItem(`ryuxy_last_season_reset_${uidScope}`, transitionPair);
-        if (activeUid) {
-          localStorage.setItem(`ryuxy_last_celebrated_rank_${activeUid}`, 'Spark');
-        }
-      } catch {
-        // Ignore storage write errors
-      }
-      if (activeUid && appSettingsLoaded && userSettings.lastCelebratedRank !== 'Spark') {
-        void persistUserSettings(
-          (prev) => ({...prev, lastCelebratedRank: 'Spark'}),
-          userRef.current
-        );
-      }
-    }
-    setPendingSeasonResetCeremony(null);
-  }, [
-    pendingSeasonResetCeremony,
-    activeUid,
-    appSettingsLoaded,
-    userSettings.lastCelebratedRank,
-    persistUserSettings,
-  ]);
-
-  const triggerSeasonResetPreview = useCallback(() => {
-    const sovereignRole: StaffRole | null = isOwner
-      ? 'monarch'
-      : isAdmin
-      ? 'sentinel'
-      : null;
-    setPendingSeasonResetCeremony(
-      buildSeasonResetPreviewPayload({
-        seasonalXP: xpStats.seasonalXP,
-        lifetimeXP: xpStats.lifetimeXP,
-        activeSeasonKey: xpStats.activeSeasonKey,
-        watchlistCount: Object.keys(watchlistRef.current).length,
-        sovereignRole,
-      })
-    );
-  }, [isOwner, isAdmin, xpStats.seasonalXP, xpStats.lifetimeXP, xpStats.activeSeasonKey]);
 
   const globalTop5Badges = useMemo(() => {
     if (!activeUid) return [];
@@ -11696,15 +11082,10 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       list.push(gw);
       groupByUid.set(gw.uid, list);
     }
-    const currentKey = getCurrentAndNextSeason().current.key;
     const participants = friendProfiles.map((fp) => {
       if (fp.uid === activeUid) {
-        const sameSeason = (fp.activeSeasonKey || '') === currentKey;
         return {
           ...fp,
-          seasonalXP: sameSeason
-            ? Math.max(xpStats.seasonalXP ?? 0, fp.seasonalXP ?? 0)
-            : xpStats.seasonalXP ?? 0,
           lifetimeXP: Math.max(xpStats.lifetimeXP, fp.lifetimeXP ?? 0, fp.xp ?? 0),
           watchlistItems: watchlistArray.length > 0 ? watchlistArray : fp.watchlistItems,
         };
@@ -11715,7 +11096,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       };
     });
     return computeGlobalTop5Badges(participants, activeUid);
-  }, [friendProfiles, groupWatchlist, activeUid, xpStats.seasonalXP, xpStats.lifetimeXP, watchlistArray]);
+  }, [friendProfiles, groupWatchlist, activeUid, xpStats.lifetimeXP, watchlistArray]);
 
   const exportBackupJson = useCallback((): string => {
     const {aiApiKey: _omit, ...safePrefs} = preferences;
@@ -11731,9 +11112,7 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       preferences: safePrefs,
       xpStats: {
         lifetimeXP: xpStats.lifetimeXP,
-        seasonalXP: xpStats.seasonalXP,
         dailyStreak: xpStats.dailyStreak,
-        lastCelebratedRank: userSettings.lastCelebratedRank,
         lastCelebratedMilestoneLevel: userSettings.lastCelebratedMilestoneLevel,
       },
       friendIds: myFriendUidsRef.current,
@@ -11755,10 +11134,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
     customLists,
     allDirectLinks,
     userSettings.hiddenStreamSites,
-    userSettings.lastCelebratedRank,
     userSettings.lastCelebratedMilestoneLevel,
     xpStats.lifetimeXP,
-    xpStats.seasonalXP,
     xpStats.dailyStreak,
     user,
   ]);
@@ -11783,11 +11160,8 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
           defaultAudio: parsed.preferences.defaultAudio ?? preferences.defaultAudio,
           spoilerProtection: Boolean(parsed.preferences.spoilerProtection),
           dataSaver: Boolean(parsed.preferences.dataSaver),
-          ...(typeof parsed.preferences.appCoatEnabled === 'boolean'
-            ? {appCoatEnabled: parsed.preferences.appCoatEnabled}
-            : {}),
-          ...(parsed.preferences.coatMode === 'role' || parsed.preferences.coatMode === 'rank'
-            ? {coatMode: parsed.preferences.coatMode}
+          ...(typeof parsed.preferences.navCoatEnabled === 'boolean'
+            ? {navCoatEnabled: parsed.preferences.navCoatEnabled}
             : {}),
         });
         if (typeof parsed.preferences.customAvatarUrl === 'string' && parsed.preferences.customAvatarUrl.trim()) {
@@ -12101,15 +11475,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       authReady,
       isAuthResolved: authReady,
       isCloudProfileSynced: userDocLoaded,
-      pendingRankUpCeremony,
-      dismissRankUpCeremony,
-      triggerRankCeremonyPreview,
       pendingLevelMilestone,
       dismissLevelMilestone,
       triggerLevelMilestonePreview,
-      pendingSeasonResetCeremony,
-      dismissSeasonResetCeremony,
-      triggerSeasonResetPreview,
       globalTop5Badges,
       isOnline,
       pendingSyncCount,
@@ -12286,15 +11654,9 @@ export const VaultProvider: React.FC<{children: React.ReactNode}> = ({children})
       user,
       authReady,
       userDocLoaded,
-      pendingRankUpCeremony,
-      dismissRankUpCeremony,
-      triggerRankCeremonyPreview,
       pendingLevelMilestone,
       dismissLevelMilestone,
       triggerLevelMilestonePreview,
-      pendingSeasonResetCeremony,
-      dismissSeasonResetCeremony,
-      triggerSeasonResetPreview,
       globalTop5Badges,
       isOnline,
       pendingSyncCount,

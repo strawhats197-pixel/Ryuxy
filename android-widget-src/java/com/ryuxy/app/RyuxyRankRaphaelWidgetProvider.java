@@ -16,7 +16,7 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_REFRESH = "com.ryuxy.app.ACTION_REFRESH_RANK_WIDGET";
     private static final String PREFS_NAME = "CapacitorStorage";
     private static final String RANK_KEY = "ryuxy_rank_data";
-    private static final int EMBER_XP_THRESHOLD = 1000;
+    private static final int LV2_XP_THRESHOLD = 150;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -44,19 +44,24 @@ public class RyuxyRankRaphaelWidgetProvider extends AppWidgetProvider {
         SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String raw = prefs.getString(RANK_KEY, null);
 
-        String rankTier = "SPARK";
-        String levelTitle = "Level 1 · Member";
-        String xpLabel = "0 / " + EMBER_XP_THRESHOLD + " XP → Ember";
+        String rankTier = "NEWBIE";
+        String levelTitle = "Lv. 1 · Member";
+        String xpLabel = "0 XP → Lv. 2 (" + LV2_XP_THRESHOLD + " XP)";
         String streakLabel = "0d Streak";
         int xpPct = 10;
 
         if (raw != null && !raw.isEmpty()) {
             try {
                 JSONObject data = new JSONObject(raw);
-                rankTier = data.optString("seasonalRank", rankTier).toUpperCase(Locale.US);
+                String rawLevelTitle = data.optString("levelTitle", "").trim();
+                if (!rawLevelTitle.isEmpty()) {
+                    rankTier = rawLevelTitle.toUpperCase(Locale.US);
+                }
                 int lvl = data.optInt("lifetimeLevel", 1);
                 String roleLabel = data.optString("roleLabel", "").trim();
-                levelTitle = roleLabel.isEmpty() ? "Level " + lvl : "Lv." + lvl + " · " + roleLabel;
+                levelTitle = roleLabel.isEmpty() || "Member".equalsIgnoreCase(roleLabel)
+                        ? "Lv. " + lvl + " · " + rankTier
+                        : "Lv. " + lvl + " · " + roleLabel;
                 xpLabel = data.optString("xpSummary", xpLabel);
                 int streak = data.optInt("dailyStreak", 0);
                 streakLabel = streak + "d Streak";

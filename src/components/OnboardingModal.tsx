@@ -64,22 +64,22 @@ const STEPS: OnboardingStep[] = [
   },
   {
     icon: Trophy,
-    title: 'Astral Ranks & XP',
+    title: 'Lifetime Levels & XP',
     description:
-      'Every episode watched, chapter read, series finished, and daily streak levels up your quarterly Astral Rank.',
+      'Every episode watched, chapter read, series finished, and daily streak permanently levels up your profile from Newbie to Transcended.',
     accent: 'from-amber-500/25 to-violet-500/15',
     highlights: [
       {
         icon: Flame,
         label: 'XP & Streak Multipliers',
         detail:
-          'Earn +15 XP per episode, +20 XP per chapter, +100 XP on completion, and streak bonuses as you climb from F-Rank to Monarch.',
+          'Earn +15 XP per episode, +20 XP per chapter, +100 XP on completion, and streak bonuses that never reset.',
       },
       {
         icon: Trophy,
-        label: 'Collector Medals & Prestige',
+        label: 'Named Level Titles & Prestige',
         detail:
-          'Unlock animated Astral Rank crests, Global Top-5 badges, and showcase your favorite 3×3 picks on your public profile.',
+          'Unlock permanent titles up to Lv. 199+ Transcended, Global Top-5 badges, and showcase your favorite 3×3 picks on your public profile.',
       },
     ],
   },

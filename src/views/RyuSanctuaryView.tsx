@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowLeft, Check, Lock, Maximize2, Pencil, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
-import {computeEffectiveSeasonalRank, computeLifetimeLevel} from '../services/appMeta';
+import {computeLifetimeLevel, getLevelTitle} from '../services/appMeta';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
 import {
   getRyuEvolutionProgress,
@@ -58,9 +58,9 @@ export const RyuSanctuaryView: React.FC<RyuSanctuaryViewProps> = ({
   }, [propLevel, xpStats?.lifetimeXP]);
 
   const syncedRank = useMemo(() => {
-    const liveRank = computeEffectiveSeasonalRank(xpStats).rank;
-    return propRank || liveRank || 'Spark';
-  }, [propRank, xpStats]);
+    const levelTitle = getLevelTitle(syncedLevel).title;
+    return propRank || levelTitle || 'Newbie';
+  }, [propRank, syncedLevel]);
 
   const evoProgress = useMemo(() => getRyuEvolutionProgress(syncedLevel), [syncedLevel]);
   const currentMeta = useMemo(() => getRyuStageMeta(syncedLevel), [syncedLevel]);

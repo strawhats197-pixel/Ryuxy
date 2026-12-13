@@ -1,37 +1,38 @@
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {
   ArrowLeft,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Crown,
   Flame,
+  Lock,
   Play,
-  RotateCcw,
-  Shield,
   Sparkles,
   Star,
   Trophy,
   X,
   Zap,
 } from 'lucide-react';
-import {CeremonyRankTarget, useVault} from '../context/VaultContext';
+import {useVault} from '../context/VaultContext';
 import {isOwnerAuthUser} from '../lib/firebase';
 import {
-  computeEffectiveSeasonalRank,
   computeLifetimeLevel,
+  getCumulativeXpForLevel,
+  getLevelTitle,
+  getNextLevelMilestoneTitle,
   getNextStreakMilestone,
-  LIFETIME_LEVEL_STEPS_1_TO_15,
-  LIFETIME_LEVEL_THRESHOLDS,
-  resolveEffectiveSeasonalRankXp,
+  LEVEL_MILESTONE_TITLES,
 } from '../services/appMeta';
-import {RankCrestKey} from '../services/crestEmblems';
+import {SovereignCrestKey} from '../services/crestEmblems';
 import {StaffRole, XpStats} from '../types/anime';
-import {AstralRankPill, LuxuryFrameKey, StaffRoleBadge} from './AstralRankBadge';
 import {CollectorAvatarMedallion} from './CollectorAvatarMedallion';
 import {NavPerimeterEnergyWave, resolveUserWaveCoatKey} from './NavEnergyWave';
-import {RankCrest} from './RankCrest';
+import {
+  LevelTitlePill,
+  LuxuryFrameKey,
+  SovereignCrest,
+  StaffRoleBadge,
+} from './SovereignRoleBadge';
 
 interface RanksXpGuideModalProps {
   open: boolean;
@@ -77,180 +78,59 @@ const XP_EARN_RULES = [
   },
 ];
 
-interface RankTierEntry {
-  name: CeremonyRankTarget;
-  crestKey: RankCrestKey;
+interface SovereignTierEntry {
+  name: 'Monarch' | 'Sentinel';
+  crestKey: SovereignCrestKey;
   coatKey: LuxuryFrameKey;
-  kind: 'astral' | 'sovereign';
-  staffRole?: StaffRole;
-  sovereignSubtitle?: string;
-  tierLabel: string;
-  numeral: string;
-  minXp: number;
+  staffRole: StaffRole;
+  sovereignSubtitle: string;
   requirementLabel: string;
   materialTitle: string;
   lore: string;
   titleGradient: string;
   accentHex: string;
   secondaryHex: string;
-  barGradient: string;
 }
 
-const SOVEREIGN_TIERS: RankTierEntry[] = [
+const SOVEREIGN_TIERS: SovereignTierEntry[] = [
   {
     name: 'Monarch',
     crestKey: 'monarch',
     coatKey: 'monarch',
-    kind: 'sovereign',
     staffRole: 'monarch',
     sovereignSubtitle: 'SUPREME ARCHITECT',
-    tierLabel: 'TIER S+ • APPOINTED SOVEREIGN',
-    numeral: 'S+',
-    minXp: 0,
     requirementLabel: 'Founder Sovereign',
     materialTitle: '24K Imperial Gold & Crimson',
     lore: 'Supreme founder authority governing Sentinel appointments, global spotlights, vault integrity, and the Imperial Monarch collector crest.',
     titleGradient: 'from-amber-100 via-amber-300 to-rose-400',
     accentHex: '#FBBF24',
     secondaryHex: '#E11D48',
-    barGradient: 'linear-gradient(90deg, #E11D48 0%, #FBBF24 62%, #FEF08A 100%)',
   },
   {
     name: 'Sentinel',
     crestKey: 'sentinel',
     coatKey: 'sentinel',
-    kind: 'sovereign',
     staffRole: 'sentinel',
     sovereignSubtitle: 'SOVEREIGN GUARDIAN',
-    tierLabel: 'TIER S+ • APPOINTED SOVEREIGN',
-    numeral: 'S+',
-    minXp: 0,
     requirementLabel: 'Appointed Guardian',
     materialTitle: 'Brushed Platinum, Teal & Amethyst',
     lore: 'Trusted Sovereign Guardian empowered to verify community watch/read links, curate templates, resolve reports, and wield the Platinum-Teal Sentinel crest.',
     titleGradient: 'from-teal-100 via-cyan-200 to-violet-300',
     accentHex: '#2DD4BF',
     secondaryHex: '#8B5CF6',
-    barGradient: 'linear-gradient(90deg, #8B5CF6 0%, #38BDF8 58%, #99F6E4 100%)',
   },
 ];
 
-const ASTRAL_TIERS: RankTierEntry[] = [
-  {
-    name: 'Spark',
-    crestKey: 'spark',
-    coatKey: 'spark',
-    kind: 'astral',
-    tierLabel: 'TIER I • SEASONAL RANK',
-    numeral: 'I',
-    minXp: 0,
-    requirementLabel: '0 XP',
-    materialTitle: 'Platinum Starlight',
-    lore: 'Initiate astral glimmer forged in smoked quartz and silver-rose starlight.',
-    titleGradient: 'from-slate-100 via-slate-200 to-rose-200',
-    accentHex: '#E2E8F0',
-    secondaryHex: '#FB7185',
-    barGradient: 'linear-gradient(90deg, #FB7185 0%, #FDE68A 52%, #E2E8F0 100%)',
-  },
-  {
-    name: 'Ember',
-    crestKey: 'ember',
-    coatKey: 'ember',
-    kind: 'astral',
-    tierLabel: 'TIER II • SEASONAL RANK',
-    numeral: 'II',
-    minXp: 1000,
-    requirementLabel: '1,000 XP',
-    materialTitle: 'Molten Bronze',
-    lore: 'Smoldering bronze-amber core radiating steady rising ember warmth.',
-    titleGradient: 'from-amber-100 via-orange-300 to-amber-500',
-    accentHex: '#F59E0B',
-    secondaryHex: '#EA580C',
-    barGradient: 'linear-gradient(90deg, #B45309 0%, #F59E0B 56%, #FEF3C7 100%)',
-  },
-  {
-    name: 'Flame',
-    crestKey: 'flame',
-    coatKey: 'flame',
-    kind: 'astral',
-    tierLabel: 'TIER III • SEASONAL RANK',
-    numeral: 'III',
-    minXp: 2500,
-    requirementLabel: '2,500 XP',
-    materialTitle: 'Solar Copper',
-    lore: 'Burnished copper-gold alloy swept by diagonal solar heat waves.',
-    titleGradient: 'from-amber-100 via-orange-400 to-yellow-300',
-    accentHex: '#F97316',
-    secondaryHex: '#FBBF24',
-    barGradient: 'linear-gradient(90deg, #EA580C 0%, #F97316 56%, #FDE047 100%)',
-  },
-  {
-    name: 'Nova',
-    crestKey: 'nova',
-    coatKey: 'nova',
-    kind: 'astral',
-    tierLabel: 'TIER IV • SEASONAL RANK',
-    numeral: 'IV',
-    minXp: 4800,
-    requirementLabel: '4,800 XP',
-    materialTitle: 'Crimson-Rose Supernova',
-    lore: 'Detonating crimson-rose stellar core cut by razor starlight glints.',
-    titleGradient: 'from-rose-100 via-rose-400 to-amber-200',
-    accentHex: '#FB7185',
-    secondaryHex: '#E11D48',
-    barGradient: 'linear-gradient(90deg, #E11D48 0%, #FB7185 58%, #FFE4E6 100%)',
-  },
-  {
-    name: 'Eclipse',
-    crestKey: 'eclipse',
-    coatKey: 'eclipse',
-    kind: 'astral',
-    tierLabel: 'TIER V • SEASONAL RANK',
-    numeral: 'V',
-    minXp: 7800,
-    requirementLabel: '7,800 XP',
-    materialTitle: 'Ultraviolet Nebula',
-    lore: 'Obsidian lunar umbra ringed by an endlessly orbiting ultraviolet corona.',
-    titleGradient: 'from-violet-100 via-purple-300 to-indigo-400',
-    accentHex: '#A78BFA',
-    secondaryHex: '#6366F1',
-    barGradient: 'linear-gradient(90deg, #6366F1 0%, #A855F7 58%, #F3E8FF 100%)',
-  },
-  {
-    name: 'Celestial',
-    crestKey: 'celestial',
-    coatKey: 'celestial',
-    kind: 'astral',
-    tierLabel: 'TIER VI • SEASONAL RANK',
-    numeral: 'VI',
-    minXp: 11200,
-    requirementLabel: '11,200 XP',
-    materialTitle: 'Cosmic Sapphire',
-    lore: 'Diamond-sapphire crystal prism shimmering beneath living ice-blue starlight.',
-    titleGradient: 'from-sky-100 via-cyan-300 to-blue-400',
-    accentHex: '#38BDF8',
-    secondaryHex: '#0284C7',
-    barGradient: 'linear-gradient(90deg, #2563EB 0%, #60A5FA 56%, #E0F2FE 100%)',
-  },
-  {
-    name: 'Transcendent',
-    crestKey: 'transcendent',
-    coatKey: 'transcendent',
-    kind: 'astral',
-    tierLabel: 'TIER VII • SEASONAL RANK',
-    numeral: 'VII',
-    minXp: 15000,
-    requirementLabel: '15,000+ XP',
-    materialTitle: 'Champagne Gold & Sapphire Aurora',
-    lore: 'Divine champagne-gold and sapphire-aurora collector crest reserved for quarterly legends.',
-    titleGradient: 'from-slate-50 via-amber-200 to-sky-300',
-    accentHex: '#FBBF24',
-    secondaryHex: '#38BDF8',
-    barGradient: 'linear-gradient(90deg, #34D399 0%, #FBBF24 58%, #FEF08A 100%)',
-  },
-];
+const LEVEL_MILESTONE_SUBTITLES: Record<number, string> = {
+  1: 'Opening chapter of your permanent anime & manga archive.',
+  25: 'Charting wider horizons across series, films, and genres.',
+  50: 'Dedicated enthusiast with a thriving cross-media library.',
+  75: 'Battle-tested collector standing firm across hundreds of entries.',
+  100: 'Century milestone forged by consistent completion and mastery.',
+  150: 'Commanding vast archives with unrivaled dedication.',
+  199: 'Peak permanent title — beyond limits, etching your legend forever.',
+};
 
-/** Stylized HUD Corner Brackets (┌ ┐ └ ┘) for Governance Plaques & Active Rank Cards */
 const HudCornerBrackets: React.FC<{color: string; size?: number}> = ({
   color,
   size = 14,
@@ -316,41 +196,26 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
     userRole,
     isOwner,
     isAdmin,
-    preferences,
     sentinelUids,
     staffSettings,
-    triggerRankCeremonyPreview,
     triggerLevelMilestonePreview,
-    triggerSeasonResetPreview,
   } = useVault();
 
-  // Merge live VaultContext XP stats with optional prop while strictly preserving 0 seasonalXP
   const syncedXpStats: XpStats = useMemo(() => {
     const live = liveXpStats;
     const prop = propXpStats;
     if (!prop) return live;
-    const sameSeason =
-      Boolean(live?.activeSeasonKey) &&
-      Boolean(prop?.activeSeasonKey) &&
-      live.activeSeasonKey === prop.activeSeasonKey;
     return {
       lifetimeXP: Math.max(live?.lifetimeXP ?? 0, prop?.lifetimeXP ?? 0),
-      seasonalXP: sameSeason
-        ? Math.max(live?.seasonalXP ?? 0, prop?.seasonalXP ?? 0)
-        : live?.seasonalXP ?? prop?.seasonalXP ?? 0,
-      activeSeasonKey: live?.activeSeasonKey || prop?.activeSeasonKey || '',
       dailyStreak: Math.max(live?.dailyStreak ?? 0, prop?.dailyStreak ?? 0),
       lastActiveDate: live?.lastActiveDate || prop?.lastActiveDate || '',
-      pastSeasonTrophies:
-        live?.pastSeasonTrophies && live.pastSeasonTrophies.length > 0
-          ? live.pastSeasonTrophies
-          : prop?.pastSeasonTrophies || [],
     };
   }, [liveXpStats, propXpStats]);
 
-  const effectiveRankXp = resolveEffectiveSeasonalRankXp(syncedXpStats);
-  const seasonal = computeEffectiveSeasonalRank(syncedXpStats);
-  const lifetime = computeLifetimeLevel(syncedXpStats?.lifetimeXP ?? 0);
+  const totalXp = syncedXpStats?.lifetimeXP ?? 0;
+  const lifetime = computeLifetimeLevel(totalXp);
+  const levelMeta = getLevelTitle(lifetime.level);
+  const nextTitleMeta = getNextLevelMilestoneTitle(lifetime.level);
   const nextStreak = getNextStreakMilestone(syncedXpStats?.dailyStreak ?? 0);
 
   const isMonarchAccount =
@@ -365,27 +230,24 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
       userRole === 'sentinel' ||
       Boolean(user?.uid && sentinelUids.includes(user.uid)));
 
-  const activeTier: RankTierEntry = isMonarchAccount
+  const activeSovereign: SovereignTierEntry | null = isMonarchAccount
     ? SOVEREIGN_TIERS[0]
     : isSentinelAccount
     ? SOVEREIGN_TIERS[1]
-    : ASTRAL_TIERS.find((t) => t.name === seasonal.rank) ?? ASTRAL_TIERS[0];
+    : null;
 
-  const userSeasonalIndex = useMemo(() => {
-    const idx = ASTRAL_TIERS.findIndex((t) => t.name === seasonal.rank);
-    return idx >= 0 ? idx : 0;
-  }, [seasonal.rank]);
+  const activeAccentHex = activeSovereign ? activeSovereign.accentHex : levelMeta.color;
+  const activeSecondaryHex = activeSovereign
+    ? activeSovereign.secondaryHex
+    : levelMeta.secondaryColor;
 
-  const [carouselIndex, setCarouselIndex] = useState<number>(userSeasonalIndex);
-  const [previewTier, setPreviewTier] = useState<RankTierEntry | null>(null);
-  const touchStartXRef = useRef<number | null>(null);
+  const [previewTier, setPreviewTier] = useState<SovereignTierEntry | null>(null);
 
   useEffect(() => {
     if (open) {
-      setCarouselIndex(userSeasonalIndex);
       setPreviewTier(null);
     }
-  }, [open, userSeasonalIndex]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -396,10 +258,6 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
         } else {
           onClose();
         }
-      } else if (e.key === 'ArrowLeft') {
-        setCarouselIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === 'ArrowRight') {
-        setCarouselIndex((i) => Math.min(ASTRAL_TIERS.length - 1, i + 1));
       }
     };
     const onShareCard = () => onClose();
@@ -414,8 +272,6 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   if (!open || typeof document === 'undefined') return null;
 
   const activeCoatKey = resolveUserWaveCoatKey({
-    rank: seasonal.rank,
-    coatMode: preferences.navCoatMode || 'role',
     uid: user?.uid,
     role: userRole,
     isOwner: isMonarchAccount,
@@ -428,54 +284,42 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
     ? currentUserProfile.displayName || user.displayName || 'Collector'
     : 'Guest Collector';
 
-  const canGoPrev = carouselIndex > 0;
-  const canGoNext = carouselIndex < ASTRAL_TIERS.length - 1;
-  const currentCarouselTier = ASTRAL_TIERS[carouselIndex] ?? ASTRAL_TIERS[0];
-  const leftCarouselTier = canGoPrev ? ASTRAL_TIERS[carouselIndex - 1] ?? null : null;
-  const rightCarouselTier = canGoNext ? ASTRAL_TIERS[carouselIndex + 1] ?? null : null;
-
-  const stepCarousel = (delta: -1 | 1) => {
-    setCarouselIndex((i) => Math.max(0, Math.min(ASTRAL_TIERS.length - 1, i + delta)));
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartXRef.current = e.touches[0]?.clientX ?? null;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    const startX = touchStartXRef.current;
-    touchStartXRef.current = null;
-    if (startX === null) return;
-    const endX = e.changedTouches[0]?.clientX ?? startX;
-    const diff = endX - startX;
-    if (Math.abs(diff) >= 40) {
-      stepCarousel(diff < 0 ? 1 : -1);
-    }
-  };
-
-  const isHeldTier = (tier: RankTierEntry) => {
+  const isHeldSovereign = (tier: SovereignTierEntry) => {
     if (tier.crestKey === 'monarch') return isMonarchAccount;
-    if (tier.crestKey === 'sentinel') return isSentinelAccount;
-    return !isMonarchAccount && !isSentinelAccount && seasonal.rank === tier.name;
+    return isSentinelAccount;
   };
+
+  const progressToNextTitlePct = nextTitleMeta
+    ? Math.min(
+        100,
+        Math.max(
+          4,
+          Math.round(
+            ((lifetime.level - levelMeta.minLevel) /
+              Math.max(1, nextTitleMeta.minLevel - levelMeta.minLevel)) *
+              100
+          )
+        )
+      )
+    : 100;
 
   return createPortal(
     <div
       className="fixed inset-0 z-50 w-full max-w-full min-w-0 box-border bg-[#06080F] text-white overflow-y-auto overflow-x-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Astral Ranks, Sovereign Roles & XP Archive"
+      aria-label="Levels & XP Guide"
     >
       {/* Ambient Top Radial Aura */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0"
         style={{
-          background: `radial-gradient(ellipse 78% 36% at 50% 0%, ${activeTier.accentHex}1b 0%, ${activeTier.secondaryHex}0e 45%, transparent 78%)`,
+          background: `radial-gradient(ellipse 78% 36% at 50% 0%, ${activeAccentHex}1b 0%, ${activeSecondaryHex}0e 45%, transparent 78%)`,
         }}
       />
 
-      {/* 1. Sticky Top Navigation Bar: ← Back to Profile (left) + Astral Ranks, Sovereign Roles & XP Archive (right) */}
+      {/* Sticky Top Navigation Bar */}
       <header
         className="sticky top-0 z-30 w-full max-w-full min-w-0 box-border bg-[#06080F]/95 backdrop-blur-md border-b border-white/[0.08] px-3 sm:px-6 pb-3"
         style={{paddingTop: 'max(env(safe-area-inset-top, 0px), 0.85rem)'}}
@@ -492,10 +336,10 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
           <div className="min-w-0 text-right">
             <h1 className="font-display text-xs sm:text-sm font-bold text-slate-100 tracking-tight truncate">
-              Astral Ranks, Sovereign Roles &amp; XP Archive
+              Levels &amp; XP Guide
             </h1>
             <p className="text-[10px] font-mono text-slate-400 truncate hidden sm:block">
-              Synced with {displayName} • {activeTier.name} • Lv. {lifetime.level}
+              Synced with {displayName} • Lv. {lifetime.level} · {levelMeta.title}
             </p>
           </div>
         </div>
@@ -505,38 +349,53 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
         className="relative z-10 w-full max-w-4xl mx-auto min-w-0 box-border px-3 sm:px-6 py-4 sm:py-6 space-y-7"
         style={{paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 3rem)'}}
       >
-        {/* 3-Column Collector Summary Strip (Active Rank | Lifetime Level | Daily Streak) */}
+        {/* 3-Column Collector Summary Strip (Active Title | Lifetime Level | Daily Streak) */}
         <section
           aria-label="Collector Standing Summary"
           className="grid grid-cols-3 gap-2 sm:gap-3 w-full max-w-full min-w-0"
         >
-          {/* Active Rank */}
+          {/* Active Title */}
           <div
             className="relative overflow-hidden rounded-2xl bg-[#0A0E19] px-2.5 sm:px-4 py-3 min-w-0 box-border flex flex-col justify-between"
             style={{
-              border: `1px solid ${activeTier.accentHex}45`,
-              boxShadow: `0 12px 28px -18px ${activeTier.accentHex}60`,
+              border: `1px solid ${activeAccentHex}45`,
+              boxShadow: `0 12px 28px -18px ${activeAccentHex}60`,
             }}
           >
             <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1 truncate">
-              <Sparkles className="w-3 h-3 shrink-0" style={{color: activeTier.accentHex}} />
-              <span className="truncate">Active Rank</span>
+              <Sparkles className="w-3 h-3 shrink-0" style={{color: activeAccentHex}} />
+              <span className="truncate">Active Title</span>
             </div>
             <div className="mt-1.5 flex items-center gap-2 min-w-0">
-              <RankCrest
-                rank={activeTier.crestKey}
-                sizeVariant="micro"
-                animated={false}
-                className="w-6 h-6 sm:w-7 sm:h-7 shrink-0"
-              />
+              {activeSovereign ? (
+                <SovereignCrest
+                  role={activeSovereign.crestKey}
+                  sizeVariant="micro"
+                  animated={false}
+                  className="w-6 h-6 sm:w-7 sm:h-7 shrink-0"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center shrink-0 border"
+                  style={{
+                    backgroundColor: `${levelMeta.color}1c`,
+                    borderColor: `${levelMeta.color}55`,
+                    color: levelMeta.color,
+                  }}
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                </span>
+              )}
               <div className="min-w-0">
                 <div
-                  className={`font-display text-xs sm:text-base font-extrabold uppercase tracking-wide bg-gradient-to-r ${activeTier.titleGradient} bg-clip-text text-transparent truncate`}
+                  className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wide truncate"
+                  style={{color: levelMeta.color}}
                 >
-                  {activeTier.name}
+                  Lv. {lifetime.level} · {levelMeta.title}
                 </div>
                 <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
-                  {effectiveRankXp.toLocaleString()} XP
+                  {totalXp.toLocaleString()} XP
                 </div>
               </div>
             </div>
@@ -567,7 +426,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 Level {lifetime.level}
               </div>
               <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
-                {(syncedXpStats.lifetimeXP ?? 0).toLocaleString()} / {lifetime.nextLevelXp.toLocaleString()}
+                {totalXp.toLocaleString()} / {lifetime.nextLevelXp.toLocaleString()}
               </div>
             </div>
           </div>
@@ -580,7 +439,8 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             </div>
             <div className="mt-1.5 min-w-0">
               <div className="font-display text-sm sm:text-base font-extrabold text-orange-300 tabular-nums truncate">
-                {syncedXpStats.dailyStreak ?? 0} {(syncedXpStats.dailyStreak ?? 0) === 1 ? 'Day' : 'Days'}
+                {syncedXpStats.dailyStreak ?? 0}{' '}
+                {(syncedXpStats.dailyStreak ?? 0) === 1 ? 'Day' : 'Days'}
               </div>
               <div className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
                 Day {nextStreak.nextMilestoneDay}: +{nextStreak.nextMilestoneXp.toLocaleString()} XP
@@ -589,138 +449,123 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           </div>
         </section>
 
-        {/* Live Avatar Ring & Aura Preview Panel (appears smoothly when user clicks ▶ Preview) */}
+        {/* Live Avatar Ring & Aura Preview Floating Sheet for Sovereign Roles */}
         {previewTier && (
-          <section
-            aria-label={`Live Aura Preview for ${previewTier.name}`}
-            className="relative overflow-hidden rounded-2xl bg-[#0A0F1D] p-4 sm:p-5 w-full max-w-full min-w-0 box-border"
-            style={{
-              border: `1px solid ${previewTier.accentHex}75`,
-              boxShadow: `0 18px 40px -18px ${previewTier.accentHex}70`,
-            }}
+          <div
+            role="presentation"
+            onClick={() => setPreviewTier(null)}
+            className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-[fadeIn_160ms_ease-out]"
           >
-            <HudCornerBrackets color={`${previewTier.accentHex}cc`} size={12} />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
+            <section
+              aria-label={`Live Aura Preview for ${previewTier.name}`}
+              onClick={(e) => e.stopPropagation()}
+              className="relative overflow-hidden rounded-2xl bg-[#0A0F1D] p-4 sm:p-5 w-full max-w-lg min-w-0 box-border shadow-2xl"
               style={{
-                background: `radial-gradient(ellipse 65% 80% at 20% 50%, ${previewTier.accentHex}22 0%, transparent 65%)`,
+                border: `1px solid ${previewTier.accentHex}85`,
+                boxShadow: `0 24px 56px -14px ${previewTier.accentHex}85, 0 0 0 1px rgba(255,255,255,0.06)`,
               }}
-            />
+            >
+              <HudCornerBrackets color={`${previewTier.accentHex}cc`} size={12} />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background: `radial-gradient(ellipse 65% 80% at 20% 50%, ${previewTier.accentHex}24 0%, transparent 65%)`,
+                }}
+              />
 
-            <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4 min-w-0">
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="relative shrink-0 overflow-visible p-1">
-                  <CollectorAvatarMedallion
-                    avatarUrl={user ? activeAvatarUrl : null}
-                    displayName={displayName}
-                    sizeClass="w-16 h-16"
-                    rank={previewTier.kind === 'astral' ? previewTier.name : seasonal.rank}
-                    role={previewTier.staffRole}
-                    isOwner={previewTier.crestKey === 'monarch'}
-                    isAdmin={previewTier.crestKey === 'sentinel'}
-                    isSignedIn
-                    coatKey={previewTier.coatKey}
-                    energyWaveEnabled
-                    waveSize="lg"
-                  />
+              <div className="relative z-10 flex items-start justify-between gap-3 mb-3">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-amber-200/90 pt-1">
+                  Live Avatar Ring &amp; Aura Preview
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-amber-200/90">
-                    Live Avatar Ring &amp; Aura Preview
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`font-display text-lg font-extrabold uppercase tracking-wider bg-gradient-to-r ${previewTier.titleGradient} bg-clip-text text-transparent`}
-                    >
-                      {previewTier.name}
-                    </span>
-                    {previewTier.kind === 'sovereign' ? (
-                      <StaffRoleBadge
-                        role={previewTier.staffRole}
-                        isOwnerFlag={previewTier.crestKey === 'monarch'}
-                        size="xs"
-                      />
-                    ) : (
-                      <AstralRankPill
-                        rank={previewTier.name}
-                        color={previewTier.accentHex}
-                        size="xs"
-                      />
-                    )}
-                  </div>
-                  <div className="text-[11px] text-slate-300">{previewTier.materialTitle}</div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = previewTier.name;
-                    onClose();
-                    triggerRankCeremonyPreview(target);
-                  }}
-                  className="min-h-[36px] px-3.5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 border transition-colors cursor-pointer"
-                  style={{
-                    backgroundColor: `${previewTier.accentHex}28`,
-                    borderColor: `${previewTier.accentHex}75`,
-                  }}
-                >
-                  <Play className="w-3 h-3 fill-current" />
-                  <span>Play Ceremony</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setPreviewTier(null)}
                   aria-label="Close Live Aura Preview"
-                  className="w-9 h-9 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/15 text-slate-200 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/15 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-            </div>
 
-            {/* Live Perimeter Energy Wave Strip Preview */}
-            <div className="relative z-10 mt-3.5 h-8 rounded-full overflow-hidden">
-              <NavPerimeterEnergyWave coatKey={previewTier.coatKey} enabled />
-              <div className="relative z-20 h-full flex items-center justify-center text-[10px] font-mono font-bold uppercase tracking-[0.2em] text-white/90">
-                {previewTier.name} Navigation Energy Coat
+              <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-4 min-w-0">
+                <div className="flex items-center gap-4 min-w-0 w-full sm:w-auto">
+                  <div className="relative shrink-0 overflow-visible p-2">
+                    <CollectorAvatarMedallion
+                      avatarUrl={user ? activeAvatarUrl : null}
+                      displayName={displayName}
+                      sizeClass="w-16 h-16"
+                      role={previewTier.staffRole}
+                      isOwner={previewTier.crestKey === 'monarch'}
+                      isAdmin={previewTier.crestKey === 'sentinel'}
+                      isSignedIn
+                      coatKey={previewTier.coatKey}
+                      energyWaveEnabled
+                      waveSize="lg"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`font-display text-lg font-extrabold uppercase tracking-wider bg-gradient-to-r ${previewTier.titleGradient} bg-clip-text text-transparent`}
+                      >
+                        {previewTier.name}
+                      </span>
+                      <StaffRoleBadge
+                        role={previewTier.staffRole}
+                        isOwnerFlag={previewTier.crestKey === 'monarch'}
+                        isAdminFlag={previewTier.crestKey === 'sentinel'}
+                        size="xs"
+                      />
+                    </div>
+                    <div className="text-[11px] text-slate-300 leading-snug">
+                      {previewTier.materialTitle}
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
-          </section>
+
+              {/* Live Perimeter Energy Wave Strip Preview */}
+              <div className="relative z-10 mt-4 h-8 rounded-full overflow-hidden">
+                <NavPerimeterEnergyWave coatKey={previewTier.coatKey} enabled />
+                <div className="relative z-20 h-full flex items-center justify-center text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white/90 px-3 text-center">
+                  {previewTier.name} Navigation Energy Coat
+                </div>
+              </div>
+            </section>
+          </div>
         )}
 
-        {/* 2. SOVEREIGN ROLES — Exclusive Governance Plaques (Full-Width Obsidian HUD Cards) */}
+        {/* Section 1: SOVEREIGN ROLES — Monarch & Sentinel */}
         <section aria-label="Sovereign Roles" className="space-y-3.5 w-full max-w-full min-w-0">
           <div className="flex items-center gap-2.5 px-0.5 min-w-0">
             <Crown className="w-4 h-4 text-amber-300 shrink-0" />
             <h2 className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-[0.18em] text-amber-200 truncate">
-              SOVEREIGN ROLES — Exclusive Governance Plaques
+              Sovereign Roles — Monarch &amp; Sentinel
             </h2>
             <div className="flex-1 h-px bg-gradient-to-r from-amber-300/35 to-transparent" />
           </div>
 
-          <div className="space-y-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {SOVEREIGN_TIERS.map((tier) => {
-              const held = isHeldTier(tier);
+              const held = isHeldSovereign(tier);
               const isPreviewing = previewTier?.crestKey === tier.crestKey;
               return (
                 <article
                   key={tier.crestKey}
-                  className="relative overflow-hidden rounded-2xl bg-[#080B14] px-4 sm:px-6 py-5 sm:py-6 w-full max-w-full min-w-0 box-border transition-colors"
+                  className="relative overflow-hidden rounded-2xl bg-[#080B14] px-4 sm:px-5 py-5 w-full max-w-full min-w-0 box-border transition-colors"
                   style={{
-                    border: held || isPreviewing
-                      ? `1px solid ${tier.accentHex}80`
-                      : `1px solid ${tier.accentHex}38`,
+                    border:
+                      held || isPreviewing
+                        ? `1px solid ${tier.accentHex}80`
+                        : `1px solid ${tier.accentHex}38`,
                     boxShadow: held
                       ? `0 20px 44px -22px ${tier.accentHex}66, inset 0 1px 0 0 ${tier.accentHex}30`
                       : `0 16px 36px -24px ${tier.accentHex}38`,
                   }}
                 >
-                  <HudCornerBrackets color={`${tier.accentHex}b8`} size={15} />
+                  <HudCornerBrackets color={`${tier.accentHex}b8`} size={13} />
 
-                  {/* Subtle Radial Sanctuary Spotlight */}
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0"
@@ -729,9 +574,8 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     }}
                   />
 
-                  <div className="relative z-10 flex flex-col items-center text-center space-y-3 max-w-xl mx-auto">
-                    {/* 1. Large Centered 88px Crest Emblem at TOP */}
-                    <div className="relative mt-0.5 w-[88px] h-[88px] flex items-center justify-center">
+                  <div className="relative z-10 flex flex-col items-center text-center space-y-2.5 max-w-md mx-auto">
+                    <div className="relative mt-0.5 w-[80px] h-[80px] flex items-center justify-center">
                       <div
                         aria-hidden="true"
                         className="pointer-events-none absolute -inset-4 rounded-full"
@@ -739,16 +583,15 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                           background: `radial-gradient(circle, ${tier.accentHex}42 0%, ${tier.secondaryHex}1a 46%, transparent 74%)`,
                         }}
                       />
-                      <RankCrest
-                        rank={tier.crestKey}
+                      <SovereignCrest
+                        role={tier.crestKey}
                         animated
                         showRadialGlow
-                        className="relative z-10 w-[88px] h-[88px]"
+                        className="relative z-10 w-[80px] h-[80px]"
                       />
                     </div>
 
-                    {/* 2. Single Assigned Sovereign Role Badge Centered Beneath Crest */}
-                    <div className="flex items-center justify-center">
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
                       <span
                         data-testid={`sovereign-role-badge-${tier.crestKey}`}
                         className="px-3 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase tracking-[0.16em] border"
@@ -758,41 +601,37 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                           color: tier.accentHex,
                         }}
                       >
-                        {tier.sovereignSubtitle || tier.requirementLabel.toUpperCase()}
+                        {tier.sovereignSubtitle}
                       </span>
+                      {held && (
+                        <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-emerald-500/18 border border-emerald-400/40 text-[9.5px] font-mono font-bold uppercase text-emerald-200">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <span>Active Role</span>
+                        </span>
+                      )}
                     </div>
 
-                    {/* 3. Bold Colored Uppercase Title */}
                     <h3
-                      className={`font-display text-2xl sm:text-3xl font-black uppercase tracking-[0.16em] bg-gradient-to-r ${tier.titleGradient} bg-clip-text text-transparent`}
+                      className={`font-display text-xl sm:text-2xl font-black uppercase tracking-[0.16em] bg-gradient-to-r ${tier.titleGradient} bg-clip-text text-transparent`}
                     >
                       {tier.name.toUpperCase()}
                     </h3>
 
-                    {/* 4. Centered Description */}
-                    <p className="text-xs sm:text-sm text-slate-300/95 leading-relaxed max-w-lg">
-                      {tier.lore}
-                    </p>
+                    <p className="text-xs text-slate-300/95 leading-relaxed">{tier.lore}</p>
 
-                    {/* 5. Single Centered ▶ Preview Button */}
                     <div className="pt-1 flex items-center justify-center">
                       <button
                         type="button"
                         onClick={() => setPreviewTier(tier)}
-                        className="min-h-[36px] px-5 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 border transition-colors cursor-pointer"
+                        className="min-h-[34px] px-4 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 border transition-colors cursor-pointer"
                         style={{
                           backgroundColor: `${tier.accentHex}24`,
                           borderColor: `${tier.accentHex}75`,
                         }}
                       >
                         <Play className="w-3 h-3 fill-current" />
-                        <span>Preview</span>
+                        <span>Preview Aura</span>
                       </button>
-                    </div>
-
-                    {/* 6. Subtle Uppercase APPOINTED SOVEREIGN Footer Label */}
-                    <div className="pt-1 text-[10px] font-mono font-semibold uppercase tracking-[0.24em] text-slate-400/85">
-                      APPOINTED SOVEREIGN
                     </div>
                   </div>
                 </article>
@@ -801,262 +640,163 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           </div>
         </section>
 
-        {/* 3. QUARTERLY SEASONAL ASTRAL RANKS — Tall Portrait 3-Card Coverflow Carousel */}
+        {/* Section 2: NAMED LEVEL MILESTONES (Lv. 1 Newbie → Lv. 199+ Transcended) */}
         <section
-          aria-label="Quarterly Seasonal Astral Ranks"
-          className="space-y-3 w-full max-w-full min-w-0"
+          aria-label="Named Level Milestones"
+          className="space-y-3.5 w-full max-w-full min-w-0"
         >
-          <div className="space-y-1.5 px-0.5 min-w-0">
-            <div className="flex items-center justify-between gap-2 min-w-0">
-              <div className="flex items-center gap-2 min-w-0">
-                <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
-                <h2 className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-[0.14em] text-white leading-snug truncate">
-                  QUARTERLY SEASONAL ASTRAL RANKS
-                </h2>
-              </div>
-
-              <span
-                data-testid="seasonal-carousel-counter"
-                className="text-[11px] font-mono font-bold text-slate-300 tabular-nums shrink-0"
-              >
-                {carouselIndex + 1} / {ASTRAL_TIERS.length} Tiers
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+              <h2 className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-[0.16em] text-white truncate">
+                Named Level Milestones (Lv. 1 → Lv. 199+)
+              </h2>
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                const previewLv =
+                  lifetime.level >= 10
+                    ? Math.max(10, Math.floor(lifetime.level / 10) * 10)
+                    : 10;
+                triggerLevelMilestonePreview(previewLv);
+              }}
+              className="min-h-[32px] px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-[11px] font-bold text-amber-200 inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              <span>Preview Decade Milestone</span>
+            </button>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <p className="text-[11.5px] sm:text-xs text-slate-400 leading-relaxed max-w-2xl">
-                Swipe or tap adjacent collector cards to inspect all 7 seasonal Astral Ranks. Seasonal
-                XP resets each quarter while banking your peak rank trophy.
-              </p>
-              <button
-                type="button"
-                data-testid="preview-season-reset-btn"
-                onClick={() => {
-                  onClose();
-                  triggerSeasonResetPreview();
+          {/* Progress toward next Named Title */}
+          <div className="rounded-2xl bg-[#0A0E19] border border-white/10 p-3.5 sm:p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <LevelTitlePill
+                  level={lifetime.level}
+                  title={levelMeta.title}
+                  color={levelMeta.color}
+                  size="sm"
+                />
+                <span className="text-slate-400 text-[11px] font-mono tabular-nums">
+                  {totalXp.toLocaleString()} XP total
+                </span>
+              </div>
+              {nextTitleMeta ? (
+                <span className="text-[11px] font-mono text-slate-300 tabular-nums">
+                  Next Title:{' '}
+                  <strong style={{color: nextTitleMeta.color}}>
+                    Lv. {nextTitleMeta.minLevel} {nextTitleMeta.title}
+                  </strong>{' '}
+                  ({Math.max(1, nextTitleMeta.minLevel - lifetime.level)} levels away)
+                </span>
+              ) : (
+                <span className="text-[11px] font-mono font-bold text-amber-300">
+                  Max Title Unlocked · Levels scale forever
+                </span>
+              )}
+            </div>
+            <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${progressToNextTitlePct}%`,
+                  background: `linear-gradient(90deg, ${levelMeta.color}, ${
+                    nextTitleMeta?.color ?? levelMeta.secondaryColor
+                  })`,
+                  boxShadow: `0 0 12px ${levelMeta.color}77`,
                 }}
-                className="min-h-[34px] px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-[11px] font-bold text-sky-200 inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3 shrink-0" />
-                <span>Preview Season Reset</span>
-              </button>
+              />
             </div>
           </div>
 
-          {/* Tall Portrait 3-Card Coverflow Stage with Floating Circular Edge Arrows */}
-          <div
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-            className="relative w-full max-w-full min-w-0 py-2 overflow-hidden select-none"
-          >
-            {/* Floating Circular Dark-Glass Left/Right Navigation Arrows (Hidden at Boundary Ends) */}
-            {canGoPrev && (
-              <button
-                type="button"
-                onClick={() => stepCarousel(-1)}
-                aria-label="Previous Seasonal Rank"
-                className="absolute left-1.5 sm:left-3 top-[170px] -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-[#070B14]/88 hover:bg-[#11182A] border border-white/20 text-white shadow-lg flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            )}
-            {canGoNext && (
-              <button
-                type="button"
-                onClick={() => stepCarousel(1)}
-                aria-label="Next Seasonal Rank"
-                className="absolute right-1.5 sm:right-3 top-[170px] -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-[#070B14]/88 hover:bg-[#11182A] border border-white/20 text-white shadow-lg flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            )}
-
-            <div className="relative flex items-center justify-center w-full max-w-full min-w-0 min-h-[348px] sm:min-h-[364px]">
-              {/* Left Flanking Adjacent Portrait Card (Only rendered when not at Tier I) */}
-              {leftCarouselTier && (
-                <button
-                  type="button"
-                  data-testid="seasonal-left-card"
-                  onClick={() => stepCarousel(-1)}
-                  aria-label={`Select ${leftCarouselTier.name} Rank`}
-                  className="absolute left-1/2 -translate-x-[112%] sm:-translate-x-[120%] z-10 w-[195px] sm:w-[215px] min-h-[310px] overflow-hidden rounded-2xl bg-[#080B14]/92 border border-white/12 p-4 text-center flex flex-col items-center justify-center gap-2.5 opacity-55 hover:opacity-80 scale-[0.88] transition-all duration-300 cursor-pointer"
-                >
-                  <RankCrest
-                    rank={leftCarouselTier.crestKey}
-                    animated={false}
-                    crisp
-                    className="w-[74px] h-[74px]"
-                  />
-                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-mono font-bold text-slate-300 uppercase tracking-wider tabular-nums">
-                    Tier {leftCarouselTier.numeral} • {leftCarouselTier.requirementLabel}
-                  </span>
-                  <div className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-200 truncate max-w-full">
-                    {leftCarouselTier.name}
-                  </div>
-                  <div className="text-[10px] font-mono text-slate-400 truncate max-w-full">
-                    {leftCarouselTier.materialTitle}
-                  </div>
-                </button>
-              )}
-
-              {/* Center Active Tall Portrait Card */}
-              <article
-                data-testid="seasonal-active-card"
-                className="relative z-20 w-[215px] sm:w-[235px] min-h-[340px] sm:min-h-[354px] overflow-hidden rounded-2xl bg-[#0A0E1B] px-4 sm:px-5 py-5 text-center flex flex-col items-center justify-between gap-2.5 box-border transition-all duration-300"
-                style={{
-                  border: `1px solid ${currentCarouselTier.accentHex}88`,
-                  boxShadow: `0 22px 48px -20px ${currentCarouselTier.accentHex}70, inset 0 1px 0 0 ${currentCarouselTier.accentHex}38`,
-                }}
-              >
-                <HudCornerBrackets color={`${currentCarouselTier.accentHex}cc`} size={13} />
-
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0"
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {LEVEL_MILESTONE_TITLES.map((milestone) => {
+              const unlocked = lifetime.level >= milestone.minLevel;
+              const isCurrent = levelMeta.minLevel === milestone.minLevel;
+              const requiredXp = getCumulativeXpForLevel(milestone.minLevel);
+              return (
+                <article
+                  key={milestone.minLevel}
+                  className="relative overflow-hidden rounded-2xl bg-[#080B14] p-3.5 box-border flex flex-col justify-between gap-2.5 transition-colors"
                   style={{
-                    background: `radial-gradient(ellipse 78% 58% at 50% 24%, ${currentCarouselTier.accentHex}26 0%, ${currentCarouselTier.secondaryHex}10 50%, transparent 78%)`,
+                    border: isCurrent
+                      ? `1px solid ${milestone.color}99`
+                      : unlocked
+                      ? `1px solid ${milestone.color}44`
+                      : '1px solid rgba(255,255,255,0.08)',
+                    boxShadow: isCurrent
+                      ? `0 16px 34px -20px ${milestone.color}88`
+                      : undefined,
                   }}
-                />
-
-                {/* 1. 96px Glowing Emblem at TOP */}
-                <div className="relative z-10 mt-1 w-[96px] h-[96px] flex items-center justify-center shrink-0">
+                >
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute -inset-4 rounded-full"
+                    className="pointer-events-none absolute inset-0"
                     style={{
-                      background: `radial-gradient(circle, ${currentCarouselTier.accentHex}42 0%, ${currentCarouselTier.secondaryHex}18 48%, transparent 74%)`,
+                      background: `radial-gradient(ellipse 80% 60% at 15% 10%, ${milestone.color}${
+                        unlocked ? '18' : '0a'
+                      } 0%, transparent 70%)`,
                     }}
                   />
-                  <RankCrest
-                    rank={currentCarouselTier.crestKey}
-                    animated
-                    showRadialGlow
-                    className="relative z-10 w-[96px] h-[96px]"
-                  />
-                </div>
 
-                {/* 2. Tier / XP Pill Below Emblem */}
-                <div className="relative z-10 flex flex-wrap items-center justify-center gap-1">
-                  <span
-                    className="px-2.5 py-0.5 rounded-full text-[9.5px] font-mono font-bold uppercase tracking-[0.14em] border tabular-nums"
-                    style={{
-                      backgroundColor: `${currentCarouselTier.accentHex}18`,
-                      borderColor: `${currentCarouselTier.accentHex}55`,
-                      color: currentCarouselTier.accentHex,
-                    }}
-                  >
-                    TIER {currentCarouselTier.numeral} • {currentCarouselTier.requirementLabel}
-                  </span>
-                  {isHeldTier(currentCarouselTier) && (
-                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500/18 border border-emerald-400/40 text-[9px] font-mono font-bold uppercase text-emerald-200">
-                      <CheckCircle2 className="w-2.5 h-2.5" />
-                      <span>Current</span>
-                    </span>
-                  )}
-                </div>
+                  <div className="relative z-10 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-mono font-bold uppercase tracking-[0.14em] text-slate-400 tabular-nums">
+                        Lv. {milestone.minLevel}
+                        {milestone.minLevel === 199 ? '+' : '+'} · {requiredXp.toLocaleString()} XP
+                      </div>
+                      <h3
+                        className="font-display text-base font-black uppercase tracking-wider mt-0.5 truncate"
+                        style={{color: milestone.color}}
+                      >
+                        {milestone.title}
+                      </h3>
+                    </div>
 
-                {/* 3. Bold Uppercase Rank Name + 4. Colored Material Subtitle + 5. 3-Line Lore */}
-                <div className="relative z-10 space-y-1 w-full min-w-0">
-                  <h3
-                    className={`font-display text-lg sm:text-xl font-black uppercase tracking-[0.12em] bg-gradient-to-r ${currentCarouselTier.titleGradient} bg-clip-text text-transparent truncate`}
-                  >
-                    {currentCarouselTier.name.toUpperCase()}
-                  </h3>
-                  <div
-                    className="text-[10px] font-mono font-semibold uppercase tracking-[0.12em] truncate"
-                    style={{color: `${currentCarouselTier.accentHex}dd`}}
-                  >
-                    {currentCarouselTier.materialTitle}
+                    {isCurrent ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/18 border border-emerald-400/45 text-[9.5px] font-mono font-bold uppercase text-emerald-200 shrink-0">
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Current</span>
+                      </span>
+                    ) : unlocked ? (
+                      <span
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-mono font-bold uppercase border shrink-0"
+                        style={{
+                          backgroundColor: `${milestone.color}18`,
+                          borderColor: `${milestone.color}55`,
+                          color: milestone.color,
+                        }}
+                      >
+                        <CheckCircle2 className="w-2.5 h-2.5" />
+                        <span>Unlocked</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/[0.04] border border-white/10 text-[9.5px] font-mono font-bold uppercase text-slate-400 shrink-0">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>Locked</span>
+                      </span>
+                    )}
                   </div>
-                  <p className="text-[11px] text-slate-300/90 leading-relaxed line-clamp-3 pt-0.5">
-                    {currentCarouselTier.lore}
+
+                  <p className="relative z-10 text-[11px] text-slate-400 leading-relaxed">
+                    {LEVEL_MILESTONE_SUBTITLES[milestone.minLevel] ||
+                      'Permanent lifetime progression title.'}
                   </p>
-                </div>
-
-                {/* 6. Single Centered ▶ Preview Button */}
-                <div className="relative z-10 pt-1 flex items-center justify-center w-full">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTier(currentCarouselTier)}
-                    className="min-h-[34px] px-4 rounded-xl text-xs font-bold text-white inline-flex items-center gap-1.5 border transition-colors cursor-pointer"
-                    style={{
-                      backgroundColor: `${currentCarouselTier.accentHex}24`,
-                      borderColor: `${currentCarouselTier.accentHex}75`,
-                    }}
-                  >
-                    <Play className="w-3 h-3 fill-current" />
-                    <span>Preview</span>
-                  </button>
-                </div>
-              </article>
-
-              {/* Right Flanking Adjacent Portrait Card (Only rendered when not at Tier VII) */}
-              {rightCarouselTier && (
-                <button
-                  type="button"
-                  data-testid="seasonal-right-card"
-                  onClick={() => stepCarousel(1)}
-                  aria-label={`Select ${rightCarouselTier.name} Rank`}
-                  className="absolute left-1/2 translate-x-[12%] sm:translate-x-[20%] z-10 w-[195px] sm:w-[215px] min-h-[310px] overflow-hidden rounded-2xl bg-[#080B14]/92 border border-white/12 p-4 text-center flex flex-col items-center justify-center gap-2.5 opacity-55 hover:opacity-80 scale-[0.88] transition-all duration-300 cursor-pointer"
-                >
-                  <RankCrest
-                    rank={rightCarouselTier.crestKey}
-                    animated={false}
-                    crisp
-                    className="w-[74px] h-[74px]"
-                  />
-                  <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/12 text-[9.5px] font-mono font-bold text-slate-300 uppercase tracking-wider tabular-nums">
-                    Tier {rightCarouselTier.numeral} • {rightCarouselTier.requirementLabel}
-                  </span>
-                  <div className="font-display text-sm font-extrabold uppercase tracking-wider text-slate-200 truncate max-w-full">
-                    {rightCarouselTier.name}
-                  </div>
-                  <div className="text-[10px] font-mono text-slate-400 truncate max-w-full">
-                    {rightCarouselTier.materialTitle}
-                  </div>
-                </button>
-              )}
-            </div>
-
-            {/* Dot Pagination Bar */}
-            <div
-              className="mt-3.5 flex items-center justify-center gap-2"
-              role="tablist"
-              aria-label="Seasonal Astral Rank Tiers"
-            >
-              {ASTRAL_TIERS.map((tier, idx) => {
-                const active = idx === carouselIndex;
-                return (
-                  <button
-                    key={tier.crestKey}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={`Jump to ${tier.name} (Tier ${tier.numeral})`}
-                    onClick={() => setCarouselIndex(idx)}
-                    className="h-2 rounded-full transition-all duration-200 cursor-pointer"
-                    style={{
-                      width: active ? 24 : 8,
-                      backgroundColor: active ? tier.accentHex : 'rgba(255,255,255,0.22)',
-                      boxShadow: active ? `0 0 10px ${tier.accentHex}99` : undefined,
-                    }}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Centered Uppercase Active Tier Caption Underneath Dots */}
-            <div
-              data-testid="seasonal-active-caption"
-              className="mt-2.5 text-center text-[11px] font-mono font-bold uppercase tracking-[0.22em]"
-              style={{color: currentCarouselTier.accentHex}}
-            >
-              TIER {currentCarouselTier.numeral} • {currentCarouselTier.name.toUpperCase()}
-            </div>
+                </article>
+              );
+            })}
           </div>
+
+          <p className="text-[11px] text-slate-400 leading-relaxed px-0.5">
+            Lifetime XP never resets. Every decade level (Lv. 10, 20, 30, …) triggers a celebration milestone, and your energy wave theme reflects{' '}
+            <span className="text-slate-200 font-semibold capitalize">{activeCoatKey}</span>{' '}
+            styling.
+          </p>
         </section>
 
-        {/* 4. HOW YOU EARN XP (Clean 2-Column Action Table) */}
+        {/* Section 3: HOW YOU EARN XP (Clean 2-Column Action Table) */}
         <section aria-label="How You Earn XP" className="space-y-3 min-w-0">
           <div className="flex items-center gap-2 px-0.5">
             <Zap className="w-4 h-4 text-[var(--rx-secondary)] shrink-0" />
@@ -1081,54 +821,6 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                 </span>
               </div>
             ))}
-          </div>
-        </section>
-
-        {/* 5. ENDLESS LIFETIME LEVEL CURVE (LV 1 → LV 15+) */}
-        <section aria-label="Endless Lifetime Level Curve" className="space-y-3 min-w-0">
-          <div className="flex items-center gap-2 px-0.5">
-            <Shield className="w-4 h-4 text-amber-300 shrink-0" />
-            <h2 className="text-[11px] sm:text-xs font-mono font-bold uppercase tracking-[0.18em] text-[var(--rx-accent-text)]">
-              ENDLESS LIFETIME LEVEL CURVE (LV 1 → LV 15+)
-            </h2>
-            <div className="flex-1 h-px bg-white/10" />
-          </div>
-
-          <div className="w-full max-w-full min-w-0 box-border rounded-2xl bg-[#0A0E19] border border-white/[0.08] p-3.5 sm:p-4 space-y-3">
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-              {LIFETIME_LEVEL_THRESHOLDS.map((totalXp, idx) => {
-                const lv = idx + 1;
-                const step = LIFETIME_LEVEL_STEPS_1_TO_15[idx];
-                const isCurrent = lifetime.level === lv;
-                return (
-                  <div
-                    key={lv}
-                    className={`rounded-xl p-2.5 border text-center tabular-nums min-w-0 ${
-                      isCurrent
-                        ? 'bg-amber-400/15 border-amber-400/70 shadow-[0_0_16px_-6px_rgba(251,191,36,0.65)]'
-                        : 'bg-[#070911] border-white/[0.07]'
-                    }`}
-                  >
-                    <div className="text-xs font-bold text-white flex items-center justify-center gap-1">
-                      <span>Lv {lv}</span>
-                      {isCurrent && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-300" aria-label="Current Level" />
-                      )}
-                    </div>
-                    <div className="text-[10px] font-mono text-[var(--rx-accent-text)] truncate">
-                      {totalXp.toLocaleString()} XP
-                    </div>
-                    {step > 0 && (
-                      <div className="text-[10px] text-slate-400 truncate">+{step} step</div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              Seasonal Astral XP resets each quarter while banking your peak rank trophy. Lifetime Levels never reset and scale endlessly beyond Level 15 (+200 XP per level step). Active aura coat:{' '}
-              <span className="text-slate-200 font-semibold capitalize">{activeCoatKey}</span>.
-            </p>
           </div>
         </section>
       </main>

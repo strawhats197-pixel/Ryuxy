@@ -166,7 +166,7 @@ function computeCornerPositionPx(
     typeof perchBottomOffsetPx === 'number'
       ? perchBottomOffsetPx
       : !isDesktop && navVisible
-      ? readNavHeightPx() + 10
+      ? readNavHeightPx() + 44
       : 18;
   const bottomOffset = hasBottomComposer ? Math.max(baseOffset, composerRaisedPx) : baseOffset;
   const bounds = getViewportBounds(sizePx);
@@ -1040,7 +1040,7 @@ export const RyuCompanionOverlay: React.FC<RyuCompanionOverlayProps> = ({
     : typeof perchBottomOffsetPx === 'number'
     ? `${perchBottomOffsetPx}px`
     : !isDesktop && navVisible
-    ? 'calc(var(--nav-height, 72px) + 10px)'
+    ? 'calc(var(--nav-height, 72px) + 44px)'
     : '18px';
 
   const cornerAnchorStyle: React.CSSProperties =

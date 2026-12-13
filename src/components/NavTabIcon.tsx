@@ -1,5 +1,5 @@
 import React, {useId} from 'react';
-import {LuxuryFrameKey} from './AstralRankBadge';
+import {LuxuryFrameKey} from './SovereignRoleBadge';
 
 export type NavTabKey = 'anime' | 'manga' | 'explore' | 'lists' | 'friends';
 
@@ -13,13 +13,7 @@ interface NavTabIconProps {
 const COAT_GRADIENT_STOPS: Record<LuxuryFrameKey, [string, string, string]> = {
   monarch: ['#FFFFFF', '#FEF08A', '#FBBF24'],
   sentinel: ['#FFFFFF', '#BAE6FD', '#38BDF8'],
-  transcendent: ['#FFFFFF', '#FEF08A', '#34D399'],
-  celestial: ['#FFFFFF', '#E0F2FE', '#38BDF8'],
-  eclipse: ['#FFFFFF', '#F3E8FF', '#C084FC'],
-  nova: ['#FFFFFF', '#FFE4E6', '#FB7185'],
-  flame: ['#FFFFFF', '#FEF08A', '#FB923C'],
-  ember: ['#FFFFFF', '#FEF3C7', '#FBBF24'],
-  spark: ['#FFFFFF', '#F8FAFC', '#F472B6'],
+  default: ['#FFFFFF', '#FDE047', '#F43F5E'],
 };
 
 export const NavTabIcon: React.FC<NavTabIconProps> = ({

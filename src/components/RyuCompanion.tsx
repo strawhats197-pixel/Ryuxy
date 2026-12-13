@@ -1,5 +1,5 @@
 import React, {useMemo} from 'react';
-import {LuxuryFrameKey} from './AstralRankBadge';
+import {LuxuryFrameKey} from './SovereignRoleBadge';
 import {RyuSpiritAvatar} from './RyuSpiritAvatar';
 import {
   getRyuStageMeta,

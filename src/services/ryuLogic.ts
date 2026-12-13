@@ -1,4 +1,4 @@
-import type {LuxuryFrameKey} from '../components/AstralRankBadge';
+import type {LuxuryFrameKey} from '../components/SovereignRoleBadge';
 
 export type RyuEvolutionStage = 1 | 2 | 3;
 

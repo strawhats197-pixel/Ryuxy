@@ -1,5 +1,6 @@
 import React, {Suspense, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
+import {Capacitor} from '@capacitor/core';
 import {
   Activity,
   ArrowLeft,
@@ -73,13 +74,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  AstralRankBadge,
-  AstralRankPill,
-  getAstralRankTierKey,
-  RankGlyph,
+  LevelTitlePill,
+  SovereignCrest,
   StaffRoleBadge,
   Top5GlobalBadgePill,
-} from '../components/AstralRankBadge';
+} from '../components/SovereignRoleBadge';
 import {CollectorAvatarMedallion} from '../components/CollectorAvatarMedallion';
 import {ContentMixDonut} from '../components/ContentMixDonut';
 import {DirectLinkModal, DirectLinkSubmissionPreset} from '../components/DirectLinkModal';
@@ -91,7 +90,6 @@ import {
 } from '../components/NavEnergyWave';
 import {PWAInstallButton} from '../components/PWAInstallButton';
 import {LauncherMonogramIcon} from '../components/LauncherMonogramIcon';
-import {RankCrest, normalizeRankCrestKey} from '../components/RankCrest';
 import {getRyuEvolutionStage} from '../components/RyuCompanion';
 import {RyuSpiritAvatar} from '../components/RyuSpiritAvatar';
 import {ShareCardPreviewModal} from '../components/ShareCardPreviewModal';
@@ -130,12 +128,13 @@ import {
   AdminServerHealth,
   AI_PROVIDER_CONFIGS,
   BUILD_DATE,
-  computeEffectiveSeasonalRank,
   computeEffectiveXp,
   computeLifetimeLevel,
   detectAiProviderFromKey,
   fetchAdminServerHealth,
   FONT_OPTIONS,
+  getLevelTitle,
+  getNextLevelMilestoneTitle,
   isNativeAndroidUpdaterAvailable,
   LOCAL_DEVICE_MODE_MESSAGE,
   parseStructuredReleaseNotes,
@@ -150,9 +149,7 @@ import {exportWatchlistToImdbCsv} from '../services/imdbImport';
 import {openExternalReaderUrl} from '../services/mangaReader';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {
-  CoatMode,
   computeGlobalTop5Badges,
-  formatSeasonLabel,
   getEffectiveUserRole,
   resolveDisplayedTop5Badges,
 } from '../services/part2Logic';
@@ -899,32 +896,26 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   const effectiveXp = useMemo(
     () =>
       computeEffectiveXp({
-        seasonalXP: xpStats.seasonalXP,
         lifetimeXP: xpStats.lifetimeXP,
         episodesWatched: stats.episodes,
         chaptersRead: stats.chapters,
         moviesWatched: stats.movies,
         completedCount: stats.completed,
       }),
-    [xpStats.seasonalXP, xpStats.lifetimeXP, stats.episodes, stats.chapters, stats.movies, stats.completed]
+    [xpStats.lifetimeXP, stats.episodes, stats.chapters, stats.movies, stats.completed]
   );
 
   const lifetimeInfo = useMemo(
     () => computeLifetimeLevel(effectiveXp.lifetimeXp),
     [effectiveXp.lifetimeXp]
   );
-  const effectiveSeasonalXp = effectiveXp.seasonalXp;
-  const seasonalInfo = useMemo(
-    () =>
-      computeEffectiveSeasonalRank({
-        seasonalXP: xpStats.seasonalXP,
-        lifetimeXP: xpStats.lifetimeXP,
-        episodesWatched: stats.episodes,
-        chaptersRead: stats.chapters,
-        moviesWatched: stats.movies,
-        completedCount: stats.completed,
-      }),
-    [xpStats.seasonalXP, xpStats.lifetimeXP, stats.episodes, stats.chapters, stats.movies, stats.completed]
+  const levelTitleMeta = useMemo(
+    () => getLevelTitle(lifetimeInfo.level),
+    [lifetimeInfo.level]
+  );
+  const nextLevelTitleMeta = useMemo(
+    () => getNextLevelMilestoneTitle(lifetimeInfo.level),
+    [lifetimeInfo.level]
   );
   const isMonarchAccount = useMemo(
     () =>
@@ -950,8 +941,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     () =>
       energyWaveEnabled
         ? resolveUserWaveCoatKey({
-            rank: seasonalInfo.rank,
-            coatMode: preferences.navCoatMode || 'role',
             uid: user?.uid,
             role: userRole,
             isOwner: isMonarchAccount,
@@ -962,8 +951,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         : null,
     [
       energyWaveEnabled,
-      seasonalInfo.rank,
-      preferences.navCoatMode,
       user?.uid,
       userRole,
       isMonarchAccount,
@@ -972,7 +959,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       staffSettings,
     ]
   );
-  const isLaunchCrestEnabled = preferences.launchCrestEnabled !== false;
 
   const handleCopyFriendId = async () => {
     if (!friendCode) return;
@@ -1069,20 +1055,18 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     setSharingRankCard(true);
     try {
       const {generateRankShareCardBlob} = await import('../services/shareCard');
+      const xpToNextLevel = Math.max(0, lifetimeInfo.nextLevelXp - effectiveXp.lifetimeXp);
       const blob = await generateRankShareCardBlob({
         displayName,
         username: currentUserProfile.username || undefined,
         avatarUrl: activeAvatarUrl || undefined,
         friendCode,
         userRole,
-        seasonalRank: seasonalInfo.rank,
-        rankColor: seasonalInfo.color,
-        rankProgressPct: seasonalInfo.progressPct,
-        nextRank: seasonalInfo.nextRank,
-        nextThreshold: seasonalInfo.nextThreshold,
+        levelTitle: levelTitleMeta.title,
+        levelProgressPct: lifetimeInfo.progressPct,
+        nextLevelXpNeeded: xpToNextLevel,
         lifetimeLevel: lifetimeInfo.level,
-        lifetimeXP: xpStats.lifetimeXP,
-        seasonalXP: effectiveSeasonalXp,
+        lifetimeXP: effectiveXp.lifetimeXp,
         dailyStreak: xpStats.dailyStreak,
         episodesWatched: stats.episodes,
         chaptersRead: stats.chapters,
@@ -1092,9 +1076,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
       });
       setRankCardPreview({
         blob,
-        fileName: `ryuxy-rank-${seasonalInfo.rank.toLowerCase()}.png`,
-        title: `${displayName} — ${seasonalInfo.rank} Rank on Ryuxy`,
-        shareText: `Lvl ${lifetimeInfo.level} · ${seasonalInfo.rank} Tier (${effectiveSeasonalXp} XP) on Ryuxy!`,
+        fileName: `ryuxy-level-${lifetimeInfo.level}-${levelTitleMeta.title.toLowerCase()}.png`,
+        title: `${displayName} — Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} on Ryuxy`,
+        shareText: `Lv. ${lifetimeInfo.level} · ${levelTitleMeta.title} (${effectiveXp.lifetimeXp.toLocaleString()} XP) on Ryuxy!`,
       });
     } finally {
       setSharingRankCard(false);
@@ -1982,9 +1966,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     (r) => !safeBannedUids.includes(r.targetUid) && !safeDeletedUids.includes(r.targetUid)
   );
   const safeStaffLogs = Array.isArray(staffLogs) ? staffLogs : [];
-  const safeTrophies = Array.isArray(xpStats?.pastSeasonTrophies)
-    ? xpStats.pastSeasonTrophies
-    : [];
 
   const openReportsCount = safeBrokenReports.filter((r) => r.status === 'Open').length;
   const openProfileReportsCount = safeProfileReports.filter((r) => r.status === 'Open').length;
@@ -2112,7 +2093,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   }, [appIconModalOpen]);
 
   const displayName = currentUserProfile.displayName || user?.displayName || 'Ryuxy Member';
-  const rankTierKey = getAstralRankTierKey(seasonalInfo.rank);
 
   const myGlobalTop5Badges = useMemo(() => {
     if (!user?.uid) return [];
@@ -2151,7 +2131,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 sentinelUids: safeSentinelUids,
                 staffSettings,
               }),
-              seasonalXP: xpStats.seasonalXP,
               lifetimeXP: xpStats.lifetimeXP,
               episodesCount: stats.episodes,
               chaptersCount: stats.chapters,
@@ -2184,7 +2163,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                 sentinelUids: safeSentinelUids,
                 staffSettings,
               }),
-              seasonalXP: xpStats.seasonalXP,
               lifetimeXP: xpStats.lifetimeXP,
               episodesCount: stats.episodes,
               chaptersCount: stats.chapters,
@@ -2209,7 +2187,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
     isAdmin,
     safeSentinelUids,
     staffSettings,
-    xpStats.seasonalXP,
     xpStats.lifetimeXP,
     stats.episodes,
     stats.chapters,
@@ -2239,7 +2216,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
   return (
     <div
       ref={sectionContainerRef}
-      className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4 px-0 pb-12"
+      className="rx-profile-enter w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4 sm:space-y-5 px-0.5 pb-12"
     >
       {/* Profile Header with Top-Left Back Button & Internal Settings Tabs */}
       <div className="flex items-center gap-2 w-full max-w-full min-w-0 box-border">
@@ -2281,72 +2258,29 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
         </div>
       </div>
 
-      {/* SECTION 1: ACCOUNT, ASTRAL RANKS, ACCOUNT LINKING & GUIDE */}
+      {/* SECTION 1: ACCOUNT, LIFETIME LEVELS, ACCOUNT LINKING & GUIDE */}
       {section === 'account' && (
         <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border space-y-4">
-          {/* Unified Black-Card Collector Pass (Identity + Active Rank) */}
+          {/* Unified Black-Card Collector Pass (Identity + Active Level) */}
           {(() => {
             const hasBanner = Boolean(currentUserProfile.bannerUrl);
             const isSentinelProfile =
               !isMonarchAccount &&
               (userRole === 'admin' || userRole === 'sentinel' || isAdmin);
             const isSovereignHolder = isMonarchAccount || isSentinelProfile;
-            const seasonalCrestKey = normalizeRankCrestKey(seasonalInfo.rank);
-            const tierBarPalette: Record<
-              string,
-              {accent: string; secondary: string}
-            > = {
-              transcendent: {
-                accent: '#FBBF24',
-                secondary: '#34D399',
-              },
-              celestial: {
-                accent: '#38BDF8',
-                secondary: '#A5F3FC',
-              },
-              eclipse: {
-                accent: '#8B5CF6',
-                secondary: '#C084FC',
-              },
-              nova: {
-                accent: '#E11D48',
-                secondary: '#FB7185',
-              },
-              flame: {
-                accent: '#F97316',
-                secondary: '#FBBF24',
-              },
-              ember: {
-                accent: '#FB923C',
-                secondary: '#FDE68A',
-              },
-              spark: {
-                accent: '#94A3B8',
-                secondary: '#E2E8F0',
-              },
-            };
-            const barColors = tierBarPalette[seasonalCrestKey] ?? tierBarPalette.spark;
-            const barAccent = seasonalInfo.color || barColors.accent;
-            const barSecondary = barColors.secondary;
+            const barAccent = levelTitleMeta.color;
+            const barSecondary = levelTitleMeta.secondaryColor;
             const barGradient = `linear-gradient(90deg, ${barAccent} 0%, ${barSecondary} 100%)`;
-            const rawProgressPct = seasonalInfo.nextRank
-              ? seasonalInfo.progressPct
-              : lifetimeInfo.progressPct;
-            const finiteProgressPct = Number.isFinite(rawProgressPct) ? rawProgressPct : 0;
+            const finiteProgressPct = Number.isFinite(lifetimeInfo.progressPct)
+              ? lifetimeInfo.progressPct
+              : 0;
             const progressPct = Math.min(100, Math.max(0, finiteProgressPct));
             const tipLeftPct = Math.min(98.5, Math.max(1.5, progressPct));
-            const xpToNextRank =
-              seasonalInfo.nextRank && seasonalInfo.nextThreshold
-                ? Math.max(0, seasonalInfo.nextThreshold - effectiveSeasonalXp)
-                : 0;
             const xpToNextLevel = Math.max(
               0,
-              lifetimeInfo.nextLevelXp - xpStats.lifetimeXP
+              lifetimeInfo.nextLevelXp - effectiveXp.lifetimeXp
             );
-            const liveSeason = getCurrentAndNextSeason().current;
-            const resolvedSeasonKey = xpStats.activeSeasonKey || liveSeason.key;
-            const displayRankTitle = seasonalInfo.rank.toUpperCase();
-            const tierPillLabel = 'ASTRAL TIER';
+            const displayLevelTitle = levelTitleMeta.title.toUpperCase();
 
             return (
               <div
@@ -2395,7 +2329,6 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                             avatarUrl={user ? activeAvatarUrl : null}
                             displayName={displayName}
                             sizeClass="w-16 h-16"
-                            rank={seasonalInfo.rank}
                             role={userRole}
                             isOwner={user ? isMonarchAccount : false}
                             isAdmin={user ? isAdmin : false}
@@ -2426,8 +2359,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   color: isMonarchAccount ? '#FDE68A' : '#BAE6FD',
                                 }}
                               >
-                                <RankCrest
-                                  rank={isMonarchAccount ? 'monarch' : 'sentinel'}
+                                <SovereignCrest
+                                  role={isMonarchAccount ? 'monarch' : 'sentinel'}
                                   sizeVariant="micro"
                                   animated={false}
                                   className="w-3.5 h-3.5 shrink-0"
@@ -2527,7 +2460,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* Card 2 — Dedicated Astral Rank Card */}
+                {/* Card 2 — Compact Permanent Lifetime Level Card */}
                 <div
                   data-testid="profile-rank-card"
                   className="rx-keep-white relative w-full max-w-full min-w-0 box-border overflow-hidden rounded-2xl bg-gradient-to-br from-[#121522] via-[#0B0F1A] to-[#140E18] border shadow-[0_8px_32px_rgba(0,0,0,0.45)]"
@@ -2545,89 +2478,97 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setRanksGuideOpen(true)}
-                    aria-label={`${seasonalInfo.rank} rank — Level ${lifetimeInfo.level}. Open Ranks & XP Archive`}
-                    className="group relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border text-left p-4 space-y-3.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
+                    aria-label={`Level ${lifetimeInfo.level} ${levelTitleMeta.title}. Open Levels & XP Guide`}
+                    className="group relative z-10 w-full max-w-full min-w-0 overflow-x-hidden box-border text-left p-3.5 space-y-2.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30"
                   >
-                    <div className="flex items-center justify-between gap-3 w-full max-w-full min-w-0 box-border">
-                      {/* Left: Prominent 44px Crest + Seasonal Rank Title + Seasonal XP */}
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="relative shrink-0 w-11 h-11 flex items-center justify-center">
-                          <div
-                            aria-hidden="true"
-                            className="pointer-events-none absolute -inset-2 rounded-full"
-                            style={{
-                              background: `radial-gradient(circle, ${barAccent}38 0%, ${barSecondary}16 50%, transparent 74%)`,
-                            }}
-                          />
-                          <RankCrest
-                            rank={seasonalInfo.rank}
-                            animated
-                            showRadialGlow
-                            className="relative z-10 w-11 h-11"
-                          />
+                    <div className="flex items-center justify-between gap-2.5 w-full max-w-full min-w-0 box-border">
+                      {/* Left: Level Badge + Permanent Title + Lifetime XP */}
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div
+                          className="relative shrink-0 w-11 h-11 rounded-xl border flex flex-col items-center justify-center tabular-nums"
+                          style={{
+                            background: `linear-gradient(135deg, ${barAccent}24, ${barSecondary}14)`,
+                            borderColor: `${barAccent}55`,
+                            boxShadow: `0 0 18px -6px ${barAccent}88`,
+                          }}
+                        >
+                          <span className="text-[8px] font-mono font-bold uppercase tracking-widest text-slate-300 leading-none">
+                            LV
+                          </span>
+                          <span
+                            className="font-display text-base font-black leading-tight"
+                            style={{color: barAccent}}
+                          >
+                            {lifetimeInfo.level}
+                          </span>
                         </div>
 
-                        <div className="min-w-0 flex-1 space-y-1">
+                        <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
-                            <span className="font-display text-base sm:text-lg font-extrabold tracking-wider bg-gradient-to-r from-white via-slate-100 to-slate-200 bg-clip-text text-transparent uppercase leading-tight truncate max-w-full">
-                              {displayRankTitle}
+                            <span
+                              className="font-display text-[15px] sm:text-base font-extrabold tracking-wider uppercase leading-tight truncate max-w-full"
+                              style={{color: barAccent}}
+                            >
+                              {displayLevelTitle}
                             </span>
                             <span
                               className="px-1.5 py-0.5 rounded-md border text-[9px] font-mono font-bold uppercase tracking-[0.06em] text-slate-100 shrink-0 max-w-full truncate"
                               style={{
-                                background: `linear-gradient(135deg, ${barAccent}28, ${barSecondary}18)`,
-                                borderColor: `${barAccent}55`,
+                                background: `linear-gradient(135deg, ${barAccent}24, ${barSecondary}14)`,
+                                borderColor: `${barAccent}4d`,
                               }}
                             >
-                              {tierPillLabel}
+                              LV. {lifetimeInfo.level}
                             </span>
                           </div>
                           <div className="text-[11px] font-mono text-slate-400 tabular-nums truncate max-w-full">
-                            {effectiveSeasonalXp.toLocaleString()} Seasonal XP
+                            {effectiveXp.lifetimeXp.toLocaleString()} Lifetime XP
                           </div>
                         </div>
                       </div>
 
-                      {/* Right: Clean LV. X › + Lifetime XP Progress */}
+                      {/* Right: Clean Next Level Target */}
                       <div className="text-right shrink-0 min-w-0 max-w-[46%] sm:max-w-none space-y-0.5">
                         <div className="inline-flex items-center justify-end gap-0.5 text-sm font-bold text-white tabular-nums max-w-full">
-                          <span className="truncate">LV. {lifetimeInfo.level}</span>
+                          <span className="truncate">LV. {lifetimeInfo.level + 1}</span>
                           <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
                         <div className="text-[10.5px] font-mono text-slate-400 tabular-nums truncate max-w-full">
-                          {xpStats.lifetimeXP.toLocaleString()} / {lifetimeInfo.nextLevelXp.toLocaleString()} XP
+                          {effectiveXp.lifetimeXp.toLocaleString()} / {lifetimeInfo.nextLevelXp.toLocaleString()} XP
                         </div>
                       </div>
                     </div>
 
                     {/* Sleek Luminous Gradient Progress Bar */}
-                    <div className="relative h-2 w-full rounded-full bg-white/[0.07] flex items-center overflow-visible">
+                    <div className="relative h-1.5 w-full rounded-full bg-white/[0.07] flex items-center overflow-visible">
                       <div
                         className="relative h-full rounded-full transition-all duration-300"
                         style={{
                           width: `${progressPct}%`,
                           background: barGradient,
-                          boxShadow: `0 0 12px ${barAccent}88`,
+                          boxShadow: `0 0 10px ${barAccent}88`,
                         }}
                       />
                       <span
                         aria-hidden="true"
-                        className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full z-20 pointer-events-none transition-all duration-300"
+                        className="absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full z-20 pointer-events-none transition-all duration-300"
                         style={{
-                          left: `calc(${tipLeftPct}% - 5px)`,
+                          left: `calc(${tipLeftPct}% - 4px)`,
                           background: `radial-gradient(circle, #FFFFFF 0%, ${barSecondary} 60%, ${barAccent} 100%)`,
                           boxShadow: `0 0 6px #FFFFFF, 0 0 10px ${barAccent}`,
                         }}
                       />
                     </div>
 
-                    {/* Season & Next Threshold Caption */}
+                    {/* Next Milestone Hint */}
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 w-full max-w-full min-w-0 box-border text-[11px] font-mono text-slate-400 tabular-nums">
-                      <span className="min-w-0 truncate">{formatSeasonLabel(resolvedSeasonKey)}</span>
+                      <span className="min-w-0 truncate">
+                        {nextLevelTitleMeta
+                          ? `Next Title: Lv.${nextLevelTitleMeta.minLevel} ${nextLevelTitleMeta.title}`
+                          : 'Max Title: Transcended'}
+                      </span>
                       <span className="font-semibold text-slate-200 min-w-0 break-words text-right">
-                        {seasonalInfo.nextRank && seasonalInfo.nextThreshold
-                          ? `${xpToNextRank.toLocaleString()} Seasonal XP to ${seasonalInfo.nextRank}`
-                          : `Peak Astral Rank • ${xpToNextLevel.toLocaleString()} XP to Lv.${lifetimeInfo.level + 1}`}
+                        {xpToNextLevel.toLocaleString()} XP to Lv.{lifetimeInfo.level + 1}
                       </span>
                     </div>
                   </button>
@@ -2640,16 +2581,16 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setRanksGuideOpen(true)}
-                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-3 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-2 sm:py-2.5 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span className="truncate min-w-0">Ranks &amp; XP Archive</span>
+                      <span className="truncate min-w-0">Levels &amp; XP Guide</span>
                     </button>
                     <button
                       type="button"
                       disabled={sharingRankCard}
                       onClick={() => void handleShareRankCard()}
-                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-3 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer"
+                      className="w-full max-w-full min-w-0 overflow-hidden box-border px-3 py-2 sm:py-2.5 hover:bg-white/[0.05] text-xs font-medium text-white inline-flex items-center justify-center gap-2 disabled:opacity-60 transition-colors cursor-pointer"
                     >
                       {sharingRankCard ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--rx-accent-bright)] shrink-0" />
@@ -2657,7 +2598,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                         <Share2 className="w-3.5 h-3.5 text-[var(--rx-accent-bright)] shrink-0" />
                       )}
                       <span className="truncate min-w-0">
-                        {sharingRankCard ? 'Rendering...' : 'Share Rank Card'}
+                        {sharingRankCard ? 'Rendering...' : 'Share Level Card'}
                       </span>
                     </button>
                   </div>
@@ -3011,33 +2952,8 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
-          {/* Vault Breakdown, Season Trophies & Wrapped Highlights */}
+          {/* Vault Breakdown & Wrapped Highlights */}
           <section className="rx-glass-card w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl p-4 sm:p-5 space-y-4">
-            {safeTrophies.length > 0 && (
-              <div className="space-y-1.5 pt-1 w-full max-w-full min-w-0">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Past 6 Seasons</span>
-                </div>
-                <div className="flex flex-wrap gap-2 w-full max-w-full min-w-0">
-                  {safeTrophies.slice(-6).map((t) => {
-                    const formattedSeasonTitle = formatSeasonLabel(t.seasonKey)
-                      .replace(/\s+Season$/i, '')
-                      .replace(/[_-]+/g, ' ')
-                      .trim();
-                    const formattedXp = Number(t.xp || 0).toLocaleString();
-                    return (
-                      <span
-                        key={t.seasonKey}
-                        className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs font-semibold text-amber-200 max-w-full truncate"
-                      >
-                        🏆 {formattedSeasonTitle} • {t.rankName} ({formattedXp} XP)
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
 
             {contentMix.totalTracked > 0 && (
               <ContentMixDonut contentMix={contentMix} entries={watchlistArray} />
@@ -3053,65 +2969,66 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                   : monthlyWrappedStats;
               return (
                 <div className="w-full max-w-full min-w-0 overflow-x-hidden box-border rounded-2xl bg-gradient-to-br from-rose-950/35 via-[var(--rx-bg)]/90 to-violet-950/30 border border-[var(--rx-accent)]/35 p-3.5 sm:p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-300" />
-                      <div>
-                        <h3 className="font-display text-sm font-bold text-white">
-                          {activeWrapped.monthLabel} Wrapped
-                        </h3>
-                        <p className="text-[11px] text-slate-400">
-                          {wrappedPeriod === 'all_time'
-                            ? 'Your lifetime vault totals, top genre, and longest active streak'
-                            : wrappedPeriod === 'yearly'
-                            ? 'Your annual pace, top genre, and longest active streak'
-                            : 'Your monthly pace, top genre, and longest active streak'}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-                      <div className="grid grid-cols-3 h-[34px] items-center rounded-xl bg-black/40 p-0.5 border border-white/10 text-[11px] font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => setWrappedPeriod('monthly')}
-                          className={`h-full px-2.5 rounded-lg transition-colors whitespace-nowrap ${
-                            wrappedPeriod === 'monthly'
-                              ? 'bg-[var(--rx-accent)] text-white'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          Monthly
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWrappedPeriod('yearly')}
-                          className={`h-full px-2.5 rounded-lg transition-colors whitespace-nowrap ${
-                            wrappedPeriod === 'yearly'
-                              ? 'bg-[var(--rx-accent)] text-white'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          Yearly
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWrappedPeriod('all_time')}
-                          className={`h-full px-2.5 rounded-lg transition-colors whitespace-nowrap ${
-                            wrappedPeriod === 'all_time'
-                              ? 'bg-[var(--rx-accent)] text-white'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          All-Time
-                        </button>
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2.5 min-w-0">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Sparkles className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <h3 className="font-display text-sm font-bold text-white leading-snug">
+                            {activeWrapped.monthLabel} Wrapped
+                          </h3>
+                          <p className="text-[11px] text-slate-400 leading-snug">
+                            {wrappedPeriod === 'all_time'
+                              ? 'Your lifetime vault totals, top genre, and longest active streak'
+                              : wrappedPeriod === 'yearly'
+                              ? 'Your annual pace, top genre, and longest active streak'
+                              : 'Your monthly pace, top genre, and longest active streak'}
+                          </p>
+                        </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => setWrappedOpen(true)}
-                        className="rx-keep-white h-[34px] px-3 rounded-xl border border-amber-400/40 bg-gradient-to-r from-[#1c1308] via-[#2a1810] to-[#1a0b12] hover:brightness-110 text-xs font-semibold text-amber-200 shadow-[inset_0_1px_0_rgba(254,240,138,0.22),0_6px_16px_-6px_rgba(245,158,11,0.35)] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition"
+                        className="rx-keep-white h-[32px] px-2.5 rounded-xl border border-amber-400/40 bg-gradient-to-r from-[#1c1308] via-[#2a1810] to-[#1a0b12] hover:brightness-110 text-[11px] font-semibold text-amber-200 shadow-[inset_0_1px_0_rgba(254,240,138,0.22),0_6px_16px_-6px_rgba(245,158,11,0.35)] inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition"
                       >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
                         <span>Ryuxy Wrapped</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 h-[34px] items-center rounded-xl bg-black/40 p-0.5 border border-white/10 text-[11px] font-semibold w-full sm:w-fit">
+                      <button
+                        type="button"
+                        onClick={() => setWrappedPeriod('monthly')}
+                        className={`h-full px-2.5 rounded-lg transition-colors whitespace-nowrap ${
+                          wrappedPeriod === 'monthly'
+                            ? 'bg-[var(--rx-accent)] text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Monthly
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWrappedPeriod('yearly')}
+                        className={`h-full px-2.5 rounded-lg transition-colors whitespace-nowrap ${
+                          wrappedPeriod === 'yearly'
+                            ? 'bg-[var(--rx-accent)] text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Yearly
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWrappedPeriod('all_time')}
+                        className={`h-full px-2.5 rounded-lg transition-colors whitespace-nowrap ${
+                          wrappedPeriod === 'all_time'
+                            ? 'bg-[var(--rx-accent)] text-white'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        All-Time
                       </button>
                     </div>
                   </div>
@@ -3164,25 +3081,27 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
             <div className="flex-1 h-px bg-white/10" />
           </div>
 
-          {/* Native App Card */}
-          <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
-                <Smartphone className="w-5 h-5" />
+          {/* Native App Card (Web/PWA only; hidden when running inside native Capacitor APK/IPA) */}
+          {!Capacitor.isNativePlatform() && (
+            <section className="rounded-2xl bg-[#0A0D16] border border-white/[0.08] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-[var(--rx-accent-soft)] border border-[var(--rx-accent)]/30 flex items-center justify-center text-[var(--rx-accent-bright)] shrink-0">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <h2 className="font-display text-base font-semibold text-white">
+                    Ryuxy Native App Experience
+                  </h2>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
+                  </p>
+                </div>
               </div>
-              <div className="space-y-1 min-w-0">
-                <h2 className="font-display text-base font-semibold text-white">
-                  Ryuxy Native App Experience
-                </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  Install Ryuxy to your home screen for standalone app launch, 3 Android widgets, and offline caching.
-                </p>
+              <div className="shrink-0">
+                <PWAInstallButton compact />
               </div>
-            </div>
-            <div className="shrink-0">
-              <PWAInstallButton compact />
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* Community & Support Links Bar (3-column horizontal icon pills) */}
           {(communityLinks.instagram || communityLinks.discord || communityLinks.telegram) && (
@@ -4015,110 +3934,36 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               </div>
             </div>
 
-            {/* Launch Crest Stinger, Nav Bar Coat & Wallpaper Studio */}
-            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-3.5">
+            {/* Nav Bar & Avatar Energy-Wave Outline */}
+            <div className="rounded-2xl bg-[var(--rx-bg)]/70 border border-white/10 p-3.5 sm:p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-start gap-3 min-w-0">
-                  <Sparkles className="w-5 h-5 text-[var(--rx-accent-bright)] shrink-0 mt-0.5" />
+                  <Crown className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <div className="text-sm font-semibold text-white">
-                      Launch Crest Animation ({isLaunchCrestEnabled ? 'ON' : 'OFF'})
+                      Energy-Wave Outline &amp; Avatar Aura ({energyWaveEnabled ? 'ON' : 'OFF'})
                     </div>
                     <p className="text-xs text-slate-400">
-                      Show a quick 2.4s engraved prestige crest stinger on app launch without blocking your home screen.
+                      Animated energy-wave rim around the bottom navigation bar and profile avatars. Turn off to reduce battery usage.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   role="switch"
-                  aria-label="Toggle Launch Crest Animation"
-                  aria-checked={isLaunchCrestEnabled}
-                  onClick={() => updatePreferences({launchCrestEnabled: !isLaunchCrestEnabled})}
+                  aria-label="Toggle Energy-Wave Outline and Avatar Aura"
+                  aria-checked={energyWaveEnabled}
+                  onClick={() => updatePreferences({navCoatEnabled: !energyWaveEnabled})}
                   className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                    isLaunchCrestEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
+                    energyWaveEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
                   }`}
                 >
                   <span
                     className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                      isLaunchCrestEnabled ? 'translate-x-6' : 'translate-x-0'
+                      energyWaveEnabled ? 'translate-x-6' : 'translate-x-0'
                     }`}
                   />
                 </button>
-              </div>
-
-              <div className="pt-3 border-t border-white/8 space-y-2.5">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-start gap-3 min-w-0">
-                    <Crown className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white">
-                        Energy-Wave Outline &amp; Avatar Aura ({energyWaveEnabled ? 'ON' : 'OFF'})
-                      </div>
-                      <p className="text-xs text-slate-400">
-                        Animated energy-wave rim around the bottom navigation bar and profile avatars. Turn off to reduce battery usage.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Toggle Energy-Wave Outline and Avatar Aura"
-                    aria-checked={energyWaveEnabled}
-                    onClick={() => updatePreferences({navCoatEnabled: !energyWaveEnabled})}
-                    className={`w-12 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
-                      energyWaveEnabled ? 'bg-[var(--rx-accent)]' : 'bg-white/15'
-                    }`}
-                  >
-                    <span
-                      className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                        energyWaveEnabled ? 'translate-x-6' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                {energyWaveEnabled &&
-                  (staffAuraEligibility.isMonarch || staffAuraEligibility.isSentinel) && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pl-8">
-                      <span className="text-xs text-slate-400">Wave Aura Source</span>
-                      <div
-                        role="group"
-                        aria-label="Wave Aura Source"
-                        className="inline-flex items-center rounded-xl bg-black/45 p-0.5 border border-white/10 text-[11px] font-semibold"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => updatePreferences({navCoatMode: 'role'})}
-                          className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
-                            (preferences.navCoatMode || 'role') === 'role'
-                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <span aria-hidden="true">👑</span>
-                          <span>Role</span>
-                          <span className="opacity-80">
-                            ({staffAuraEligibility.isMonarch ? 'Monarch' : 'Sentinel'})
-                          </span>
-                        </button>
-                        <span aria-hidden="true" className="mx-1 h-4 w-px bg-white/15" />
-                        <button
-                          type="button"
-                          onClick={() => updatePreferences({navCoatMode: 'rank'})}
-                          className={`px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1 ${
-                            preferences.navCoatMode === 'rank'
-                              ? 'bg-[var(--rx-accent)] text-white shadow-sm'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          <span aria-hidden="true">✨</span>
-                          <span>Rank</span>
-                          <span className="opacity-80">({seasonalInfo.rank})</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
               </div>
             </div>
 
@@ -4128,8 +3973,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
               const activeSeasonCode = getCurrentAndNextSeason().current.season;
               const visibleVariants = getVisibleAppIconVariants({
                 activeSeason: activeSeasonCode,
-                currentSeasonalRank: seasonalInfo.rank,
-                pastSeasonTrophies: safeTrophies,
+                lifetimeLevel: lifetimeInfo.level,
                 isMonarch: staffAuraEligibility.isMonarch,
                 isSentinel: staffAuraEligibility.isSentinel,
               });
@@ -4331,7 +4175,7 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                         activeSeasonCode.slice(1).toLowerCase()
                                       }`,
                                     },
-                                    {key: 'rank', title: 'Rank Editions', badge: '7 Tiers'},
+                                    {key: 'rank', title: 'Level Milestones', badge: '7 Milestones'},
                                     {key: 'role', title: 'Sovereign Roles', badge: 'Role Exclusive'},
                                   ] as const
                                 ).map((group) => {
@@ -6404,8 +6248,10 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                   activeAvatarUrl
                                 )
                               : undefined;
-                            const assignedRank = assignedProfile
-                              ? computeEffectiveSeasonalRank(assignedProfile)
+                            const assignedLevel = assignedProfile
+                              ? computeLifetimeLevel(
+                                  assignedProfile.lifetimeXP ?? assignedProfile.xp ?? 0
+                                ).level
                               : null;
                             const draftMatched = resolveMemberMatch(
                               sentinelSlotUids[slotIndex],
@@ -6465,10 +6311,9 @@ export const ProfileAdminView: React.FC<ProfileAdminViewProps> = ({
                                               @{assignedProfile.username}
                                             </span>
                                           )}
-                                          {assignedRank && (
-                                            <AstralRankPill
-                                              rank={assignedRank.rank}
-                                              color={assignedRank.color}
+                                          {assignedLevel !== null && (
+                                            <LevelTitlePill
+                                              level={assignedLevel}
                                               size="xs"
                                             />
                                           )}

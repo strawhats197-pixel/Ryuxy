@@ -26,7 +26,6 @@ import {
   ImdbRating,
   MediaType,
   RatingSource,
-  SeasonalRankName,
   StoryArc,
   ThemeId,
   WallpaperArtworkOption,
@@ -1021,16 +1020,43 @@ export function extractDominantHexFromImage(imageUrl: string): Promise<CustomThe
   });
 }
 
-// Astral Rank & Lifetime Level Engine
-export const SEASONAL_RANK_TIERS: {name: SeasonalRankName; minXp: number; color: string}[] = [
-  {name: 'Spark', minXp: 0, color: '#94A3B8'},
-  {name: 'Ember', minXp: 1000, color: '#FB923C'},
-  {name: 'Flame', minXp: 2500, color: '#F97316'},
-  {name: 'Nova', minXp: 4800, color: '#E11D48'},
-  {name: 'Eclipse', minXp: 7800, color: '#8B5CF6'},
-  {name: 'Celestial', minXp: 11200, color: '#38BDF8'},
-  {name: 'Transcendent', minXp: 15000, color: '#FBBF24'},
-];
+// Permanent Named Lifetime Level Milestones (Lv. 1 -> Lv. 199+)
+export interface LevelMilestoneTitleMeta {
+  minLevel: number;
+  title: string;
+  color: string;
+  secondaryColor: string;
+}
+
+export const LEVEL_MILESTONE_TITLES: readonly LevelMilestoneTitleMeta[] = [
+  {minLevel: 1, title: 'Newbie', color: '#94A3B8', secondaryColor: '#CBD5E1'},
+  {minLevel: 25, title: 'Wanderer', color: '#38BDF8', secondaryColor: '#7DD3FC'},
+  {minLevel: 50, title: 'Otaku', color: '#FB7185', secondaryColor: '#F472B6'},
+  {minLevel: 75, title: 'Knight', color: '#F97316', secondaryColor: '#FDBA74'},
+  {minLevel: 100, title: 'Elite', color: '#A855F7', secondaryColor: '#C084FC'},
+  {minLevel: 150, title: 'Emperor', color: '#F59E0B', secondaryColor: '#FDE68A'},
+  {minLevel: 199, title: 'Transcended', color: '#FBBF24', secondaryColor: '#34D399'},
+] as const;
+
+export function getLevelTitle(level: number): LevelMilestoneTitleMeta {
+  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+  for (let i = LEVEL_MILESTONE_TITLES.length - 1; i >= 0; i -= 1) {
+    if (safeLevel >= LEVEL_MILESTONE_TITLES[i].minLevel) {
+      return LEVEL_MILESTONE_TITLES[i];
+    }
+  }
+  return LEVEL_MILESTONE_TITLES[0];
+}
+
+export function getNextLevelMilestoneTitle(level: number): LevelMilestoneTitleMeta | null {
+  const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+  for (const milestone of LEVEL_MILESTONE_TITLES) {
+    if (milestone.minLevel > safeLevel) {
+      return milestone;
+    }
+  }
+  return null;
+}
 
 export const LIFETIME_LEVEL_STEPS_1_TO_15 = [
   0, // L1
@@ -1119,37 +1145,7 @@ export function getNextStreakMilestone(dailyStreak: number): {
   };
 }
 
-export function computeSeasonalRank(seasonalXP: number): {
-  rank: SeasonalRankName;
-  color: string;
-  nextRank: SeasonalRankName | null;
-  nextThreshold: number | null;
-  progressPct: number;
-} {
-  const xp = Math.max(0, Math.floor(seasonalXP));
-  let idx = 0;
-  for (let i = SEASONAL_RANK_TIERS.length - 1; i >= 0; i -= 1) {
-    if (xp >= SEASONAL_RANK_TIERS[i].minXp) {
-      idx = i;
-      break;
-    }
-  }
-  const current = SEASONAL_RANK_TIERS[idx];
-  const next = SEASONAL_RANK_TIERS[idx + 1] ?? null;
-  const progressPct = next
-    ? Math.min(100, Math.max(0, Math.round(((xp - current.minXp) / (next.minXp - current.minXp)) * 100)))
-    : 100;
-  return {
-    rank: current.name,
-    color: current.color,
-    nextRank: next?.name ?? null,
-    nextThreshold: next?.minXp ?? null,
-    progressPct,
-  };
-}
-
 export interface EffectiveXpInput {
-  seasonalXP?: number | null;
   lifetimeXP?: number | null;
   xp?: number | null;
   episodesWatched?: number | null;
@@ -1168,7 +1164,6 @@ export interface EffectiveXpInput {
 }
 
 export interface EffectiveXpResult {
-  seasonalXp: number;
   lifetimeXp: number;
   fallbackXp: number;
   usedFallback: boolean;
@@ -1195,34 +1190,14 @@ export function computeEffectiveXp(input?: EffectiveXpInput | null): EffectiveXp
   const fallbackXp = Math.max(statsFallback, storedCatSum);
 
   const storedLifetime = Math.max(0, Math.floor(input?.lifetimeXP ?? input?.xp ?? 0));
-  const hasExplicitSeasonal =
-    typeof input?.seasonalXP === 'number' &&
-    Number.isFinite(input.seasonalXP) &&
-    input.seasonalXP >= 0;
-  const storedSeasonal = hasExplicitSeasonal ? Math.floor(input!.seasonalXP as number) : 0;
-
   const lifetimeXp = storedLifetime > 0 ? storedLifetime : fallbackXp;
-  const seasonalXp = storedSeasonal;
   const usedFallback = storedLifetime <= 0 && fallbackXp > 0;
 
   return {
-    seasonalXp,
     lifetimeXp,
     fallbackXp,
     usedFallback,
   };
-}
-
-export function resolveEffectiveSeasonalRankXp(
-  xpStats?: EffectiveXpInput | null
-): number {
-  return computeEffectiveXp(xpStats).seasonalXp;
-}
-
-export function computeEffectiveSeasonalRank(
-  xpStats?: EffectiveXpInput | null
-) {
-  return computeSeasonalRank(resolveEffectiveSeasonalRankXp(xpStats));
 }
 
 export async function checkForSwUpdate(): Promise<{
@@ -4699,53 +4674,6 @@ export async function fetchAiWallpapers(params: {
         ? `${err.message} (Tip: add your AI API key in Profile → AI & Key for instant direct fallback.)`
         : 'AI server unreachable right now.'
     );
-  }
-}
-
-export const RYUXY_CACHED_CREST_KEY = 'ryuxy_cached_crest';
-
-export interface CachedLaunchCrest {
-  rank: SeasonalRankName;
-  level: number;
-  seasonalXp: number;
-  role: 'owner' | 'admin' | 'member' | 'monarch' | 'sentinel';
-  isOwner: boolean;
-  isAdmin: boolean;
-  launchCrestEnabled: boolean;
-  dataSaver: boolean;
-}
-
-export function readCachedLaunchCrest(): CachedLaunchCrest | null {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(RYUXY_CACHED_CREST_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<CachedLaunchCrest>;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return {
-      rank: (parsed.rank as SeasonalRankName) || 'Spark',
-      level: typeof parsed.level === 'number' && parsed.level >= 1 ? Math.round(parsed.level) : 1,
-      seasonalXp:
-        typeof parsed.seasonalXp === 'number' && parsed.seasonalXp >= 0
-          ? Math.round(parsed.seasonalXp)
-          : 0,
-      role: parsed.role || 'member',
-      isOwner: Boolean(parsed.isOwner),
-      isAdmin: Boolean(parsed.isAdmin),
-      launchCrestEnabled: parsed.launchCrestEnabled !== false,
-      dataSaver: Boolean(parsed.dataSaver),
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function writeCachedLaunchCrest(payload: CachedLaunchCrest): void {
-  if (typeof localStorage === 'undefined') return;
-  try {
-    localStorage.setItem(RYUXY_CACHED_CREST_KEY, JSON.stringify(payload));
-  } catch {
-    // ignore storage quota errors
   }
 }
 

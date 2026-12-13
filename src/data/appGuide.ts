@@ -40,7 +40,7 @@ export const APP_GUIDE_CATEGORIES: {id: AppGuideCategoryId; label: string}[] = [
   {id: 'tracking', label: 'Tracking & Discovery'},
   {id: 'media', label: 'Stream, Manga & Music'},
   {id: 'ai', label: 'Raphael & Visuals'},
-  {id: 'social', label: 'Social, Arena & Ranks'},
+  {id: 'social', label: 'Social, Arena & Levels'},
   {id: 'system', label: 'Themes, Import & Android'},
 ];
 
@@ -198,19 +198,19 @@ export const APP_GUIDE_FEATURES: AppGuideFeatureCard[] = [
       'Visit Social → Arena once every day for 5 fresh multiple-choice trivia questions generated strictly from Anime and Cinema titles already in your vault.',
       'Because questions only draw from titles and episodes you have actually watched, the Daily Arena stays 100% spoiler-free.',
       'Face the timed 15-second Boss Question on question five for maximum bonus points, then check your rank on the live Daily Arena Leaderboard.',
-      'Every correct answer awards bonus Astral XP directly toward your seasonal rank and daily streak.',
+      'Every correct answer awards bonus XP directly toward your permanent lifetime level and daily streak.',
     ],
   },
   {
     id: 'astral-ranks-wrapped',
     category: 'social',
     icon: Flame,
-    title: 'Astral Ranks, Referrals (+200 XP), Streaks & Wrapped',
-    location: 'Profile → Account • Ranks & XP Guide',
+    title: 'Lifetime Levels, Referrals (+200 XP), Streaks & Wrapped',
+    location: 'Profile → Account • Levels & XP Guide',
     lines: [
       'Earn +15 XP per episode, +20 XP per manga chapter, +100 XP per completed series, +40 XP per movie, +150 XP per approved link, and +200 XP per friend referral.',
       'Share your unique Referral ID inside Profile → Account so invited friends get a +100 XP welcome bonus and you earn +200 XP automatically.',
-      'Climb animated Astral Tiers from Spark to Transcendent on an endless level curve, and export a 1080×1350 Collector PNG Share Rank Card anytime.',
+      'Climb permanent Named Lifetime Levels from Lv. 1 Newbie to Lv. 199+ Transcended, and export a 1080×1350 Collector PNG Share Level Card anytime.',
       'Tap Ryuxy Wrapped in Profile to generate downloadable 9:16 Story PNG recaps of your Monthly, Yearly, or All-Time episodes, chapters, top genre, and streak.',
     ],
   },
@@ -249,7 +249,7 @@ export const APP_GUIDE_FEATURES: AppGuideFeatureCard[] = [
     lines: [
       'Protect your library inside Profile → Account → Security by setting a 6-digit Startup App Lock PIN alongside Email or Phone account linking.',
       'All episode and chapter updates save immediately to IndexedDB offline storage and auto-sync to Cloud Firestore as soon as your connection returns.',
-      'On Android, pin 3 native home-screen widgets (Continue Watching with +/- stepper, Upcoming Radar, and Astral Rank) and install new GitHub APK releases from Updates & Backup.',
+      'On Android, pin 3 native home-screen widgets (Continue Watching with +/- stepper, Upcoming Radar, and Level & Raphael) and install new GitHub APK releases from Updates & Backup.',
       'Report broken streaming or reading sources directly from any title page and sync your encrypted watchlist seamlessly across mobile and web.',
     ],
   },

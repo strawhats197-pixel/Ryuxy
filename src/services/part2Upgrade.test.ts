@@ -105,7 +105,6 @@ test('computeGlobalTop5Badges spans all 5 categories and resolveDisplayedTop5Bad
     {
       uid: 'u1',
       displayName: 'Alpha',
-      seasonalXP: 9000,
       lifetimeXP: 9000,
       animeXp: 4000,
       mangaXp: 3500,
@@ -115,7 +114,6 @@ test('computeGlobalTop5Badges spans all 5 categories and resolveDisplayedTop5Bad
     {
       uid: 'u2',
       displayName: 'Beta',
-      seasonalXP: 7000,
       lifetimeXP: 7000,
       animeXp: 2000,
       mangaXp: 1500,
@@ -142,66 +140,54 @@ test('computeGlobalTop5Badges spans all 5 categories and resolveDisplayedTop5Bad
   );
 });
 
-test('3-way color separation isolates Celestial, Transcendent, Sentinel, and Monarch palettes', () => {
-  const celestial = resolveAppCoatingTokens({
-    enabled: true,
-    coatMode: 'rank',
-    role: 'member',
-    seasonalRank: 'Celestial',
+test('3-way color separation isolates Default member, Sentinel, and Monarch coating palettes', () => {
+  const disabled = resolveAppCoatingTokens({
+    enabled: false,
+    role: 'monarch',
   });
-  const transcendent = resolveAppCoatingTokens({
+  const member = resolveAppCoatingTokens({
     enabled: true,
-    coatMode: 'rank',
     role: 'member',
-    seasonalRank: 'Transcendent',
   });
   const sentinel = resolveAppCoatingTokens({
     enabled: true,
-    coatMode: 'role',
     role: 'sentinel',
-    seasonalRank: 'Spark',
   });
   const monarch = resolveAppCoatingTokens({
     enabled: true,
-    coatMode: 'role',
     role: 'monarch',
-    seasonalRank: 'Spark',
   });
 
-  // Transcendent must never use pink/purple
-  assert.equal(transcendent.primary, '#FBBF24');
-  assert.equal(transcendent.secondary, '#34D399');
-  assert.notEqual(transcendent.primary.toLowerCase(), '#f472b6');
-  assert.notEqual(transcendent.secondary.toLowerCase(), '#c084fc');
+  assert.equal(disabled.active, false);
+  assert.equal(disabled.source, 'none');
 
-  // Sentinel uses teal-jade & royal amethyst (distinct from Celestial sapphire)
+  // Default member coating uses crimson rose & warm gold
+  assert.equal(member.source, 'default');
+  assert.equal(member.primary, '#F43F5E');
+  assert.equal(member.secondary, '#FBBF24');
+
+  // Sentinel uses teal-jade & royal amethyst
+  assert.equal(sentinel.source, 'sentinel');
   assert.equal(sentinel.primary, '#14B8A6');
   assert.equal(sentinel.secondary, '#8B5CF6');
-  assert.notEqual(sentinel.primary, celestial.primary);
+  assert.notEqual(sentinel.primary, member.primary);
 
   // Monarch uses 24k Gold & Ruby-Crimson
+  assert.equal(monarch.source, 'monarch');
   assert.equal(monarch.primary, '#FBBF24');
   assert.equal(monarch.secondary, '#F43F5E');
 });
 
-test('getWaveEvolutionProfile scales strands and accents across all 9 tiers', () => {
+test('getWaveEvolutionProfile scales strands and accents across default, sentinel, and monarch tiers', () => {
   assert.deepEqual(
-    [
-      'spark',
-      'ember',
-      'flame',
-      'nova',
-      'eclipse',
-      'celestial',
-      'transcendent',
-      'sentinel',
-      'monarch',
-    ].map((k) => getWaveEvolutionProfile(k as Parameters<typeof getWaveEvolutionProfile>[0]).strands),
-    [1, 1, 2, 2, 3, 3, 4, 4, 5]
+    ['default', 'sentinel', 'monarch'].map(
+      (k) => getWaveEvolutionProfile(k as Parameters<typeof getWaveEvolutionProfile>[0]).strands
+    ),
+    [2, 4, 5]
   );
+  assert.equal(getWaveEvolutionProfile('default').accentMotif, 'none');
   assert.equal(getWaveEvolutionProfile('sentinel').accentMotif, 'wing_fins');
   assert.equal(getWaveEvolutionProfile('monarch').accentMotif, 'crown_crest');
-  assert.equal(getWaveEvolutionProfile('celestial').accentMotif, 'diamond_glints');
 });
 
 test('friend compatibility helpers filter mutual 8.5+ ratings and unseen picks', () => {

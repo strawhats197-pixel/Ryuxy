@@ -18,13 +18,9 @@ import {
   X,
 } from 'lucide-react';
 import {AnimeDetailSheet} from './components/AnimeDetailSheet';
-import {
-  AstralRankBadge,
-  LuxuryFrameKey,
-} from './components/AstralRankBadge';
+import {LuxuryFrameKey} from './components/SovereignRoleBadge';
 import {CollectorAvatarMedallion} from './components/CollectorAvatarMedallion';
 import {ErrorBoundary} from './components/ErrorBoundary';
-import {hasColdBootPlayed, LaunchCrestOverlay} from './components/LaunchCrestOverlay';
 import {LevelMilestoneModal} from './components/LevelMilestoneModal';
 import {MiniMusicPlayer} from './components/MiniMusicPlayer';
 import {
@@ -36,14 +32,11 @@ import {NavTabIcon, NavTabKey} from './components/NavTabIcon';
 import {OnboardingModal} from './components/OnboardingModal';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAInstallButton';
 import {PublicProfileModal} from './components/PublicProfileModal';
-import {RankUpCeremonyModal} from './components/RankUpCeremonyModal';
-import {RaphaelSigilIcon} from './components/RaphaelSigilIcon';
 import {RyuCompanionOverlay} from './components/RyuCompanionOverlay';
 import {RyuSanctuaryView} from './views/RyuSanctuaryView';
 const RaphaelAssistantModal = React.lazy(() =>
   import('./components/RaphaelAssistantModal').then((m) => ({default: m.RaphaelAssistantModal}))
 );
-import {SeasonResetCeremonyModal} from './components/SeasonResetCeremonyModal';
 import {SignInModal} from './components/SignInModal';
 import {UpdateAvailableModal} from './components/UpdateAvailableModal';
 import {WaterRippleOverlay} from './components/WaterRippleOverlay';
@@ -56,7 +49,7 @@ import {
   isOwnerAuthUser,
   verifyAppLockPin,
 } from './lib/firebase';
-import {computeEffectiveSeasonalRank, computeLifetimeLevel} from './services/appMeta';
+import {computeLifetimeLevel, getLevelTitle} from './services/appMeta';
 import {
   ResolvedMusicTrack,
   ensureTrackPlayableStream,
@@ -223,7 +216,6 @@ const AppShell: React.FC = () => {
   const [addingAllShared, setAddingAllShared] = useState(false);
 
   const [appLocked, setAppLocked] = useState(false);
-  const [launchCrestDismissed, setLaunchCrestDismissed] = useState(() => hasColdBootPlayed());
   const [appLockPinInput, setAppLockPinInput] = useState('');
   const [appLockError, setAppLockError] = useState('');
   const [verifyingAppLock, setVerifyingAppLock] = useState(false);
@@ -879,14 +871,11 @@ const AppShell: React.FC = () => {
     readerCloseRef.current = fn;
   }, []);
 
-  const seasonalRankInfo = useMemo(
-    () => computeEffectiveSeasonalRank(xpStats),
-    [xpStats]
-  );
   const ryuLevel = useMemo(
     () => computeLifetimeLevel(xpStats.lifetimeXP).level,
     [xpStats.lifetimeXP]
   );
+  const levelTitleMeta = useMemo(() => getLevelTitle(ryuLevel), [ryuLevel]);
 
   const isMonarchAccount = useMemo(
     () =>
@@ -909,8 +898,6 @@ const AppShell: React.FC = () => {
   const activeCoatKey = useMemo(
     () =>
       resolveUserWaveCoatKey({
-        rank: seasonalRankInfo.rank,
-        coatMode: preferences.navCoatMode || 'role',
         uid: user?.uid,
         role: userRole,
         isOwner: isMonarchAccount,
@@ -919,8 +906,6 @@ const AppShell: React.FC = () => {
         staffSettings,
       }),
     [
-      seasonalRankInfo.rank,
-      preferences.navCoatMode,
       user?.uid,
       userRole,
       isMonarchAccount,
@@ -1680,12 +1665,12 @@ const AppShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setRaphaelOpen(true)}
-              className={`rx-pill-cta min-h-[40px] pl-2.5 pr-3.5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shrink-0 ${
+              className={`min-h-[40px] px-3 rounded-xl text-xs font-bold bg-gradient-to-r from-[#13182b] via-[#1c1b3a] to-[#112438] border border-cyan-400/35 text-cyan-50 shadow-[0_0_16px_-4px_rgba(56,189,248,0.45)] hover:brightness-110 flex items-center justify-center gap-1.5 shrink-0 transition-all ${
                 ['explore', 'manga', 'lists'].includes(activeTab) ? 'flex-1' : ''
               }`}
               title="Open Raphael"
             >
-              <RaphaelSigilIcon size={25} className="shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.85)] shrink-0" />
               <span>Raphael</span>
             </button>
           </div>
@@ -1745,7 +1730,6 @@ const AppShell: React.FC = () => {
                 avatarUrl={user ? activeAvatarUrl : null}
                 displayName={displayName}
                 sizeClass="w-9 h-9"
-                rank={seasonalRankInfo.rank}
                 role={userRole}
                 isOwner={user ? isMonarchAccount : false}
                 isAdmin={user ? isAdmin : false}
@@ -1760,7 +1744,7 @@ const AppShell: React.FC = () => {
                 </div>
                 <div className="text-[11px] text-[var(--rx-text-muted)] truncate">
                   {user
-                    ? `${seasonalRankInfo.rank} · ${xpStats.seasonalXP} XP`
+                    ? `Lv. ${ryuLevel} · ${levelTitleMeta.title}`
                     : 'Themes, AI & Backup'}
                 </div>
               </div>
@@ -1837,17 +1821,17 @@ const AppShell: React.FC = () => {
                 }
                 setRaphaelOpen(true);
               }}
-              className="rx-pill-cta min-h-[34px] pl-2 pr-3 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0"
+              className="min-h-[34px] px-2.5 rounded-full text-xs font-bold bg-gradient-to-r from-[#13182b] via-[#1c1b3a] to-[#112438] border border-cyan-400/35 text-cyan-50 shadow-[0_0_16px_-4px_rgba(56,189,248,0.45)] hover:brightness-110 inline-flex items-center gap-1.5 shrink-0 transition-all"
               aria-label="Open Raphael"
             >
-              <RaphaelSigilIcon size={25} className="shrink-0" />
+              <Sparkles className="w-3.5 h-3.5 text-cyan-300 drop-shadow-[0_0_6px_rgba(56,189,248,0.85)] shrink-0" />
               <span>Raphael</span>
             </button>
             <button
               onClick={() => handleSelectTab('profile')}
               aria-label={
                 user
-                  ? `Profile and settings (${seasonalRankInfo.rank} Rank)`
+                  ? `Profile and settings (Lv. ${ryuLevel} · ${levelTitleMeta.title})`
                   : 'Profile and settings'
               }
               className="relative min-h-[40px] min-w-[40px] mr-3 shrink-0 flex items-center justify-center rounded-full overflow-visible focus:outline-none transition-transform active:scale-95"
@@ -1856,7 +1840,6 @@ const AppShell: React.FC = () => {
                 avatarUrl={user ? activeAvatarUrl : null}
                 displayName={displayName}
                 sizeClass="w-9 h-9"
-                rank={seasonalRankInfo.rank}
                 role={userRole}
                 isOwner={user ? isMonarchAccount : false}
                 isAdmin={user ? isAdmin : false}
@@ -2292,15 +2275,6 @@ const AppShell: React.FC = () => {
           initialMediaId={deepLinkMediaId}
         />
       )}
-      <RankUpCeremonyModal
-        onShareRankCard={() =>
-          switchToTab('profile', () => {
-            window.setTimeout(() => {
-              window.dispatchEvent(new CustomEvent('ryuxy:trigger-rank-card'));
-            }, 90);
-          })
-        }
-      />
       <LevelMilestoneModal
         onShareMilestone={() =>
           switchToTab('profile', () => {
@@ -2310,7 +2284,6 @@ const AppShell: React.FC = () => {
           })
         }
       />
-      <SeasonResetCeremonyModal />
       <OnboardingModal />
       <SignInModal />
       <UpdateAvailableModal />
@@ -2340,7 +2313,7 @@ const AppShell: React.FC = () => {
         open={ryuSanctuaryOpen}
         onClose={() => setRyuSanctuaryOpen(false)}
         level={ryuLevel}
-        rank={seasonalRankInfo.rank}
+        rank={levelTitleMeta.title}
         name={preferences.ryuCompanionName || 'Ryu'}
         enabled={preferences.ryuCompanionEnabled !== false}
         flightMode={preferences.ryuFlightMode || 'perch'}
@@ -2348,22 +2321,6 @@ const AppShell: React.FC = () => {
         onUpdatePreferences={updatePreferences}
       />
       <WaterRippleOverlay />
-      {!appLocked &&
-        !launchCrestDismissed &&
-        preferences.launchCrestEnabled !== false &&
-        !preferences.dataSaver && (
-          <LaunchCrestOverlay
-            authReady={authReady}
-            appLocked={appLocked}
-            enabled
-            dataSaver={Boolean(preferences.dataSaver)}
-            userRole={userRole}
-            isOwner={isOwner}
-            isAdmin={isAdmin}
-            xpStats={xpStats}
-            onComplete={() => setLaunchCrestDismissed(true)}
-          />
-        )}
       {appLocked && (
         <div className="fixed inset-0 z-[200] w-full max-w-full min-w-0 box-border overflow-x-hidden bg-[var(--rx-bg)] text-[var(--rx-text)] flex items-center justify-center p-6">
           <form

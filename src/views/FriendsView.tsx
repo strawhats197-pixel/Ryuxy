@@ -44,13 +44,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  AstralRankPill,
   getLuxuryFrameKey,
-  RankGlyph,
-  resolveRankColor,
+  LevelTitlePill,
+  SovereignCrest,
   StaffRoleBadge,
   Top5GlobalBadgePill,
-} from '../components/AstralRankBadge';
+} from '../components/SovereignRoleBadge';
 import {
   AvatarEnergyWaveFrame,
   resolveUserWaveCoatKey,
@@ -66,9 +65,9 @@ import {getSafeDisplayInitial} from '../services/exploreHelpers';
 import {isSafeExternalUrl} from '../services/urlSafety';
 import {
   apiUrl,
-  computeEffectiveSeasonalRank,
   computeEffectiveXp,
   computeLifetimeLevel,
+  getLevelTitle,
   resolveSafeMemberAvatar,
 } from '../services/appMeta';
 import {
@@ -79,7 +78,6 @@ import {
   LeaderboardCategory,
   LeaderboardParticipantInput,
   LeaderboardScope,
-  LeaderboardTimeframe,
   RankedLeaderboardEntry,
   resolveDisplayedTop5Badges,
   sortAndRankLeaderboard,
@@ -91,7 +89,6 @@ import {
   FriendProfile,
   GroupWatchlistEntry,
   MediaFormat,
-  SeasonalRankName,
   StaffRole,
   WatchlistEntry,
   WatchPollOption,
@@ -602,7 +599,7 @@ interface ChatMessageRowProps {
   isOwn: boolean;
   canDelete: boolean;
   resolvedRole: StaffRole;
-  resolvedRank: SeasonalRankName;
+  resolvedLevel: number;
   resolvedPhoto?: string;
   isGroupedWithPrev: boolean;
   showDateDivider: boolean;
@@ -639,7 +636,7 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
     isOwn,
     canDelete,
     resolvedRole,
-    resolvedRank,
+    resolvedLevel,
     resolvedPhoto,
     isGroupedWithPrev,
     showDateDivider,
@@ -666,12 +663,11 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
     const firstUrlInMsg = extractFirstHttpUrl(trimmedText);
     const isMonarchMsg = resolvedRole === 'monarch';
     const isSentinelMsg = resolvedRole === 'sentinel';
-    const isTranscendentMsg =
-      !isMonarchMsg && !isSentinelMsg && resolvedRank === 'Transcendent';
+    const isTranscendedMsg =
+      !isMonarchMsg && !isSentinelMsg && resolvedLevel >= 199;
+    const levelMeta = getLevelTitle(resolvedLevel);
     const attached = msg.attachedMedia;
     const hasBubbleTextContent = Boolean(trimmedText || msg.replyPreview || firstUrlInMsg);
-    const crestKey = isMonarchMsg ? 'monarch' : isSentinelMsg ? 'sentinel' : resolvedRank;
-    const crestColor = isMonarchMsg ? '#FBBF24' : isSentinelMsg ? '#2DD4BF' : rankTint;
     const reactionEntries = Object.entries(msgReactions).filter(
       ([, uids]) => Array.isArray(uids) && uids.length > 0
     );
@@ -741,27 +737,36 @@ const ChatMessageRow: React.FC<ChatMessageRowProps> = React.memo(
                     onOpenProfile(msg.uid);
                   }}
                   className={`font-semibold truncate hover:underline text-left ${
-                    isTranscendentMsg
-                      ? 'bg-gradient-to-r from-sky-200 via-pink-200 to-amber-200 bg-clip-text text-transparent'
+                    isTranscendedMsg
+                      ? 'bg-gradient-to-r from-amber-200 via-emerald-200 to-amber-300 bg-clip-text text-transparent'
                       : ''
                   }`}
-                  style={isTranscendentMsg ? undefined : {color: rankTint}}
+                  style={isTranscendedMsg ? undefined : {color: rankTint}}
                 >
                   {msg.userName}
                 </button>
 
-                <span
-                  className="inline-flex items-center justify-center shrink-0"
-                  title={
-                    isMonarchMsg
-                      ? 'Monarch'
-                      : isSentinelMsg
-                        ? 'Sentinel'
-                        : `${resolvedRank} Rank`
-                  }
-                >
-                  <RankGlyph rank={crestKey} color={crestColor} className="w-3.5 h-3.5" />
-                </span>
+                {isMonarchMsg || isSentinelMsg ? (
+                  <span
+                    className="inline-flex items-center justify-center shrink-0"
+                    title={isMonarchMsg ? 'Monarch' : 'Sentinel'}
+                  >
+                    <SovereignCrest
+                      role={isMonarchMsg ? 'monarch' : 'sentinel'}
+                      sizeVariant="micro"
+                      animated={false}
+                      className="w-3.5 h-3.5"
+                    />
+                  </span>
+                ) : (
+                  <span
+                    className="text-[10px] font-mono font-bold opacity-85 shrink-0 tabular-nums"
+                    style={{color: rankTint}}
+                    title={`Lv. ${resolvedLevel} · ${levelMeta.title}`}
+                  >
+                    Lv.{resolvedLevel}
+                  </span>
+                )}
 
                 <span className="text-[10px] text-slate-500 tabular-nums shrink-0">
                   {timeLabel}
@@ -1052,7 +1057,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     void getOrPreloadVipInviteBlob();
   }, []);
   const [lbScope, setLbScope] = useState<LeaderboardScope>('global');
-  const [lbTimeframe, setLbTimeframe] = useState<LeaderboardTimeframe>('seasonal');
   const [lbCategory, setLbCategory] = useState<LeaderboardCategory>('all');
 
   // My Friends tab state
@@ -1686,12 +1690,9 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
   const leaderboardParticipants = useMemo<LeaderboardParticipantInput[]>(() => {
     const myArenaScores = user ? arenaScores.filter((s) => s.uid === user.uid) : [];
-    const liveSelf = computeCategoryBreakdown(watchlistArray, myArenaScores, {
-      seasonalXP: xpStats.seasonalXP,
-    });
+    const liveSelf = computeCategoryBreakdown(watchlistArray, myArenaScores);
     const myCompletedCount = watchlistArray.filter((item) => item.status === 'completed').length;
     const selfEff = computeEffectiveXp({
-      seasonalXP: xpStats.seasonalXP,
       lifetimeXP: xpStats.lifetimeXP,
       episodesCount: liveSelf.episodesCount,
       chaptersCount: liveSelf.chaptersCount,
@@ -1703,10 +1704,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       booksXp: liveSelf.booksXp,
       cinemaXp: liveSelf.cinemaXp,
       arenaXp: liveSelf.arenaXp,
-    });
-    const selfSeasonal = computeEffectiveSeasonalRank({
-      seasonalXP: selfEff.seasonalXp,
-      lifetimeXP: selfEff.lifetimeXp,
     });
     const selfLevel = computeLifetimeLevel(selfEff.lifetimeXp).level;
 
@@ -1723,7 +1720,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
               sentinelUids,
               staffSettings,
             }),
-            seasonalXP: selfEff.seasonalXp,
             lifetimeXP: selfEff.lifetimeXp,
             dailyStreak: xpStats.dailyStreak,
             animeXp: liveSelf.animeXp,
@@ -1741,7 +1737,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             chaptersRead: liveSelf.chaptersCount,
             moviesWatched: liveSelf.cinemaCount,
             featuredTop5Categories: currentUserProfile.featuredTop5Categories,
-            astralRank: selfSeasonal.rank,
+            rankTitle: getLevelTitle(selfLevel).title,
             level: selfLevel,
           };
         }
@@ -1781,15 +1777,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           booksXp: fpGroupBreakdown?.booksXp,
           cinemaXp: fpGroupBreakdown?.cinemaXp,
         });
-        const fpRank = computeEffectiveSeasonalRank({
-          ...fp,
-          seasonalXP: fpEff.seasonalXp,
-          lifetimeXP: fpEff.lifetimeXp,
-        });
+        const fpLevel = computeLifetimeLevel(fpEff.lifetimeXp).level;
         return {
           ...safe,
           role: fpRole,
-          seasonalXP: fpEff.seasonalXp,
           lifetimeXP: fpEff.lifetimeXp,
           episodesCount: mergedEpisodes,
           chaptersCount: mergedChapters,
@@ -1804,8 +1795,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           booksXp: fpGroupBreakdown?.booksXp,
           cinemaXp: fpGroupBreakdown?.cinemaXp,
           watchlistItems: fpGroupItems,
-          astralRank: fpRank.rank,
-          level: computeLifetimeLevel(fpEff.lifetimeXp).level,
+          rankTitle: getLevelTitle(fpLevel).title,
+          level: fpLevel,
         };
       });
 
@@ -1824,7 +1815,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
           sentinelUids,
           staffSettings,
         }),
-        seasonalXP: selfEff.seasonalXp,
         lifetimeXP: selfEff.lifetimeXp,
         dailyStreak: xpStats.dailyStreak,
         animeXp: liveSelf.animeXp,
@@ -1841,7 +1831,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         episodesWatched: liveSelf.episodesCount,
         chaptersRead: liveSelf.chaptersCount,
         moviesWatched: liveSelf.cinemaCount,
-        astralRank: selfSeasonal.rank,
+        rankTitle: getLevelTitle(selfLevel).title,
         level: selfLevel,
       });
     }
@@ -1862,7 +1852,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     currentUserProfile.username,
     currentUserProfile.featuredTop5Categories,
     activeAvatarUrl,
-    xpStats.seasonalXP,
     xpStats.lifetimeXP,
     xpStats.dailyStreak,
   ]);
@@ -1872,7 +1861,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       string,
       {
         role?: StaffRole;
-        seasonalRank: SeasonalRankName;
         level: number;
         displayName: string;
         photoURL?: string;
@@ -1880,18 +1868,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
     >();
     for (const p of leaderboardParticipants) {
       const eff = computeEffectiveXp(p);
-      const seasonal = computeEffectiveSeasonalRank({
-        ...p,
-        seasonalXP: eff.seasonalXp,
-        lifetimeXP: eff.lifetimeXp,
-      });
       const lvl = computeLifetimeLevel(eff.lifetimeXp).level;
       map.set(p.uid, {
         role: getEffectiveUserRole(p.uid, p.role, {
           sentinelUids,
           staffSettings,
         }),
-        seasonalRank: seasonal.rank,
         level: lvl,
         displayName: p.displayName,
         photoURL: p.photoURL || p.avatar,
@@ -1958,7 +1940,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         scope: lbScope,
         myFriendUids,
         currentUid: user?.uid ?? '',
-        timeframe: lbTimeframe,
         category: lbCategory,
         limit: lbScope === 'global' ? 50 : 100,
         sentinelUids,
@@ -1969,7 +1950,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       lbScope,
       myFriendUids,
       user?.uid,
-      lbTimeframe,
       lbCategory,
       sentinelUids,
       staffSettings,
@@ -2168,17 +2148,17 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
       }
     >
       {/* Sub-navigation tabs (tap-only) */}
-      <div className="w-full max-w-full min-w-0 box-border flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      <div className="w-full max-w-full min-w-0 box-border flex gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
           onClick={() => setSection('friends')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'friends'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Users className="w-3.5 h-3.5 shrink-0" />
+          <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>My Friends</span>
           {incomingFriendRequests.length > 0 && (
             <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[var(--rx-secondary)] text-white text-[10px] font-bold tabular-nums">
@@ -2189,73 +2169,73 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
         <button
           type="button"
           onClick={() => setSection('chat')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'chat'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+          <MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>Community</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('arena')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'arena'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Swords className="w-3.5 h-3.5 shrink-0" />
+          <Swords className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>Arena</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('leaderboard')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'leaderboard'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Trophy className="w-3.5 h-3.5 shrink-0" />
+          <Trophy className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>Leaderboard</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('shared')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'shared'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <ListPlus className="w-3.5 h-3.5 shrink-0" />
+          <ListPlus className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>Shared Lists ({sharedWatchlists.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('polls')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'polls'
               ? 'rx-pill-cta text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <Vote className="w-3.5 h-3.5 shrink-0" />
+          <Vote className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>Polls ({polls.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setSection('requests')}
-          className={`min-h-[34px] h-[34px] px-2.5 py-1 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          className={`min-h-[32px] h-[32px] sm:min-h-[34px] sm:h-[34px] px-2 sm:px-2.5 py-1 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
             section === 'requests'
               ? 'bg-[var(--rx-secondary)] text-white'
               : 'rx-glass-card text-[var(--rx-text-muted)] hover:border-[var(--rx-accent)]/40'
           }`}
         >
-          <MessageSquarePlus className="w-3.5 h-3.5 shrink-0" />
+          <MessageSquarePlus className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
           <span>Requests ({pendingReqCount})</span>
         </button>
       </div>
@@ -2348,7 +2328,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       const outgoing = outgoingFriendRequests.find((r) => r.toUid === fp.uid);
                       const matchPct = friendMatchScores.get(fp.uid) ?? null;
                       const busy = friendBusyUid === fp.uid;
-                      const matchSeasonal = computeEffectiveSeasonalRank(fp);
                       const resolvedFpRole = getEffectiveUserRole(fp.uid, fp.role, {
                         sentinelUids,
                         staffSettings,
@@ -2365,7 +2344,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           >
                             <AvatarEnergyWaveFrame
                               coatKey={resolveUserWaveCoatKey({
-                                rank: matchSeasonal.rank,
                                 role: resolvedFpRole,
                                 sentinelUids,
                                 staffSettings,
@@ -2659,23 +2637,19 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 {myFriendsList.map((fp) => {
                   const matchPct = friendMatchScores.get(fp.uid) ?? null;
                   const fpEff = computeEffectiveXp(fp);
-                  const seasonal = computeEffectiveSeasonalRank({
-                    ...fp,
-                    seasonalXP: fpEff.seasonalXp,
-                    lifetimeXP: fpEff.lifetimeXp,
-                  });
                   const {level} = computeLifetimeLevel(fpEff.lifetimeXp);
+                  const fpLevelMeta = getLevelTitle(level);
                   const resolvedFpRole = getEffectiveUserRole(fp.uid, fp.role, {
                     sentinelUids,
                     staffSettings,
                   });
-                  const frameKey = getLuxuryFrameKey(seasonal.rank, resolvedFpRole);
+                  const frameKey = getLuxuryFrameKey(resolvedFpRole);
                   const auraHex =
                     frameKey === 'monarch'
                       ? '#FACC15'
                       : frameKey === 'sentinel'
                       ? '#22D3EE'
-                      : seasonal.color;
+                      : fpLevelMeta.color;
                   return (
                     <div
                       key={fp.uid}
@@ -2695,7 +2669,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       >
                         <AvatarEnergyWaveFrame
                           coatKey={resolveUserWaveCoatKey({
-                            rank: seasonal.rank,
                             role: resolvedFpRole,
                             sentinelUids,
                             staffSettings,
@@ -2728,10 +2701,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               </span>
                             )}
                             <RoleBadge role={resolvedFpRole} />
-                            <AstralRankPill
-                              rank={seasonal.rank}
-                              color={seasonal.color}
-                              suffix={`Lv.${level}`}
+                            <LevelTitlePill
+                              level={level}
+                              title={fpLevelMeta.title}
+                              color={fpLevelMeta.color}
                               size="xs"
                             />
                           </div>
@@ -3015,12 +2988,12 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   </span>
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Tap any member to inspect their Astral Rank, Global badge &amp; favorites
+                  Tap any member to inspect their Level, Global badge &amp; favorites
                 </p>
               </div>
 
-              {/* Sleek Compact 2-Row Segmented Glass Bar (Scope + Timeframe) */}
-              <div className="rounded-2xl bg-[#070a13]/85 backdrop-blur-md border border-white/[0.09] p-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              {/* Sleek Compact Segmented Glass Bar (Scope) */}
+              <div className="rounded-2xl bg-[#070a13]/85 backdrop-blur-md border border-white/[0.09] p-1.5 flex items-center justify-between gap-1.5">
                 <div className="grid grid-cols-2 items-center justify-between p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.06] gap-1 flex-1">
                   <button
                     type="button"
@@ -3043,31 +3016,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     }`}
                   >
                     Global Vault
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 items-center justify-between p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.06] gap-1 sm:w-[210px] shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setLbTimeframe('seasonal')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-all ${
-                      lbTimeframe === 'seasonal'
-                        ? 'bg-white/[0.14] text-white border border-white/15 shadow-sm'
-                        : 'text-slate-400 hover:text-white border border-transparent'
-                    }`}
-                  >
-                    Seasonal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLbTimeframe('alltime')}
-                    className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-semibold leading-tight flex items-center justify-center text-center transition-all ${
-                      lbTimeframe === 'alltime'
-                        ? 'bg-white/[0.14] text-white border border-white/15 shadow-sm'
-                        : 'text-slate-400 hover:text-white border border-transparent'
-                    }`}
-                  >
-                    All-Time
                   </button>
                 </div>
               </div>
@@ -3128,23 +3076,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 return (
                   <div className={`grid ${gridColsClass} pt-2`}>
                     {podiumOrdered.map(({entry, spot}) => {
-                      const seasonal = computeEffectiveSeasonalRank(entry);
+                      const levelMeta = getLevelTitle(entry.level);
                       const resolvedRole = getEffectiveUserRole(entry.uid, entry.role, {
                         sentinelUids,
                         staffSettings,
                       });
                       const isMonarch = resolvedRole === 'monarch';
                       const isSentinel = resolvedRole === 'sentinel';
-                      const primaryCrestKey = isMonarch
-                        ? 'monarch'
-                        : isSentinel
-                        ? 'sentinel'
-                        : seasonal.rank;
-                      const primaryCrestColor = isMonarch
-                        ? '#FBBF24'
-                        : isSentinel
-                        ? '#2DD4BF'
-                        : seasonal.color;
                       const globalBadges = globalTop5ByUid.get(entry.uid) ?? [];
                       const isFirst = spot === 1;
                       const isSecond = spot === 2;
@@ -3201,7 +3139,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
                             <AvatarEnergyWaveFrame
                               coatKey={resolveUserWaveCoatKey({
-                                rank: seasonal.rank,
                                 role: resolvedRole,
                                 sentinelUids,
                                 staffSettings,
@@ -3232,13 +3169,16 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               )}
                             </AvatarEnergyWaveFrame>
 
-                            {/* User title paired with prominent 18px-20px Rank/Role Crest */}
+                            {/* User title paired with Sovereign Crest when applicable */}
                             <div className="w-full min-w-0 flex items-center justify-center gap-1 px-0.5">
-                              <RankGlyph
-                                rank={primaryCrestKey}
-                                color={primaryCrestColor}
-                                className={isFirst ? 'w-5 h-5' : 'w-[18px] h-[18px]'}
-                              />
+                              {(isMonarch || isSentinel) && (
+                                <SovereignCrest
+                                  role={isMonarch ? 'monarch' : 'sentinel'}
+                                  sizeVariant="micro"
+                                  animated={false}
+                                  className={isFirst ? 'w-5 h-5' : 'w-[18px] h-[18px]'}
+                                />
+                              )}
                               <span className="text-xs sm:text-sm font-bold text-white truncate">
                                 {entry.displayName}
                               </span>
@@ -3248,10 +3188,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               {isMonarch || isSentinel ? (
                                 <RoleBadge role={resolvedRole} />
                               ) : (
-                                <AstralRankPill
-                                  rank={seasonal.rank}
-                                  color={seasonal.color}
-                                  suffix={`Lv.${entry.level}`}
+                                <LevelTitlePill
+                                  level={entry.level}
+                                  title={levelMeta.title}
+                                  color={levelMeta.color}
                                   size="xs"
                                 />
                               )}
@@ -3281,13 +3221,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                 );
               })()}
 
-              {/* Clean #4+ Ranked Rows (Decluttered single primary badge + 16px crest + bold XP) */}
+              {/* Clean #4+ Ranked Rows */}
               {rankedLeaderboard.topList.length > 3 && (
                 <div className="space-y-2">
                   {rankedLeaderboard.topList.slice(3).map((entry) => {
                     const matchPct =
                       entry.uid !== user.uid ? (friendMatchScores.get(entry.uid) ?? null) : null;
-                    const seasonal = computeEffectiveSeasonalRank(entry);
+                    const levelMeta = getLevelTitle(entry.level);
                     const resolvedRole = getEffectiveUserRole(entry.uid, entry.role, {
                       sentinelUids,
                       staffSettings,
@@ -3295,13 +3235,13 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     const isMonarch = resolvedRole === 'monarch';
                     const isSentinel = resolvedRole === 'sentinel';
                     const isCurrentUser = entry.uid === user.uid;
-                    const frameKey = getLuxuryFrameKey(seasonal.rank, resolvedRole);
+                    const frameKey = getLuxuryFrameKey(resolvedRole);
                     const auraHex =
                       frameKey === 'monarch'
                         ? '#FBBF24'
                         : frameKey === 'sentinel'
                         ? '#2DD4BF'
-                        : seasonal.color;
+                        : levelMeta.color;
 
                     return (
                       <button
@@ -3324,7 +3264,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           }}
                         />
 
-                        {/* Line 1: #Rank + 36px Avatar + Name + single primary badge + 16px crest + right-aligned bold XP */}
+                        {/* Line 1: #Rank + 36px Avatar + Name + single primary badge + right-aligned bold XP */}
                         <div className="relative z-10 flex items-center justify-between gap-2 min-w-0 w-full">
                           <div className="flex items-center gap-2 min-w-0 flex-1">
                             <span className="inline-flex items-center justify-center min-w-[30px] px-1.5 py-0.5 rounded-lg bg-white/[0.04] border border-white/10 font-mono text-[11px] font-bold text-slate-300 tabular-nums shrink-0">
@@ -3333,7 +3273,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
 
                             <AvatarEnergyWaveFrame
                               coatKey={resolveUserWaveCoatKey({
-                                rank: seasonal.rank,
                                 role: resolvedRole,
                                 sentinelUids,
                                 staffSettings,
@@ -3368,17 +3307,18 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               {isMonarch || isSentinel ? (
                                 <>
                                   <RoleBadge role={resolvedRole} />
-                                  <RankGlyph
-                                    rank={seasonal.rank}
-                                    color={seasonal.color}
+                                  <SovereignCrest
+                                    role={isMonarch ? 'monarch' : 'sentinel'}
+                                    sizeVariant="micro"
+                                    animated={false}
                                     className="w-4 h-4"
                                   />
                                 </>
                               ) : (
-                                <AstralRankPill
-                                  rank={seasonal.rank}
-                                  color={seasonal.color}
-                                  suffix={`Lv.${entry.level}`}
+                                <LevelTitlePill
+                                  level={entry.level}
+                                  title={levelMeta.title}
+                                  color={levelMeta.color}
                                   size="xs"
                                 />
                               )}
@@ -3390,7 +3330,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           </span>
                         </div>
 
-                        {/* Line 2: Compact inline metadata + right-aligned Astral Rank label */}
+                        {/* Line 2: Compact inline metadata + right-aligned Level label */}
                         <div className="relative z-10 flex items-center justify-between gap-2 pl-[38px] text-[11px] text-slate-400 tabular-nums">
                           <div className="flex items-center gap-1.5 min-w-0 truncate">
                             <span>{formatEntryMetric(entry)}</span>
@@ -3412,8 +3352,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               </>
                             )}
                           </div>
-                          <span className="font-semibold shrink-0" style={{color: seasonal.color}}>
-                            {seasonal.rank}
+                          <span className="font-semibold shrink-0" style={{color: levelMeta.color}}>
+                            Lv.{entry.level} · {levelMeta.title}
                           </span>
                         </div>
                       </button>
@@ -4289,15 +4229,14 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   sentinelUids,
                   staffSettings,
                 });
-                const resolvedRank = ((liveMember?.seasonalRank ?? msg.seasonalRank) ||
-                  'Spark') as SeasonalRankName;
+                const resolvedLevel = liveMember?.level ?? 1;
+                const resolvedLevelMeta = getLevelTitle(resolvedLevel);
                 const resolvedPhoto = liveMember?.photoURL || msg.userPhoto;
                 const msgMs = toChatTimestampMs(msg.createdAt);
                 const meta = chatGroupMeta[idx];
                 const isMonarchMsg = resolvedRole === 'monarch';
                 const isSentinelMsg = resolvedRole === 'sentinel';
                 const chatCoatKey = resolveUserWaveCoatKey({
-                  rank: resolvedRank,
                   role: resolvedRole,
                   sentinelUids,
                   staffSettings,
@@ -4306,7 +4245,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   ? '#FDE68A'
                   : isSentinelMsg
                     ? '#7DD3FC'
-                    : resolveRankColor(resolvedRank);
+                    : resolvedLevelMeta.color;
                 const attached = msg.attachedMedia;
                 const localAttachedEntry = attached ? watchlist[attached.anilistId] : undefined;
                 const isAttachedSaved = Boolean(localAttachedEntry);
@@ -4331,7 +4270,7 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                     isOwn={isOwn}
                     canDelete={canDelete}
                     resolvedRole={resolvedRole}
-                    resolvedRank={resolvedRank}
+                    resolvedLevel={resolvedLevel}
                     resolvedPhoto={resolvedPhoto}
                     isGroupedWithPrev={meta?.isGroupedWithPrev ?? false}
                     showDateDivider={meta?.showDateDivider ?? idx === 0}
@@ -4631,12 +4570,8 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
             <div className="flex items-start justify-between gap-3">
               {(() => {
                 const sfEff = computeEffectiveXp(selectedFriend);
-                const sfSeasonal = computeEffectiveSeasonalRank({
-                  ...selectedFriend,
-                  seasonalXP: sfEff.seasonalXp,
-                  lifetimeXP: sfEff.lifetimeXp,
-                });
                 const sfLevel = computeLifetimeLevel(sfEff.lifetimeXp).level;
+                const sfLevelMeta = getLevelTitle(sfLevel);
                 const sfRole = getEffectiveUserRole(selectedFriend.uid, selectedFriend.role, {
                   sentinelUids,
                   staffSettings,
@@ -4651,7 +4586,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                   <div className="flex items-center gap-3.5 min-w-0">
                     <AvatarEnergyWaveFrame
                       coatKey={resolveUserWaveCoatKey({
-                        rank: sfSeasonal.rank,
                         role: sfRole,
                         sentinelUids,
                         staffSettings,
@@ -4679,10 +4613,10 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           {selectedFriend.displayName}
                         </h3>
                         <RoleBadge role={sfRole} />
-                        <AstralRankPill
-                          rank={sfSeasonal.rank}
-                          color={sfSeasonal.color}
-                          suffix={`Lv.${sfLevel}`}
+                        <LevelTitlePill
+                          level={sfLevel}
+                          title={sfLevelMeta.title}
+                          color={sfLevelMeta.color}
                           size="xs"
                         />
                         {selectedFriend.username && (

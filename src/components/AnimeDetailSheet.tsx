@@ -81,10 +81,11 @@ import {
 import {useResolvedImdbRating} from '../hooks/useResolvedImdbRating';
 import {
   checkStreamLinksAvailability,
-  computeSeasonalRank,
+  computeLifetimeLevel,
   fetchAnimeEpisodesAndArcs,
   fetchCatchMeUp,
   fetchFillerRanges,
+  getLevelTitle,
   isUnreleasedMedia,
 } from '../services/appMeta';
 import {DubLookupResult, fetchAnimeDubInfo} from '../services/dubMetadata';
@@ -3506,7 +3507,7 @@ export const AnimeDetailSheet: React.FC<AnimeDetailSheetProps> = ({
                               coverImage: coverSrc || undefined,
                               userName:
                                 currentUserProfile.displayName || user?.displayName || 'Hunter',
-                              rankTitle: computeSeasonalRank(xpStats.seasonalXP).rank,
+                              rankTitle: getLevelTitle(computeLifetimeLevel(xpStats.lifetimeXP).level).title,
                             }).then((blob) => {
                               if (!mountedRef.current || activeAnimeIdRef.current !== reqAnimeId) {
                                 return;

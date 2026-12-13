@@ -2,6 +2,7 @@ import React, {useEffect, useId, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Award, Share2, Sparkles} from 'lucide-react';
 import {useVault} from '../context/VaultContext';
+import {getLevelTitle} from '../services/appMeta';
 
 interface LevelMilestoneModalProps {
   onShareMilestone?: () => void;
@@ -99,17 +100,12 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
   const {
     pendingLevelMilestone,
     dismissLevelMilestone,
-    pendingRankUpCeremony,
     preferences,
   } = useVault();
   const [phase, setPhase] = useState<1 | 2 | 3>(1);
   const vibratedForKeyRef = useRef<string | null>(null);
 
-  // Queue sequentially behind RankUpCeremonyModal whenever both trigger on the same XP update
-  const isDeferredByRankUp = Boolean(
-    pendingLevelMilestone && !pendingLevelMilestone.isPreview && pendingRankUpCeremony !== null
-  );
-  const isVisible = Boolean(pendingLevelMilestone && !isDeferredByRankUp);
+  const isVisible = Boolean(pendingLevelMilestone);
 
   const reducedMotion = useMemo(() => {
     if (preferences.dataSaver) return true;
@@ -168,7 +164,8 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
 
   if (!isVisible || !pendingLevelMilestone) return null;
 
-  const {level, totalXp, seasonalRank, isPreview} = pendingLevelMilestone;
+  const {level, totalXp, levelTitle: customLevelTitle, isPreview} = pendingLevelMilestone;
+  const resolvedLevelTitle = customLevelTitle || getLevelTitle(level).title;
   const palette = resolveMilestonePalette(level);
   const decadeNumeral = Math.max(1, Math.floor(level / 10));
 
@@ -437,7 +434,7 @@ export const LevelMilestoneModal: React.FC<LevelMilestoneModalProps> = ({
             <Award className="w-3.5 h-3.5" style={{color: palette.c1}} />
             <span className="font-bold text-white">{totalXp.toLocaleString()} Total XP</span>
             <span className="text-white/25">•</span>
-            <span style={{color: palette.c0}}>{seasonalRank}</span>
+            <span style={{color: palette.c0}}>{resolvedLevelTitle}</span>
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">

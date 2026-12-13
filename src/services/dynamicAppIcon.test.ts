@@ -10,8 +10,7 @@ import {groupConsecutiveChatMessages} from './part4Logic';
 test('Seasonal App Icons unlock only the active anime season and lock the other 3', () => {
   const ctx = {
     activeSeason: 'WINTER' as const,
-    currentSeasonalRank: 'Spark',
-    pastSeasonTrophies: [],
+    lifetimeLevel: 1,
     isMonarch: false,
     isSentinel: false,
   };
@@ -42,45 +41,72 @@ test('Seasonal App Icons unlock only the active anime season and lock the other 
   assert.deepEqual(fall, {visible: true, unlocked: false, lockLabel: 'Available in Fall'});
 });
 
-test('Rank App Icons unlock strictly from current seasonal rank and ignore pastSeasonTrophies', () => {
+test('Level Milestone App Icons unlock strictly from permanent lifetimeLevel thresholds (Lv. 1..199+)', () => {
   const rankVariants = ANDROID_APP_ICON_VARIANTS.filter((v) => v.category === 'rank');
   assert.equal(rankVariants.length, 7);
 
-  // Spark user with a banked Nova trophy from a past season stays locked to Spark
-  const sparkCtx = {
+  // Lv. 1 Newbie unlocks only spark; higher milestone icons show Reach Lv. X · Label
+  const newbieCtx = {
     activeSeason: 'SPRING' as const,
-    currentSeasonalRank: 'Spark',
-    pastSeasonTrophies: [{seasonKey: 'FALL_2026', rankName: 'Nova', xp: 4200}],
+    lifetimeLevel: 1,
     isMonarch: false,
     isSentinel: false,
   };
 
-  const sparkUnlockedIds = rankVariants
-    .filter((v) => evaluateAppIconAvailability(v, sparkCtx).unlocked)
+  const newbieUnlockedIds = rankVariants
+    .filter((v) => evaluateAppIconAvailability(v, newbieCtx).unlocked)
     .map((v) => v.id);
-  assert.deepEqual(sparkUnlockedIds, ['spark']);
+  assert.deepEqual(newbieUnlockedIds, ['spark']);
 
-  for (const lockedRankId of ['ember', 'flame', 'nova', 'eclipse', 'celestial', 'transcendent']) {
-    const meta = rankVariants.find((v) => v.id === lockedRankId)!;
-    assert.deepEqual(evaluateAppIconAvailability(meta, sparkCtx), {
+  const expectedThresholds: Record<string, number> = {
+    ember: 25,
+    flame: 50,
+    nova: 75,
+    eclipse: 100,
+    celestial: 150,
+    transcendent: 199,
+  };
+
+  for (const [lockedId, minLevel] of Object.entries(expectedThresholds)) {
+    const meta = rankVariants.find((v) => v.id === lockedId)!;
+    assert.deepEqual(evaluateAppIconAvailability(meta, newbieCtx), {
       visible: true,
       unlocked: false,
-      lockLabel: `Reach ${meta.label}`,
+      lockLabel: `Reach Lv. ${minLevel} · ${meta.label}`,
     });
   }
 
-  // Current Nova user unlocks spark..nova and keeps eclipse..transcendent locked
-  const novaCtx = {
+  // Lv. 75 Knight unlocks spark..nova and keeps eclipse..transcendent locked
+  const knightCtx = {
     activeSeason: 'SPRING' as const,
-    currentSeasonalRank: 'Nova',
-    pastSeasonTrophies: [],
+    lifetimeLevel: 75,
     isMonarch: false,
     isSentinel: false,
   };
-  const novaUnlockedIds = rankVariants
-    .filter((v) => evaluateAppIconAvailability(v, novaCtx).unlocked)
+  const knightUnlockedIds = rankVariants
+    .filter((v) => evaluateAppIconAvailability(v, knightCtx).unlocked)
     .map((v) => v.id);
-  assert.deepEqual(novaUnlockedIds, ['spark', 'ember', 'flame', 'nova']);
+  assert.deepEqual(knightUnlockedIds, ['spark', 'ember', 'flame', 'nova']);
+
+  // Lv. 199+ Transcended unlocks all 7 milestone icons
+  const transcendedCtx = {
+    activeSeason: 'SPRING' as const,
+    lifetimeLevel: 205,
+    isMonarch: false,
+    isSentinel: false,
+  };
+  const allUnlockedIds = rankVariants
+    .filter((v) => evaluateAppIconAvailability(v, transcendedCtx).unlocked)
+    .map((v) => v.id);
+  assert.deepEqual(allUnlockedIds, [
+    'spark',
+    'ember',
+    'flame',
+    'nova',
+    'eclipse',
+    'celestial',
+    'transcendent',
+  ]);
 });
 
 test('Sovereign Role App Icons are gated exclusively to exact role', () => {
@@ -89,8 +115,7 @@ test('Sovereign Role App Icons are gated exclusively to exact role', () => {
 
   const regularCtx = {
     activeSeason: 'WINTER' as const,
-    currentSeasonalRank: 'Transcendent',
-    pastSeasonTrophies: [],
+    lifetimeLevel: 250,
     isMonarch: false,
     isSentinel: false,
   };
@@ -105,8 +130,7 @@ test('Sovereign Role App Icons are gated exclusively to exact role', () => {
 
   const sentinelCtx = {
     activeSeason: 'WINTER' as const,
-    currentSeasonalRank: 'Spark',
-    pastSeasonTrophies: [],
+    lifetimeLevel: 1,
     isMonarch: false,
     isSentinel: true,
   };
@@ -122,8 +146,7 @@ test('Sovereign Role App Icons are gated exclusively to exact role', () => {
 
   const monarchCtx = {
     activeSeason: 'WINTER' as const,
-    currentSeasonalRank: 'Spark',
-    pastSeasonTrophies: [],
+    lifetimeLevel: 1,
     isMonarch: true,
     isSentinel: false,
   };

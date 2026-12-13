@@ -2,7 +2,7 @@ import {Capacitor, CapacitorHttp} from '@capacitor/core';
 import {Directory, Filesystem} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 import {getFirebaseIdToken} from '../lib/firebase';
-import {apiUrl, hasConfiguredCloudBackend} from './appMeta';
+import {apiUrl, getLevelTitle, getNextLevelMilestoneTitle, hasConfiguredCloudBackend} from './appMeta';
 import {getCrestImagePath} from './crestEmblems';
 import type {GlobalPrestigeBadge} from './part2Logic';
 
@@ -684,15 +684,17 @@ export async function generateCompletionShareCardBlob(params: {
   return canvasToBlob(canvas);
 }
 
-function getTierPalette(rankName: string): {
+function getLevelOrRolePalette(
+  lifetimeLevel: number,
+  userRole?: 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member'
+): {
   primary: string;
   secondary: string;
   glowA: string;
   glowB: string;
   label: string;
 } {
-  const key = rankName.trim().toLowerCase();
-  if (key === 'monarch' || key === 'owner') {
+  if (userRole === 'owner' || userRole === 'monarch') {
     return {
       primary: '#E11D48',
       secondary: '#F5C451',
@@ -701,7 +703,7 @@ function getTierPalette(rankName: string): {
       label: '#FDE68A',
     };
   }
-  if (key === 'sentinel' || key === 'admin') {
+  if (userRole === 'admin' || userRole === 'sentinel') {
     return {
       primary: '#38BDF8',
       secondary: '#818CF8',
@@ -710,66 +712,13 @@ function getTierPalette(rankName: string): {
       label: '#BAE6FD',
     };
   }
-  if (key === 'transcendent') {
-    return {
-      primary: '#FBBF24',
-      secondary: '#38BDF8',
-      glowA: 'rgba(251, 191, 36, 0.36)',
-      glowB: 'rgba(56, 189, 248, 0.30)',
-      label: '#FEF08A',
-    };
-  }
-  if (key === 'celestial' || key === 'sovereign') {
-    return {
-      primary: '#38BDF8',
-      secondary: '#818CF8',
-      glowA: 'rgba(56, 189, 248, 0.36)',
-      glowB: 'rgba(99, 102, 241, 0.28)',
-      label: '#BAE6FD',
-    };
-  }
-  if (key === 'eclipse') {
-    return {
-      primary: '#A78BFA',
-      secondary: '#6366F1',
-      glowA: 'rgba(139, 92, 246, 0.4)',
-      glowB: 'rgba(67, 56, 202, 0.28)',
-      label: '#DDD6FE',
-    };
-  }
-  if (key === 'nova') {
-    return {
-      primary: '#FB7185',
-      secondary: '#F97316',
-      glowA: 'rgba(225, 29, 72, 0.38)',
-      glowB: 'rgba(249, 115, 22, 0.25)',
-      label: '#FECDD3',
-    };
-  }
-  if (key === 'flame' || key === 'vanguard') {
-    return {
-      primary: '#F97316',
-      secondary: '#FBBF24',
-      glowA: 'rgba(249, 115, 22, 0.36)',
-      glowB: 'rgba(251, 191, 36, 0.22)',
-      label: '#FED7AA',
-    };
-  }
-  if (key === 'ember' || key === 'awakened') {
-    return {
-      primary: '#FB923C',
-      secondary: '#F43F5E',
-      glowA: 'rgba(251, 146, 60, 0.34)',
-      glowB: 'rgba(244, 63, 94, 0.2)',
-      label: '#FFEDD5',
-    };
-  }
+  const meta = getLevelTitle(lifetimeLevel);
   return {
-    primary: '#94A3B8',
-    secondary: '#38BDF8',
-    glowA: 'rgba(148, 163, 184, 0.26)',
-    glowB: 'rgba(56, 189, 248, 0.18)',
-    label: '#E2E8F0',
+    primary: meta.color,
+    secondary: meta.secondaryColor,
+    glowA: `${meta.color}55`,
+    glowB: `${meta.secondaryColor}33`,
+    label: '#F8FAFC',
   };
 }
 
@@ -779,14 +728,11 @@ export async function generateRankShareCardBlob(params: {
   avatarUrl?: string | null;
   friendCode?: string;
   userRole?: 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
-  seasonalRank: string;
-  rankColor?: string;
-  rankProgressPct?: number;
-  nextRank?: string | null;
-  nextThreshold?: number | null;
+  levelTitle?: string;
+  levelProgressPct?: number;
+  nextLevelXpNeeded?: number;
   lifetimeLevel: number;
   lifetimeXP: number;
-  seasonalXP: number;
   dailyStreak: number;
   episodesWatched: number;
   chaptersRead: number;
@@ -811,18 +757,14 @@ export async function generateRankShareCardBlob(params: {
       ? 'monarch'
       : params.userRole === 'admin' || params.userRole === 'sentinel'
       ? 'sentinel'
-      : params.seasonalRank;
-  const pal = getTierPalette(
-    params.userRole === 'owner' ||
-      params.userRole === 'monarch' ||
-      params.userRole === 'admin' ||
-      params.userRole === 'sentinel'
-      ? roleKey
-      : params.seasonalRank
-  );
+      : null;
+  const levelMeta = getLevelTitle(params.lifetimeLevel);
+  const resolvedLevelTitle = (params.levelTitle || levelMeta.title).toUpperCase();
+  const nextMilestone = getNextLevelMilestoneTitle(params.lifetimeLevel);
+  const pal = getLevelOrRolePalette(params.lifetimeLevel, params.userRole);
   const [avatarImg, crestImg] = await Promise.all([
     loadImageSafe(params.avatarUrl),
-    loadImageSafe(getCrestImagePath(roleKey)),
+    loadImageSafe(roleKey ? getCrestImagePath(roleKey) : null),
   ]);
   const serialId = (params.friendCode || 'RYX-8841').toUpperCase();
 
@@ -882,7 +824,7 @@ export async function generateRankShareCardBlob(params: {
   ctx.font = `700 16px ${MONO_FONT_FAMILY}`;
   drawTrackedText(
     ctx,
-    `RYUXY // COLLECTOR EDITION  •  ${serialId}  •  SEASON PASS`,
+    `RYUXY // COLLECTOR EDITION  •  ${serialId}  •  LEVEL PASS`,
     0,
     0,
     3.2,
@@ -1021,7 +963,7 @@ export async function generateRankShareCardBlob(params: {
 
   ctx.fillStyle = pal.label;
   ctx.font = `700 18px ${MONO_FONT_FAMILY}`;
-  drawTrackedText(ctx, 'CURRENT ASTRAL TIER', heroX + 42, heroY + 62, 3.2, 'left');
+  drawTrackedText(ctx, `LV. ${params.lifetimeLevel}  •  PERMANENT TITLE`, heroX + 42, heroY + 62, 3.2, 'left');
 
   const rankTextGrad = ctx.createLinearGradient(heroX + 42, heroY + 86, heroX + 640, heroY + 186);
   rankTextGrad.addColorStop(0, '#FFFFFF');
@@ -1030,22 +972,22 @@ export async function generateRankShareCardBlob(params: {
   rankTextGrad.addColorStop(1, pal.primary);
   ctx.fillStyle = rankTextGrad;
   ctx.font = `800 94px ${DISPLAY_FONT_FAMILY}`;
-  ctx.fillText(params.seasonalRank.toUpperCase(), heroX + 42, heroY + 170);
+  ctx.fillText(resolvedLevelTitle, heroX + 42, heroY + 170);
 
   ctx.fillStyle = '#E2E8F0';
   ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
   ctx.fillText(
-    `${params.seasonalXP.toLocaleString()} SEASONAL XP   •   ${params.lifetimeXP.toLocaleString()} LIFETIME XP`,
+    `${params.lifetimeXP.toLocaleString()} LIFETIME XP   •   ${params.dailyStreak}D STREAK`,
     heroX + 42,
     heroY + 220
   );
 
-  // Liquid-Gold / Metallic Season Progress Bar
+  // Liquid-Gold / Metallic Level Progress Bar
   const barX = heroX + 42;
   const barY = heroY + 258;
   const barW = heroW - 84;
   const barH = 14;
-  const pct = Math.max(0, Math.min(100, params.rankProgressPct ?? 100));
+  const pct = Math.max(0, Math.min(100, params.levelProgressPct ?? 0));
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
   roundRectPath(ctx, barX, barY, barW, barH, 7);
@@ -1066,10 +1008,13 @@ export async function generateRankShareCardBlob(params: {
 
   ctx.fillStyle = 'rgba(203, 213, 225, 0.8)';
   ctx.font = `600 16px ${MONO_FONT_FAMILY}`;
-  const progLabel =
-    params.nextRank && params.nextThreshold
-      ? `${Math.max(0, params.nextThreshold - params.seasonalXP).toLocaleString()} XP TO ${params.nextRank.toUpperCase()}`
-      : 'APEX ASTRAL TIER ACHIEVED';
+  const xpRemainingLabel =
+    typeof params.nextLevelXpNeeded === 'number' && params.nextLevelXpNeeded > 0
+      ? `${params.nextLevelXpNeeded.toLocaleString()} XP TO LV. ${params.lifetimeLevel + 1}`
+      : `PROGRESS TO LV. ${params.lifetimeLevel + 1}`;
+  const progLabel = nextMilestone
+    ? `${xpRemainingLabel}  •  NEXT: ${nextMilestone.title.toUpperCase()} (LV.${nextMilestone.minLevel})`
+    : `${xpRemainingLabel}  •  TRANSCENDED APEX`;
   drawTrackedText(ctx, progLabel, barX, barY + 44, 1.8, 'left');
   drawTrackedText(ctx, `${Math.round(pct)}%`, barX + barW, barY + 44, 1.4, 'right');
 
@@ -1296,7 +1241,6 @@ export interface WrappedSlideParams {
   avatarUrl?: string | null;
   backdropImageUrl?: string | null;
   userRole?: 'owner' | 'monarch' | 'admin' | 'sentinel' | 'member';
-  seasonalRank?: string;
   lifetimeLevel?: number;
   titlesCompleted: number;
   episodesLogged: number;
@@ -2060,34 +2004,38 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
       2
     );
 
+    const wrappedLvl = params.lifetimeLevel ?? 1;
+    const wrappedLevelMeta = getLevelTitle(wrappedLvl);
     const rankRoleKey =
       params.userRole === 'owner' || params.userRole === 'monarch'
         ? 'monarch'
         : params.userRole === 'admin' || params.userRole === 'sentinel'
         ? 'sentinel'
-        : params.seasonalRank || 'Spark';
-    const rankPal = getTierPalette(rankRoleKey);
+        : null;
+    const rankPal = getLevelOrRolePalette(wrappedLvl, params.userRole);
 
     ctx.fillStyle = rankPal.label;
     ctx.font = `700 22px ${MONO_FONT_FAMILY}`;
     ctx.fillText(
-      `${(params.seasonalRank || 'Spark').toUpperCase()} TIER  •  LV.${params.lifetimeLevel ?? 1}  •  ${params.streak}D STREAK`,
+      `LV.${wrappedLvl}  •  ${wrappedLevelMeta.title.toUpperCase()}  •  ${params.streak}D STREAK`,
       w / 2,
       archEndY + 26
     );
 
-    const slide3CrestImg = await loadImageSafe(getCrestImagePath(rankRoleKey));
-    drawCanvasHeraldicCrest(
-      ctx,
-      w / 2,
-      archEndY + 94,
-      40,
-      rankRoleKey,
-      rankPal.primary,
-      rankPal.secondary,
-      rankPal.label,
-      slide3CrestImg
-    );
+    if (rankRoleKey) {
+      const slide3CrestImg = await loadImageSafe(getCrestImagePath(rankRoleKey));
+      drawCanvasHeraldicCrest(
+        ctx,
+        w / 2,
+        archEndY + 94,
+        40,
+        rankRoleKey,
+        rankPal.primary,
+        rankPal.secondary,
+        rankPal.label,
+        slide3CrestImg
+      );
+    }
 
     // True Vault Content Mix Ribbon
     const mixY = 978;
@@ -2276,26 +2224,28 @@ export async function generateWrappedSlideBlob(params: WrappedSlideParams): Prom
     });
   }
 
-  // Summary Heraldic Rank Crest badge top-right of portrait
+  // Summary Sovereign Crest badge top-right of portrait (Monarch / Sentinel only)
   const summaryRankKey =
     params.userRole === 'owner' || params.userRole === 'monarch'
       ? 'monarch'
       : params.userRole === 'admin' || params.userRole === 'sentinel'
       ? 'sentinel'
-      : params.seasonalRank || 'Spark';
-  const summaryPal = getTierPalette(summaryRankKey);
-  const summaryCrestImg = await loadImageSafe(getCrestImagePath(summaryRankKey));
-  drawCanvasHeraldicCrest(
-    ctx,
-    w / 2 + 178,
-    haloCy + 110,
-    46,
-    summaryRankKey,
-    summaryPal.primary,
-    summaryPal.secondary,
-    summaryPal.label,
-    summaryCrestImg
-  );
+      : null;
+  if (summaryRankKey) {
+    const summaryPal = getLevelOrRolePalette(params.lifetimeLevel ?? 1, params.userRole);
+    const summaryCrestImg = await loadImageSafe(getCrestImagePath(summaryRankKey));
+    drawCanvasHeraldicCrest(
+      ctx,
+      w / 2 + 178,
+      haloCy + 110,
+      46,
+      summaryRankKey,
+      summaryPal.primary,
+      summaryPal.secondary,
+      summaryPal.label,
+      summaryCrestImg
+    );
+  }
 
   // Bold Bottom Stats Strip + Optional Episode Journal Highlight
   const hasJournals = Array.isArray(params.journalHighlights) && params.journalHighlights.length > 0;

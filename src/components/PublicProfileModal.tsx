@@ -27,9 +27,9 @@ import {useVault} from '../context/VaultContext';
 import {db} from '../lib/firebase';
 import {getPreferredTitle, searchAnime} from '../services/anilist';
 import {
-  computeEffectiveSeasonalRank,
   computeEffectiveXp,
   computeLifetimeLevel,
+  getLevelTitle,
   resolveSafeMemberAvatar,
 } from '../services/appMeta';
 import {
@@ -51,14 +51,13 @@ import {
   WatchlistEntry,
 } from '../types/anime';
 import {
-  AstralRankBadge,
-  AstralRankPill,
+  LevelTitlePill,
+  SovereignCrest,
   StaffRoleBadge,
   Top5GlobalBadgePill,
-} from './AstralRankBadge';
+} from './SovereignRoleBadge';
 import {ContentMixDonut, DonutSourceEntry} from './ContentMixDonut';
 import {AvatarEnergyWaveFrame, resolveUserWaveCoatKey} from './NavEnergyWave';
-import {RankCrest, normalizeRankCrestKey} from './RankCrest';
 
 const PUBLIC_USER_CACHE_TTL_MS = 5 * 60 * 1000;
 const publicUserDocCache = new Map<string, {data: PublicUserDoc | null; fetchedAt: number}>();
@@ -492,7 +491,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
           sentinelUids,
           staffSettings,
         }),
-        seasonalXP: Math.max(docMatch?.seasonalXP ?? 0, fp.seasonalXP ?? 0),
         lifetimeXP: Math.max(docMatch?.lifetimeXP ?? 0, docMatch?.xp ?? 0, fp.lifetimeXP ?? 0, fp.xp ?? 0),
         episodesCount: Math.max(fp.episodesWatched ?? 0, breakdown?.episodesCount ?? 0),
         chaptersCount: Math.max(fp.chaptersRead ?? 0, breakdown?.chaptersCount ?? 0),
@@ -614,7 +612,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   );
 
   const xpInput = {
-    seasonalXP: Math.max(userProfileDoc?.seasonalXP ?? 0, profile?.seasonalXP ?? 0),
     lifetimeXP: Math.max(
       userProfileDoc?.lifetimeXP ?? 0,
       userProfileDoc?.xp ?? 0,
@@ -633,20 +630,15 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     arenaXp: Math.max(userProfileDoc?.arenaXp ?? 0, profile?.arenaXp ?? 0),
   };
   const effectiveXp = computeEffectiveXp(xpInput);
-  const seasonalRank = computeEffectiveSeasonalRank(xpInput);
   const lifetimeInfo = computeLifetimeLevel(effectiveXp.lifetimeXp);
-
   const levelNumber = lifetimeInfo.level;
+  const levelTitleMeta = getLevelTitle(levelNumber);
   const streakCount =
     userProfileDoc?.streak ??
     userProfileDoc?.dailyStreak ??
     profile?.streak ??
     profile?.dailyStreak ??
     0;
-
-  const trophies = Array.isArray(profile?.pastSeasonTrophies)
-    ? profile!.pastSeasonTrophies.slice(-6)
-    : [];
   const topFavs = Array.isArray(profile?.topFavorites) && profile!.topFavorites.length > 0
     ? profile!.topFavorites.slice(0, 5)
     : Array.isArray(userProfileDoc?.topFavorites)
@@ -748,8 +740,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
   const energyWaveEnabled = preferences.navCoatEnabled !== false;
   const friendWaveCoatKey = energyWaveEnabled
     ? resolveUserWaveCoatKey({
-        rank: seasonalRank.rank,
-        coatMode: isSelf ? preferences.navCoatMode || 'role' : 'role',
         uid: publicProfileUid,
         role: effectiveRole,
         isOwner: isMonarchProfile,
@@ -763,12 +753,12 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
     ? '#FBBF24'
     : isSentinelProfile
     ? '#2DD4BF'
-    : seasonalRank.color;
+    : levelTitleMeta.color;
   const heroCrestKey = isMonarchProfile
     ? 'monarch'
     : isSentinelProfile
     ? 'sentinel'
-    : normalizeRankCrestKey(seasonalRank.rank);
+    : null;
 
   return createPortal(
     <div
@@ -821,12 +811,14 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               <circle cx="315" cy="48" r="46" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="0.7" />
               <line x1="230" y1="48" x2="395" y2="48" stroke="rgba(255,255,255,0.2)" strokeWidth="0.6" />
             </svg>
-            <div
-              aria-hidden="true"
-              className="absolute right-4 top-2.5 opacity-25 pointer-events-none"
-            >
-              <RankCrest rank={heroCrestKey} className="w-14 h-14" animated={false} />
-            </div>
+            {heroCrestKey && (
+              <div
+                aria-hidden="true"
+                className="absolute right-4 top-2.5 opacity-25 pointer-events-none"
+              >
+                <SovereignCrest role={heroCrestKey} className="w-14 h-14" animated={false} />
+              </div>
+            )}
             <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#090d16] via-[#090d16]/75 to-transparent" />
 
             <button
@@ -866,7 +858,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                   <h2 className="font-display text-lg font-bold text-white truncate">
                     {displayName}
                   </h2>
-                  <AstralRankBadge rank={seasonalRank.rank} color={seasonalRank.color} size="xs" />
+                  <LevelTitlePill
+                    level={levelNumber}
+                    title={levelTitleMeta.title}
+                    color={levelTitleMeta.color}
+                    showPrefix={false}
+                    size="xs"
+                  />
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
                   {usernameHandle && (
@@ -895,12 +893,13 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
               <StaffRoleBadge
                 role={effectiveRole}
                 isOwnerFlag={isMonarchProfile}
+                isAdminFlag={isSentinelProfile}
                 size="xs"
               />
-              <AstralRankPill
-                rank={seasonalRank.rank}
-                color={seasonalRank.color}
-                suffix={`Lv.${levelNumber}`}
+              <LevelTitlePill
+                level={levelNumber}
+                title={levelTitleMeta.title}
+                color={levelTitleMeta.color}
                 size="xs"
               />
               {displayedPublicTop5Badges.map((badge) => (
@@ -947,21 +946,19 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="font-semibold text-white">
-                  {effectiveXp.seasonalXp.toLocaleString()} XP · Level {levelNumber} · {seasonalRank.rank}
+                  {effectiveXp.lifetimeXp.toLocaleString()} XP · Level {levelNumber} · {levelTitleMeta.title}
                 </span>
                 <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-                  {seasonalRank.nextThreshold
-                    ? `${seasonalRank.progressPct}%`
-                    : 'MAX'}
+                  {lifetimeInfo.progressPct}%
                 </span>
               </div>
               <div className="h-2 rounded-full bg-white/10 overflow-hidden">
                 <div
                   className="h-full rounded-full transition-all duration-300"
                   style={{
-                    width: `${Math.max(4, seasonalRank.progressPct)}%`,
-                    background: `linear-gradient(90deg, ${seasonalRank.color}, var(--rx-accent))`,
-                    boxShadow: `0 0 12px ${seasonalRank.color}88`,
+                    width: `${Math.max(4, lifetimeInfo.progressPct)}%`,
+                    background: `linear-gradient(90deg, ${levelTitleMeta.color}, var(--rx-accent))`,
+                    boxShadow: `0 0 12px ${levelTitleMeta.color}88`,
                   }}
                 />
               </div>
@@ -1320,25 +1317,7 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
             </div>
           </div>
 
-          {/* Past 6 Seasons Trophies */}
-          {trophies.length > 0 && (
-            <div className="rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3 space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                <Trophy className="w-3.5 h-3.5 text-amber-400" />
-                <span>Past 6 Seasons</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {trophies.map((t) => (
-                  <span
-                    key={t.seasonKey}
-                    className="px-2 py-1 rounded-lg bg-amber-500/12 border border-amber-400/30 text-[11px] font-semibold text-amber-200"
-                  >
-                    {t.seasonKey}: {t.rankName} ({t.xp} XP)
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
+
 
           {/* Interactive Circular Content Mix Donut Chart (Always visible) */}
           <ContentMixDonut

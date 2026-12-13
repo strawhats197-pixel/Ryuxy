@@ -11,12 +11,13 @@ import {parseImdbCsv} from './imdbImport';
 import {makeNotificationId} from './notifications';
 import {isAuthorizedMusicStreamUrl} from './musicPlayer';
 import {getSafeDisplayInitial} from './exploreHelpers';
-import {applySafeSeasonRollover, normalizeSeasonKey} from './seasonResetLogic';
 import {formatWidgetProgressLabel} from './widgetSync';
 import {
   apiUrl,
   computeEffectiveXp,
+  computeLifetimeLevel,
   computeMinimumEarnedXpFromWatchlist,
+  getLevelTitle,
   selectApkAssetFromRelease,
 } from './appMeta';
 import {
@@ -166,8 +167,10 @@ test('parseAndValidateVaultBackup blocks tg: covers/extensions, sanitizes lastUs
   assert.equal(result.data.bookProgress?.neg?.lastPage, undefined);
   assert.equal(result.data.bookProgress?.neg?.totalPages, 200);
   assert.equal(result.data.xpStats?.lifetimeXP, undefined);
-  assert.equal(result.data.xpStats?.seasonalXP, 1200);
-  assert.equal(result.data.xpStats?.lastCelebratedRank, 'Nova');
+  assert.equal(result.data.xpStats?.dailyStreak, 4);
+  assert.equal(result.data.xpStats?.lastCelebratedMilestoneLevel, 5);
+  assert.equal('seasonalXP' in (result.data.xpStats ?? {}), false);
+  assert.equal('lastCelebratedRank' in (result.data.xpStats ?? {}), false);
 });
 
 test('sanitizeShareFileName strips traversal and leading dots/hyphens', () => {
@@ -770,23 +773,16 @@ test('parseAndValidateVaultBackup strips secrets/untrusted URLs and blocks bookP
   assert.equal(parsed.data.bookProgress?.safe_1?.lastPage, 42);
 });
 
-test('applySafeSeasonRollover treats legacy 2026-FALL and FALL_2026 keys as canonical', () => {
-  assert.equal(normalizeSeasonKey('2026-FALL'), 'FALL_2026');
-  assert.equal(normalizeSeasonKey('autumn-2026'), 'FALL_2026');
-  const res = applySafeSeasonRollover(
-    {
-      lifetimeXP: 5000,
-      seasonalXP: 1200,
-      activeSeasonKey: '2026-FALL',
-      dailyStreak: 3,
-      lastActiveDate: '2026-10-10',
-      pastSeasonTrophies: [],
-    },
-    'FALL_2026'
-  );
-  assert.equal(res.didRollover, false);
-  assert.equal(res.nextStats.seasonalXP, 1200);
-  assert.equal(res.nextStats.activeSeasonKey, 'FALL_2026');
+test('computeEffectiveXp preserves existing lifetimeXP and permanent level milestones', () => {
+  const res = computeEffectiveXp({
+    lifetimeXP: 5000,
+    episodesCount: 2,
+    chaptersCount: 5,
+  });
+  assert.equal(res.lifetimeXp, 5000);
+  assert.equal(computeLifetimeLevel(0).level, 1);
+  assert.equal(getLevelTitle(1).title, 'Newbie');
+  assert.equal(getLevelTitle(199).title, 'Transcended');
 });
 
 test('getSafeDisplayInitial preserves supplementary Unicode emojis without splitting surrogate pairs', () => {

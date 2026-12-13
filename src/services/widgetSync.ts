@@ -8,7 +8,7 @@ import {
 import {
   RyuxyUpdater,
   computeLifetimeLevel,
-  computeSeasonalRank,
+  getLevelTitle,
   isNativeAndroidUpdaterAvailable,
 } from './appMeta';
 import {isBookMedia, isCinemaMedia} from './mediaUtils';
@@ -314,25 +314,23 @@ export async function syncRankWidgetData(params: {
   xpStats: XpStats;
 }): Promise<void> {
   const {level, progressPct} = computeLifetimeLevel(params.xpStats.lifetimeXP);
-  const {rank, nextRank} = computeSeasonalRank(params.xpStats.seasonalXP);
+  const levelMeta = getLevelTitle(level);
   const roleLabel =
-    params.role === 'owner'
+    params.role === 'owner' || params.role === 'monarch'
       ? 'Monarch'
-      : params.role === 'admin'
+      : params.role === 'admin' || params.role === 'sentinel'
       ? 'Sentinel'
       : 'Member';
-  const seasonLabel = getCurrentAndNextSeason().current.label;
 
   const payload: RankWidgetData = {
     displayName: params.displayName,
     roleLabel,
-    seasonalRank: rank,
+    levelTitle: levelMeta.title,
+    levelColor: levelMeta.color,
     lifetimeLevel: level,
     xpProgressPct: progressPct,
     dailyStreak: params.xpStats.dailyStreak,
-    xpSummary: `${params.xpStats.seasonalXP.toLocaleString()} XP · ${seasonLabel}${
-      nextRank ? ` → ${nextRank}` : ''
-    }`,
+    xpSummary: `${params.xpStats.lifetimeXP.toLocaleString()} XP → Lv. ${level + 1}`,
     updatedAt: Date.now(),
   };
 

@@ -2,27 +2,14 @@ import type {
   ArenaHighScore,
   CustomList,
   DirectLink,
-  SeasonalRankName,
   StaffRole,
   UserPreferences,
   WatchlistEntry,
 } from '../types/anime';
 
-export const SEASONAL_RANK_ORDER: SeasonalRankName[] = [
-  'Spark',
-  'Ember',
-  'Flame',
-  'Nova',
-  'Eclipse',
-  'Celestial',
-  'Transcendent',
-];
-
 export type LeaderboardCategory = 'all' | 'anime' | 'manga' | 'books' | 'cinema' | 'arena';
 export type LeaderboardScope = 'friends' | 'global';
-export type LeaderboardTimeframe = 'seasonal' | 'alltime';
 export type GlobalBadgeCategory = 'overall' | 'anime' | 'manga' | 'books' | 'cinema' | 'arena';
-export type CoatMode = 'rank' | 'role';
 export type CanonicalUserRole = 'monarch' | 'sentinel' | 'member';
 
 export interface EffectiveRoleOptions {
@@ -74,7 +61,6 @@ export interface CategoryBreakdownStats {
   booksCount: number;
   cinemaCount: number;
   arenaWins: number;
-  astralRank: SeasonalRankName;
 }
 
 export interface LeaderboardParticipantInput {
@@ -84,7 +70,6 @@ export interface LeaderboardParticipantInput {
   avatar?: string;
   photoURL?: string;
   role?: StaffRole;
-  seasonalXP?: number;
   lifetimeXP?: number;
   xp?: number;
   animeXp?: number;
@@ -101,7 +86,6 @@ export interface LeaderboardParticipantInput {
   cinemaCount?: number;
   completedCount?: number;
   arenaWins?: number;
-  astralRank?: string;
   rankTitle?: string;
   level?: number;
   dailyStreak?: number;
@@ -125,7 +109,6 @@ export interface RankedLeaderboardEntry {
   role: StaffRole;
   score: number;
   lifetimeXP: number;
-  seasonalXP: number;
   animeXp: number;
   mangaXp: number;
   booksXp: number;
@@ -137,7 +120,6 @@ export interface RankedLeaderboardEntry {
   cinemaCount: number;
   completedCount: number;
   arenaWins: number;
-  astralRank: SeasonalRankName;
   level: number;
   dailyStreak: number;
   rank: number;
@@ -145,7 +127,7 @@ export interface RankedLeaderboardEntry {
 
 export interface AppCoatingTokens {
   active: boolean;
-  source: 'none' | 'monarch' | 'sentinel' | SeasonalRankName;
+  source: 'none' | 'monarch' | 'sentinel' | 'default';
   primary: string;
   secondary: string;
   glow: string;
@@ -181,13 +163,10 @@ export interface FullVaultBackupData {
   >;
   preferences?: Partial<UserPreferences> & {
     appCoatEnabled?: boolean;
-    coatMode?: CoatMode;
   };
   xpStats?: {
     lifetimeXP?: number;
-    seasonalXP?: number;
     dailyStreak?: number;
-    lastCelebratedRank?: SeasonalRankName;
     lastCelebratedMilestoneLevel?: number;
   };
   friendIds?: string[];
@@ -303,28 +282,6 @@ export function isRemoteReleaseNewer(remoteTag: string, installedVersion: string
   return compareSemverPure(remoteTag, installedVersion) > 0;
 }
 
-export function getSeasonalRankIndex(rank: string | null | undefined): number {
-  if (!rank) return -1;
-  const normalized = rank.trim().toLowerCase();
-  return SEASONAL_RANK_ORDER.findIndex((tier) => tier.toLowerCase() === normalized);
-}
-
-export function normalizeSeasonalRankName(rank: string | null | undefined): SeasonalRankName {
-  const idx = getSeasonalRankIndex(rank);
-  return idx >= 0 ? SEASONAL_RANK_ORDER[idx] : 'Spark';
-}
-
-export function computeRankFromSeasonalXpPure(seasonalXP: number): SeasonalRankName {
-  const xp = Math.max(0, Math.floor(seasonalXP ?? 0));
-  if (xp >= 15000) return 'Transcendent';
-  if (xp >= 11200) return 'Celestial';
-  if (xp >= 7800) return 'Eclipse';
-  if (xp >= 4800) return 'Nova';
-  if (xp >= 2500) return 'Flame';
-  if (xp >= 1000) return 'Ember';
-  return 'Spark';
-}
-
 const PURE_LIFETIME_THRESHOLDS = [
   0, 150, 400, 750, 1200, 1750, 2400, 3150, 4000, 4950, 6000, 7150, 8400, 9750, 11250,
 ] as const;
@@ -351,36 +308,6 @@ export function computePureLifetimeLevel(lifetimeXP: number): number {
     level += 1;
   }
   return level;
-}
-
-export function resolveInitialCelebratedRank(
-  persistedRank: string | null | undefined,
-  _currentRank?: SeasonalRankName
-): SeasonalRankName {
-  const idx = getSeasonalRankIndex(persistedRank);
-  if (idx >= 0) return SEASONAL_RANK_ORDER[idx];
-  return 'Spark';
-}
-
-export function resolveEffectiveCelebratedRank(
-  localStorageRank: string | null | undefined,
-  cloudRank: string | null | undefined
-): SeasonalRankName {
-  const localIdx = getSeasonalRankIndex(localStorageRank);
-  if (localIdx >= 0) return SEASONAL_RANK_ORDER[localIdx];
-  const cloudIdx = getSeasonalRankIndex(cloudRank);
-  if (cloudIdx >= 0) return SEASONAL_RANK_ORDER[cloudIdx];
-  return 'Spark';
-}
-
-export function shouldTriggerRankCeremony(
-  prevCelebratedRank: string | null | undefined,
-  currentRank: SeasonalRankName
-): boolean {
-  const prevIdx = getSeasonalRankIndex(prevCelebratedRank ?? 'Spark');
-  const currIdx = getSeasonalRankIndex(currentRank);
-  if (prevIdx < 0 || currIdx <= 0) return false;
-  return currIdx > prevIdx;
 }
 
 export function normalizeDecadeFloor(level: number | null | undefined): number {
@@ -422,7 +349,7 @@ export function computeCategoryBreakdown(
     'mediaType' | 'format' | 'status' | 'episodesWatched' | 'seasonsCount' | 'completionXpAwarded'
   >[],
   arenaScores: Pick<ArenaHighScore, 'score' | 'xpEarned' | 'correctCount' | 'totalQuestions'>[] = [],
-  options?: {seasonalXP?: number; existingArenaXp?: number; existingArenaWins?: number}
+  options?: {existingArenaXp?: number; existingArenaWins?: number}
 ): CategoryBreakdownStats {
   let animeXp = 0;
   let mangaXp = 0;
@@ -471,10 +398,6 @@ export function computeCategoryBreakdown(
 
   const arenaXp = Math.max(arenaXpFromScores, Math.max(0, Math.round(options?.existingArenaXp || 0)));
   const arenaWins = Math.max(arenaWinsFromScores, Math.max(0, Math.round(options?.existingArenaWins || 0)));
-  const totalSeasonal =
-    typeof options?.seasonalXP === 'number'
-      ? Math.max(0, options.seasonalXP)
-      : animeXp + mangaXp + booksXp + cinemaXp + arenaXp;
 
   return {
     animeXp,
@@ -487,7 +410,6 @@ export function computeCategoryBreakdown(
     booksCount,
     cinemaCount,
     arenaWins,
-    astralRank: computeRankFromSeasonalXpPure(totalSeasonal),
   };
 }
 
@@ -504,7 +426,6 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
   completedCount: number;
   arenaWins: number;
   lifetimeXP: number;
-  seasonalXP: number;
 } {
   let episodesCount = Math.max(0, entry.episodesCount ?? entry.episodesWatched ?? 0);
   let chaptersCount = Math.max(0, entry.chaptersCount ?? entry.chaptersRead ?? 0);
@@ -559,13 +480,7 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
     statsFallback
   );
   const storedLifetime = Math.max(0, Math.floor(entry.lifetimeXP ?? entry.xp ?? 0));
-  const hasExplicitSeasonal =
-    typeof entry.seasonalXP === 'number' &&
-    Number.isFinite(entry.seasonalXP) &&
-    entry.seasonalXP >= 0;
-  const storedSeasonal = hasExplicitSeasonal ? Math.floor(entry.seasonalXP as number) : 0;
   const lifetimeXP = storedLifetime > 0 ? storedLifetime : combinedCategories;
-  const seasonalXP = storedSeasonal;
 
   return {
     animeXp,
@@ -580,41 +495,27 @@ export function deriveParticipantCategoryStats(entry: LeaderboardParticipantInpu
     completedCount,
     arenaWins,
     lifetimeXP,
-    seasonalXP,
   };
 }
 
 export function getLeaderboardCategoryScore(
   entry: LeaderboardParticipantInput,
-  category: LeaderboardCategory,
-  timeframe: LeaderboardTimeframe
+  category: LeaderboardCategory
 ): number {
   const stats = deriveParticipantCategoryStats(entry);
   if (category === 'all') {
-    return timeframe === 'seasonal' ? stats.seasonalXP : stats.lifetimeXP;
+    return stats.lifetimeXP;
   }
 
-  const baseScore =
-    category === 'anime'
-      ? stats.animeXp
-      : category === 'manga'
-      ? stats.mangaXp
-      : category === 'books'
-      ? stats.booksXp
-      : category === 'cinema'
-      ? stats.cinemaXp
-      : stats.arenaXp;
-
-  if (timeframe === 'alltime') {
-    return baseScore;
-  }
-
-  if (stats.seasonalXP <= 0) return 0;
-  if (stats.lifetimeXP <= 0 || stats.seasonalXP >= stats.lifetimeXP) {
-    return baseScore;
-  }
-  const seasonalRatio = Math.min(1, Math.max(0.05, stats.seasonalXP / stats.lifetimeXP));
-  return Math.round(baseScore * seasonalRatio);
+  return category === 'anime'
+    ? stats.animeXp
+    : category === 'manga'
+    ? stats.mangaXp
+    : category === 'books'
+    ? stats.booksXp
+    : category === 'cinema'
+    ? stats.cinemaXp
+    : stats.arenaXp;
 }
 
 export function sortAndRankLeaderboard(
@@ -623,7 +524,6 @@ export function sortAndRankLeaderboard(
     scope: LeaderboardScope;
     myFriendUids: string[];
     currentUid: string;
-    timeframe: LeaderboardTimeframe;
     category: LeaderboardCategory;
     limit?: number;
     sentinelUids?: readonly string[] | null;
@@ -652,7 +552,7 @@ export function sortAndRankLeaderboard(
   const rankedAll = filtered
     .map((entry) => {
       const stats = deriveParticipantCategoryStats(entry);
-      const score = getLeaderboardCategoryScore(entry, options.category, options.timeframe);
+      const score = getLeaderboardCategoryScore(entry, options.category);
       const computedLevel = computePureLifetimeLevel(stats.lifetimeXP);
       const resolvedLevel =
         (entry.lifetimeXP ?? entry.xp ?? 0) > 0 && (entry.level ?? 0) > 1
@@ -670,7 +570,6 @@ export function sortAndRankLeaderboard(
         role: effectiveRole,
         score,
         lifetimeXP: stats.lifetimeXP,
-        seasonalXP: stats.seasonalXP,
         animeXp: stats.animeXp,
         mangaXp: stats.mangaXp,
         booksXp: stats.booksXp,
@@ -682,7 +581,6 @@ export function sortAndRankLeaderboard(
         cinemaCount: stats.cinemaCount,
         completedCount: stats.completedCount,
         arenaWins: stats.arenaWins,
-        astralRank: computeRankFromSeasonalXpPure(stats.seasonalXP),
         level: resolvedLevel,
         dailyStreak: Math.max(0, entry.dailyStreak ?? entry.streak ?? 0),
         rank: 0,
@@ -740,7 +638,6 @@ export function computeGlobalTop5Badges(
       scope: 'global',
       myFriendUids: [],
       currentUid: targetUid,
-      timeframe: 'alltime',
       category: meta.lbCategory,
       limit: 5,
     });
@@ -802,66 +699,9 @@ export function resolveDisplayedTop5Badges(
   return picked.slice(0, maxCount);
 }
 
-const RANK_COAT_PALETTES: Record<
-  SeasonalRankName,
-  {primary: string; secondary: string; glow: string; darkTint: string; lightTint: string}
-> = {
-  Spark: {
-    primary: '#94A3B8',
-    secondary: '#CBD5E1',
-    glow: 'rgba(148, 163, 184, 0.24)',
-    darkTint: 'rgba(148, 163, 184, 0.08)',
-    lightTint: 'rgba(100, 116, 139, 0.05)',
-  },
-  Ember: {
-    primary: '#FB923C',
-    secondary: '#FDBA74',
-    glow: 'rgba(251, 146, 60, 0.28)',
-    darkTint: 'rgba(251, 146, 60, 0.10)',
-    lightTint: 'rgba(234, 88, 12, 0.06)',
-  },
-  Flame: {
-    primary: '#F97316',
-    secondary: '#FACC15',
-    glow: 'rgba(249, 115, 22, 0.30)',
-    darkTint: 'rgba(249, 115, 22, 0.11)',
-    lightTint: 'rgba(234, 88, 12, 0.06)',
-  },
-  Nova: {
-    primary: '#E11D48',
-    secondary: '#FB7185',
-    glow: 'rgba(225, 29, 72, 0.32)',
-    darkTint: 'rgba(225, 29, 72, 0.12)',
-    lightTint: 'rgba(225, 29, 72, 0.05)',
-  },
-  Eclipse: {
-    primary: '#8B5CF6',
-    secondary: '#C084FC',
-    glow: 'rgba(139, 92, 246, 0.32)',
-    darkTint: 'rgba(139, 92, 246, 0.12)',
-    lightTint: 'rgba(124, 58, 237, 0.05)',
-  },
-  Celestial: {
-    primary: '#38BDF8',
-    secondary: '#E0F2FE',
-    glow: 'rgba(56, 189, 248, 0.34)',
-    darkTint: 'rgba(2, 132, 199, 0.13)',
-    lightTint: 'rgba(2, 132, 199, 0.05)',
-  },
-  Transcendent: {
-    primary: '#FBBF24',
-    secondary: '#34D399',
-    glow: 'rgba(251, 191, 36, 0.34)',
-    darkTint: 'rgba(251, 191, 36, 0.11)',
-    lightTint: 'rgba(217, 119, 6, 0.06)',
-  },
-};
-
 export function resolveAppCoatingTokens(params: {
   enabled: boolean;
-  coatMode: CoatMode;
   role: StaffRole;
-  seasonalRank: SeasonalRankName;
   isLightMode?: boolean;
 }): AppCoatingTokens {
   if (!params.enabled) {
@@ -879,7 +719,7 @@ export function resolveAppCoatingTokens(params: {
   const isMonarch = params.role === 'owner' || params.role === 'monarch';
   const isSentinel = params.role === 'admin' || params.role === 'sentinel';
 
-  if (params.coatMode === 'role' && isMonarch) {
+  if (isMonarch) {
     return {
       active: true,
       source: 'monarch',
@@ -890,7 +730,7 @@ export function resolveAppCoatingTokens(params: {
     };
   }
 
-  if (params.coatMode === 'role' && isSentinel) {
+  if (isSentinel) {
     return {
       active: true,
       source: 'sentinel',
@@ -901,36 +741,20 @@ export function resolveAppCoatingTokens(params: {
     };
   }
 
-  const rankPalette = RANK_COAT_PALETTES[params.seasonalRank] ?? RANK_COAT_PALETTES.Spark;
   return {
     active: true,
-    source: params.seasonalRank,
-    primary: rankPalette.primary,
-    secondary: rankPalette.secondary,
-    glow: rankPalette.glow,
-    surfaceTint: isLight ? rankPalette.lightTint : rankPalette.darkTint,
+    source: 'default',
+    primary: '#F43F5E',
+    secondary: '#FBBF24',
+    glow: 'rgba(244, 63, 94, 0.30)',
+    surfaceTint: isLight ? 'rgba(225, 29, 72, 0.05)' : 'rgba(225, 29, 72, 0.10)',
   };
 }
 
-export type WaveTierKey =
-  | 'spark'
-  | 'ember'
-  | 'flame'
-  | 'nova'
-  | 'eclipse'
-  | 'celestial'
-  | 'transcendent'
-  | 'sentinel'
-  | 'monarch';
+export type WaveTierKey = 'default' | 'sentinel' | 'monarch';
 
 export type WaveAccentMotif =
   | 'none'
-  | 'ember_sparks'
-  | 'copper_braid'
-  | 'star_flares'
-  | 'eclipse_orbit'
-  | 'diamond_glints'
-  | 'star_motes'
   | 'wing_fins'
   | 'crown_crest';
 
@@ -944,61 +768,13 @@ export interface WaveEvolutionProfile {
 }
 
 const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
-  spark: {
-    tierKey: 'spark',
-    strands: 1,
-    strokeWidth: 0.9,
-    counterFlow: false,
+  default: {
+    tierKey: 'default',
+    strands: 2,
+    strokeWidth: 1.05,
+    counterFlow: true,
     accentMotif: 'none',
     accentCount: 0,
-  },
-  ember: {
-    tierKey: 'ember',
-    strands: 1,
-    strokeWidth: 1.1,
-    counterFlow: false,
-    accentMotif: 'ember_sparks',
-    accentCount: 2,
-  },
-  flame: {
-    tierKey: 'flame',
-    strands: 2,
-    strokeWidth: 1.05,
-    counterFlow: true,
-    accentMotif: 'copper_braid',
-    accentCount: 0,
-  },
-  nova: {
-    tierKey: 'nova',
-    strands: 2,
-    strokeWidth: 1.05,
-    counterFlow: true,
-    accentMotif: 'star_flares',
-    accentCount: 4,
-  },
-  eclipse: {
-    tierKey: 'eclipse',
-    strands: 3,
-    strokeWidth: 0.95,
-    counterFlow: true,
-    accentMotif: 'eclipse_orbit',
-    accentCount: 0,
-  },
-  celestial: {
-    tierKey: 'celestial',
-    strands: 3,
-    strokeWidth: 0.95,
-    counterFlow: true,
-    accentMotif: 'diamond_glints',
-    accentCount: 5,
-  },
-  transcendent: {
-    tierKey: 'transcendent',
-    strands: 4,
-    strokeWidth: 0.9,
-    counterFlow: true,
-    accentMotif: 'star_motes',
-    accentCount: 6,
   },
   sentinel: {
     tierKey: 'sentinel',
@@ -1019,8 +795,8 @@ const WAVE_EVOLUTION_PROFILES: Record<WaveTierKey, WaveEvolutionProfile> = {
 };
 
 export function getWaveEvolutionProfile(coatKey?: WaveTierKey | null): WaveEvolutionProfile {
-  if (!coatKey) return WAVE_EVOLUTION_PROFILES.spark;
-  return WAVE_EVOLUTION_PROFILES[coatKey] ?? WAVE_EVOLUTION_PROFILES.spark;
+  if (!coatKey) return WAVE_EVOLUTION_PROFILES.default;
+  return WAVE_EVOLUTION_PROFILES[coatKey] ?? WAVE_EVOLUTION_PROFILES.default;
 }
 
 export function canEvaluateOnboarding(input: OnboardingEvalInput): boolean {
@@ -1286,20 +1062,11 @@ export function parseAndValidateVaultBackup(
     if (typeof rawPrefs.airingAlertsEnabled === 'boolean') {
       sanitizedPrefs.airingAlertsEnabled = rawPrefs.airingAlertsEnabled;
     }
-    if (typeof rawPrefs.launchCrestEnabled === 'boolean') {
-      sanitizedPrefs.launchCrestEnabled = rawPrefs.launchCrestEnabled;
-    }
     if (typeof rawPrefs.appCoatEnabled === 'boolean') {
       sanitizedPrefs.appCoatEnabled = rawPrefs.appCoatEnabled;
     }
-    if (rawPrefs.coatMode === 'rank' || rawPrefs.coatMode === 'role') {
-      sanitizedPrefs.coatMode = rawPrefs.coatMode;
-    }
     if (typeof rawPrefs.navCoatEnabled === 'boolean') {
       sanitizedPrefs.navCoatEnabled = rawPrefs.navCoatEnabled;
-    }
-    if (rawPrefs.navCoatMode === 'rank' || rawPrefs.navCoatMode === 'role') {
-      sanitizedPrefs.navCoatMode = rawPrefs.navCoatMode;
     }
     const androidAppIcon = safeToken(rawPrefs.androidAppIcon, 40);
     if (androidAppIcon) {
@@ -1317,7 +1084,6 @@ export function parseAndValidateVaultBackup(
       sanitizedPrefs.ryuAnticsEnabled = rawPrefs.ryuAnticsEnabled;
     }
     if (
-      rawPrefs.ryuAuraTheme === 'rank' ||
       rawPrefs.ryuAuraTheme === 'monarch' ||
       rawPrefs.ryuAuraTheme === 'cyan' ||
       rawPrefs.ryuAuraTheme === 'violet'
@@ -1342,13 +1108,6 @@ export function parseAndValidateVaultBackup(
       sanitizedXp.lifetimeXP = Math.floor(rawXp.lifetimeXP);
     }
     if (
-      typeof rawXp.seasonalXP === 'number' &&
-      Number.isFinite(rawXp.seasonalXP) &&
-      rawXp.seasonalXP >= 0
-    ) {
-      sanitizedXp.seasonalXP = Math.floor(rawXp.seasonalXP);
-    }
-    if (
       typeof rawXp.dailyStreak === 'number' &&
       Number.isFinite(rawXp.dailyStreak) &&
       rawXp.dailyStreak >= 0
@@ -1361,12 +1120,6 @@ export function parseAndValidateVaultBackup(
       rawXp.lastCelebratedMilestoneLevel >= 0
     ) {
       sanitizedXp.lastCelebratedMilestoneLevel = Math.floor(rawXp.lastCelebratedMilestoneLevel);
-    }
-    if (
-      typeof rawXp.lastCelebratedRank === 'string' &&
-      SEASONAL_RANK_ORDER.includes(rawXp.lastCelebratedRank as SeasonalRankName)
-    ) {
-      sanitizedXp.lastCelebratedRank = rawXp.lastCelebratedRank as SeasonalRankName;
     }
     xpStats = sanitizedXp;
   }

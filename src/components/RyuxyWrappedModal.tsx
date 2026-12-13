@@ -14,8 +14,8 @@ import {useVault} from '../context/VaultContext';
 import {isMangaMedia} from '../services/anilist';
 import {
   computeLifetimeLevel,
-  computeSeasonalRank,
   fetchWrappedPersona,
+  getLevelTitle,
 } from '../services/appMeta';
 import {isBookMedia} from '../services/mediaUtils';
 import type {
@@ -25,7 +25,7 @@ import type {
 } from '../services/shareCard';
 import {isCinemaMedia} from '../services/tmdb';
 import {WatchlistEntry} from '../types/anime';
-import {RankCrest, normalizeRankCrestKey} from './RankCrest';
+import {SovereignCrest} from './SovereignRoleBadge';
 
 interface RyuxyWrappedModalProps {
   open: boolean;
@@ -182,7 +182,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       ? yearlyWrappedStats
       : monthlyWrappedStats;
   const {level} = computeLifetimeLevel(xpStats.lifetimeXP);
-  const seasonal = computeSeasonalRank(xpStats.seasonalXP);
+  const levelTitle = getLevelTitle(level).title;
 
   const periodSummary = useMemo(() => {
     const now = new Date();
@@ -396,7 +396,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         completedCount: periodSummary.titlesCompleted,
         avgRating: periodSummary.avgRating,
         topGenres: periodSummary.topGenres,
-        seasonalRank: seasonal.rank,
+        levelTitle,
         level,
       },
       apiKey: preferences.aiApiKey,
@@ -419,7 +419,7 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
     periodSummary.titlesCompleted,
     periodSummary.avgRating,
     periodSummary.topGenres,
-    seasonal.rank,
+    levelTitle,
     level,
     preferences.aiApiKey,
     preferences.aiProvider,
@@ -436,7 +436,6 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       avatarUrl: activeAvatarUrl || currentUserProfile.photoURL,
       backdropImageUrl: periodSummary.backdropImageUrl,
       userRole,
-      seasonalRank: seasonal.rank,
       lifetimeLevel: level,
       titlesCompleted: periodSummary.titlesCompleted,
       episodesLogged: periodSummary.episodesLogged,
@@ -463,7 +462,6 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
       activeWrapped.monthLabel,
       periodSummary,
       userRole,
-      seasonal.rank,
       level,
       xpStats.dailyStreak,
       personaTitle,
@@ -771,17 +769,21 @@ export const RyuxyWrappedModal: React.FC<RyuxyWrappedModalProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-2 px-1">
           <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-2 min-w-0">
-            <RankCrest
-              rank={
-                userRole === 'owner'
-                  ? 'monarch'
-                  : userRole === 'admin'
-                    ? 'sentinel'
-                    : normalizeRankCrestKey(seasonal.rank)
-              }
-              className="w-6 h-6 shrink-0"
-              animated={false}
-            />
+            {userRole === 'owner' ||
+            userRole === 'monarch' ||
+            userRole === 'admin' ||
+            userRole === 'sentinel' ? (
+              <SovereignCrest
+                role={userRole === 'owner' || userRole === 'monarch' ? 'monarch' : 'sentinel'}
+                sizeVariant="micro"
+                className="w-6 h-6 shrink-0"
+                animated={false}
+              />
+            ) : (
+              <span className="px-1.5 py-0.5 rounded-md bg-amber-400/15 border border-amber-300/40 text-[10px] font-mono font-extrabold text-amber-200 shrink-0 tabular-nums">
+                LV.{level}
+              </span>
+            )}
             <span className="truncate">Wrapped · {slideIndex + 1}/5</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

@@ -73,80 +73,80 @@ export const ANDROID_APP_ICON_VARIANTS: readonly AppIconVariantMeta[] = [
   },
   {
     id: 'spark',
-    label: 'Spark',
-    subtitle: 'Platinum & Rose-Quartz',
+    label: 'Newbie',
+    subtitle: 'Platinum & Rose-Quartz · Lv. 1+',
     category: 'rank',
     primary: '#E2E8F0',
     secondary: '#F472B6',
     bgStart: '#121928',
     bgEnd: '#070910',
-    unlockHint: 'Unlocked by Default',
+    unlockHint: 'Lv. 1+ · Newbie',
   },
   {
     id: 'ember',
-    label: 'Ember',
-    subtitle: 'Ignited Bronze & Gold',
+    label: 'Wanderer',
+    subtitle: 'Sky Azure & Gold · Lv. 25+',
     category: 'rank',
-    primary: '#F59E0B',
-    secondary: '#FB923C',
-    bgStart: '#231307',
-    bgEnd: '#0C0704',
-    unlockHint: 'Ember Rank+',
+    primary: '#38BDF8',
+    secondary: '#F59E0B',
+    bgStart: '#0D1E2E',
+    bgEnd: '#070B14',
+    unlockHint: 'Lv. 25+ · Wanderer',
   },
   {
     id: 'flame',
-    label: 'Flame',
-    subtitle: 'Solar Gold & Ignited Amber',
+    label: 'Otaku',
+    subtitle: 'Crimson Rose & Gold · Lv. 50+',
     category: 'rank',
-    primary: '#F97316',
+    primary: '#FB7185',
     secondary: '#FACC15',
-    bgStart: '#261206',
-    bgEnd: '#0D0705',
-    unlockHint: 'Flame Rank+',
+    bgStart: '#260E16',
+    bgEnd: '#0D070A',
+    unlockHint: 'Lv. 50+ · Otaku',
   },
   {
     id: 'nova',
-    label: 'Nova',
-    subtitle: 'Ruby Starburst & Pink',
+    label: 'Knight',
+    subtitle: 'Blazing Amber & Ruby · Lv. 75+',
     category: 'rank',
-    primary: '#E11D48',
-    secondary: '#EC4899',
-    bgStart: '#290814',
-    bgEnd: '#0E0610',
-    unlockHint: 'Nova Rank+',
+    primary: '#F97316',
+    secondary: '#E11D48',
+    bgStart: '#291208',
+    bgEnd: '#0E0608',
+    unlockHint: 'Lv. 75+ · Knight',
   },
   {
     id: 'eclipse',
-    label: 'Eclipse',
-    subtitle: 'Obsidian & Astral Violet',
+    label: 'Elite',
+    subtitle: 'Obsidian & Astral Violet · Lv. 100+',
     category: 'rank',
-    primary: '#8B5CF6',
+    primary: '#A855F7',
     secondary: '#C084FC',
     bgStart: '#170B2E',
     bgEnd: '#080614',
-    unlockHint: 'Eclipse Rank+',
+    unlockHint: 'Lv. 100+ · Elite',
   },
   {
     id: 'celestial',
-    label: 'Celestial',
-    subtitle: 'Sapphire & Ice Halo',
+    label: 'Emperor',
+    subtitle: 'Solar Gold & Sapphire · Lv. 150+',
     category: 'rank',
-    primary: '#38BDF8',
-    secondary: '#E0F2FE',
-    bgStart: '#091A2E',
+    primary: '#F59E0B',
+    secondary: '#38BDF8',
+    bgStart: '#221706',
     bgEnd: '#090F24',
-    unlockHint: 'Celestial Rank+',
+    unlockHint: 'Lv. 150+ · Emperor',
   },
   {
     id: 'transcendent',
-    label: 'Transcendent',
-    subtitle: 'Solar Gold & Aurora Mint',
+    label: 'Transcended',
+    subtitle: 'Mythic Gold & Aurora Mint · Lv. 199+',
     category: 'rank',
     primary: '#FBBF24',
     secondary: '#34D399',
     bgStart: '#0D1E16',
     bgEnd: '#191408',
-    unlockHint: 'Transcendent Rank',
+    unlockHint: 'Lv. 199+ · Transcended',
   },
   {
     id: 'monarch',
@@ -176,12 +176,7 @@ export type AnimeSeasonCode = 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL';
 
 export interface AppIconUnlockContext {
   activeSeason: AnimeSeasonCode;
-  currentSeasonalRank: string;
-  pastSeasonTrophies?: ReadonlyArray<{
-    rankName?: string | null;
-    peakRank?: string | null;
-    rank?: string | null;
-  }>;
+  lifetimeLevel: number;
   isMonarch: boolean;
   isSentinel: boolean;
 }
@@ -199,47 +194,15 @@ const SEASON_ID_TO_CODE: Record<string, {code: AnimeSeasonCode; label: string}> 
   winter: {code: 'WINTER', label: 'Winter'},
 };
 
-const RANK_TIER_ORDER = [
-  'spark',
-  'ember',
-  'flame',
-  'nova',
-  'eclipse',
-  'celestial',
-  'transcendent',
-] as const;
-
-export function normalizeRankTierIndex(rank?: string | null): number {
-  if (!rank) return 0;
-  const key = rank.trim().toLowerCase();
-  if (key === 'transcendent') return 6;
-  if (key === 'celestial' || key === 'sovereign') return 5;
-  if (key === 'eclipse') return 4;
-  if (key === 'nova') return 3;
-  if (key === 'flame' || key === 'vanguard') return 2;
-  if (key === 'ember' || key === 'awakened') return 1;
-  return 0;
-}
-
-export function getHighestAchievedRankIndex(
-  currentSeasonalRank: string,
-  pastSeasonTrophies?: ReadonlyArray<{
-    rankName?: string | null;
-    peakRank?: string | null;
-    rank?: string | null;
-  }>
-): number {
-  let highest = normalizeRankTierIndex(currentSeasonalRank);
-  if (Array.isArray(pastSeasonTrophies)) {
-    for (const trophy of pastSeasonTrophies) {
-      const idx = normalizeRankTierIndex(
-        trophy?.rankName ?? trophy?.peakRank ?? trophy?.rank
-      );
-      if (idx > highest) highest = idx;
-    }
-  }
-  return highest;
-}
+const ICON_MILESTONE_LEVEL_REQ: Record<string, number> = {
+  spark: 1,
+  ember: 25,
+  flame: 50,
+  nova: 75,
+  eclipse: 100,
+  celestial: 150,
+  transcendent: 199,
+};
 
 export function evaluateAppIconAvailability(
   variant: AppIconVariantMeta,
@@ -263,16 +226,15 @@ export function evaluateAppIconAvailability(
   }
 
   if (variant.category === 'rank') {
-    const requiredIdx = Math.max(
-      0,
-      RANK_TIER_ORDER.indexOf(variant.id as (typeof RANK_TIER_ORDER)[number])
-    );
-    const currentIdx = normalizeRankTierIndex(ctx.currentSeasonalRank);
-    const unlocked = currentIdx >= requiredIdx;
+    const minLevel = ICON_MILESTONE_LEVEL_REQ[variant.id] ?? 1;
+    const currentLevel = Number.isFinite(ctx.lifetimeLevel)
+      ? Math.max(1, Math.floor(ctx.lifetimeLevel))
+      : 1;
+    const unlocked = currentLevel >= minLevel;
     return {
       visible: true,
       unlocked,
-      lockLabel: unlocked ? null : `Reach ${variant.label}`,
+      lockLabel: unlocked ? null : `Reach Lv. ${minLevel} · ${variant.label}`,
     };
   }
 

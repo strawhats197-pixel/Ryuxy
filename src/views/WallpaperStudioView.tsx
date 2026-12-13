@@ -2666,7 +2666,9 @@ export const WallpaperStudioView: React.FC<WallpaperStudioViewProps> = ({
                   <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
                     {myFriendsList.map((friend) => {
                       const friendName = friend.displayName || friend.username || 'Collector';
-                      const rankLabel = friend.astralRank || friend.rankTitle || 'Collector';
+                      const rankLabel =
+                        friend.rankTitle ||
+                        (typeof friend.level === 'number' ? `Lv. ${friend.level}` : 'Collector');
                       const sent = Boolean(sharedSentFriendUids[friend.uid]);
                       const sending = sharingFriendUid === friend.uid;
                       return (

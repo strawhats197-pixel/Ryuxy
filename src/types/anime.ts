@@ -49,21 +49,6 @@ export interface CustomThemeHex {
   accentGlow: string;
 }
 
-export type SeasonalRankName =
-  | 'Spark'
-  | 'Ember'
-  | 'Flame'
-  | 'Nova'
-  | 'Eclipse'
-  | 'Celestial'
-  | 'Transcendent';
-
-export interface SeasonTrophy {
-  seasonKey: string;
-  rankName: string;
-  xp: number;
-}
-
 export interface XpLedgerEntry {
   key: string; // e.g. `media_${anilistId}_s${seasonNumber}` or `media_${anilistId}`
   anilistId: number;
@@ -84,11 +69,8 @@ export interface XpHighWaterLedger {
 
 export interface XpStats {
   lifetimeXP: number;
-  seasonalXP: number;
-  activeSeasonKey: string;
   dailyStreak: number;
   lastActiveDate: string;
-  pastSeasonTrophies: SeasonTrophy[];
 }
 
 export interface ContentMix {
@@ -474,11 +456,8 @@ export interface FriendProfile {
   booksCount?: number;
   cinemaCount?: number;
   arenaWins?: number;
-  astralRank?: SeasonalRankName;
   xp?: number;
   lifetimeXP?: number;
-  seasonalXP?: number;
-  activeSeasonKey?: string;
   level?: number;
   rankTitle?: string;
   streak?: number;
@@ -492,7 +471,6 @@ export interface FriendProfile {
   isListPublic?: boolean;
   watchlistItems?: UserWatchlistSummaryItem[];
   currentlyWatching?: CurrentlyWatchingSummary[];
-  pastSeasonTrophies?: SeasonTrophy[];
   deleted?: boolean;
   isDeleted?: boolean;
   visibility: 'friends';
@@ -533,11 +511,8 @@ export interface PublicUserDoc {
   booksCount?: number;
   cinemaCount?: number;
   arenaWins?: number;
-  astralRank?: SeasonalRankName;
   xp?: number;
   lifetimeXP?: number;
-  seasonalXP?: number;
-  activeSeasonKey?: string;
   level?: number;
   rankTitle?: string;
   streak?: number;
@@ -808,7 +783,6 @@ export interface CommunityMessage {
   userName: string;
   userPhoto?: string;
   userRole?: StaffRole;
-  seasonalRank?: string;
   lifetimeLevel?: number;
   text: string;
   replyToId?: string;
@@ -920,17 +894,14 @@ export interface UserPreferences {
   githubRepo: string;
   customAvatarUrl?: string;
   airingAlertsEnabled?: boolean;
-  launchCrestEnabled?: boolean;
   appCoatEnabled?: boolean;
-  coatMode?: 'rank' | 'role';
   navCoatEnabled?: boolean;
-  navCoatMode?: 'rank' | 'role';
   androidAppIcon?: AndroidAppIconVariant;
   ryuCompanionEnabled?: boolean;
   ryuCompanionName?: string;
   ryuFlightMode?: 'roam' | 'perch';
   ryuAnticsEnabled?: boolean;
-  ryuAuraTheme?: 'rank' | 'monarch' | 'cyan' | 'violet';
+  ryuAuraTheme?: 'monarch' | 'cyan' | 'violet';
 }
 
 export interface HeroSpotlightOverride {
@@ -1174,7 +1145,8 @@ export interface RadarWidgetData {
 export interface RankWidgetData {
   displayName: string;
   roleLabel: string;
-  seasonalRank: SeasonalRankName;
+  levelTitle: string;
+  levelColor: string;
   lifetimeLevel: number;
   xpProgressPct: number;
   dailyStreak: number;
