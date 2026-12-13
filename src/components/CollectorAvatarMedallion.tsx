@@ -70,7 +70,7 @@ export const CollectorAvatarMedallion: React.FC<CollectorAvatarMedallionProps> =
   isSignedIn = true,
   lifetimeLevel,
   rounded = false,
-  showEmblemBadge = true,
+  showEmblemBadge = false,
   emblemBadgeSize,
   coatKey,
   energyWaveEnabled = false,

@@ -116,19 +116,15 @@ const NAV_WAVE_TOP_PAD = 12;
 const NAV_WAVE_SIDE_PAD = 0;
 
 /**
- * Up to 5 harmonic wave filaments scaled per tier evolution:
+ * Up to 3 crisp, well-spaced harmonic wave filaments scaled per tier evolution:
  * - Strand 1: smooth base carrier wave
  * - Strand 2: counter-flowing braid strand
- * - Strand 3: faster interference corona strand
- * - Strand 4: elevated harmonic aurora/razor ribbon
- * - Strand 5: supreme molten highlight filament (Emperor / Transcended / Monarch)
+ * - Strand 3: elevated harmonic corona filament (Elite / Emperor / Transcended / Monarch)
  */
 const STRAND_SPECS = [
-  {amp: 1.75, freq: 3, speed: 0.056, basePhase: 0.35, radialBias: 0.2, opacity: 0.96},
-  {amp: 2.05, freq: 4, speed: -0.048, basePhase: 1.85, radialBias: 0.55, opacity: 0.92},
-  {amp: 1.55, freq: 5, speed: 0.074, basePhase: 3.15, radialBias: 0.95, opacity: 0.84},
-  {amp: 1.65, freq: 6, speed: -0.066, basePhase: 4.5, radialBias: 1.35, opacity: 0.8},
-  {amp: 1.25, freq: 7, speed: 0.09, basePhase: 0.95, radialBias: 1.75, opacity: 0.88},
+  {amp: 1.55, freq: 3, speed: 0.052, basePhase: 0.35, radialBias: 0.4, opacity: 0.94},
+  {amp: 1.75, freq: 4, speed: -0.046, basePhase: 1.95, radialBias: 1.15, opacity: 0.88},
+  {amp: 1.4, freq: 5, speed: 0.064, basePhase: 3.45, radialBias: 1.95, opacity: 0.82},
 ] as const;
 
 interface WaveBaseSample {
@@ -371,12 +367,15 @@ function buildClosedWaveStrandPath(
   return parts.join(' ');
 }
 
+/**
+ * Avatar circular aura strands in viewBox 0..140 (center 70,70; avatar radius = 50.0; ringRadius = 52.8).
+ * Every strand's minimum radius (52.8 + radialBias - amp) stays strictly >= 54.0 (> 50.0),
+ * so inward troughs NEVER duck behind the avatar circle and outward peaks stay tight & even.
+ */
 const AVATAR_STRAND_SPECS = [
-  {amp: 2.15, freq: 3, speed: 0.048, basePhase: 0.35, radialBias: 0.45, opacity: 0.96},
-  {amp: 2.45, freq: 4, speed: -0.042, basePhase: 1.85, radialBias: 0.95, opacity: 0.92},
-  {amp: 1.95, freq: 3, speed: 0.062, basePhase: 3.15, radialBias: 1.45, opacity: 0.84},
-  {amp: 2.05, freq: 4, speed: -0.054, basePhase: 4.5, radialBias: 1.95, opacity: 0.8},
-  {amp: 1.65, freq: 5, speed: 0.068, basePhase: 0.95, radialBias: 2.45, opacity: 0.88},
+  {amp: 1.55, freq: 3, speed: 0.046, basePhase: 0.35, radialBias: 2.9, opacity: 0.94},
+  {amp: 1.75, freq: 4, speed: -0.041, basePhase: 1.95, radialBias: 4.55, opacity: 0.88},
+  {amp: 1.5, freq: 5, speed: 0.056, basePhase: 3.45, radialBias: 6.1, opacity: 0.82},
 ] as const;
 
 function buildSmoothClosedBezierWavePath(
@@ -481,9 +480,11 @@ export const PentagonActiveMedallion: React.FC<{
   const uid = useId().replace(/:/g, '');
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
-  const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null, null, null]);
-  const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null, null, null]);
+  const strandRefs = useRef<(SVGPathElement | null)[]>([null, null]);
+  const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null]);
   const pulseRingRef = useRef<SVGPathElement | null>(null);
+
+  const tabStrandCount = Math.min(2, evolution.tabStrands ?? evolution.strands);
 
   const pentagonSamples = useMemo(
     () => buildPentagonWaveSamples(29, 29, 23.4, 5.0),
@@ -497,20 +498,20 @@ export const PentagonActiveMedallion: React.FC<{
 
   const initialStrands = useMemo(
     () =>
-      STRAND_SPECS.slice(0, evolution.strands).map((spec, idx) =>
+      STRAND_SPECS.slice(0, tabStrandCount).map((spec, idx) =>
         buildClosedWaveStrandPath(
           pentagonSamples,
-          evolution.strands === 1 ? spec.amp * 0.8 : spec.amp,
+          tabStrandCount === 1 ? spec.amp * 0.78 : spec.amp * 0.84,
           spec.freq,
           spec.basePhase,
-          idx === 0 ? 0.1 : spec.radialBias
+          idx === 0 ? 0.2 : 1.05
         )
       ),
-    [pentagonSamples, evolution.strands]
+    [pentagonSamples, tabStrandCount]
   );
 
   const strandColors = resolveStrandColors(palette, evolution.auroraShift);
-  const sparkleCount = evolution.accentCount;
+  const sparkleCount = Math.min(2, evolution.accentCount);
   const isStarSparkle =
     evolution.accentMotif === 'aurora_stars' || evolution.accentMotif === 'glints';
 
@@ -528,9 +529,9 @@ export const PentagonActiveMedallion: React.FC<{
 
     const tick = (now: number) => {
       const frames60 = (now - startTs) / 16.6667;
-      for (let i = 0; i < evolution.strands; i += 1) {
+      for (let i = 0; i < tabStrandCount; i += 1) {
         const spec = STRAND_SPECS[i];
-        const amp = evolution.strands === 1 ? spec.amp * 0.8 : spec.amp;
+        const amp = tabStrandCount === 1 ? spec.amp * 0.78 : spec.amp * 0.84;
         const speed = evolution.counterFlow ? spec.speed : Math.abs(spec.speed);
         strandRefs.current[i]?.setAttribute(
           'd',
@@ -539,13 +540,13 @@ export const PentagonActiveMedallion: React.FC<{
             amp,
             spec.freq,
             spec.basePhase + frames60 * speed,
-            i === 0 ? 0.1 : spec.radialBias
+            i === 0 ? 0.2 : 1.05
           )
         );
       }
 
       if (evolution.innerPulse && pulseRingRef.current) {
-        const pulse = 0.28 + 0.34 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
+        const pulse = 0.26 + 0.32 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
         pulseRingRef.current.setAttribute('stroke-opacity', pulse.toFixed(3));
       }
 
@@ -553,18 +554,18 @@ export const PentagonActiveMedallion: React.FC<{
         for (let p = 0; p < sparkleCount; p += 1) {
           const dir = p % 2 === 0 ? 1 : -1;
           const u = ((p / sparkleCount + dir * frames60 * 0.00145) % 1 + 1) % 1;
-          const pt = evalClosedSamplePoint(pentagonSamples, u, 1.65, 3, frames60 * 0.042, 2.3);
+          const pt = evalClosedSamplePoint(pentagonSamples, u, 1.35, 3, frames60 * 0.042, 1.9);
           const el = particleRefs.current[p];
           if (el) {
             if (isStarSparkle) {
               const baseR =
                 evolution.accentMotif === 'glints'
                   ? p % 2 === 0
-                    ? 1.75
-                    : 1.35
+                    ? 1.65
+                    : 1.3
                   : p % 2 === 0
-                  ? 2.6
-                  : 1.95;
+                  ? 2.35
+                  : 1.8;
               el.setAttribute('d', star4Path(pt.x, pt.y, baseR));
             } else {
               el.setAttribute('cx', pt.x.toFixed(2));
@@ -585,7 +586,7 @@ export const PentagonActiveMedallion: React.FC<{
     enabled,
     pentagonSamples,
     initialStrands,
-    evolution.strands,
+    tabStrandCount,
     evolution.counterFlow,
     evolution.innerPulse,
     evolution.accentMotif,
@@ -1139,19 +1140,24 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
   const uid = useId().replace(/:/g, '');
   const palette = resolveNavWavePalette(coatKey);
   const evolution = getWaveEvolutionProfile(coatKey);
-  const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null, null, null]);
-  const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null, null, null]);
+  const strandRefs = useRef<(SVGPathElement | null)[]>([null, null, null]);
+  const particleRefs = useRef<(SVGElement | null)[]>([null, null, null, null]);
   const pulseCircleRef = useRef<SVGCircleElement | null>(null);
 
   const isSmall = size === 'sm';
-  const ringRadius = isSmall ? 45.2 : 45.8;
-  const ampScale = isSmall ? 1.15 : 1.3;
+  // Proportional viewBox 0..140 around center (70, 70) with -inset-[20%]:
+  // Avatar diameter = 100 units (radius = 50.0). Placing base ring at 52.8 guarantees
+  // every inward wave trough stays strictly outside the avatar perimeter at any size.
+  const cx = 70;
+  const cy = 70;
+  const ringRadius = 52.8;
+  const ampScale = 0.94;
   const sparkleCount = evolution.accentCount;
   const isStarSparkle =
     evolution.accentMotif === 'aurora_stars' || evolution.accentMotif === 'glints';
 
   const circleSamples = useMemo(
-    () => buildCircleWaveSamples(50, 50, ringRadius, 128),
+    () => buildCircleWaveSamples(cx, cy, ringRadius, 128),
     [ringRadius]
   );
 
@@ -1160,10 +1166,10 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
       AVATAR_STRAND_SPECS.slice(0, evolution.strands).map((spec, idx) =>
         buildSmoothClosedBezierWavePath(
           circleSamples,
-          (evolution.strands === 1 ? spec.amp * 0.88 : spec.amp) * ampScale,
+          (evolution.strands === 1 ? spec.amp * 0.92 : spec.amp) * ampScale,
           spec.freq,
           spec.basePhase,
-          (idx === 0 ? 0.25 : spec.radialBias) * ampScale
+          idx === 0 ? spec.radialBias : spec.radialBias
         )
       ),
     [circleSamples, ampScale, evolution.strands]
@@ -1187,7 +1193,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
       const frames60 = (now - startTs) / 16.6667;
       for (let i = 0; i < evolution.strands; i += 1) {
         const spec = AVATAR_STRAND_SPECS[i];
-        const amp = (evolution.strands === 1 ? spec.amp * 0.88 : spec.amp) * ampScale;
+        const amp = (evolution.strands === 1 ? spec.amp * 0.92 : spec.amp) * ampScale;
         const speed = evolution.counterFlow ? spec.speed : Math.abs(spec.speed);
         strandRefs.current[i]?.setAttribute(
           'd',
@@ -1196,47 +1202,39 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             amp,
             spec.freq,
             spec.basePhase + frames60 * speed,
-            (i === 0 ? 0.25 : spec.radialBias) * ampScale
+            spec.radialBias
           )
         );
       }
 
       if (evolution.innerPulse && pulseCircleRef.current) {
-        const pulse = 0.24 + 0.36 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
+        const pulse = 0.22 + 0.34 * (0.5 + 0.5 * Math.sin(frames60 * 0.045));
         pulseCircleRef.current.setAttribute('stroke-opacity', pulse.toFixed(3));
       }
 
       if (sparkleCount > 0) {
         for (let p = 0; p < sparkleCount; p += 1) {
           const dir = p % 2 === 0 ? 1 : -1;
-          const u = ((p / sparkleCount + dir * frames60 * 0.00145) % 1 + 1) % 1;
+          const u = ((p / sparkleCount + dir * frames60 * 0.0014) % 1 + 1) % 1;
           const pt = evalClosedSamplePoint(
             circleSamples,
             u,
-            1.65 * ampScale,
+            1.45,
             3,
-            frames60 * 0.04,
-            2.2 * ampScale
+            frames60 * 0.038,
+            5.4
           );
           const el = particleRefs.current[p];
           if (el) {
             if (isStarSparkle) {
               const r =
                 evolution.accentMotif === 'glints'
-                  ? isSmall
-                    ? p % 2 === 0
-                      ? 2.4
-                      : 1.85
-                    : p % 2 === 0
-                    ? 2.1
-                    : 1.6
-                  : isSmall
                   ? p % 2 === 0
-                    ? 3.5
-                    : 2.6
+                    ? 2.2
+                    : 1.7
                   : p % 2 === 0
                   ? 3.1
-                  : 2.3;
+                  : 2.35;
               el.setAttribute('d', star4Path(pt.x, pt.y, r));
             } else {
               el.setAttribute('cx', pt.x.toFixed(2));
@@ -1264,7 +1262,6 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     evolution.accentMotif,
     sparkleCount,
     isStarSparkle,
-    isSmall,
   ]);
 
   return (
@@ -1273,18 +1270,16 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
     >
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute z-0 overflow-visible ${
-          isSmall ? '-inset-[11px]' : '-inset-[19px]'
-        } flex items-center justify-center`}
+        className="pointer-events-none absolute -inset-[20%] z-0 overflow-visible flex items-center justify-center"
       >
         <svg
           key={coatKey || 'default'}
-          viewBox="-16 -16 132 132"
+          viewBox="0 0 140 140"
           fill="none"
           className="w-full h-full overflow-visible"
           style={{
             filter: enabled
-              ? `drop-shadow(0 0 ${evolution.innerPulse ? '7.5px' : '5px'} ${palette.glow})`
+              ? `drop-shadow(0 0 ${evolution.innerPulse ? '6px' : '4.5px'} ${palette.glow})`
               : undefined,
           }}
         >
@@ -1292,47 +1287,48 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
             <linearGradient id={`rx-av-rim-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor={strandColors[0]} />
               <stop offset="50%" stopColor={strandColors[1]} />
-              <stop offset="100%" stopColor={strandColors[3]} />
+              <stop offset="100%" stopColor={strandColors[2] ?? strandColors[0]} />
             </linearGradient>
           </defs>
 
-          {/* Soft inner pulse halo (Otaku velvet-ruby & Sentinel guardian sapphire) */}
+          {/* Soft exterior halo pulse (Wanderer jade & Sentinel sapphire) */}
           {enabled && evolution.innerPulse && (
             <circle
               ref={pulseCircleRef}
-              cx="50"
-              cy="50"
-              r={ringRadius - 0.8}
+              cx={cx}
+              cy={cy}
+              r={ringRadius + 1.4}
               fill="none"
               stroke={palette.c1}
-              strokeWidth={isSmall ? 4.2 : 3.4}
-              strokeOpacity="0.4"
+              strokeWidth="3.2"
+              strokeOpacity="0.34"
             />
           )}
 
-          {/* Subtle circular metallic base rim */}
+          {/* Crisp circular metallic base rim strictly outside the avatar perimeter */}
           <circle
-            cx="50"
-            cy="50"
+            cx={cx}
+            cy={cy}
             r={ringRadius}
             stroke={enabled ? `url(#rx-av-rim-${uid})` : 'rgba(255, 255, 255, 0.24)'}
-            strokeWidth={isSmall ? 1.85 : 1.25}
-            strokeOpacity={enabled ? 0.56 : 0.85}
+            strokeWidth="1.2"
+            vectorEffect="non-scaling-stroke"
+            strokeOpacity={enabled ? 0.54 : 0.85}
           />
 
-          {/* Sentinel Twin Wing-Fin Arcs flanking the avatar */}
+          {/* Sentinel Twin Wing-Fin Arcs flanking the avatar symmetrically */}
           {enabled && evolution.accentMotif === 'wing_fins' && (
-            <g opacity="0.92">
+            <g opacity="0.88">
               <path
-                d="M-1 37C-5 45 -5 55 -1 63M-4 46L2 48M-3 54L2 54.5"
+                d="M11 56C7.5 64 7.5 76 11 84M8.5 66L14 67.5M9.5 74L14 74.5"
                 stroke={palette.c1}
-                strokeWidth={isSmall ? '1.8' : '1.35'}
+                strokeWidth="1.35"
                 strokeLinecap="round"
               />
               <path
-                d="M101 37C105 45 105 55 101 63M104 46L98 48M103 54L98 54.5"
+                d="M129 56C132.5 64 132.5 76 129 84M131.5 66L126 67.5M130.5 74L126 74.5"
                 stroke={palette.c3}
-                strokeWidth={isSmall ? '1.8' : '1.35'}
+                strokeWidth="1.35"
                 strokeLinecap="round"
               />
             </g>
@@ -1342,19 +1338,19 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
           {enabled && evolution.accentMotif === 'crown_crest' && (
             <g>
               <path
-                d="M39 3.5L44 -3.5L50 0.8L56 -3.5L61 3.5"
+                d="M60 12.5L64.5 6.2L70 10L75.5 6.2L80 12.5"
                 stroke={palette.c0}
-                strokeWidth={isSmall ? '2.1' : '1.5'}
+                strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
-              <circle cx="50" cy="-3.8" r={isSmall ? '2.2' : '1.6'} fill={palette.c2} />
-              <circle cx="44" cy="-3.6" r={isSmall ? '1.6' : '1.2'} fill={palette.c0} />
-              <circle cx="56" cy="-3.6" r={isSmall ? '1.6' : '1.2'} fill={palette.c0} />
+              <circle cx="70" cy="5.8" r="1.65" fill={palette.c2} />
+              <circle cx="64.5" cy="6" r="1.15" fill={palette.c0} />
+              <circle cx="75.5" cy="6" r="1.15" fill={palette.c0} />
             </g>
           )}
 
-          {/* Tier-scaled electric wave strands orbiting the avatar ring */}
+          {/* Tier-scaled thin electric wave strands orbiting evenly outside the avatar */}
           {enabled &&
             initialStrands.map((d, idx) => (
               <path
@@ -1365,14 +1361,14 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                 d={d}
                 fill="none"
                 stroke={strandColors[idx % strandColors.length]}
-                strokeWidth={isSmall ? Math.max(1.25, evolution.strokeWidth * 0.95) : evolution.strokeWidth}
+                strokeWidth={isSmall ? Math.max(1.05, evolution.strokeWidth * 1.05) : evolution.strokeWidth * 1.15}
                 vectorEffect="non-scaling-stroke"
                 strokeOpacity={AVATAR_STRAND_SPECS[idx].opacity}
                 strokeLinecap="round"
               />
             ))}
 
-          {/* Orbiting Glints / Micro-Sparks / Aurora Star Sparkles */}
+          {/* Orbiting Glints / Ember Sparks / Aurora Star Sparkles */}
           {enabled &&
             sparkleCount > 0 &&
             Array.from({length: sparkleCount}).map((_, idx) =>
@@ -1383,23 +1379,15 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                     particleRefs.current[idx] = el;
                   }}
                   d={star4Path(
-                    50,
-                    2,
+                    cx,
+                    12,
                     evolution.accentMotif === 'glints'
-                      ? isSmall
-                        ? idx % 2 === 0
-                          ? 2.4
-                          : 1.85
-                        : idx % 2 === 0
-                        ? 2.1
-                        : 1.6
-                      : isSmall
                       ? idx % 2 === 0
-                        ? 3.5
-                        : 2.6
+                        ? 2.2
+                        : 1.7
                       : idx % 2 === 0
                       ? 3.1
-                      : 2.3
+                      : 2.35
                   )}
                   fill={
                     evolution.auroraShift
@@ -1408,7 +1396,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                       ? palette.c0
                       : palette.c1
                   }
-                  opacity="0.96"
+                  opacity="0.95"
                 />
               ) : (
                 <circle
@@ -1416,9 +1404,9 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                   ref={(el) => {
                     particleRefs.current[idx] = el;
                   }}
-                  cx="50"
-                  cy="2"
-                  r={isSmall ? '1.9' : '1.45'}
+                  cx={cx}
+                  cy="12"
+                  r="1.55"
                   fill={
                     evolution.accentMotif === 'crown_crest' && idx % 2 === 1
                       ? '#fb7185'
@@ -1426,7 +1414,7 @@ export const AvatarEnergyWaveFrame: React.FC<AvatarEnergyWaveFrameProps> = ({
                       ? palette.c0
                       : palette.c1
                   }
-                  opacity="0.96"
+                  opacity="0.95"
                 />
               )
             )}

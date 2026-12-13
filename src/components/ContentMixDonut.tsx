@@ -126,6 +126,7 @@ interface ContentMixDonutProps {
   entries?: DonutSourceEntry[];
   topGenres?: TopGenresByMedium;
   compact?: boolean;
+  horizontal?: boolean;
 }
 
 export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
@@ -133,6 +134,7 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
   entries,
   topGenres,
   compact = false,
+  horizontal = false,
 }) => {
   const [selectedMedium, setSelectedMedium] = useState<DonutMediumKey | null>(null);
 
@@ -225,20 +227,22 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
     return (
       <div
         className={
-          compact
+          horizontal
+            ? 'space-y-2'
+            : compact
             ? 'rounded-xl bg-[var(--rx-bg)]/75 border border-white/8 p-3.5 space-y-3'
             : 'space-y-3 pt-3 border-t border-white/8'
         }
       >
         <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          <span>Content Mix Breakdown</span>
+          <span>Content Mix</span>
           <span className="font-mono text-slate-400 tabular-nums">0 titles</span>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
+        <div className={horizontal ? 'flex items-center gap-3.5' : 'flex flex-col sm:flex-row items-center gap-4 sm:gap-6'}>
           <div
             className={`relative shrink-0 flex items-center justify-center ${
-              compact ? 'w-32 h-32' : 'w-36 h-36 sm:w-40 sm:h-40'
+              horizontal ? 'w-[88px] h-[88px]' : compact ? 'w-32 h-32' : 'w-36 h-36 sm:w-40 sm:h-40'
             }`}
           >
             <svg
@@ -253,42 +257,48 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
                 r={svgMetrics.r}
                 fill="none"
                 stroke="rgba(255,255,255,0.10)"
-                strokeWidth={20}
+                strokeWidth={horizontal ? 22 : 20}
               />
             </svg>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
               <span
                 className={`font-mono font-extrabold text-slate-300 tabular-nums leading-none ${
-                  compact ? 'text-xl' : 'text-2xl'
+                  horizontal ? 'text-base' : compact ? 'text-xl' : 'text-2xl'
                 }`}
               >
                 0
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-slate-500 mt-1">
+              <span className={`${horizontal ? 'text-[8px]' : 'text-[10px]'} font-bold uppercase tracking-widest text-slate-500 mt-0.5`}>
                 TITLES
               </span>
             </div>
           </div>
 
-          <div className="flex-1 w-full space-y-2">
-            <div className="flex flex-wrap gap-2">
-              {(['anime', 'manga', 'cinema'] as DonutMediumKey[]).map((key) => {
-                const meta = MEDIUM_META[key];
-                return (
-                  <span
-                    key={key}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border bg-white/[0.03] border-white/10 text-slate-400"
-                  >
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 opacity-50 ${meta.dotClass}`} />
-                    <span>{meta.label} 0% • 0</span>
-                  </span>
-                );
-              })}
-            </div>
-            <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
-              <Sparkles className="w-3 h-3 text-slate-500 shrink-0" />
-              <span>No tracked titles synced yet</span>
-            </p>
+          <div className="flex-1 min-w-0 space-y-1.5">
+            {horizontal ? (
+              <p className="text-xs text-slate-400">No tracked titles synced yet</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-2">
+                  {(['anime', 'manga', 'cinema'] as DonutMediumKey[]).map((key) => {
+                    const meta = MEDIUM_META[key];
+                    return (
+                      <span
+                        key={key}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border bg-white/[0.03] border-white/10 text-slate-400"
+                      >
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 opacity-50 ${meta.dotClass}`} />
+                        <span>{meta.label} 0% • 0</span>
+                      </span>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3 text-slate-500 shrink-0" />
+                  <span>No tracked titles synced yet</span>
+                </p>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -306,6 +316,156 @@ export const ContentMixDonut: React.FC<ContentMixDonutProps> = ({
   const toggleMedium = (key: DonutMediumKey) => {
     setSelectedMedium((prev) => (prev === key ? null : key));
   };
+
+  if (horizontal) {
+    return (
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-4 min-w-0">
+          {/* Compact 88px Donut on the Left */}
+          <div className="relative shrink-0 w-[88px] h-[88px] flex items-center justify-center">
+            <svg
+              viewBox={`0 0 ${svgMetrics.size} ${svgMetrics.size}`}
+              className="w-full h-full -rotate-90 overflow-visible"
+              role="img"
+              aria-label={`Content Mix donut chart: ${segments
+                .map((s) => `${s.label} ${s.pct}% (${s.count})`)
+                .join(', ')}`}
+            >
+              <circle
+                cx={svgMetrics.cx}
+                cy={svgMetrics.cy}
+                r={svgMetrics.r}
+                fill="none"
+                stroke="rgba(255,255,255,0.07)"
+                strokeWidth={22}
+              />
+              {svgMetrics.arcs.map((arc) => {
+                const isSelected = selectedMedium === arc.key;
+                const isDimmed = selectedMedium !== null && !isSelected;
+                return (
+                  <circle
+                    key={arc.key}
+                    cx={svgMetrics.cx}
+                    cy={svgMetrics.cy}
+                    r={svgMetrics.r}
+                    fill="none"
+                    stroke={arc.hex}
+                    strokeWidth={isSelected ? 26 : 22}
+                    strokeDasharray={arc.dashArray}
+                    strokeDashoffset={arc.dashOffset}
+                    strokeLinecap="butt"
+                    opacity={isDimmed ? 0.35 : 1}
+                    style={{
+                      filter: isSelected ? `drop-shadow(0 0 8px ${arc.hex}88)` : undefined,
+                    }}
+                    className="cursor-pointer transition-all duration-300 focus:outline-none"
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    aria-label={`Inspect top genres for ${arc.label}: ${arc.pct}% (${arc.count} titles)`}
+                    onClick={() => toggleMedium(arc.key)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleMedium(arc.key);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </svg>
+
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+              <span className="font-mono text-base font-extrabold text-white tabular-nums leading-none">
+                {activeSeg ? activeSeg.count : total}
+              </span>
+              <span className="text-[8px] font-bold uppercase tracking-widest text-slate-400 mt-0.5 truncate max-w-[54px]">
+                {activeSeg ? activeSeg.label : 'TITLES'}
+              </span>
+            </div>
+          </div>
+
+          {/* Clean Borderless Legend & Counts on the Right */}
+          <div className="flex-1 min-w-0 space-y-1">
+            {segments.map((seg) => {
+              const isSelected = selectedMedium === seg.key;
+              return (
+                <button
+                  key={seg.key}
+                  type="button"
+                  onClick={() => toggleMedium(seg.key)}
+                  aria-pressed={isSelected}
+                  className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-xs transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-white/[0.08] text-white'
+                      : 'hover:bg-white/[0.04] text-slate-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${seg.dotClass}`} />
+                    <span className="font-semibold truncate">{seg.label}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums shrink-0">
+                    <span className="text-white font-semibold">{seg.pct}%</span>
+                    <span className="text-slate-500">·</span>
+                    <span className="text-slate-400">{seg.count}</span>
+                    {isSelected ? (
+                      <ChevronUp className="w-3 h-3 text-slate-300" />
+                    ) : (
+                      <ChevronDown className="w-3 h-3 text-slate-500" />
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Borderless Expanded Top Genres & Styles */}
+        {selectedMedium && activeSeg && (
+          <div className="border-t border-white/[0.06] pt-2.5 space-y-2 animate-in fade-in duration-200">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
+                <Tag className={`w-3 h-3 ${MEDIUM_META[selectedMedium].badgeTextClass}`} />
+                <span>Top {activeSeg.label} Genres</span>
+              </div>
+              <span className="text-[10.5px] font-mono text-slate-400 tabular-nums">
+                {activeSeg.count} {activeSeg.count === 1 ? 'title' : 'titles'}
+              </span>
+            </div>
+
+            {activeGenres.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No genre tags synced for {activeSeg.label} titles yet.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+                {activeGenres.slice(0, 4).map((genre) => {
+                  const barWidth = Math.max(12, Math.round((genre.count / maxGenreCount) * 100));
+                  return (
+                    <div key={genre.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-200 font-medium truncate">{genre.name}</span>
+                        <span className="font-mono text-[10.5px] text-slate-400 tabular-nums shrink-0 ml-1.5">
+                          {genre.count}
+                        </span>
+                      </div>
+                      <div className="h-1 rounded-full bg-white/[0.07] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${MEDIUM_META[selectedMedium].barClass}`}
+                          style={{width: `${barWidth}%`}}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

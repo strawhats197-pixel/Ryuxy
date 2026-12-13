@@ -1844,6 +1844,7 @@ const AppShell: React.FC = () => {
                 coatKey={navCoatKey}
                 energyWaveEnabled={Boolean(user) && energyWaveEnabled}
                 waveSize="sm"
+                showEmblemBadge
                 emblemBadgeSize="sm"
                 className="overflow-visible"
               />

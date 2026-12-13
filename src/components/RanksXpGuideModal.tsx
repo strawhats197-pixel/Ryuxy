@@ -242,6 +242,18 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
   }, [open]);
 
   useEffect(() => {
+    if (!open || !previewEmblemKey || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevDocOverflow;
+    };
+  }, [open, previewEmblemKey]);
+
+  useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -303,7 +315,9 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 w-full max-w-full min-w-0 box-border bg-[#06080F] text-white overflow-y-auto overflow-x-hidden"
+      className={`fixed inset-0 z-50 w-full max-w-full min-w-0 box-border bg-[#06080F] text-white overflow-x-hidden ${
+        previewEmblemKey ? 'overflow-hidden' : 'overflow-y-auto'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label="Levels & XP Guide"
@@ -394,7 +408,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
             <div className="flex items-center justify-between gap-1 min-w-0">
               <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400 flex items-center gap-1 truncate">
                 <Star className="w-3 h-3 text-amber-400 shrink-0" />
-                <span className="truncate">Lifetime Level</span>
+                <span className="truncate">Level</span>
               </span>
               <button
                 type="button"
@@ -437,34 +451,61 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           </div>
         </section>
 
-        {/* Unified Live Emblem Assembly & Color-Matched Aura Preview Overlay (All 9 Emblems) */}
-        {previewEmblemKey && previewMeta && previewWaveProfile && (
-          <div
-            role="presentation"
-            onClick={() => setPreviewEmblemKey(null)}
-            className="fixed inset-0 z-[260] flex items-center justify-center p-3.5 sm:p-4 bg-black/75 backdrop-blur-md animate-[fadeIn_160ms_ease-out]"
-          >
-            <section
+        {/* Unified Live Emblem Assembly & Color-Matched Aura Preview Overlay (Portaled to document.body above Sticky Header & Ryu) */}
+        {previewEmblemKey &&
+          previewMeta &&
+          previewWaveProfile &&
+          createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
               aria-label={`Live Emblem and Aura Preview for ${previewMeta.title}`}
-              onClick={(e) => e.stopPropagation()}
-              className="relative overflow-hidden rounded-2xl bg-[#080B14] p-4 sm:p-5 w-full max-w-lg min-w-0 box-border shadow-2xl max-h-[90dvh] overflow-y-auto"
+              onClick={() => setPreviewEmblemKey(null)}
+              className="fixed inset-0 z-[260] flex flex-col items-center justify-center p-3.5 sm:p-5 bg-[#04060c]/92 backdrop-blur-md animate-[fadeIn_160ms_ease-out]"
               style={{
-                border: `1px solid ${previewMeta.rimRgba}`,
-                boxShadow: `0 24px 60px -16px ${previewMeta.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.08)`,
+                paddingTop: 'max(env(safe-area-inset-top, 0px), 1rem)',
+                paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 1rem)',
               }}
             >
-              <HudCornerBrackets color={previewMeta.rimRgba} size={12} />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0"
+              <section
+                onClick={(e) => e.stopPropagation()}
+                className="relative overflow-y-auto overflow-x-hidden rounded-2xl bg-[#080B14] p-4 sm:p-5 w-full max-w-lg min-w-0 box-border shadow-2xl max-h-full"
                 style={{
-                  background: `radial-gradient(ellipse 75% 55% at 50% 8%, ${previewMeta.midHex}22 0%, ${previewMeta.deepHex}0d 45%, transparent 74%)`,
+                  border: `1px solid ${previewMeta.rimRgba}`,
+                  boxShadow: `0 24px 60px -16px ${previewMeta.glowRgba}, inset 0 1px 0 rgba(255,255,255,0.08)`,
                 }}
-              />
+              >
+                <HudCornerBrackets color={previewMeta.rimRgba} size={12} />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: `radial-gradient(ellipse 75% 55% at 50% 8%, ${previewMeta.midHex}22 0%, ${previewMeta.deepHex}0d 45%, transparent 74%)`,
+                  }}
+                />
 
-              {/* Header */}
-              <div className="relative z-10 flex items-start justify-between gap-3 mb-3">
-                <div className="min-w-0 pt-0.5">
+                {/* Top Action Row: Back to Levels + Close X */}
+                <div className="relative z-10 flex items-center justify-between gap-2 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewEmblemKey(null)}
+                    className="min-h-[34px] px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                    <span>Back to Levels</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewEmblemKey(null)}
+                    aria-label="Close Live Preview"
+                    className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/15 border border-white/15 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Title & Material Header */}
+                <div className="relative z-10 mb-3">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-slate-400">
                     {previewMeta.kind === 'role'
                       ? 'Sovereign Role Emblem & Aura'
@@ -488,125 +529,118 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
                     </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setPreviewEmblemKey(null)}
-                  aria-label="Close Live Preview"
-                  className="w-8 h-8 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/15 text-slate-200 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
 
-              {/* Part A: Bespoke 60fps Emblem Assembly Stage + Replay */}
-              <div className="relative z-10 rounded-2xl bg-[#05070D]/90 border border-white/[0.07] pt-5 pb-4 px-4 flex flex-col items-center text-center gap-2.5 overflow-visible">
-                <div className="flex items-center justify-center overflow-visible py-1">
-                  <CollectorEmblemAssemblyStage
-                    emblemKey={previewEmblemKey}
-                    sizePx={124}
-                    playKey={previewReplayKey}
-                    reducedMotion={preferences.dataSaver}
-                  />
-                </div>
-                <div className="space-y-1 max-w-sm">
-                  <div className="text-[11px] font-semibold text-slate-200">
-                    {previewMeta.insigniaLabel}
-                  </div>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    {previewMeta.description}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPreviewReplayKey((prev) => prev + 1)}
-                  className="mt-0.5 min-h-[34px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Replay Assembly</span>
-                </button>
-              </div>
-
-              {/* Part B: Live Color-Matched PFP Ring & Nav Wave Preview */}
-              <div className="relative z-10 mt-3.5 rounded-2xl bg-[#0A0E19]/90 border border-white/[0.07] p-3.5 space-y-3 overflow-visible">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Live PFP Aura &amp; Navigation Wave
-                  </span>
-                  <span
-                    className="text-[10px] font-mono tabular-nums text-right"
-                    style={{color: previewMeta.lightHex}}
-                  >
-                    {previewWaveProfile.strands}{' '}
-                    {previewWaveProfile.strands === 1 ? 'strand' : 'strands'}
-                    {previewWaveProfile.effectLabel
-                      ? ` · ${previewWaveProfile.effectLabel}`
-                      : previewWaveProfile.counterFlow
-                      ? ' · dual-orbit'
-                      : ''}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-4 min-w-0 overflow-visible">
-                  <div className="relative shrink-0 overflow-visible p-3">
-                    <CollectorAvatarMedallion
-                      avatarUrl={user ? activeAvatarUrl : null}
-                      displayName={displayName}
-                      sizeClass="w-16 h-16"
-                      role={
-                        previewEmblemKey === 'monarch'
-                          ? 'monarch'
-                          : previewEmblemKey === 'sentinel'
-                          ? 'sentinel'
-                          : 'member'
-                      }
-                      isOwner={previewEmblemKey === 'monarch'}
-                      isAdmin={previewEmblemKey === 'sentinel'}
-                      lifetimeLevel={previewMeta.minLevel ?? lifetime.level}
-                      isSignedIn
-                      coatKey={previewEmblemKey}
-                      energyWaveEnabled
-                      waveSize="lg"
-                      emblemBadgeSize="lg"
+                {/* Part A: Bespoke 60fps Emblem Assembly Stage + Replay */}
+                <div className="relative z-10 rounded-2xl bg-[#05070D]/90 border border-white/[0.07] pt-5 pb-4 px-4 flex flex-col items-center text-center gap-2.5 overflow-visible">
+                  <div className="flex items-center justify-center overflow-visible py-1">
+                    <CollectorEmblemAssemblyStage
+                      emblemKey={previewEmblemKey}
+                      sizePx={124}
+                      playKey={previewReplayKey}
+                      reducedMotion={preferences.dataSaver}
                     />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs font-bold text-white truncate">
-                        {displayName}
-                      </span>
-                      {previewEmblemKey === 'monarch' || previewEmblemKey === 'sentinel' ? (
-                        <StaffRoleBadge
-                          role={previewEmblemKey}
-                          isOwnerFlag={previewEmblemKey === 'monarch'}
-                          isAdminFlag={previewEmblemKey === 'sentinel'}
-                          size="xs"
-                        />
-                      ) : (
-                        <LevelTitlePill
-                          level={previewMeta.minLevel ?? 1}
-                          title={previewMeta.title}
-                          color={previewMeta.midHex}
-                          size="xs"
-                        />
-                      )}
+                  <div className="space-y-1 max-w-sm">
+                    <div className="text-[11px] font-semibold text-slate-200">
+                      {previewMeta.insigniaLabel}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-snug">
-                      Synced obsidian &amp; {previewMeta.materialName.toLowerCase()} electric ring around your profile avatar and active nav bar.
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      {previewMeta.description}
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewReplayKey((prev) => prev + 1)}
+                    className="mt-0.5 min-h-[34px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/15 text-[11px] font-semibold text-slate-100 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Replay Assembly</span>
+                  </button>
                 </div>
 
-                {/* Live Perimeter Energy Wave Strip Preview — overflow-visible so top undulating waves render unclipped */}
-                <div className="relative mt-4 h-11 rounded-full overflow-visible bg-[#060911]/95 border border-white/[0.06]">
-                  <NavPerimeterEnergyWave coatKey={previewEmblemKey} enabled />
-                  <div className="relative z-20 h-full flex items-center justify-center text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white/95 px-3 text-center">
-                    {previewMeta.title} Navigation Energy Wave
+                {/* Part B: Live Color-Matched PFP Ring & Nav Wave Preview */}
+                <div className="relative z-10 mt-3.5 rounded-2xl bg-[#0A0E19]/90 border border-white/[0.07] p-3.5 space-y-3 overflow-visible">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-slate-400">
+                      Live PFP Aura &amp; Navigation Wave
+                    </span>
+                    <span
+                      className="text-[10px] font-mono tabular-nums text-right"
+                      style={{color: previewMeta.lightHex}}
+                    >
+                      {previewWaveProfile.strands}{' '}
+                      {previewWaveProfile.strands === 1 ? 'strand' : 'strands'}
+                      {previewWaveProfile.tabStrands < previewWaveProfile.strands
+                        ? ` · ${previewWaveProfile.tabStrands} tab`
+                        : ''}
+                      {previewWaveProfile.effectLabel
+                        ? ` · ${previewWaveProfile.effectLabel}`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-4 min-w-0 overflow-visible">
+                    <div className="relative shrink-0 overflow-visible p-3">
+                      <CollectorAvatarMedallion
+                        avatarUrl={user ? activeAvatarUrl : null}
+                        displayName={displayName}
+                        sizeClass="w-16 h-16"
+                        role={
+                          previewEmblemKey === 'monarch'
+                            ? 'monarch'
+                            : previewEmblemKey === 'sentinel'
+                            ? 'sentinel'
+                            : 'member'
+                        }
+                        isOwner={previewEmblemKey === 'monarch'}
+                        isAdmin={previewEmblemKey === 'sentinel'}
+                        lifetimeLevel={previewMeta.minLevel ?? lifetime.level}
+                        isSignedIn
+                        coatKey={previewEmblemKey}
+                        energyWaveEnabled
+                        waveSize="lg"
+                        showEmblemBadge={false}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold text-white truncate">
+                          {displayName}
+                        </span>
+                        {previewEmblemKey === 'monarch' || previewEmblemKey === 'sentinel' ? (
+                          <StaffRoleBadge
+                            role={previewEmblemKey}
+                            isOwnerFlag={previewEmblemKey === 'monarch'}
+                            isAdminFlag={previewEmblemKey === 'sentinel'}
+                            size="xs"
+                          />
+                        ) : (
+                          <LevelTitlePill
+                            level={previewMeta.minLevel ?? 1}
+                            title={previewMeta.title}
+                            color={previewMeta.midHex}
+                            size="xs"
+                          />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        Synced obsidian &amp; {previewMeta.materialName.toLowerCase()} electric ring around your profile avatar and active nav bar.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Live Perimeter Energy Wave Strip Preview — overflow-visible so top undulating waves render unclipped */}
+                  <div className="relative mt-4 h-11 rounded-full overflow-visible bg-[#060911]/95 border border-white/[0.06]">
+                    <NavPerimeterEnergyWave coatKey={previewEmblemKey} enabled />
+                    <div className="relative z-20 h-full flex items-center justify-center text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-white/95 px-3 text-center">
+                      {previewMeta.title} Navigation Energy Wave
+                    </div>
                   </div>
                 </div>
-              </div>
-            </section>
-          </div>
-        )}
+              </section>
+            </div>,
+            document.body
+          )}
 
         {/* Section 1 (FIRST): NAMED LEVEL MILESTONES (Lv. 1 Newbie → Lv. 199+ Transcended) */}
         <section
@@ -792,7 +826,7 @@ export const RanksXpGuideModal: React.FC<RanksXpGuideModalProps> = ({
           </div>
 
           <p className="text-[11px] text-slate-400 leading-relaxed px-0.5">
-            Lifetime XP never resets. Every Named Level unlocks its circular jewel-metal emblem and syncs your PFP &amp; navigation energy waves — currently active:{' '}
+            XP never resets. Every Named Level unlocks its circular jewel-metal emblem and syncs your PFP &amp; navigation energy waves — currently active:{' '}
             <span className="text-slate-200 font-semibold capitalize">{activeCoatKey}</span>.
           </p>
         </section>

@@ -2351,8 +2351,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="sm"
-                              showEmblemBadge
-                              emblemBadgeSize="sm"
                               className="shrink-0"
                             >
                               {fp.photoURL ? (
@@ -2679,8 +2677,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                           })}
                           enabled={preferences?.navCoatEnabled !== false}
                           size="lg"
-                          showEmblemBadge
-                          emblemBadgeSize="sm"
                           className="shrink-0"
                         >
                           {fp.photoURL ? (
@@ -3152,8 +3148,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="lg"
-                              showEmblemBadge
-                              emblemBadgeSize="md"
                               className="shrink-0"
                             >
                               {entry.avatar ? (
@@ -3289,8 +3283,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                               })}
                               enabled={preferences?.navCoatEnabled !== false}
                               size="sm"
-                              showEmblemBadge
-                              emblemBadgeSize="sm"
                               className="shrink-0"
                             >
                               {entry.avatar ? (
@@ -4605,8 +4597,6 @@ export const FriendsView: React.FC<FriendsViewProps> = ({onSelectAnimeId}) => {
                       })}
                       enabled={preferences?.navCoatEnabled !== false}
                       size="lg"
-                      showEmblemBadge
-                      emblemBadgeSize="md"
                       className="shrink-0"
                     >
                       {sfAvatar ? (

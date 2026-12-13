@@ -845,8 +845,6 @@ export const PublicProfileModal: React.FC<PublicProfileModalProps> = ({onSelectA
                 coatKey={friendWaveCoatKey}
                 enabled={energyWaveEnabled}
                 size="lg"
-                showEmblemBadge
-                emblemBadgeSize="lg"
               >
                 {avatarPhoto ? (
                   <img

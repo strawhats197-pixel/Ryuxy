@@ -327,40 +327,59 @@ const TierBezelArchitecture: React.FC<{
         </g>
       )}
 
-      {/* Role — Monarch: Sovereign layered 24k gold & blood-ruby bezel with regal outer filigree */}
+      {/* Role — Monarch: Sovereign layered 24k gold & dark obsidian bezel with sharp top crown-point finial */}
       {emblemKey === 'monarch' && (
         <g>
+          {/* Soft royal gold-crimson outer halo ring */}
+          {!compact && (
+            <circle
+              cx="60"
+              cy="60"
+              r="66"
+              stroke="#be123c"
+              strokeWidth="2.4"
+              strokeOpacity="0.24"
+            />
+          )}
           <circle
             cx="60"
             cy="60"
-            r="63.5"
-            stroke={`url(#rx-bz-m-${uid})`}
-            strokeWidth={compact ? 2.8 : 2.35}
+            r="62.8"
+            stroke={`url(#rx-bz-hi-${uid})`}
+            strokeWidth={compact ? 2.6 : 2.15}
           />
           <circle
             cx="60"
             cy="60"
-            r="59.4"
+            r="59.6"
             stroke="#be123c"
-            strokeWidth={compact ? 1.8 : 1.5}
-            strokeOpacity="0.9"
+            strokeWidth={compact ? 1.5 : 1.25}
+            strokeOpacity="0.88"
           />
-          {/* Regal sovereign 24k apex & cardinal ruby clasps */}
+          {/* Sharp sovereign crown-point crest finial at 12 o'clock */}
           <path
-            d="M49 -2 L54.5 -9.5 L60 -4.8 L65.5 -9.5 L71 -2 L60 2.2 Z"
-            fill={`url(#rx-bz-m-${uid})`}
-            stroke="#fef08a"
-            strokeWidth={compact ? 1.0 : 0.85}
+            d="M48 -1.5 L53.5 -9.5 L57.4 -5 L60 -12.5 L62.6 -5 L66.5 -9.5 L72 -1.5 L60 2.4 Z"
+            fill={`url(#rx-bz-hi-${uid})`}
+            stroke="#fef9c3"
+            strokeWidth={compact ? 1.0 : 0.8}
             strokeLinejoin="round"
           />
-          {!compact && <circle cx="60" cy="-5.2" r="1.9" fill="#be123c" stroke="#fef08a" strokeWidth="0.7" />}
+          {!compact && (
+            <polygon
+              points="60,-7.8 62.2,-4.5 60,-1.4 57.8,-4.5"
+              fill="#e11d48"
+              stroke="#fef08a"
+              strokeWidth="0.6"
+            />
+          )}
+          {/* Refined imperial gold-ruby cardinal notches at 3, 6, 9 o'clock */}
           {[90, 180, 270].map((deg) => (
             <g key={deg} transform={`rotate(${deg} 60 60)`}>
               <polygon
-                points="60,-7.5 63.6,-2 60,2 56.4,-2"
+                points="60,-8 63.4,-2 60,1.8 56.6,-2"
                 fill="#fef08a"
                 stroke="#be123c"
-                strokeWidth="0.8"
+                strokeWidth="0.75"
               />
             </g>
           ))}

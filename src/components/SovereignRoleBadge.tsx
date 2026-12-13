@@ -117,14 +117,23 @@ export const StaffRoleBadge: React.FC<StaffRoleBadgeProps> = ({
   if (isMonarch) {
     return (
       <span
-        className={`rx-luxury-pill rx-pill-monarch inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.12em] shrink-0 ${textCls} ${className}`}
+        data-testid="profile-identity-role-badge"
+        className={`rx-luxury-pill rx-pill-monarch inline-flex items-center rounded-full font-mono font-extrabold uppercase tracking-[0.13em] shrink-0 ${textCls} ${className}`}
         style={{
-          background: 'linear-gradient(135deg, rgba(245,158,11,0.18), rgba(190,18,60,0.18))',
-          border: '1px solid rgba(245,158,11,0.48)',
+          background:
+            'linear-gradient(135deg, #0b0910 0%, #140b12 100%) padding-box, linear-gradient(135deg, #fef08a 0%, #f59e0b 48%, #be123c 100%) border-box',
+          border: '1px solid transparent',
+          boxShadow:
+            '0 0 14px -4px rgba(245, 158, 11, 0.45), inset 0 1px 0 rgba(254, 240, 138, 0.2)',
         }}
       >
-        <Crown className={`${iconCls} text-[#fef08a] shrink-0`} aria-hidden="true" />
-        <span className="bg-gradient-to-r from-[#fef08a] via-[#f59e0b] to-[#be123c] bg-clip-text text-transparent">
+        <Crown
+          className={`${iconCls} text-[#fde047] drop-shadow-[0_0_5px_rgba(250,204,21,0.75)] shrink-0`}
+          fill="rgba(254, 240, 138, 0.28)"
+          strokeWidth={2.2}
+          aria-hidden="true"
+        />
+        <span className="bg-gradient-to-r from-[#fef9c3] via-[#fde047] to-[#f59e0b] bg-clip-text text-transparent drop-shadow-[0_0_6px_rgba(245,158,11,0.35)]">
           MONARCH
         </span>
       </span>
